@@ -1,0 +1,77 @@
+# ── Databases (too large / contain personal data) ───────────────
+*.duckdb
+*.duckdb.wal
+*.db
+*.sqlite
+*.sqlite3
+
+# ── Generated outputs (reproducible from source) ────────────────
+*.xlsx
+*.pdf
+
+# ── Logs ────────────────────────────────────────────────────────
+*.log
+logs/
+
+# ── Python ───────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+venv/
+.venv/
+env/
+
+# ── Node.js ──────────────────────────────────────────────────────
+node_modules/
+.next/
+.nuxt/
+dist/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ── macOS ────────────────────────────────────────────────────────
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# ── Secrets ──────────────────────────────────────────────────────
+.env
+.env.*
+*.pem
+*.key
+secrets/
+config/secrets*
+
+# ── IDE ──────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+.cursor/
+
+# ── Temporary / diagnostic scripts ───────────────────────────────
+diagnose_*.py
+seen_results.json
+
+# ── Nested git repos (each is its own project / repo) ────────────
+Newsanalyser/NewsImpactAnalyser/
+era.ai/
+Networthaggregator/
+Finrptanalyser/FinReportAnalyser/
+Finrptanalyser/finrptanalyser/
+
+# ── Evaluation / review artefacts ───────────────────────────────
+equity_analyst_eval_review.html
+equity-analyst.skill
+.ipynb_checkpoints/
+*.lock.*

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.era.daily-update</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <!-- UPDATE THIS PATH if you move the ERA folder -->
+        <string>/Users/mukulpandit/Desktop/ERA/update_daily.sh</string>
+    </array>
+
+    <!-- 9:00 PM IST = 15:30 UTC -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>15</integer>
+        <key>Minute</key>
+        <integer>30</integer>
+    </dict>
+
+    <!-- Run missed jobs if Mac was asleep at scheduled time -->
+    <key>RunAtLoad</key>
+    <false/>
+
+    <key>StandardOutPath</key>
+    <string>/Users/mukulpandit/Desktop/ERA/update_daily.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/Users/mukulpandit/Desktop/ERA/update_daily.log</string>
+
+    <!-- Retry after 60s if the script exits non-zero -->
+    <key>ThrottleInterval</key>
+    <integer>60</integer>
+</dict>
+</plist>

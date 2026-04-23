@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>India Market Dashboard — Price · EPS · P/E</title>
+  <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+  <style>
+    :root {
+      --bg:     #0d1117;
+      --card:   #161b22;
+      --border: #30363d;
+      --t1:     #e6edf3;
+      --t2:     #8b949e;
+      --blue:   #1f6feb;
+      --blue-l: #58a6ff;
+      --green:  #2ea043;
+      --green-l:#3fb950;
+      --orange: #f0883e;
+      --red:    #f85149;
+      --yellow: #d29922;
+      --purple: #bc8cff;
+    }
+    *, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
+    body {
+      background:var(--bg); color:var(--t1);
+      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+      min-height:100vh;
+    }
+
+    /* ── HEADER ───────────────────────────────────────────────────────────── */
+    header {
+      background:var(--card); border-bottom:1px solid var(--border);
+      padding:14px 28px; display:flex; align-items:center; gap:14px;
+    }
+    header .logo { font-size:1.5rem; }
+    .hdr-text h1 { font-size:1.1rem; font-weight:700; color:var(--blue-l); }
+    .hdr-text p  { font-size:.75rem; color:var(--t2); margin-top:2px; }
+    .hdr-badge {
+      margin-left:auto; display:none;
+      background:rgba(31,111,235,.12); border:1px solid rgba(31,111,235,.3);
+      color:var(--blue-l); padding:3px 12px; border-radius:20px; font-size:.73rem; font-weight:600;
+    }
+
+    /* ── SERVER BANNER ────────────────────────────────────────────────────── */
+    .srv-banner {
+      padding:10px 28px; font-size:.82rem;
+      display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+      background:rgba(210,153,34,.08); border-bottom:1px solid rgba(210,153,34,.25);
+      color:var(--yellow);
+    }
+    .srv-banner code {
+      background:rgba(255,255,255,.07); padding:2px 8px;
+      border-radius:4px; font-family:monospace; font-size:.8rem; color:#e6edf3;
+    }
+    .srv-banner.ok    { background:rgba(46,160,67,.07); border-color:rgba(46,160,67,.25); color:var(--green-l); }
+    .srv-banner.error { background:rgba(248,81,73,.07); border-color:rgba(248,81,73,.25); color:var(--red); }
+
+    /* ── SEARCH ───────────────────────────────────────────────────────────── */
+    .search-wrap {
+      padding:20px 28px 8px;
+      display:flex; gap:10px; align-items:flex-start;
+      max-width:700px; margin:0 auto;
+    }
+    .autocomplete-wrap { flex:1; position:relative; }
+    .autocomplete-wrap input {
+      width:100%; background:var(--card); border:1px solid var(--border);
+      color:var(--t1); padding:11px 16px; border-radius:8px;
+      font-size:1rem; font-weight:600; letter-spacing:.5px;
+      text-transform:uppercase; outline:none;
+      transition:border-color .2s, box-shadow .2s;
+    }
+    .autocomplete-wrap input:focus {
+      border-color:var(--blue); box-shadow:0 0 0 3px rgba(31,111,235,.18);
+    }
+    .autocomplete-wrap input::placeholder { text-transform:none; font-weight:400; color:var(--t2); }
+    .ac-dropdown {
+      position:absolute; top:calc(100% + 4px); left:0; right:0; z-index:99;
+      background:var(--card); border:1px solid var(--border); border-radius:8px;
+      max-height:260px; overflow-y:auto; display:none; box-shadow:0 8px 24px rgba(0,0,0,.4);
+    }
+    .ac-item {
+      padding:9px 14px; cursor:pointer; display:flex; gap:10px; align-items:center;
+      font-size:.88rem; border-bottom:1px solid var(--border);
+    }
+    .ac-item:last-child { border-bottom:none; }
+    .ac-item:hover, .ac-item.focused { background:rgba(31,111,235,.12); }
+    .ac-sym  { font-weight:700; color:var(--blue-l); min-width:100px; }
+    .ac-name { color:var(--t2); font-size:.8rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .search-wrap button {
+      background:var(--blue); color:#fff; border:none;
+      padding:11px 26px; border-radius:8px; font-size:1rem;
+      font-weight:600; cursor:pointer; white-space:nowrap;
+      transition:background .2s, transform .1s;
+    }
+    .search-wrap button:hover   { background:#388bfd; }
+    .search-wrap button:active  { transform:scale(.97); }
+    .search-wrap button:disabled { background:#30363d; cursor:not-allowed; }
+
+    /* ── QUICK CHIPS ──────────────────────────────────────────────────────── */
+    .quick-row {
+      display:flex; gap:7px; flex-wrap:wrap; justify-content:center;
+      padding:4px 28px 16px;
+    }
+    .quick-chip {
+      background:var(--card); border:1px solid var(--border); color:var(--blue-l);
+      padding:4px 12px; border-radius:20px; font-size:.78rem; font-weight:600;
+      cursor:pointer; transition:all .18s; user-select:none;
+    }
+    .quick-chip:hover { border-color:var(--blue); background:rgba(31,111,235,.1); }
+
+    /* ── STATUS ───────────────────────────────────────────────────────────── */
+    .status-box { margin:0 28px 8px; padding:9px 16px; border-radius:8px; font-size:.84rem; display:none; }
+    .status-box.err  { background:rgba(248,81,73,.08);  border:1px solid rgba(248,81,73,.3);  color:var(--red);    display:block; }
+    .status-box.note { background:rgba(240,136,62,.07); border:1px solid rgba(240,136,62,.25);color:var(--orange); display:block; }
+
+    /* ── LOADER ───────────────────────────────────────────────────────────── */
+    .loader { display:none; text-align:center; padding:52px 20px; color:var(--t2); }
+    .loader.on { display:block; }
+    .spinner {
+      width:36px; height:36px; border:3px solid var(--border);
+      border-top-color:var(--blue-l); border-radius:50%;
+      animation:spin .7s linear infinite; margin:0 auto 14px;
+    }
+    @keyframes spin { to { transform:rotate(360deg); } }
+
+    /* ── COMPANY HEADER ───────────────────────────────────────────────────── */
+    .co-header {
+      display:none; padding:4px 28px 0; max-width:1400px; margin:0 auto;
+    }
+    .co-header.on { display:block; }
+    .co-header h2 { font-size:1rem; font-weight:700; color:var(--t1); }
+    .co-header p  { font-size:.78rem; color:var(--t2); margin-top:1px; }
+
+    /* ── STATS ────────────────────────────────────────────────────────────── */
+    .stats-row {
+      display:none; grid-template-columns:repeat(auto-fit, minmax(130px,1fr));
+      gap:9px; padding:10px 28px 10px; max-width:1400px; margin:0 auto;
+    }
+    .stats-row.on { display:grid; }
+    .stat-card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px 14px; text-align:center; }
+    .stat-lbl  { font-size:.68rem; color:var(--t2); text-transform:uppercase; letter-spacing:.5px; margin-bottom:4px; }
+    .stat-val  { font-size:1.18rem; font-weight:700; }
+    .stat-sub  { font-size:.7rem; color:var(--t2); margin-top:3px; }
+    .c-price  { color:var(--t1); }  .c-eps   { color:var(--orange); }
+    .c-pe     { color:var(--blue-l); } .c-hi { color:var(--green-l); }
+    .c-lo     { color:var(--red); }    .c-rev{ color:var(--purple); }
+
+    /* ── PERIOD BUTTONS ───────────────────────────────────────────────────── */
+    .period-row { display:none; gap:6px; padding:0 28px 10px; max-width:1400px; margin:0 auto; align-items:center; }
+    .period-row.on { display:flex; }
+    .period-lbl  { font-size:.75rem; color:var(--t2); margin-right:4px; }
+    .period-btn {
+      background:var(--card); border:1px solid var(--border); color:var(--t2);
+      padding:4px 12px; border-radius:6px; font-size:.79rem; cursor:pointer; transition:all .18s;
+    }
+    .period-btn:hover  { border-color:var(--blue-l); color:var(--blue-l); }
+    .period-btn.active { background:var(--blue); border-color:var(--blue); color:#fff; }
+
+    /* ── CHART ────────────────────────────────────────────────────────────── */
+    .chart-wrap { padding:0 28px 32px; max-width:1400px; margin:0 auto; }
+    #chart {
+      background:var(--card); border:1px solid var(--border);
+      border-radius:12px; overflow:hidden; min-height:180px;
+    }
+    .welcome { text-align:center; padding:64px 20px; color:var(--t2); }
+    .welcome h2 { font-size:1.1rem; color:var(--t1); margin-bottom:6px; }
+    .welcome p  { font-size:.85rem; }
+  </style>
+</head>
+<body>
+
+<header>
+  <span class="logo">📈</span>
+  <div class="hdr-text">
+    <h1>India Market Dashboard</h1>
+    <p>30-Year Price History &nbsp;·&nbsp; Annual EPS &nbsp;·&nbsp; P/E Ratio &nbsp;·&nbsp; 2,364 NSE Stocks</p>
+  </div>
+  <span class="hdr-badge" id="hdr-badge"></span>
+</header>
+
+<div class="srv-banner" id="srv-banner">
+  <span>⏳</span><span>Connecting to local data server…</span>
+</div>
+
+<div class="search-wrap">
+  <div class="autocomplete-wrap">
+    <input id="ticker" placeholder="Type ticker or company name — e.g. TCS, RELIANCE, HDFC"
+           maxlength="30" autocomplete="off" spellcheck="false"/>
+    <div class="ac-dropdown" id="ac-dropdown"></div>
+  </div>
+  <button id="go-btn" onclick="run()">Analyze ›</button>
+</div>
+
+<div class="quick-row">
+  <span class="quick-chip" onclick="ql('ITC')">ITC</span>
+  <span class="quick-chip" onclick="ql('RELIANCE')">RELIANCE</span>
+  <span class="quick-chip" onclick="ql('TCS')">TCS</span>
+  <span class="quick-chip" onclick="ql('INFY')">INFY</span>
+  <span class="quick-chip" onclick="ql('HDFCBANK')">HDFCBANK</span>
+  <span class="quick-chip" onclick="ql('ICICIBANK')">ICICIBANK</span>
+  <span class="quick-chip" onclick="ql('BAJFINANCE')">BAJFINANCE</span>
+  <span class="quick-chip" onclick="ql('WIPRO')">WIPRO</span>
+  <span class="quick-chip" onclick="ql('TMCV')">TMCV</span>
+  <span class="quick-chip" onclick="ql('KOTAKBANK')">KOTAKBANK</span>
+  <span class="quick-chip" onclick="ql('ASIANPAINT')">ASIANPAINT</span>
+  <span class="quick-chip" onclick="ql('MARUTI')">MARUTI</span>
+</div>
+
+<div class="status-box" id="msg-box"></div>
+
+<div class="loader" id="loader">
+  <div class="spinner"></div>
+  <div>Loading data…</div>
+</div>
+
+<div class="co-header" id="co-header">
+  <h2 id="co-name"></h2>
+  <p id="co-sub"></p>
+</div>
+
+<div class="stats-row" id="stats"></div>
+
+<div class="period-row" id="periods">
+  <span class="period-lbl">Period:</span>
+  <button class="period-btn"        onclick="setPeriod(this,'1y')">1Y</button>
+  <button class="period-btn"        onclick="setPeriod(this,'3y')">3Y</button>
+  <button class="period-btn"        onclick="setPeriod(this,'5y')">5Y</button>
+  <button class="period-btn"        onclick="setPeriod(this,'10y')">10Y</button>
+  <button class="period-btn"        onclick="setPeriod(this,'20y')">20Y</button>
+  <button class="period-btn active" onclick="setPeriod(this,'max')">MAX</button>
+</div>
+
+<div class="chart-wrap">
+  <div id="chart">
+    <div class="welcome" id="welcome">
+      <h2>Enter any NSE ticker above to get started</h2>
+      <p>Price history from 1996 · EPS bars per fiscal year · Historical P/E ratio</p>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = 'http://localhost:5050';
+const $ = id => document.getElementById(id);
+
+// ── Server health check (retries every 5s until connected) ────────────────
+let _serverReady = false;
+
+async function checkServer() {
+  const b = $('srv-banner');
+  b.className = 'srv-banner';
+  b.innerHTML = '⏳ &nbsp;Connecting to local data server…';
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const r = await fetch(`${API}/health`, { signal: controller.signal });
+    clearTimeout(timer);
+    const j = await r.json();
+    _serverReady = true;
+    b.className = 'srv-banner ok';
+    b.innerHTML = `✅ &nbsp;<strong>Server connected</strong> — `
+      + `${(j.db_rows||0).toLocaleString()} price rows · `
+      + `${(j.companies||0).toLocaleString()} companies · `
+      + `${(j.fin_records||0).toLocaleString()} financial records · `
+      + `Latest: ${j.newest_date || '—'}`;
+    loadSymbols();   // pre-load autocomplete now that server is ready
+  } catch {
+    b.className = 'srv-banner error';
+    b.innerHTML = '⚠️ &nbsp;<strong>Server not running.</strong> &nbsp;'
+      + 'In Terminal, cd to your ERA folder and run: &nbsp;<code>python3 stock_server.py</code>'
+      + '&nbsp; — retrying in 5 s…';
+    setTimeout(checkServer, 5000);   // auto-retry
+  }
+}
+checkServer();
+
+// Auto-load ticker from URL param (e.g. /?ticker=TCS)
+const _urlTicker = new URLSearchParams(window.location.search).get('ticker');
+if (_urlTicker) {
+  $('ticker').value = _urlTicker.toUpperCase();
+  // Wait for server health check to pass before auto-running
+  const _autoRun = setInterval(() => {
+    if (_serverReady) { clearInterval(_autoRun); run(); }
+  }, 200);
+}
+
+// ── Autocomplete ───────────────────────────────────────────────────────────
+let allSymbols = [];
+let acFocus    = -1;
+
+async function loadSymbols() {
+  try {
+    const r = await fetch(`${API}/api/symbols`);
+    allSymbols = await r.json();
+  } catch { /* server may not be ready yet */ }
+}
+loadSymbols();
+
+function showDropdown(q) {
+  const dd = $('ac-dropdown');
+  if (!q || q.length < 1) { dd.style.display = 'none'; return; }
+  const uq = q.toUpperCase();
+  const matches = allSymbols
+    .filter(s => s.symbol.startsWith(uq) || s.name.toUpperCase().includes(uq))
+    .slice(0, 10);
+  if (!matches.length) { dd.style.display = 'none'; return; }
+  dd.innerHTML = matches.map((s, i) =>
+    `<div class="ac-item" data-sym="${s.symbol}" onclick="pickAC('${s.symbol}')">
+       <span class="ac-sym">${s.symbol}</span>
+       <span class="ac-name">${s.name}</span>
+     </div>`
+  ).join('');
+  dd.style.display = 'block';
+  acFocus = -1;
+}
+
+function pickAC(sym) {
+  $('ticker').value = sym;
+  $('ac-dropdown').style.display = 'none';
+  run();
+}
+
+$('ticker').addEventListener('input', function() {
+  this.value = this.value.toUpperCase();
+  showDropdown(this.value.trim());
+});
+
+$('ticker').addEventListener('keydown', function(e) {
+  const items = document.querySelectorAll('.ac-item');
+  if (e.key === 'ArrowDown') {
+    acFocus = Math.min(acFocus + 1, items.length - 1);
+    items.forEach((el, i) => el.classList.toggle('focused', i === acFocus));
+    e.preventDefault();
+  } else if (e.key === 'ArrowUp') {
+    acFocus = Math.max(acFocus - 1, -1);
+    items.forEach((el, i) => el.classList.toggle('focused', i === acFocus));
+    e.preventDefault();
+  } else if (e.key === 'Enter') {
+    if (acFocus >= 0 && items[acFocus]) {
+      pickAC(items[acFocus].dataset.sym);
+    } else {
+      $('ac-dropdown').style.display = 'none';
+      run();
+    }
+  } else if (e.key === 'Escape') {
+    $('ac-dropdown').style.display = 'none';
+  }
+});
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('.autocomplete-wrap')) {
+    $('ac-dropdown').style.display = 'none';
+  }
+});
+
+
+// ── Compute P/E from annual EPS ────────────────────────────────────────────
+function computePE(dates, closes, annualData) {
+  // annualData is sorted by year; fy_date = "YYYY-03-31"
+  const sorted = annualData
+    .filter(a => a.eps != null && a.eps > 0)
+    .sort((a, b) => a.fy_date < b.fy_date ? -1 : 1);
+
+  return dates.map((d, i) => {
+    const prior = sorted.filter(a => a.fy_date <= d);
+    if (!prior.length) return null;
+    const eps   = prior.at(-1).eps;
+    const price = closes[i];
+    if (!price || !eps || eps <= 0) return null;
+    const pe = price / eps;
+    // Clip absurd outliers (e.g. near-zero EPS)
+    return pe > 0 && pe < 500 ? +pe.toFixed(1) : null;
+  });
+}
+
+
+// ── 3-panel Plotly chart ───────────────────────────────────────────────────
+function doPlot(payload, peArr) {
+  const { dates, close: closes, high: highs, low: lows,
+          volume: volumes, annual_data: annualData, symbol, company_name } = payload;
+
+  const CG = '#21262d', CL = '#30363d';
+  const TF = { size: 10, color: '#8b949e' };
+
+  // EPS bar data (one bar per fiscal year)
+  const epsYears = annualData.filter(a => a.eps != null).map(a => a.fy_date);
+  const epsVals  = annualData.filter(a => a.eps != null).map(a => a.eps);
+
+  const hasEPS = epsVals.length > 0;
+  const hasPE  = peArr.some(v => v != null);
+
+  // Layout — 3 stacked panels sharing the x-axis
+  // Price 55% | EPS 22% | P/E 23% (domains are fractions of plot height)
+  const priceDomain = (hasEPS || hasPE) ? [0.46, 1.0] : [0, 1];
+  const epsDomain   = hasPE             ? [0.25, 0.42] : [0.0, 0.17];
+  const peDomain    = [0.0, 0.21];
+
+  const layout = {
+    paper_bgcolor: '#161b22',
+    plot_bgcolor:  '#0d1117',
+    font: { color: '#e6edf3', family: '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif' },
+    margin: { l: 72, r: 20, t: 36, b: 50 },
+    hovermode: 'x unified',
+    showlegend: false,
+
+    // ── Price panel ────────────────────────────────────────────────────────
+    xaxis: {
+      domain: [0, 1], anchor: 'y',
+      gridcolor: CG, linecolor: CL, tickfont: TF,
+      rangeslider: { visible: false },
+      showspikes: true, spikecolor: '#58a6ff', spikewidth: 1,
+      spikesnap: 'cursor', spikemode: 'across',
+      showticklabels: true,          // always show years on price panel
+      dtick: 'M24',                  // tick every 2 years
+      tickformat: '%Y',
+    },
+    yaxis: {
+      domain: priceDomain, anchor: 'x',
+      title: { text: 'Price (₹)', font: TF, standoff: 6 },
+      gridcolor: CG, linecolor: CL, tickfont: TF,
+      zeroline: false, tickformat: ',.0f',
+    },
+
+    // ── EPS panel ─────────────────────────────────────────────────────────
+    xaxis2: {
+      domain: [0, 1], anchor: 'y2', matches: 'x',
+      gridcolor: CG, linecolor: CL, tickfont: TF,
+      showticklabels: false,
+    },
+    yaxis2: {
+      domain: epsDomain, anchor: 'x2',
+      title: { text: 'EPS (₹)', font: TF, standoff: 6 },
+      gridcolor: CG, linecolor: CL, tickfont: TF,
+      zeroline: true, zerolinecolor: '#444',
+    },
+
+    // ── P/E panel ─────────────────────────────────────────────────────────
+    xaxis3: {
+      domain: [0, 1], anchor: 'y3', matches: 'x',
+      gridcolor: CG, linecolor: CL, tickfont: TF,
+      showticklabels: false,
+    },
+    yaxis3: {
+      domain: peDomain, anchor: 'x3',
+      title: { text: 'P/E', font: TF, standoff: 6 },
+      gridcolor: CG, linecolor: CL, tickfont: TF, zeroline: false,
+    },
+
+    annotations: [],
+    shapes: [],
+  };
+
+  // Panel labels
+  const panelLabel = (text, yref, y) => ({
+    text, xref: 'paper', yref,
+    x: 0.01, y, xanchor: 'left', yanchor: 'top',
+    font: { size: 10, color: '#8b949e' }, showarrow: false,
+  });
+  layout.annotations.push(panelLabel('PRICE  (unadjusted — splits show as drops)', 'y domain', 1.0));
+  if (hasEPS) layout.annotations.push(panelLabel('EPS — Annual (₹ per share)', 'y2 domain', 1.0));
+  if (hasPE)  layout.annotations.push(panelLabel('P/E — Trailing', 'y3 domain', 1.0));
+
+  const traces = [];
+
+  // 1. High/Low shaded band (price panel) — SVG fill, sampled for perf
+  if (highs?.some(Boolean) && lows?.some(Boolean)) {
+    traces.push({
+      x: [...dates, ...dates.slice().reverse()],
+      y: [...highs,  ...lows.slice().reverse()],
+      fill: 'toself', type: 'scatter', mode: 'none',
+      fillcolor: 'rgba(88,166,255,0.06)',
+      hoverinfo: 'skip', showlegend: false,
+      xaxis: 'x', yaxis: 'y',
+    });
+  }
+
+  // 2. Price line — scattergl uses WebGL, renders 7000+ points instantly
+  traces.push({
+    x: dates, y: closes,
+    type: 'scattergl', mode: 'lines',
+    name: symbol,
+    line: { color: '#58a6ff', width: 1.5 },
+    hovertemplate: '<b>%{x|%d %b %Y}</b><br>₹%{y:,.2f}<extra></extra>',
+    xaxis: 'x', yaxis: 'y',
+    connectgaps: false,
+  });
+
+  // 3. EPS bars (annual)
+  if (hasEPS) {
+    traces.push({
+      x: epsYears, y: epsVals,
+      type: 'bar',
+      name: 'Annual EPS',
+      marker: {
+        color: epsVals.map(v => v >= 0 ? 'rgba(240,136,62,0.75)' : 'rgba(248,81,73,0.75)'),
+        line: { color: epsVals.map(v => v >= 0 ? '#f0883e' : '#f85149'), width: 1 },
+      },
+      hovertemplate: '<b>FY%{x|%Y}</b><br>EPS: ₹%{y:.2f}<extra></extra>',
+      xaxis: 'x2', yaxis: 'y2',
+    });
+  }
+
+  // 4. P/E line
+  if (hasPE) {
+    // Median P/E line
+    const validPE = peArr.filter(v => v != null).sort((a, b) => a - b);
+    const medPE   = validPE[Math.floor(validPE.length / 2)];
+
+    traces.push({
+      x: dates, y: peArr,
+      type: 'scattergl', mode: 'lines',
+      name: 'P/E',
+      line: { color: 'rgba(188,140,255,0.85)', width: 1.5 },
+      hovertemplate: 'P/E: %{y:.1f}x<extra></extra>',
+      connectgaps: false,
+      xaxis: 'x3', yaxis: 'y3',
+    });
+
+    // Median reference line
+    if (medPE) {
+      layout.shapes.push({
+        type: 'line', xref: 'x3', yref: 'y3',
+        x0: dates[0], x1: dates.at(-1),
+        y0: medPE, y1: medPE,
+        line: { color: 'rgba(188,140,255,0.3)', width: 1, dash: 'dot' },
+      });
+      layout.annotations.push({
+        text: `Median ${medPE.toFixed(0)}x`,
+        xref: 'paper', yref: 'y3',
+        x: 0.99, y: medPE,
+        xanchor: 'right', yanchor: 'bottom',
+        font: { size: 9, color: 'rgba(188,140,255,0.6)' },
+        showarrow: false,
+      });
+    }
+  }
+
+  $('chart').style.minHeight = '680px';
+
+  Plotly.newPlot('chart', traces, layout, {
+    responsive: true,
+    displayModeBar: true,
+    scrollZoom: false,
+    displaylogo: false,
+    modeBarButtonsToRemove: ['lasso2d', 'select2d', 'autoScale2d'],
+    toImageButtonOptions: {
+      format: 'png', filename: `${symbol}_dashboard`,
+      width: 1400, height: 700, scale: 2,
+    },
+  });
+}
+
+
+// ── Stats bar ──────────────────────────────────────────────────────────────
+function showStats(payload, peArr) {
+  const { close: closes, annual_data: annualData, symbol, company_name } = payload;
+
+  const vCl    = closes.filter(Boolean);
+  const cur    = vCl.at(-1);
+  const lo     = Math.min(...vCl);
+  const hi     = Math.max(...vCl);
+  const first  = vCl[0];
+  const chg    = first ? ((cur - first) / first * 100).toFixed(1) : null;
+
+  const latestFin = [...annualData].filter(a => a.eps != null || a.revenue != null).at(-1) || {};
+  const eps    = latestFin.eps;
+  const rev    = latestFin.revenue;
+  const pat    = latestFin.net_profit;
+  const fyYr   = latestFin.year;
+
+  const validPE = peArr.filter(v => v != null);
+  const curPE   = validPE.at(-1);
+  const avgPE   = validPE.length ? (validPE.reduce((a, b) => a + b, 0) / validPE.length).toFixed(1) : null;
+  const peMin   = validPE.length ? Math.min(...validPE).toFixed(0) : null;
+  const peMax   = validPE.length ? Math.max(...validPE).toFixed(0) : null;
+
+  const fmt  = v => v != null ? v.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : '—';
+  const fmtC = v => {  // crores → show in ₹Cr or ₹K Cr
+    if (v == null) return '—';
+    if (Math.abs(v) >= 1000) return `₹${(v / 1000).toFixed(1)}K Cr`;
+    return `₹${v.toFixed(0)} Cr`;
+  };
+
+  const cards = [
+    { lbl: 'Current Price',    val: `₹${fmt(cur)}`,
+      sub: chg ? `${+chg >= 0 ? '+' : ''}${chg}% all-time` : '', cls: 'c-price' },
+    { lbl: `EPS FY${fyYr||'—'}`,  val: eps != null ? `₹${eps}` : 'N/A',
+      sub: '', cls: 'c-eps' },
+    { lbl: 'Current P/E',      val: curPE != null ? `${curPE}x` : 'N/A',
+      sub: avgPE ? `Hist. avg ${avgPE}x` : '', cls: 'c-pe' },
+    { lbl: `Revenue FY${fyYr||'—'}`, val: fmtC(rev),
+      sub: '', cls: 'c-rev' },
+    { lbl: `PAT FY${fyYr||'—'}`,     val: fmtC(pat),
+      sub: '', cls: 'c-eps' },
+    { lbl: 'P/E Range (Hist.)',  val: peMin ? `${peMin}x – ${peMax}x` : 'N/A',
+      sub: '', cls: 'c-pe' },
+    { lbl: 'All-Time High',    val: `₹${fmt(hi)}`, sub: '', cls: 'c-hi' },
+    { lbl: 'All-Time Low',     val: `₹${fmt(lo)}`, sub: '', cls: 'c-lo' },
+  ];
+
+  $('stats').innerHTML = cards.map(c => `
+    <div class="stat-card">
+      <div class="stat-lbl">${c.lbl}</div>
+      <div class="stat-val ${c.cls}">${c.val}</div>
+      ${c.sub ? `<div class="stat-sub">${c.sub}</div>` : ''}
+    </div>`).join('');
+  $('stats').classList.add('on');
+
+  // Company header
+  $('co-name').textContent = company_name || symbol;
+  $('co-sub').textContent  = `${symbol} · NSE · Data through ${payload.dates.at(-1) || '—'}`;
+  $('co-header').classList.add('on');
+}
+
+
+// ── Period filter ──────────────────────────────────────────────────────────
+function setPeriod(btn, p) {
+  document.querySelectorAll('.period-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const now  = new Date().toISOString().slice(0, 10);
+  const d    = new Date();
+  if (p === '1y')  d.setFullYear(d.getFullYear() - 1);
+  if (p === '3y')  d.setFullYear(d.getFullYear() - 3);
+  if (p === '5y')  d.setFullYear(d.getFullYear() - 5);
+  if (p === '10y') d.setFullYear(d.getFullYear() - 10);
+  if (p === '20y') d.setFullYear(d.getFullYear() - 20);
+  const start = p === 'max' ? '1996-01-01' : d.toISOString().slice(0, 10);
+  // Update all 3 x-axes simultaneously
+  Plotly.relayout('chart', {
+    'xaxis.range':  [start, now],
+    'xaxis2.range': [start, now],
+    'xaxis3.range': [start, now],
+  }).catch(() => {});
+}
+
+
+// ── UI helpers ─────────────────────────────────────────────────────────────
+function setMsg(txt, type) {
+  const b = $('msg-box');
+  b.textContent = txt;
+  b.className = `status-box${txt ? ' ' + type : ''}`;
+}
+function busy(on) { $('loader').classList.toggle('on', on); $('go-btn').disabled = on; }
+function ql(t)    { window.location.href = `/?ticker=${encodeURIComponent(t)}`; }
+
+
+// ── Main fetch + render ────────────────────────────────────────────────────
+async function run() {
+  const raw = $('ticker').value.trim();
+  if (!raw) return;
+
+  const sym = raw.toUpperCase().replace(/\.(NS|BO)$/i, '');
+
+  // Reload the page with the ticker as a URL param — guarantees fresh state
+  if (window.location.search !== `?ticker=${sym}`) {
+    window.location.href = `/?ticker=${encodeURIComponent(sym)}`;
+    return;
+  }
+  setMsg('', '');
+  busy(true);
+  $('stats').classList.remove('on');
+  $('periods').classList.remove('on');
+  $('co-header').classList.remove('on');
+  $('welcome').style.display = 'none';
+  $('hdr-badge').style.display = 'none';
+  // Properly destroy old Plotly chart before replacing — prevents state leaks
+  try { Plotly.purge('chart'); } catch(e) {}
+  $('chart').innerHTML = '';
+  $('chart').style.minHeight = '';
+
+  try {
+    let r, payload;
+    try {
+      const ctrl2 = new AbortController();
+      const t2 = setTimeout(() => ctrl2.abort(), 30000);
+      r = await fetch(`${API}/api/stock/${encodeURIComponent(sym)}`, { signal: ctrl2.signal });
+      clearTimeout(t2);
+    } catch {
+      throw new Error('Cannot reach local server — is stock_server.py running?');
+    }
+
+    const text = await r.text();
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      throw new Error(`Unexpected server response: ${text.slice(0, 200)}`);
+    }
+
+    if (!payload.success) throw new Error(payload.error);
+
+    const annualData = payload.annual_data || [];
+    const peArr      = computePE(payload.dates, payload.close, annualData);
+
+    showStats(payload, peArr);
+    doPlot(payload, peArr);
+    $('periods').classList.add('on');
+
+    $('hdr-badge').textContent = `${sym} · ${payload.source || 'NSE'}`;
+    $('hdr-badge').style.display = 'inline-block';
+
+    if (!annualData.some(a => a.eps != null)) {
+      setMsg('ℹ️  No EPS / financial data available for this ticker — price chart only.', 'note');
+    }
+
+  } catch (err) {
+    setMsg('❌  ' + err.message, 'err');
+    $('welcome').style.display = 'block';
+  } finally {
+    busy(false);
+  }
+}
+</script>
+</body>
+</html>

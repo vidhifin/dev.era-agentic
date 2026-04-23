@@ -1,0 +1,1974 @@
+#!/usr/bin/env python3
+"""
+India Market Database — Full 5-Table Builder & Daily Updater
+=============================================================
+Tables:
+  1. companies        — NSE listed equities (symbol, name, sector, industry)
+  2. prices           — Daily OHLCV from NSE Bhavcopy archives (~25M rows, 30yr)
+  3. financials       — Annual P&L + Balance Sheet from Screener.in
+  4. corporate_actions— Dividends, splits, buybacks from NSE archives
+  5. shareholding     — Quarterly promoter/FII/DII/public % from Screener.in
+
+Usage:
+  python3 india_market.py              # initial build (all tables)
+  python3 india_market.py --prices     # (re)build price history only
+  python3 india_market.py --financials # refresh financials only
+  python3 india_market.py --update     # daily update (today's prices only)
+  python3 india_market.py --status     # print DB stats
+  python3 india_market.py --test TCS RELIANCE  # verify data for tickers
+
+Run time estimates:
+  Price history (30yr): ~25-40 min (3 workers, polite pacing, ~7800 days)
+  Financials (2000 co): ~2-4 hrs (1.2s delay per company)
+  Shareholding:         ~2-4 hrs (same as financials)
+"""
+
+import io, os, re, sys, time, zipfile, warnings, argparse, traceback, queue, threading
+warnings.filterwarnings("ignore")
+
+# ── Dependency bootstrap ──────────────────────────────────────────────────────
+def _pip(*args):
+    import subprocess
+    subprocess.check_call(
+        [sys.executable, "-m", "pip", "install", "--quiet", "--break-system-packages", *args],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+
+_DEPS = [
+    ("duckdb",        "duckdb"),
+    ("pandas",        "pandas"),
+    ("requests",      "requests"),
+    ("beautifulsoup4","bs4"),
+    ("lxml",          "lxml"),
+    ("tqdm",          "tqdm"),
+]
+print("⏳  Checking dependencies…", flush=True)
+for _pkg, _imp in _DEPS:
+    try:
+        __import__(_imp)
+    except ImportError:
+        print(f"   Installing {_pkg}…", flush=True)
+        _pip(_pkg)
+print("   ✅  Dependencies ready.\n", flush=True)
+
+# ── Runtime imports ───────────────────────────────────────────────────────────
+import duckdb
+import pandas as pd
+import requests as req
+from bs4 import BeautifulSoup
+from datetime import datetime, timedelta
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from tqdm import tqdm
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  CONFIG
+# ══════════════════════════════════════════════════════════════════════════════
+DB_PATH      = os.path.join(os.path.dirname(os.path.abspath(__file__)), "india_market.duckdb")
+PRICE_YEARS  = 30   # years of price history to download
+WORKERS      = 3    # parallel bhavcopy download workers (keep low to avoid NSE rate-limit)
+SCRAPE_DELAY = 1.2  # seconds between Screener.in requests (be polite)
+DOWNLOAD_DELAY = 0.3  # seconds between bhavcopy requests per worker
+
+_BHAV_HDR = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept": "*/*",
+}
+_SCR_HDR = {
+    "User-Agent": (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+    ),
+    "Accept-Language": "en-US,en;q=0.9",
+}
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  DATABASE
+# ══════════════════════════════════════════════════════════════════════════════
+def get_db() -> duckdb.DuckDBPyConnection:
+    """Return a fresh DuckDB connection (thread-local — do NOT share across threads)."""
+    return duckdb.connect(DB_PATH)
+
+
+def init_db():
+    """Create all 5 tables + indexes if they don't exist."""
+    con = get_db()
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS companies (
+            symbol       TEXT PRIMARY KEY,
+            company_name TEXT,
+            sector       TEXT,
+            industry     TEXT,
+            isin         TEXT,
+            listing_date TEXT
+        )
+    """)
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS prices (
+            symbol  TEXT    NOT NULL,
+            date    DATE    NOT NULL,
+            open    DOUBLE,
+            high    DOUBLE,
+            low     DOUBLE,
+            close   DOUBLE,
+            volume  BIGINT,
+            PRIMARY KEY (symbol, date)
+        )
+    """)
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS financials (
+            symbol      TEXT,
+            period      TEXT,   -- 'annual' or 'quarterly'
+            year        INTEGER,
+            quarter     INTEGER,  -- 0 for annual, 1-4 for quarterly
+            revenue     DOUBLE,   -- crores INR
+            net_profit  DOUBLE,
+            ebitda      DOUBLE,
+            eps         DOUBLE,
+            assets      DOUBLE,
+            liabilities DOUBLE,
+            equity      DOUBLE,
+            debt        DOUBLE,
+            PRIMARY KEY (symbol, period, year, quarter)
+        )
+    """)
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS corporate_actions (
+            symbol      TEXT,
+            date        DATE,
+            action_type TEXT,   -- 'dividend', 'split', 'bonus', 'rights', 'buyback'
+            value       DOUBLE, -- dividend amount / split ratio
+            remarks     TEXT,
+            PRIMARY KEY (symbol, date, action_type)
+        )
+    """)
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS shareholding (
+            symbol        TEXT,
+            quarter_end   DATE,
+            promoter_pct  DOUBLE,
+            fii_pct       DOUBLE,
+            dii_pct       DOUBLE,
+            public_pct    DOUBLE,
+            total_shares  BIGINT,
+            PRIMARY KEY (symbol, quarter_end)
+        )
+    """)
+    # Track which bhavcopy dates have been fetched (avoid re-download on restart)
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS fetched_dates (
+            date DATE PRIMARY KEY
+        )
+    """)
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS sector_benchmarks (
+            sector       TEXT,
+            metric       TEXT,   -- 'pe_median', 'ev_ebitda_median', 'fcf_yield_median', etc.
+            value        DOUBLE,
+            updated_date DATE,
+            PRIMARY KEY (sector, metric)
+        )
+    """)
+    # Indexes for fast queries
+    con.execute("CREATE INDEX IF NOT EXISTS idx_prices_sym ON prices(symbol)")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_fin_sym    ON financials(symbol)")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_ca_sym     ON corporate_actions(symbol)")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_sh_sym     ON shareholding(symbol)")
+    con.close()
+    print("   ✅  Database schema ready.\n", flush=True)
+
+
+def migrate_financials_schema():
+    """
+    Add valuation columns to the financials table if they don't already exist.
+    Safe to call multiple times — skips columns that are already present.
+    New columns:
+      operating_cash_flow      — cash generated from operations (₹ Cr)
+      capital_expenditure      — capex / purchase of fixed assets (₹ Cr, positive = outflow)
+      depreciation_amortisation— D&A charged in P&L (₹ Cr)
+      shares_outstanding       — total shares in issue (absolute count)
+      cash_equivalents         — cash & bank balances from balance sheet (₹ Cr)
+      profit_before_tax        — PBT from P&L (₹ Cr)
+      tax_expense              — income tax expense (₹ Cr); = PBT - PAT
+    """
+    con = get_db()
+    existing = {r[0] for r in con.execute(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'financials'"
+    ).fetchall()}
+    new_cols = [
+        ("operating_cash_flow",       "DOUBLE"),
+        ("capital_expenditure",       "DOUBLE"),
+        ("depreciation_amortisation", "DOUBLE"),
+        ("shares_outstanding",        "DOUBLE"),
+        ("cash_equivalents",          "DOUBLE"),
+        ("profit_before_tax",         "DOUBLE"),
+        ("tax_expense",               "DOUBLE"),
+    ]
+    added = []
+    for col, dtype in new_cols:
+        if col not in existing:
+            con.execute(f"ALTER TABLE financials ADD COLUMN {col} {dtype}")
+            added.append(col)
+    con.close()
+    if added:
+        print(f"   ✅  Migration: added {len(added)} columns to financials: {', '.join(added)}", flush=True)
+    else:
+        print("   ✅  Migration: financials schema already up to date.", flush=True)
+
+
+def db_stats() -> dict:
+    con = get_db()
+    stats = {}
+    for tbl in ("companies", "prices", "financials", "corporate_actions", "shareholding"):
+        stats[tbl] = con.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0]
+    stats["oldest_price"] = con.execute("SELECT MIN(date) FROM prices").fetchone()[0]
+    stats["newest_price"] = con.execute("SELECT MAX(date) FROM prices").fetchone()[0]
+    stats["fetched_dates"] = con.execute("SELECT COUNT(*) FROM fetched_dates").fetchone()[0]
+    con.close()
+    return stats
+
+
+def print_stats():
+    s = db_stats()
+    print("\n📊  Database Statistics")
+    print("─" * 45)
+    print(f"   Companies:         {s['companies']:>10,}")
+    print(f"   Price rows:        {s['prices']:>10,}")
+    print(f"   Financial records: {s['financials']:>10,}")
+    print(f"   Corporate actions: {s['corporate_actions']:>10,}")
+    print(f"   Shareholding rows: {s['shareholding']:>10,}")
+    print(f"   Price date range:  {s['oldest_price']} → {s['newest_price']}")
+    print(f"   Trading days fetched: {s['fetched_dates']:,}")
+    print("─" * 45 + "\n")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  TABLE 1 — COMPANIES  (NSE equity listing)
+# ══════════════════════════════════════════════════════════════════════════════
+def load_companies() -> list:
+    """
+    Download full NSE equity list from public NSE archive.
+    Returns list of symbol strings.
+    """
+    print("📋  Loading NSE company list…", flush=True)
+    url = "https://archives.nseindia.com/content/equities/EQUITY_L.csv"
+    try:
+        r = req.get(url, headers=_BHAV_HDR, timeout=30)
+        r.raise_for_status()
+        df = pd.read_csv(io.StringIO(r.text))
+        df.columns = [c.strip() for c in df.columns]
+
+        # Normalise column names
+        col_map = {}
+        for c in df.columns:
+            cu = c.upper().strip()
+            if "SYMBOL" in cu:                col_map[c] = "symbol"
+            elif "NAME" in cu:                col_map[c] = "company_name"
+            elif "ISIN" in cu:                col_map[c] = "isin"
+            elif "DATE" in cu and "LIST" in cu: col_map[c] = "listing_date"
+        df = df.rename(columns=col_map)
+
+        for req_col in ("symbol", "company_name"):
+            if req_col not in df.columns:
+                raise ValueError(f"Column '{req_col}' not found in NSE equity list")
+
+        df["symbol"]       = df["symbol"].str.strip().str.upper()
+        df["company_name"] = df["company_name"].str.strip()
+        df["sector"]       = None
+        df["industry"]     = None
+        if "isin"         not in df.columns: df["isin"]         = None
+        if "listing_date" not in df.columns: df["listing_date"] = None
+
+        rows = df[["symbol","company_name","sector","industry","isin","listing_date"]].to_dict("records")
+
+        con = get_db()
+        con.executemany("""
+            INSERT OR REPLACE INTO companies
+            (symbol, company_name, sector, industry, isin, listing_date)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, [(r["symbol"], r["company_name"], r["sector"], r["industry"],
+               r["isin"], r["listing_date"]) for r in rows])
+        con.close()
+
+        symbols = [r["symbol"] for r in rows]
+        print(f"   ✅  {len(symbols):,} companies loaded.\n", flush=True)
+        return symbols
+
+    except Exception as e:
+        print(f"   ✗  Failed to load company list: {e}", flush=True)
+        # Fall back to whatever we have in DB
+        con = get_db()
+        symbols = [r[0] for r in con.execute("SELECT symbol FROM companies").fetchall()]
+        con.close()
+        if symbols:
+            print(f"   ↩  Using {len(symbols):,} companies already in DB.\n", flush=True)
+            return symbols
+        raise
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  TABLE 2 — PRICES  (NSE Bhavcopy)
+# ══════════════════════════════════════════════════════════════════════════════
+def _bhav_urls(dt: datetime) -> list:
+    """Generate all candidate Bhavcopy URLs for a given date (new + old formats)."""
+    d    = dt.strftime("%Y%m%d")
+    yyyy = dt.strftime("%Y")
+    mon  = dt.strftime("%b").upper()
+    dd   = dt.strftime("%d")
+    urls = []
+    for domain in ("archives.nseindia.com", "nsearchives.nseindia.com"):
+        for seg in ("0000", "0001", "0002"):
+            urls.append(
+                f"https://{domain}/content/cm/"
+                f"BhavCopy_NSE_CM_0_0_0_{d}_F_{seg}.csv.zip"
+            )
+    for domain in ("archives.nseindia.com", "nsearchives.nseindia.com"):
+        urls.append(
+            f"https://{domain}/content/historical/"
+            f"EQUITIES/{yyyy}/{mon}/cm{dd}{mon}{yyyy}bhav.csv.zip"
+        )
+    return urls
+
+
+def _parse_bhavcopy(raw_bytes: bytes, date_str: str) -> pd.DataFrame:
+    z   = zipfile.ZipFile(io.BytesIO(raw_bytes))
+    csv = z.read(z.namelist()[0]).decode("utf-8", errors="ignore")
+    df  = pd.read_csv(io.StringIO(csv))
+    df.columns = [c.strip().upper() for c in df.columns]
+
+    if "SERIES" in df.columns:
+        df = df[df["SERIES"].str.strip() == "EQ"]
+
+    rename = {}
+    for col in df.columns:
+        cu = col.upper()
+        if "SYMBOL" in cu:                         rename[col] = "SYMBOL"
+        elif cu in ("OPEN",  "OPEN_PRICE"):        rename[col] = "OPEN"
+        elif cu in ("HIGH",  "HIGH_PRICE"):        rename[col] = "HIGH"
+        elif cu in ("LOW",   "LOW_PRICE"):         rename[col] = "LOW"
+        elif cu in ("CLOSE", "CLOSE_PRICE"):       rename[col] = "CLOSE"
+        elif cu in ("TOTTRDQTY","TTL_TRD_QNTY"):  rename[col] = "VOLUME"
+    df = df.rename(columns=rename)
+
+    needed = {"SYMBOL", "OPEN", "HIGH", "LOW", "CLOSE"}
+    if not needed.issubset(df.columns):
+        raise ValueError(f"Columns missing: {needed - set(df.columns)}")
+
+    df["DATE"]   = date_str
+    df["SYMBOL"] = df["SYMBOL"].str.strip().str.upper()
+    if "VOLUME" not in df.columns:
+        df["VOLUME"] = None
+    return df[["SYMBOL","DATE","OPEN","HIGH","LOW","CLOSE","VOLUME"]].copy()
+
+
+def download_one_date(dt: datetime):
+    """
+    Try all URL variants for one trading date with retry + polite delay.
+    Returns (date_str, df|None).
+    """
+    date_str = dt.strftime("%Y-%m-%d")
+    for url in _bhav_urls(dt):
+        for attempt in range(3):  # retry up to 3 times per URL
+            try:
+                time.sleep(DOWNLOAD_DELAY)
+                r = req.get(url, headers=_BHAV_HDR, timeout=30)
+                if r.status_code == 429:       # rate limited — back off
+                    time.sleep(5 * (attempt + 1))
+                    continue
+                if not r.ok:
+                    break                       # 404 = not this URL format, try next
+                df = _parse_bhavcopy(r.content, date_str)
+                if len(df) > 0:
+                    return date_str, df
+                break
+            except Exception:
+                if attempt < 2:
+                    time.sleep(2)
+                continue
+    return date_str, None  # holiday / not a trading day
+
+
+def _df_to_rows(date_str: str, df) -> list:
+    """Convert a bhavcopy DataFrame to a list of DB tuples."""
+    rows = []
+    for _, row in df.iterrows():
+        try:
+            vol = row.get("VOLUME")
+            rows.append((
+                str(row["SYMBOL"]),
+                date_str,
+                _sf(row.get("OPEN")),
+                _sf(row.get("HIGH")),
+                _sf(row.get("LOW")),
+                _sf(row.get("CLOSE")),
+                int(float(vol)) if vol is not None and str(vol) not in ("nan","None","") else None,
+            ))
+        except Exception:
+            pass
+    return rows
+
+
+def build_price_history(years: int = PRICE_YEARS):
+    """
+    Download full price history using a write-queue pattern:
+      - WORKERS download threads fetch bhavcopy ZIPs concurrently
+      - 1 dedicated writer thread drains the queue and writes to DuckDB
+    This avoids DuckDB concurrent-write errors and NSE rate-limit issues.
+    """
+    end_dt   = datetime.now()
+    start_dt = end_dt - timedelta(days=365 * years + 30)
+
+    con = get_db()
+    fetched = {str(r[0]) for r in con.execute("SELECT date FROM fetched_dates").fetchall()}
+    con.close()
+
+    # Collect missing weekdays, newest-first (recent data appears first)
+    dates_todo = []
+    cur = end_dt
+    while cur >= start_dt:
+        if cur.weekday() < 5:
+            ds = cur.strftime("%Y-%m-%d")
+            if ds not in fetched:
+                dates_todo.append(cur)
+        cur -= timedelta(days=1)
+
+    if not dates_todo:
+        print("   ✅  Price history already up to date.", flush=True)
+        return
+
+    total      = len(dates_todo)
+    write_q    = queue.Queue(maxsize=50)   # backpressure: pause downloaders if writer falls behind
+    total_rows = 0
+    done       = 0
+    _SENTINEL  = object()
+
+    print(f"\n📦  Downloading price history — {total:,} trading days ({years}yr)…", flush=True)
+    print(f"   Workers: {WORKERS} download + 1 writer thread", flush=True)
+    print("   (Polite pacing to avoid NSE rate limits — ~25-40 min for first run)\n", flush=True)
+
+    # ── Single writer thread — only one thing ever writes to DuckDB ───────────
+    def _writer():
+        nonlocal total_rows
+        con_w = get_db()
+        while True:
+            item = write_q.get()
+            if item is _SENTINEL:
+                con_w.close()
+                write_q.task_done()
+                break
+            date_str, rows = item
+            try:
+                if rows:
+                    con_w.executemany("""
+                        INSERT OR REPLACE INTO prices
+                        (symbol,date,open,high,low,close,volume)
+                        VALUES (?,?,?,?,?,?,?)
+                    """, rows)
+                    total_rows += len(rows)
+                con_w.execute(
+                    "INSERT OR REPLACE INTO fetched_dates(date) VALUES(?)", [date_str]
+                )
+                con_w.commit()
+            except Exception as e:
+                pass
+            write_q.task_done()
+
+    writer_thread = threading.Thread(target=_writer, daemon=True)
+    writer_thread.start()
+
+    # ── Download threads ──────────────────────────────────────────────────────
+    pbar = tqdm(total=total, unit="day", ncols=80)
+
+    def _download_and_enqueue(dt):
+        nonlocal done
+        date_str, df = download_one_date(dt)
+        rows = _df_to_rows(date_str, df) if df is not None else []
+        write_q.put((date_str, rows))  # blocks if queue full (backpressure)
+        done += 1
+        pbar.update(1)
+        pbar.set_postfix(rows=f"{total_rows:,}", q=write_q.qsize())
+
+    with ThreadPoolExecutor(max_workers=WORKERS) as ex:
+        futs = [ex.submit(_download_and_enqueue, dt) for dt in dates_todo]
+        for f in as_completed(futs):
+            try:
+                f.result()
+            except Exception:
+                pass
+
+    # Signal writer to stop, wait for it to finish flushing
+    write_q.put(_SENTINEL)
+    writer_thread.join()
+    pbar.close()
+
+    con = get_db()
+    final_rows = con.execute("SELECT COUNT(*) FROM prices").fetchone()[0]
+    con.close()
+    print(f"\n   ✅  Price history complete — {final_rows:,} total price rows.\n", flush=True)
+
+
+def clear_empty_fetched_dates():
+    """
+    Remove fetched_dates entries for dates that have no price rows in the DB.
+    This happens when a bhavcopy URL format fails silently — the date gets
+    marked as 'fetched' but no data was stored. Clearing allows a retry.
+    """
+    con = get_db()
+    result = con.execute("""
+        SELECT fd.date FROM fetched_dates fd
+        LEFT JOIN prices p ON p.date = CAST(fd.date AS DATE)
+        GROUP BY fd.date
+        HAVING COUNT(p.symbol) = 0
+        ORDER BY fd.date
+    """).fetchall()
+    empty_dates = [r[0] for r in result]
+    if empty_dates:
+        con.execute(f"""
+            DELETE FROM fetched_dates
+            WHERE date IN ({','.join(['?' for _ in empty_dates])})
+        """, empty_dates)
+        con.close()
+        print(f"   🧹  Cleared {len(empty_dates):,} empty fetched_dates entries "
+              f"({empty_dates[0]} → {empty_dates[-1]}) — these will be retried.", flush=True)
+    else:
+        con.close()
+        print("   ✅  No empty fetched_dates found.", flush=True)
+    return len(empty_dates)
+
+
+def fill_recent_gap(from_date: str = "2024-07-06"):
+    """
+    Fill the price gap between from_date and today using yfinance batch download.
+    NSE archives stop at ~Jul 2024 for the old URL format; this bridges the gap.
+    Downloads all NSE symbols in batches of 200 to avoid yfinance rate limits.
+    """
+    try:
+        import yfinance as yf
+    except ImportError:
+        import subprocess
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet",
+                               "--break-system-packages", "yfinance"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        import yfinance as yf
+
+    con = get_db()
+    symbols = [r[0] for r in con.execute("SELECT symbol FROM companies").fetchall()]
+    newest  = con.execute("SELECT MAX(date) FROM prices").fetchone()[0]
+    con.close()
+
+    start = from_date
+    end   = datetime.now().strftime("%Y-%m-%d")
+    print(f"\n📡  yfinance gap-fill: {start} → {end} for {len(symbols):,} symbols…", flush=True)
+    print("   (Downloads in batches of 200 — ~20-40 min)\n", flush=True)
+
+    BATCH = 200
+    total_rows = 0
+    batches = [symbols[i:i+BATCH] for i in range(0, len(symbols), BATCH)]
+
+    for b_idx, batch in enumerate(batches):
+        tickers = [s + ".NS" for s in batch]
+        try:
+            raw = yf.download(
+                tickers, start=start, end=end,
+                progress=False, group_by="ticker",
+                auto_adjust=True, actions=False,
+                threads=True
+            )
+            if raw.empty:
+                continue
+
+            rows = []
+            for sym, ticker in zip(batch, tickers):
+                try:
+                    if len(batch) == 1:
+                        df = raw
+                    else:
+                        df = raw[ticker] if ticker in raw.columns.get_level_values(0) else pd.DataFrame()
+                    if df.empty:
+                        continue
+                    if isinstance(df.columns, pd.MultiIndex):
+                        df.columns = df.columns.get_level_values(0)
+                    df = df.dropna(subset=["Close"])
+                    for dt, row in df.iterrows():
+                        date_str = str(dt)[:10]
+                        rows.append((
+                            sym, date_str,
+                            _sf(row.get("Open")),  _sf(row.get("High")),
+                            _sf(row.get("Low")),   _sf(row.get("Close")),
+                            int(row["Volume"]) if row.get("Volume") and not pd.isna(row["Volume"]) else None,
+                        ))
+                except Exception:
+                    continue
+
+            if rows:
+                con = get_db()
+                con.executemany("""
+                    INSERT OR REPLACE INTO prices (symbol,date,open,high,low,close,volume)
+                    VALUES (?,?,?,?,?,?,?)
+                """, rows)
+                con.close()
+                total_rows += len(rows)
+
+        except Exception as e:
+            print(f"   Batch {b_idx+1} error: {e}", flush=True)
+
+        pct = (b_idx + 1) * 100 // len(batches)
+        print(f"   Batch {b_idx+1}/{len(batches)} ({pct}%) — {total_rows:,} rows added so far",
+              flush=True)
+        time.sleep(2)  # polite pause between batches
+
+    con = get_db()
+    final = con.execute("SELECT MAX(date) FROM prices").fetchone()[0]
+    con.close()
+    print(f"\n   ✅  Gap fill complete — {total_rows:,} new rows. Newest date: {final}\n",
+          flush=True)
+
+
+def update_prices_today():
+    """Download only today's (and yesterday's) bhavcopy — for daily cron runs."""
+    today = datetime.now()
+    updated = 0
+    for delta in (0, 1, 2):  # try today + 2 prior days in case of partial run
+        dt = today - timedelta(days=delta)
+        if dt.weekday() >= 5:
+            continue
+        date_str = dt.strftime("%Y-%m-%d")
+        con = get_db()
+        already = con.execute("SELECT 1 FROM fetched_dates WHERE date=?", [date_str]).fetchone()
+        con.close()
+        if already:
+            continue
+        date_str_out, df = download_one_date(dt)
+        n = _save_price_df(date_str_out, df)
+        if n:
+            print(f"   ✅  {date_str}: {n:,} price rows added.", flush=True)
+            updated += n
+    if not updated:
+        print("   ℹ️   No new price data today (market may be closed).", flush=True)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  TABLE 3 — FINANCIALS  (Screener.in scrape)
+# ══════════════════════════════════════════════════════════════════════════════
+def _parse_table_by_rows(table) -> tuple:
+    """
+    Parse a Screener.in financial table.
+    Returns (headers: list[str], row_data: dict[label -> list[values]])
+    Handles both <thead> and headerless tables robustly.
+    """
+    headers = []
+    thead = table.find("thead")
+    if thead:
+        ths = thead.find_all(["th", "td"])
+        if ths:
+            headers = [h.get_text(strip=True) for h in ths[1:]]
+
+    # Fallback: use first <tr> as headers if thead missing or empty
+    all_rows = table.find_all("tr")
+    skip_first = False
+    if not headers and all_rows:
+        cells = all_rows[0].find_all(["th", "td"])
+        if cells:
+            headers = [c.get_text(strip=True) for c in cells[1:]]
+            skip_first = True
+
+    row_data = {}
+    for i, tr in enumerate(all_rows):
+        if i == 0 and skip_first:
+            continue
+        cells = tr.find_all("td")
+        if not cells:
+            continue
+        label = cells[0].get_text(strip=True).lower().strip()
+        if not label:
+            continue
+        values = [_sf(c.get_text(strip=True).replace(",", "").replace("%", ""))
+                  for c in cells[1:]]
+        row_data[label] = values
+
+    return headers, row_data
+
+
+def _extract_value(row_data: dict, keys: list, idx: int):
+    """Find first matching key in row_data and return value at index."""
+    for k, vals in row_data.items():
+        for key in keys:
+            if key in k:
+                return vals[idx] if idx < len(vals) else None
+    return None
+
+
+def _parse_year_from_header(hdr: str):
+    """Parse 'Mar 2024', 'TTM', 'Mar 2025' → int year or None."""
+    h = hdr.strip()
+    if h.upper() == "TTM":
+        return None
+    # Remove month abbreviations and parse remaining number
+    h = re.sub(r"[A-Za-z]+", "", h).strip()
+    if h.isdigit() and 2000 <= int(h) <= 2035:
+        return int(h)
+    return None
+
+
+def _classify_table(row_data: dict) -> str:
+    """Determine table type from its row labels."""
+    labels = " ".join(row_data.keys())
+    if any(k in labels for k in ("sales", "net sales", "revenue from operations",
+                                  "total revenue", "revenue")):
+        return "pl_or_quarterly"
+    if any(k in labels for k in ("total assets", "share capital", "reserves",
+                                  "borrowings", "equity share")):
+        return "bs"
+    if any(k in labels for k in ("cash from operating", "operating activities",
+                                  "cash from investing", "investing activities",
+                                  "cash from financing", "net cash flow",
+                                  "cash generated from operations")):
+        return "cf"
+    return "unknown"
+
+
+def _extract_sector_from_soup(soup) -> tuple:
+    """
+    Extract sector and industry from a Screener.in company page.
+    Returns (sector, industry) strings or (None, None) if not found.
+
+    Tries multiple patterns in order of reliability.
+    """
+    sector = None
+    industry = None
+
+    # Pattern 1: href links containing /screen/sector/ or /screen/industry/
+    for a in soup.find_all("a", href=True):
+        href = a["href"]
+        text = a.get_text(strip=True)
+        if not text or len(text) > 80:
+            continue
+        if "/screen/sector/" in href and sector is None:
+            slug = href.strip("/").split("/")[-1]
+            sector = text or slug.replace("-", " ").title()
+        elif "/screen/industry/" in href and industry is None:
+            slug = href.strip("/").split("/")[-1]
+            industry = text or slug.replace("-", " ").title()
+
+    # Pattern 2: Screener.in uses data-* attributes or breadcrumbs
+    if sector is None:
+        for el in soup.find_all(["span", "a", "div", "p"], class_=True):
+            cls = " ".join(el.get("class", []))
+            if "sector" in cls.lower() or "industry" in cls.lower():
+                txt = el.get_text(strip=True)
+                if txt and len(txt) < 80:
+                    if sector is None and "sector" in cls.lower():
+                        sector = txt
+                    elif industry is None and "industry" in cls.lower():
+                        industry = txt
+
+    # Pattern 3: any text node that follows a "Sector:" or "Industry:" label
+    if sector is None or industry is None:
+        page_text = soup.get_text(" ", strip=True)
+        import re
+        m = re.search(r'Sector\s*[:\-–]\s*([A-Za-z &/\-,\.]{3,60})', page_text)
+        if m and sector is None:
+            sector = m.group(1).strip()
+        m = re.search(r'Industry\s*[:\-–]\s*([A-Za-z &/\-,\.]{3,60})', page_text)
+        if m and industry is None:
+            industry = m.group(1).strip()
+
+    # Pattern 4: meta description often contains "NSE: SYMBOL | SECTOR"
+    if sector is None:
+        meta = soup.find("meta", attrs={"name": "description"}) or \
+               soup.find("meta", attrs={"property": "og:description"})
+        if meta:
+            content = meta.get("content", "")
+            import re
+            # Screener meta often: "TCS - Tata Consultancy Services ... | IT Services | NSE"
+            parts = [p.strip() for p in content.split("|")]
+            for p in parts:
+                if p and len(p) < 60 and p.upper() != p and "NSE" not in p and "BSE" not in p:
+                    if sector is None:
+                        sector = p
+
+    return sector, industry
+
+
+def _blank_annual_rec(symbol: str, yr: int) -> dict:
+    """Return a new blank annual record with all fields initialised to None."""
+    return {
+        "symbol":     symbol,
+        "period":     "annual",
+        "year":       yr,
+        "quarter":    0,
+        # --- existing fields ---
+        "revenue":    None,
+        "net_profit": None,
+        "ebitda":     None,
+        "eps":        None,
+        "assets":     None,
+        "liabilities":None,
+        "equity":     None,
+        "debt":       None,
+        # --- new valuation fields ---
+        "operating_cash_flow":       None,
+        "capital_expenditure":       None,
+        "depreciation_amortisation": None,
+        "shares_outstanding":        None,
+        "cash_equivalents":          None,
+        "profit_before_tax":         None,
+        "tax_expense":               None,
+    }
+
+
+def _scrape_financials(symbol: str) -> dict:
+    """
+    Scrape annual + quarterly financials from Screener.in.
+    Strategy: find ALL tables on the page, classify each by its row labels,
+    and extract accordingly. No dependency on section IDs or heading text.
+
+    Captures existing fields (revenue, net_profit, ebitda, eps, assets,
+    liabilities, equity, debt) plus 7 new valuation fields:
+      depreciation_amortisation  — from P&L
+      profit_before_tax          — from P&L
+      tax_expense                — computed as PBT − PAT
+      operating_cash_flow        — from Cash Flow table
+      capital_expenditure        — from Cash Flow table (investing CF proxy or D&A re-run)
+      cash_equivalents           — from Balance Sheet
+      shares_outstanding         — computed as net_profit * 1e7 / eps
+    """
+    result = {"annual": [], "quarterly": [], "sector": None, "industry": None}
+    slugs  = [symbol, symbol.replace("&", "AND")]
+
+    for slug in slugs:
+        for url in (
+            f"https://www.screener.in/company/{slug}/consolidated/",
+            f"https://www.screener.in/company/{slug}/",
+        ):
+            try:
+                r = req.get(url, headers=_SCR_HDR, timeout=20)
+                if not r.ok:
+                    continue
+                soup = BeautifulSoup(r.text, "lxml")
+                annual_by_year = {}
+
+                # Extract sector/industry from page links
+                sec, ind = _extract_sector_from_soup(soup)
+                if sec and result["sector"] is None:
+                    result["sector"] = sec
+                if ind and result["industry"] is None:
+                    result["industry"] = ind
+
+                for table in soup.find_all("table"):
+                    headers, row_data = _parse_table_by_rows(table)
+                    if not headers or not row_data:
+                        continue
+
+                    # Classify header pattern
+                    # annual_hdrs: year-only ("2025") OR Mar-year ("Mar 2025") — India FY ends March
+                    annual_hdrs = [
+                        h for h in headers
+                        if re.search(r'\b(19|20)\d{2}\b', h)
+                        and not re.match(
+                            r'^(Jan|Feb|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}$', h)
+                    ]
+                    quarter_hdrs = [
+                        h for h in headers
+                        if re.match(
+                            r'^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}$', h)
+                    ]
+                    # Count non-March month-year headers — these are definitively quarterly
+                    # (e.g. "Dec 2024", "Sep 2024", "Jun 2024").
+                    # If a table has ≥2 non-March months it MUST be quarterly, even if it
+                    # also has 3+ "Mar YYYY" entries (which previously caused misclassification).
+                    non_mar_count = sum(
+                        1 for h in headers
+                        if re.match(
+                            r'^(Jan|Feb|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{4}$', h)
+                    )
+                    ttype = _classify_table(row_data)
+
+                    # ── Annual P&L ────────────────────────────────────────────
+                    # Only treat as annual when there are NO non-March quarter headers.
+                    # A quarterly table spanning 3 fiscal year-ends has 3 "Mar YYYY" entries
+                    # but also has Dec/Sep/Jun entries → non_mar_count ≥ 2 → blocked here.
+                    if len(annual_hdrs) >= 3 and ttype == "pl_or_quarterly" \
+                            and non_mar_count < 2:
+                        for i, hdr in enumerate(headers):
+                            yr = _parse_year_from_header(hdr)
+                            if yr is None:
+                                continue
+                            if yr not in annual_by_year:
+                                annual_by_year[yr] = _blank_annual_rec(symbol, yr)
+                            rec = annual_by_year[yr]
+                            rec["revenue"]    = _extract_value(row_data,
+                                ["sales", "net sales", "revenue from operations",
+                                 "total revenue", "revenue"], i)
+                            rec["net_profit"] = _extract_value(row_data,
+                                ["net profit", "profit after tax", "pat",
+                                 "profit for the year", "profit for period"], i)
+                            rec["ebitda"]     = _extract_value(row_data,
+                                ["operating profit", "ebitda", "ebit", "pbdit"], i)
+                            rec["eps"]        = _extract_value(row_data,
+                                ["eps in rs", "eps", "earnings per share", "basic eps"], i)
+                            # New valuation fields from P&L
+                            rec["depreciation_amortisation"] = _extract_value(row_data,
+                                ["depreciation", "amortisation", "amortization",
+                                 "depletion"], i)
+                            rec["profit_before_tax"] = _extract_value(row_data,
+                                ["profit before tax", "pbt", "earnings before tax",
+                                 "profit before taxation"], i)
+                            if any(v is not None for v in [rec["revenue"], rec["net_profit"]]):
+                                # Only add to result list once (first encounter)
+                                if rec not in result["annual"]:
+                                    result["annual"].append(rec)
+
+                    # ── Balance Sheet ─────────────────────────────────────────
+                    elif len(annual_hdrs) >= 3 and ttype == "bs" \
+                            and non_mar_count < 2:
+                        for i, hdr in enumerate(headers):
+                            yr = _parse_year_from_header(hdr)
+                            if yr is None or yr not in annual_by_year:
+                                continue
+                            rec = annual_by_year[yr]
+                            rec["assets"]      = _extract_value(row_data, ["total assets"], i)
+                            rec["liabilities"] = _extract_value(row_data, ["total liabilities"], i)
+                            # Equity: Screener.in labels vary across companies —
+                            # try "Total Shareholders' Funds" / "Net Worth" / "Reserves"
+                            rec["equity"] = _extract_value(row_data,
+                                ["total shareholders' fund", "total shareholders fund",
+                                 "shareholders' fund", "shareholders fund",
+                                 "total shareholder fund",
+                                 "shareholders equity", "total equity",
+                                 "equity share capital", "net worth", "networth",
+                                 "total stockholder", "total equity and liabilities",
+                                 "stockholders equity"], i)
+                            # If equity still not found, compute: share_capital + reserves
+                            if rec["equity"] is None:
+                                sc  = _extract_value(row_data,
+                                    ["share capital", "equity share capital",
+                                     "paid up capital"], i)
+                                res = _extract_value(row_data,
+                                    ["reserves", "reserves and surplus",
+                                     "reserves & surplus"], i)
+                                if sc is not None and res is not None:
+                                    rec["equity"] = _sf(sc + res)
+                                elif res is not None:
+                                    rec["equity"] = res   # reserves alone as proxy
+                            rec["debt"]        = _extract_value(row_data,
+                                ["borrowings", "total debt", "long term borrowing",
+                                 "total borrowings"], i)
+                            # Cash equivalents from balance sheet
+                            rec["cash_equivalents"] = _extract_value(row_data,
+                                ["cash equivalents", "cash and cash equivalents",
+                                 "cash & bank balances", "cash & equivalents",
+                                 "cash and bank"], i)
+
+                    # ── Cash Flow ─────────────────────────────────────────────
+                    elif len(annual_hdrs) >= 3 and ttype == "cf" \
+                            and non_mar_count < 2:
+                        for i, hdr in enumerate(headers):
+                            yr = _parse_year_from_header(hdr)
+                            if yr is None or yr not in annual_by_year:
+                                continue
+                            rec = annual_by_year[yr]
+                            rec["operating_cash_flow"] = _extract_value(row_data,
+                                ["cash from operating", "operating activities",
+                                 "net cash from operating", "cash generated from operations",
+                                 "net cash provided by operating"], i)
+                            # Investing CF is typically negative when company is investing
+                            # Store |investing CF| as a rough CapEx proxy when yfinance
+                            # data is unavailable — real CapEx enrichment via --enrich flag
+                            investing_cf = _extract_value(row_data,
+                                ["cash from investing", "investing activities",
+                                 "net cash from investing",
+                                 "net cash used in investing"], i)
+                            if investing_cf is not None and rec["capital_expenditure"] is None:
+                                # Screener.in shows outflows as negative; CapEx is positive cost
+                                rec["capital_expenditure"] = _sf(abs(investing_cf))
+
+                    # ── Quarterly P&L — requires ≥2 non-March months ─────────
+                    elif len(quarter_hdrs) >= 3 and ttype == "pl_or_quarterly" \
+                            and non_mar_count >= 2:
+                        for i, hdr in enumerate(headers):
+                            try:
+                                dt_q  = pd.to_datetime(hdr, format="%b %Y")
+                                month = dt_q.month
+                                qtr   = {3: 4, 6: 1, 9: 2, 12: 3}.get(month, None)
+                                yr    = dt_q.year if month >= 4 else dt_q.year - 1
+                            except Exception:
+                                continue
+                            rec_q = {
+                                "symbol":     symbol,
+                                "period":     "quarterly",
+                                "year":       yr,
+                                "quarter":    qtr,
+                                "revenue":    _extract_value(row_data,
+                                    ["sales", "net sales", "revenue from operations",
+                                     "total revenue", "revenue"], i),
+                                "net_profit": _extract_value(row_data,
+                                    ["net profit", "profit after tax", "pat",
+                                     "profit for"], i),
+                                "ebitda":     None,
+                                "eps":        _extract_value(row_data,
+                                    ["eps in rs", "eps", "earnings per share", "basic eps"], i),
+                                "assets": None, "liabilities": None,
+                                "equity": None, "debt": None,
+                                # Valuation fields — not applicable for quarterly records
+                                "operating_cash_flow": None, "capital_expenditure": None,
+                                "depreciation_amortisation": None, "shares_outstanding": None,
+                                "cash_equivalents": None, "profit_before_tax": None,
+                                "tax_expense": None,
+                            }
+                            if any(v is not None for v in
+                                   [rec_q["revenue"], rec_q["net_profit"], rec_q["eps"]]):
+                                result["quarterly"].append(rec_q)
+
+                # ── Post-processing: derived fields ───────────────────────────
+                for yr, rec in annual_by_year.items():
+                    # tax_expense = PBT − PAT  (both in ₹ Cr)
+                    pbt = rec.get("profit_before_tax")
+                    pat = rec.get("net_profit")
+                    if pbt is not None and pat is not None:
+                        rec["tax_expense"] = _sf(pbt - pat)
+
+                    # shares_outstanding derived from EPS × Net Profit
+                    # EPS (₹/share), net_profit (₹ Cr = × 1e7 ₹)
+                    # shares = net_profit_crores × 1e7 ÷ eps
+                    eps = rec.get("eps")
+                    if pat is not None and eps is not None and eps != 0:
+                        rec["shares_outstanding"] = _sf(pat * 1e7 / eps, nd=0)
+
+                if result["annual"] or result["quarterly"]:
+                    return result
+
+            except Exception:
+                continue
+
+    return result
+
+
+def save_financials(symbol: str, data: dict):
+    """
+    Upsert financial records using COALESCE on conflict:
+      - New rows are inserted in full.
+      - Existing rows: each column is updated only if the new value is NOT NULL,
+        otherwise the existing DB value is preserved.
+    This means a re-scrape that returns NULL for a field (e.g. because Screener.in
+    restructured a table) will NEVER blank out good data already in the DB.
+    """
+    con = get_db()
+    all_records = data.get("annual", []) + data.get("quarterly", [])
+    if not all_records:
+        con.close()
+        return 0
+    con.executemany("""
+        INSERT INTO financials
+        (symbol, period, year, quarter, revenue, net_profit, ebitda, eps,
+         assets, liabilities, equity, debt,
+         operating_cash_flow, capital_expenditure, depreciation_amortisation,
+         shares_outstanding, cash_equivalents, profit_before_tax, tax_expense)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT (symbol, period, year, quarter) DO UPDATE SET
+            revenue      = COALESCE(EXCLUDED.revenue,      financials.revenue),
+            net_profit   = COALESCE(EXCLUDED.net_profit,   financials.net_profit),
+            ebitda       = COALESCE(EXCLUDED.ebitda,       financials.ebitda),
+            eps          = COALESCE(EXCLUDED.eps,          financials.eps),
+            assets       = COALESCE(EXCLUDED.assets,       financials.assets),
+            liabilities  = COALESCE(EXCLUDED.liabilities,  financials.liabilities),
+            equity       = COALESCE(EXCLUDED.equity,       financials.equity),
+            debt         = COALESCE(EXCLUDED.debt,         financials.debt),
+            operating_cash_flow       = COALESCE(EXCLUDED.operating_cash_flow,       financials.operating_cash_flow),
+            capital_expenditure       = COALESCE(EXCLUDED.capital_expenditure,       financials.capital_expenditure),
+            depreciation_amortisation = COALESCE(EXCLUDED.depreciation_amortisation, financials.depreciation_amortisation),
+            shares_outstanding        = COALESCE(EXCLUDED.shares_outstanding,        financials.shares_outstanding),
+            cash_equivalents          = COALESCE(EXCLUDED.cash_equivalents,          financials.cash_equivalents),
+            profit_before_tax         = COALESCE(EXCLUDED.profit_before_tax,         financials.profit_before_tax),
+            tax_expense               = COALESCE(EXCLUDED.tax_expense,               financials.tax_expense)
+    """, [(r["symbol"], r["period"], r["year"], r["quarter"],
+           r["revenue"], r["net_profit"], r["ebitda"], r["eps"],
+           r["assets"], r["liabilities"], r["equity"], r["debt"],
+           r.get("operating_cash_flow"), r.get("capital_expenditure"),
+           r.get("depreciation_amortisation"), r.get("shares_outstanding"),
+           r.get("cash_equivalents"), r.get("profit_before_tax"),
+           r.get("tax_expense"))
+          for r in all_records])
+    con.close()
+    return len(all_records)
+
+
+def build_financials(symbols: list, batch_size: int = 50, force: bool = False):
+    """
+    Scrape Screener.in for every symbol. ~1-2s per company → 2-4 hrs for 2000.
+    Checkpoints every 50 companies so you can resume if interrupted.
+
+    force=True  — re-scrape all symbols even if they already have records in DB.
+                  Required when adding new columns (e.g. after --enrich migration).
+    """
+    # Which symbols already have financials?
+    if not force:
+        con = get_db()
+        done_syms = {r[0] for r in con.execute(
+            "SELECT DISTINCT symbol FROM financials WHERE period='annual'"
+        ).fetchall()}
+        con.close()
+        todo = [s for s in symbols if s not in done_syms]
+    else:
+        todo = list(symbols)
+
+    if not todo:
+        print("   ✅  Financials already loaded for all companies.", flush=True)
+        return
+
+    print(f"\n📊  Scraping financials — {len(todo):,} companies…", flush=True)
+    if force:
+        print("   (force=True: re-scraping all to capture new valuation fields)", flush=True)
+    print(f"   (Estimated time: {len(todo) * SCRAPE_DELAY / 3600:.1f}–{len(todo) * SCRAPE_DELAY * 2 / 3600:.1f} hrs)\n", flush=True)
+
+    success = fail = sector_filled = 0
+    pbar = tqdm(todo, unit="co", ncols=80)
+    for sym in pbar:
+        try:
+            data = _scrape_financials(sym)
+            n = save_financials(sym, data)
+            if n:
+                success += 1
+            else:
+                fail += 1
+            # Backfill sector / industry into companies table if found
+            if data.get("sector") or data.get("industry"):
+                con = get_db()
+                con.execute("""
+                    UPDATE companies
+                    SET sector   = COALESCE(sector,   ?),
+                        industry = COALESCE(industry, ?)
+                    WHERE symbol = ?
+                """, [data.get("sector"), data.get("industry"), sym])
+                con.close()
+                sector_filled += 1
+            pbar.set_postfix(ok=success, fail=fail, sec=sector_filled)
+        except Exception:
+            fail += 1
+        time.sleep(SCRAPE_DELAY)
+
+    print(f"\n   ✅  Financials done — {success:,} companies with data, {fail:,} with none, "
+          f"{sector_filled:,} with sector filled.\n", flush=True)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  VALUATION ENRICHMENT  (yfinance CapEx + sector benchmarks)
+# ══════════════════════════════════════════════════════════════════════════════
+def build_cash_from_yfinance(symbols: list):
+    """
+    Populate cash_equivalents in financials using yfinance balance sheet data.
+    yf.Ticker(sym).balance_sheet returns multi-year cash rows.
+    Rows searched: 'Cash And Cash Equivalents', 'Cash Cash Equivalents And Short Term Investments'.
+    Values are in raw INR — divided by 1e7 to get ₹ Cr.
+    Only fills NULL rows; does not overwrite existing values.
+    ~0.5s/ticker → ~20-30 min for 2,364 symbols.
+    """
+    try:
+        import yfinance as yf
+    except ImportError:
+        import subprocess
+        subprocess.check_call(
+            [sys.executable, "-m", "pip", "install", "--quiet",
+             "--break-system-packages", "yfinance"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        import yfinance as yf
+
+    print(f"\n💰  Fetching cash equivalents via yfinance — {len(symbols):,} symbols…", flush=True)
+    print("   (Fills NULL cash_equivalents from yfinance balance sheet — ~20-30 min)\n",
+          flush=True)
+
+    filled = skipped = errors = 0
+    pbar = tqdm(symbols, unit="co", ncols=80)
+
+    _CASH_ROWS = [
+        "cash and cash equivalents",
+        "cash cash equivalents and short term investments",
+        "cash equivalents",
+        "cash and short term investments",
+    ]
+
+    for sym in pbar:
+        try:
+            tk = yf.Ticker(sym + ".NS")
+
+            # ── Multi-year cash from balance sheet ─────────────────────────
+            try:
+                bs = tk.balance_sheet
+                if bs is None or bs.empty:
+                    skipped += 1
+                    time.sleep(0.3)
+                    continue
+
+                # Find the cash row (case-insensitive)
+                cash_row = None
+                for idx in bs.index:
+                    if any(k in str(idx).lower() for k in _CASH_ROWS):
+                        cash_row = bs.loc[idx]
+                        break
+
+                if cash_row is None:
+                    skipped += 1
+                    time.sleep(0.3)
+                    continue
+
+                con = get_db()
+                updates = 0
+                for col_dt, val in cash_row.items():
+                    try:
+                        import math
+                        if val is None or (isinstance(val, float) and math.isnan(val)):
+                            continue
+                        cash_val = _sf(float(val) / 1e7, nd=2)   # raw ₹ → ₹ Cr
+                        if cash_val is None or cash_val < 0:
+                            continue
+                        fy_dt = pd.to_datetime(col_dt)
+                        fy_yr = fy_dt.year if fy_dt.month >= 4 else fy_dt.year - 1
+                        con.execute("""
+                            UPDATE financials
+                            SET cash_equivalents = ?
+                            WHERE symbol=? AND period='annual' AND year=?
+                              AND cash_equivalents IS NULL
+                        """, [cash_val, sym, fy_yr])
+                        updates += 1
+                    except Exception:
+                        pass
+                con.close()
+                if updates:
+                    filled += updates
+                else:
+                    skipped += 1
+
+            except Exception:
+                skipped += 1
+
+            pbar.set_postfix(filled=filled, skip=skipped, err=errors)
+            time.sleep(0.4)
+
+        except Exception:
+            errors += 1
+
+    print(f"\n   ✅  Cash fill done — {filled:,} year-records filled, "
+          f"{skipped:,} skipped, {errors:,} errors.\n", flush=True)
+
+
+def build_sectors(symbols: list):
+    """
+    Populate sector & industry in the companies table via yfinance.
+    Uses Yahoo Finance's .info dict which includes 'sector' and 'industry'.
+    Processes in batches of 50 with a short delay to avoid rate limits.
+    ~15-25 min for 2,364 companies.
+
+    Falls back to Screener.in scraping only if yfinance returns nothing.
+    """
+    try:
+        import yfinance as yf
+    except ImportError:
+        import subprocess
+        subprocess.check_call(
+            [sys.executable, "-m", "pip", "install", "--quiet",
+             "--break-system-packages", "yfinance"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        import yfinance as yf
+
+    con = get_db()
+    missing = [r[0] for r in con.execute(
+        "SELECT symbol FROM companies WHERE sector IS NULL ORDER BY symbol"
+    ).fetchall()]
+    con.close()
+
+    if not missing:
+        print("   ✅  All companies already have sector data.", flush=True)
+        return
+
+    print(f"\n🏷️   Fetching sector/industry via yfinance — {len(missing):,} companies…", flush=True)
+    print("   (Source: Yahoo Finance .info — ~15-25 min)\n", flush=True)
+
+    filled = fail = 0
+    BATCH = 1   # yfinance info must be fetched one ticker at a time for reliable sector data
+    pbar = tqdm(missing, unit="co", ncols=80)
+
+    for sym in pbar:
+        try:
+            tk   = yf.Ticker(sym + ".NS")
+            info = tk.info
+            sec  = info.get("sector")   or info.get("sectorKey")
+            ind  = info.get("industry") or info.get("industryKey")
+
+            # yfinance sometimes returns empty string instead of None
+            sec = sec.strip() if sec and sec.strip() else None
+            ind = ind.strip() if ind and ind.strip() else None
+
+            if sec or ind:
+                con = get_db()
+                con.execute("""
+                    UPDATE companies
+                    SET sector   = COALESCE(sector,   ?),
+                        industry = COALESCE(industry, ?)
+                    WHERE symbol = ?
+                """, [sec, ind, sym])
+                con.close()
+                filled += 1
+            else:
+                fail += 1
+
+            pbar.set_postfix(filled=filled, fail=fail)
+            time.sleep(0.3)   # polite pacing
+
+        except Exception:
+            fail += 1
+
+    print(f"\n   ✅  Sector fill done — {filled:,} companies filled, {fail:,} not found.\n",
+          flush=True)
+
+
+def enrich_financials_yfinance(symbols: list):
+    """
+    Enrich annual financials with CapEx from yfinance cash flow statements.
+    Only fills capital_expenditure where the value is still NULL in the DB
+    (i.e. Screener.in investing-CF proxy was not available).
+    Also back-fills shares_outstanding from yfinance info for most recent year.
+
+    Runs in batches; uses a 1s delay to avoid yfinance rate limits.
+    ~5-10 min for 2,364 companies at 0.5s/ticker.
+    """
+    try:
+        import yfinance as yf
+    except ImportError:
+        import subprocess
+        subprocess.check_call(
+            [sys.executable, "-m", "pip", "install", "--quiet",
+             "--break-system-packages", "yfinance"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        import yfinance as yf
+
+    print(f"\n📡  yfinance enrichment — CapEx + shares for {len(symbols):,} symbols…", flush=True)
+    print("   (Updates NULL capital_expenditure and shares_outstanding only)\n", flush=True)
+
+    enriched = skipped = errors = 0
+    pbar = tqdm(symbols, unit="co", ncols=80)
+
+    for sym in pbar:
+        try:
+            tk = yf.Ticker(sym + ".NS")
+
+            # ── CapEx from cash flow statement ─────────────────────────────
+            try:
+                cf = tk.cashflow  # columns = fiscal years, index = line items
+                if cf is not None and not cf.empty:
+                    capex_rows = [
+                        idx for idx in cf.index
+                        if any(k in str(idx).lower() for k in
+                               ["capital expenditure", "capex", "purchase of property",
+                                "acquisition of property", "purchase of fixed"])
+                    ]
+                    if capex_rows:
+                        capex_row = cf.loc[capex_rows[0]]
+                        con = get_db()
+                        for col_dt, val in capex_row.items():
+                            try:
+                                yr = pd.to_datetime(col_dt).year
+                                # yfinance fiscal year end: if month < 4 → prior FY year
+                                month = pd.to_datetime(col_dt).month
+                                fy_yr = yr if month >= 4 else yr - 1
+                                if val is None or (hasattr(val, '__float__') and __import__('math').isnan(float(val))):
+                                    continue
+                                capex_val = _sf(abs(float(val)) / 1e7, nd=2)  # ₹ → ₹ Cr
+                                if capex_val is not None:
+                                    con.execute("""
+                                        UPDATE financials
+                                        SET capital_expenditure = ?
+                                        WHERE symbol=? AND period='annual' AND year=?
+                                          AND (capital_expenditure IS NULL
+                                               OR capital_expenditure = 0)
+                                    """, [capex_val, sym, fy_yr])
+                                    enriched += 1
+                            except Exception:
+                                pass
+                        con.close()
+            except Exception:
+                pass
+
+            # ── Current shares outstanding from info ───────────────────────
+            try:
+                info = tk.info
+                so = info.get("sharesOutstanding") or info.get("impliedSharesOutstanding")
+                if so and float(so) > 0:
+                    # Apply to the most recent annual record
+                    con = get_db()
+                    con.execute("""
+                        UPDATE financials
+                        SET shares_outstanding = ?
+                        WHERE symbol=? AND period='annual'
+                          AND year = (
+                              SELECT MAX(year) FROM financials
+                              WHERE symbol=? AND period='annual'
+                          )
+                          AND shares_outstanding IS NULL
+                    """, [float(so), sym, sym])
+                    con.close()
+            except Exception:
+                pass
+
+            skipped += 1
+            pbar.set_postfix(enriched=enriched, err=errors)
+            time.sleep(0.5)
+
+        except Exception:
+            errors += 1
+
+    print(f"\n   ✅  yfinance enrichment done — {enriched:,} CapEx values filled, "
+          f"{errors:,} errors.\n", flush=True)
+
+
+def populate_sector_benchmarks():
+    """
+    Compute sector-level median valuation multiples from the financials table
+    and store them in sector_benchmarks. Uses the most recent 3 fiscal years.
+
+    Metrics computed:
+      pe_median          — median trailing P/E (requires price + EPS)
+      ev_ebitda_median   — median EV/EBITDA (requires price + EBITDA + debt - cash + shares)
+      fcf_yield_median   — median FCF yield (FCF = operatingCF - CapEx) / market cap
+      roe_median         — median Return on Equity = net_profit / equity
+      pat_margin_median  — median PAT margin = net_profit / revenue
+    """
+    con = get_db()
+    today = datetime.now().strftime("%Y-%m-%d")
+
+    print("\n🏭  Computing sector benchmarks…", flush=True)
+
+    # Only compute ratios we can derive from stored data (no live price needed)
+    # ROE and PAT margin can be computed from financials alone.
+    # P/E and EV/EBITDA require current price — skip for now, add after price join.
+    sql_roe = """
+        INSERT OR REPLACE INTO sector_benchmarks (sector, metric, value, updated_date)
+        SELECT
+            c.sector,
+            'roe_median'  AS metric,
+            -- equity: use actual equity field; fallback to (assets - debt) proxy
+            MEDIAN(
+                f.net_profit / NULLIF(
+                    COALESCE(
+                        NULLIF(f.equity, 0),
+                        NULLIF(f.assets - COALESCE(f.debt, 0), 0)
+                    ), 0
+                )
+            ) AS value,
+            CAST(? AS DATE)
+        FROM financials f
+        JOIN companies c ON c.symbol = f.symbol
+        WHERE f.period = 'annual'
+          AND f.year >= (SELECT MAX(year) - 2 FROM financials WHERE period='annual')
+          AND f.net_profit IS NOT NULL
+          AND (f.equity IS NOT NULL OR f.assets IS NOT NULL)
+          AND c.sector IS NOT NULL
+        GROUP BY c.sector
+        HAVING COUNT(*) >= 5
+    """
+
+    sql_pat = """
+        INSERT OR REPLACE INTO sector_benchmarks (sector, metric, value, updated_date)
+        SELECT
+            c.sector,
+            'pat_margin_median' AS metric,
+            MEDIAN(f.net_profit / NULLIF(f.revenue, 0)) AS value,
+            CAST(? AS DATE)
+        FROM financials f
+        JOIN companies c ON c.symbol = f.symbol
+        WHERE f.period = 'annual'
+          AND f.year >= (SELECT MAX(year) - 2 FROM financials WHERE period='annual')
+          AND f.net_profit IS NOT NULL
+          AND f.revenue IS NOT NULL AND f.revenue != 0
+          AND c.sector IS NOT NULL
+        GROUP BY c.sector
+        HAVING COUNT(*) >= 5
+    """
+
+    sql_fcf = """
+        INSERT OR REPLACE INTO sector_benchmarks (sector, metric, value, updated_date)
+        SELECT
+            c.sector,
+            'fcf_to_pat_median' AS metric,
+            MEDIAN(
+                (f.operating_cash_flow - COALESCE(f.capital_expenditure, 0))
+                / NULLIF(f.net_profit, 0)
+            ) AS value,
+            CAST(? AS DATE)
+        FROM financials f
+        JOIN companies c ON c.symbol = f.symbol
+        WHERE f.period = 'annual'
+          AND f.year >= (SELECT MAX(year) - 2 FROM financials WHERE period='annual')
+          AND f.operating_cash_flow IS NOT NULL
+          AND f.net_profit IS NOT NULL AND f.net_profit != 0
+          AND c.sector IS NOT NULL
+        GROUP BY c.sector
+        HAVING COUNT(*) >= 5
+    """
+
+    sql_dep = """
+        INSERT OR REPLACE INTO sector_benchmarks (sector, metric, value, updated_date)
+        SELECT
+            c.sector,
+            'da_to_revenue_median' AS metric,
+            MEDIAN(f.depreciation_amortisation / NULLIF(f.revenue, 0)) AS value,
+            CAST(? AS DATE)
+        FROM financials f
+        JOIN companies c ON c.symbol = f.symbol
+        WHERE f.period = 'annual'
+          AND f.year >= (SELECT MAX(year) - 2 FROM financials WHERE period='annual')
+          AND f.depreciation_amortisation IS NOT NULL
+          AND f.revenue IS NOT NULL AND f.revenue != 0
+          AND c.sector IS NOT NULL
+        GROUP BY c.sector
+        HAVING COUNT(*) >= 5
+    """
+
+    sql_tax = """
+        INSERT OR REPLACE INTO sector_benchmarks (sector, metric, value, updated_date)
+        SELECT
+            c.sector,
+            'eff_tax_rate_median' AS metric,
+            MEDIAN(f.tax_expense / NULLIF(f.profit_before_tax, 0)) AS value,
+            CAST(? AS DATE)
+        FROM financials f
+        JOIN companies c ON c.symbol = f.symbol
+        WHERE f.period = 'annual'
+          AND f.year >= (SELECT MAX(year) - 2 FROM financials WHERE period='annual')
+          AND f.tax_expense IS NOT NULL
+          AND f.profit_before_tax IS NOT NULL AND f.profit_before_tax > 0
+          AND c.sector IS NOT NULL
+        GROUP BY c.sector
+        HAVING COUNT(*) >= 5
+    """
+
+    for name, sql in [
+        ("ROE",            sql_roe),
+        ("PAT Margin",     sql_pat),
+        ("FCF/PAT",        sql_fcf),
+        ("D&A/Revenue",    sql_dep),
+        ("Eff. Tax Rate",  sql_tax),
+    ]:
+        try:
+            con.execute(sql, [today])
+            n = con.execute("SELECT COUNT(*) FROM sector_benchmarks").fetchone()[0]
+            print(f"   {name}: done ({n} sector rows total)", flush=True)
+        except Exception as e:
+            print(f"   {name}: ⚠️  {e}", flush=True)
+
+    con.close()
+    print("   ✅  Sector benchmarks updated.\n", flush=True)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  TABLE 4 — CORPORATE ACTIONS  (NSE archives)
+# ══════════════════════════════════════════════════════════════════════════════
+def _normalise_date(raw: str) -> str | None:
+    """
+    Convert any date string NSE might return to YYYY-MM-DD.
+    Handles: '22-Apr-2024', '22-APR-2024', '2024-04-22', '22/04/2024', etc.
+    Returns None if unparseable.
+    """
+    raw = str(raw).strip()
+    if not raw or raw.lower() in ("nan","none",""):
+        return None
+    for fmt in ("%d-%b-%Y", "%d-%B-%Y", "%Y-%m-%d", "%d/%m/%Y",
+                "%d-%b-%y", "%Y/%m/%d", "%b %d, %Y"):
+        try:
+            return datetime.strptime(raw, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    # Last resort: let pandas try
+    try:
+        return pd.to_datetime(raw, dayfirst=True).strftime("%Y-%m-%d")
+    except Exception:
+        return None
+
+
+def _fetch_nse_corporate_actions() -> list:
+    """
+    Download corporate actions from NSE's public archives.
+    Tries NSE JSON API first, then falls back to public CSV archives.
+    Dates are normalised to YYYY-MM-DD before returning.
+    """
+    all_rows = []
+
+    # NSE provides corporate actions via their public announcements archive
+    csv_urls = [
+        "https://archives.nseindia.com/content/equities/CA_FORTHCOMING.csv",
+        "https://archives.nseindia.com/content/equities/DEMERGER.csv",
+    ]
+
+    ca_url = "https://www.nseindia.com/api/corporates-corporateActions?index=equities"
+
+    # Try NSE API with proper session handling
+    session = req.Session()
+    session.headers.update({
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Accept": "application/json, text/javascript, */*; q=0.01",
+        "Referer": "https://www.nseindia.com/companies-listing/corporate-actions",
+        "X-Requested-With": "XMLHttpRequest",
+    })
+
+    try:
+        session.get("https://www.nseindia.com", timeout=15)
+        time.sleep(1)
+        session.get("https://www.nseindia.com/companies-listing/corporate-actions", timeout=15)
+        time.sleep(1)
+        r = session.get(ca_url, timeout=20)
+        if r.ok:
+            data = r.json()
+            if isinstance(data, list) and data:
+                for item in data:
+                    try:
+                        sym     = str(item.get("symbol","")).strip().upper()
+                        raw_dt  = str(item.get("exDate","") or item.get("exdate","")).strip()
+                        date    = _normalise_date(raw_dt)
+                        remarks = str(item.get("subject","") or item.get("purpose","")).strip()
+                        atype_raw = remarks.lower()
+                        val     = None
+
+                        if "div" in atype_raw:
+                            atype = "dividend"
+                            m = re.search(r"rs\.?\s*([\d.]+)", atype_raw)
+                            if m:
+                                val = float(m.group(1))
+                        elif "split" in atype_raw:
+                            atype = "split"
+                        elif "bonus" in atype_raw:
+                            atype = "bonus"
+                        elif "rights" in atype_raw:
+                            atype = "rights"
+                        elif "buyback" in atype_raw:
+                            atype = "buyback"
+                        else:
+                            atype = "other"
+
+                        if sym and date:
+                            all_rows.append((sym, date, atype, val,
+                                             remarks[:200] if remarks else None))
+                    except Exception:
+                        pass
+    except Exception as e:
+        print(f"   ℹ️   NSE CA API not available ({e}), using CSV fallback…", flush=True)
+
+    # CSV fallback from public archive
+    for url in csv_urls:
+        try:
+            r = req.get(url, headers=_BHAV_HDR, timeout=20)
+            if not r.ok:
+                continue
+            df = pd.read_csv(io.StringIO(r.text))
+            df.columns = [c.strip().upper() for c in df.columns]
+            for _, row in df.iterrows():
+                try:
+                    sym    = str(row.get("SYMBOL","")).strip().upper()
+                    raw_dt = str(row.get("EX-DATE","") or row.get("DATE","")).strip()
+                    date   = _normalise_date(raw_dt)
+                    if sym and date:
+                        purpose = str(row.get("PURPOSE","")).strip()
+                        all_rows.append((sym, date, "corporate_action", None,
+                                         purpose[:200] if purpose else None))
+                except Exception:
+                    pass
+        except Exception:
+            continue
+
+    return all_rows
+
+
+def build_corporate_actions():
+    print("\n📋  Downloading corporate actions from NSE…", flush=True)
+    rows = _fetch_nse_corporate_actions()
+    if not rows:
+        print("   ℹ️   No corporate action data available right now.", flush=True)
+        return
+
+    con = get_db()
+    con.executemany("""
+        INSERT OR REPLACE INTO corporate_actions (symbol, date, action_type, value, remarks)
+        VALUES (?,?,?,?,?)
+    """, rows)
+    con.close()
+    print(f"   ✅  {len(rows):,} corporate action records saved.\n", flush=True)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  TABLE 5 — SHAREHOLDING  (Screener.in)
+# ══════════════════════════════════════════════════════════════════════════════
+def _scrape_shareholding(symbol: str) -> list:
+    """Scrape quarterly shareholding pattern from Screener.in using section id='shareholding'."""
+    records = []
+    slugs   = [symbol, symbol.replace("&", "AND")]
+
+    for slug in slugs:
+        for url in (
+            f"https://www.screener.in/company/{slug}/consolidated/",
+            f"https://www.screener.in/company/{slug}/",
+        ):
+            try:
+                r = req.get(url, headers=_SCR_HDR, timeout=20)
+                if not r.ok:
+                    continue
+                soup    = BeautifulSoup(r.text, "lxml")
+                section = soup.find("section", id="shareholding")
+                if not section:
+                    continue
+
+                table = section.find("table")
+                if not table:
+                    continue
+
+                headers, row_data = _parse_table_by_rows(table)
+
+                for i, hdr in enumerate(headers):
+                    try:
+                        dt_q        = pd.to_datetime(hdr, format="%b %Y")
+                        quarter_end = dt_q.strftime("%Y-%m-%d")
+                    except Exception:
+                        continue
+
+                    record = (
+                        symbol,
+                        quarter_end,
+                        _extract_value(row_data, ["promoter"], i),
+                        _extract_value(row_data, ["fii","foreign inst"], i),
+                        _extract_value(row_data, ["dii","domestic inst"], i),
+                        _extract_value(row_data, ["public"], i),
+                        None,  # total_shares
+                    )
+                    records.append(record)
+
+                if records:
+                    return records
+
+            except Exception:
+                continue
+
+    return records
+
+
+def build_shareholding(symbols: list):
+    """Scrape shareholding patterns for all symbols."""
+    con = get_db()
+    done_syms = {r[0] for r in con.execute("SELECT DISTINCT symbol FROM shareholding").fetchall()}
+    con.close()
+
+    todo = [s for s in symbols if s not in done_syms]
+    if not todo:
+        print("   ✅  Shareholding already loaded for all companies.", flush=True)
+        return
+
+    print(f"\n🏦  Scraping shareholding — {len(todo):,} companies…", flush=True)
+
+    success = fail = 0
+    pbar = tqdm(todo, unit="co", ncols=80)
+    for sym in pbar:
+        try:
+            records = _scrape_shareholding(sym)
+            if records:
+                con = get_db()
+                con.executemany("""
+                    INSERT OR REPLACE INTO shareholding
+                    (symbol, quarter_end, promoter_pct, fii_pct, dii_pct, public_pct, total_shares)
+                    VALUES (?,?,?,?,?,?,?)
+                """, records)
+                con.close()
+                success += 1
+            else:
+                fail += 1
+            pbar.set_postfix(ok=success, fail=fail)
+        except Exception:
+            fail += 1
+        time.sleep(SCRAPE_DELAY)
+
+    print(f"\n   ✅  Shareholding done — {success:,} companies.\n", flush=True)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  UTILITIES
+# ══════════════════════════════════════════════════════════════════════════════
+def _sf(v, nd: int = 2):
+    """Safe float — returns None for NaN/inf/bad values."""
+    try:
+        f = float(str(v).replace(",","").strip())
+        import math
+        return None if math.isnan(f) or math.isinf(f) else round(f, nd)
+    except Exception:
+        return None
+
+
+def query_example(symbol: str = "TCS"):
+    """Run a few example queries to verify the DB is working."""
+    con = get_db()
+    print(f"\n🔍  Example queries for {symbol}:")
+    print("─" * 50)
+
+    rows = con.execute("""
+        SELECT date, close, volume FROM prices
+        WHERE symbol=? ORDER BY date DESC LIMIT 5
+    """, [symbol]).fetchall()
+    print(f"\n  Last 5 price rows:")
+    for r in rows:
+        print(f"    {r[0]}  ₹{r[1]:>8.2f}  vol={r[2]:,}" if r[2] else f"    {r[0]}  ₹{r[1]:>8.2f}")
+
+    rows = con.execute("""
+        SELECT year, revenue, net_profit, eps FROM financials
+        WHERE symbol=? AND period='annual' ORDER BY year DESC LIMIT 5
+    """, [symbol]).fetchall()
+    if rows:
+        print(f"\n  Annual financials (₹ Cr):")
+        for r in rows:
+            print(f"    FY{r[0]}  Rev={r[1]:>10.0f}  PAT={r[2]:>8.0f}  EPS={r[3]}" if r[1] else f"    FY{r[0]}  no data")
+
+    rows = con.execute("""
+        SELECT quarter_end, promoter_pct, fii_pct, dii_pct, public_pct
+        FROM shareholding WHERE symbol=? ORDER BY quarter_end DESC LIMIT 4
+    """, [symbol]).fetchall()
+    if rows:
+        print(f"\n  Shareholding (%):")
+        for r in rows:
+            print(f"    {r[0]}  Promoter={r[1]}  FII={r[2]}  DII={r[3]}  Public={r[4]}")
+
+    rows = con.execute("""
+        SELECT date, action_type, value, remarks FROM corporate_actions
+        WHERE symbol=? ORDER BY date DESC LIMIT 5
+    """, [symbol]).fetchall()
+    if rows:
+        print(f"\n  Corporate actions:")
+        for r in rows:
+            print(f"    {r[0]}  {r[1]}  val={r[2]}  {str(r[3])[:60]}")
+
+    print()
+    con.close()
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  MAIN
+# ══════════════════════════════════════════════════════════════════════════════
+def main():
+    parser = argparse.ArgumentParser(description="India Market Database Builder")
+    parser.add_argument("--update",      action="store_true", help="Daily update (prices only)")
+    parser.add_argument("--status",      action="store_true", help="Print DB stats")
+    parser.add_argument("--financials",  action="store_true", help="Refresh financials only")
+    parser.add_argument("--shareholding",action="store_true", help="Refresh shareholding only")
+    parser.add_argument("--actions",     action="store_true", help="Refresh corporate actions only")
+    parser.add_argument("--prices",      action="store_true", help="(Re)build price history only")
+    parser.add_argument("--reprice",     action="store_true", help="Clear empty fetched_dates and retry missing price dates")
+    parser.add_argument("--fill-gap",    action="store_true", help="Fill recent price gap (Jul 2024→now) via yfinance batch")
+    parser.add_argument("--gap-from",   default="2024-07-06", help="Start date for gap fill (default: 2024-07-06)")
+    parser.add_argument("--enrich",      action="store_true",
+                        help="Valuation enrichment: migrate schema, re-scrape all financials "
+                             "for new DCF/EV fields, fill CapEx via yfinance, build sector benchmarks. "
+                             "~2-4 hrs total.")
+    parser.add_argument("--benchmarks",  action="store_true",
+                        help="Recompute sector_benchmarks from existing financials data (fast).")
+    parser.add_argument("--sector",      action="store_true",
+                        help="Scrape sector/industry from Screener.in for companies with NULL sector. "
+                             "~45 min. Run before --benchmarks if sector data is missing.")
+    parser.add_argument("--fix-cash",    action="store_true",
+                        help="Fill NULL cash_equivalents from yfinance balance sheet. ~25 min. "
+                             "Safe to re-run — only updates NULL rows.")
+    parser.add_argument("--test",        nargs="*",           help="Test specific tickers")
+    parser.add_argument("--years",       type=int, default=PRICE_YEARS, help=f"Years of history (default {PRICE_YEARS})")
+    args = parser.parse_args()
+
+    print("🇮🇳  India Market Database")
+    print("=" * 45)
+    print(f"   DB: {DB_PATH}\n")
+
+    init_db()
+
+    if args.status:
+        print_stats()
+        return
+
+    if args.test is not None:
+        tickers = args.test if args.test else ["TCS", "RELIANCE", "INFY"]
+        for t in tickers:
+            query_example(t)
+        return
+
+    if args.update:
+        print("📅  Daily update mode\n")
+        update_prices_today()
+        print_stats()
+        return
+
+    if args.reprice:
+        print("🔄  Clearing empty fetched_dates and re-downloading missing prices…\n")
+        n = clear_empty_fetched_dates()
+        if n:
+            build_price_history(years=args.years)
+        print_stats()
+        return
+
+    if getattr(args, "fill_gap", False):
+        fill_recent_gap(from_date=getattr(args, "gap_from", "2024-07-06"))
+        print_stats()
+        return
+
+    if args.benchmarks:
+        populate_sector_benchmarks()
+        print_stats()
+        return
+
+    if args.sector:
+        symbols = load_companies()
+        build_sectors(symbols)
+        populate_sector_benchmarks()
+        print_stats()
+        return
+
+    if getattr(args, "fix_cash", False):
+        symbols = load_companies()
+        build_cash_from_yfinance(symbols)
+        populate_sector_benchmarks()   # recompute now that cash is available
+        print_stats()
+        return
+
+    if args.enrich:
+        print("🔬  Valuation enrichment mode\n")
+        print("   Step 1/4 — Schema migration…", flush=True)
+        migrate_financials_schema()
+        symbols = load_companies()
+        print("   Step 2/4 — Re-scraping all financials (new valuation fields)…", flush=True)
+        build_financials(symbols, force=True)
+        print("   Step 3/4 — yfinance CapEx enrichment…", flush=True)
+        enrich_financials_yfinance(symbols)
+        print("   Step 4/4 — Sector benchmarks…", flush=True)
+        populate_sector_benchmarks()
+        print_stats()
+        print("✅  Valuation enrichment complete!\n"
+              "   DB now has: operating_cash_flow, capital_expenditure, depreciation_amortisation,\n"
+              "               shares_outstanding, cash_equivalents, profit_before_tax, tax_expense\n"
+              "   Sector benchmarks: ROE, PAT margin, FCF/PAT, D&A/Revenue, Eff. tax rate\n")
+        return
+
+    # Full build or targeted refresh
+    symbols = load_companies()
+
+    if args.prices or not (args.financials or args.shareholding or args.actions):
+        build_price_history(years=args.years)
+
+    if args.actions or not (args.prices or args.financials or args.shareholding):
+        build_corporate_actions()
+
+    if args.financials or not (args.prices or args.shareholding or args.actions):
+        build_financials(symbols)
+
+    if args.shareholding or not (args.prices or args.financials or args.actions):
+        build_shareholding(symbols)
+
+    print_stats()
+    print("✅  All done! Run with --test TCS RELIANCE to verify data.\n")
+
+
+if __name__ == "__main__":
+    main()
