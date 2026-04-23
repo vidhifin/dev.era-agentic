@@ -651,6 +651,23 @@ def update_prices_today():
         print("   ℹ️   No new price data today (market may be closed).", flush=True)
 
 
+def _save_price_df(date_str: str, df) -> int:
+    """Convert a bhavcopy DataFrame to DB rows and persist. Returns rows inserted."""
+    if df is None:
+        return 0
+    rows = _df_to_rows(date_str, df)
+    if not rows:
+        return 0
+    con = get_db()
+    con.executemany("""
+        INSERT OR REPLACE INTO prices (symbol, date, open, high, low, close, volume)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, rows)
+    con.execute("INSERT OR REPLACE INTO fetched_dates(date) VALUES(?)", [date_str])
+    con.close()
+    return len(rows)
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  TABLE 3 — FINANCIALS  (Screener.in scrape)
 # ══════════════════════════════════════════════════════════════════════════════

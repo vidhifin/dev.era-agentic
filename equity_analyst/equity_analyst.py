@@ -3043,6 +3043,35 @@ def generate_excel(raw: Dict, ctype: str, results: List[ValuationResult],
 # MAIN
 # ════════════════════════════════════════════════════════════════════════════
 
+def _load_sector_benchmarks_from_db(db_path: str) -> Dict:
+    """
+    Read sector_benchmarks table and merge into the module-level SECTOR_BENCHMARKS dict.
+    Maps metric names → SECTOR_BENCHMARKS keys:
+      roe_median         → 'roe'  (kept as ratio, × 100 for display)
+      pat_margin_median  → 'pat_margin'
+      fcf_to_pat_median  → 'fcf_to_pat'
+    The pe/ev_ebitda/pb benchmarks stay as hardcoded defaults unless overridden.
+    Returns a fresh dict (does not mutate the module global).
+    """
+    try:
+        import duckdb as _duckdb
+        con = _duckdb.connect(db_path, read_only=True)
+        rows = con.execute(
+            "SELECT sector, metric, value FROM sector_benchmarks"
+        ).fetchall()
+        con.close()
+        if not rows:
+            return {}
+        result = {}
+        for sector, metric, value in rows:
+            if sector not in result:
+                result[sector] = {}
+            result[sector][metric] = value
+        return result
+    except Exception:
+        return {}
+
+
 def main():
     parser = argparse.ArgumentParser(
         description='Indian Equity Research Analyst — generates Excel valuation report')
@@ -3065,6 +3094,11 @@ def main():
                         help='Override target P/E multiple (e.g. 22)')
     parser.add_argument('--growth', type=float, default=None,
                         help='Override terminal / long-term growth rate as a percentage (e.g. 5)')
+    parser.add_argument('--local', action='store_true', default=None,
+                        help='Force use of local india_market.duckdb instead of Screener.in. '
+                             'Auto-enabled when DB is found.')
+    parser.add_argument('--db', default=None,
+                        help='Path to india_market.duckdb (default: auto-detect)')
     args = parser.parse_args()
 
     ticker       = args.ticker.upper()
@@ -3084,13 +3118,35 @@ def main():
     print(f"  Ticker: {ticker}  |  {mode}")
     print("═" * 60)
 
-    # 1. Fetch data
-    fetcher = ScreenerFetcher(ticker, consolidated=consolidated)
-    raw     = fetcher.fetch()
+    # 1. Fetch data — prefer local DB, fall back to Screener.in
+    raw = None
+
+    # Auto-detect local DB unless explicitly disabled
+    use_local = args.local is not False   # True or None → try local first
+    if use_local:
+        try:
+            from local_db_fetcher import LocalDBFetcher, find_db
+            db_path = find_db(args.db)
+            if db_path:
+                print(f"\n📂  Local DB found: {db_path}")
+                print(f"   Fetching {ticker} from india_market.duckdb…", flush=True)
+                raw = LocalDBFetcher(ticker, db_path=db_path).fetch()
+                print(f"   ✅  Data loaded from local DB  "
+                      f"(price ₹{raw['key_metrics'].get('current_price', '?')})")
+        except FileNotFoundError:
+            pass   # DB not found — fall through to live scrape
+        except Exception as e:
+            print(f"   ⚠  Local DB error ({e}), falling back to Screener.in…")
+
+    if raw is None:
+        print(f"\n🌐  Fetching {ticker} from Screener.in…", flush=True)
+        fetcher = ScreenerFetcher(ticker, consolidated=consolidated)
+        raw     = fetcher.fetch()
 
     # 2. Classify
     ctype = args.type or classify_company(raw['company_info'])
-    print(f"\n🏭 Company Type: {ctype}")
+    source_label = "local DB" if "local://" in raw.get("url", "") else "Screener.in"
+    print(f"\n🏭 Company Type: {ctype}  [source: {source_label}]")
     print(f"   Recommended methods: {', '.join(VALUATION_METHODS[ctype])}")
 
     # 3. Extract financials

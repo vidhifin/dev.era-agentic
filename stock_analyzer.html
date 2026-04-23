@@ -711,5 +711,361 @@ async function run() {
   }
 }
 </script>
+
+<!-- ═══════════════════════════════════════════════════════════
+     ERA CHAT — hyper-personalised finbot
+     ═══════════════════════════════════════════════════════════ -->
+<style>
+  /* ── ERA button ──────────────────────────────────────────── */
+  #era-btn {
+    position:fixed; bottom:28px; right:28px; z-index:1000;
+    width:56px; height:56px; border-radius:50%;
+    background:linear-gradient(135deg,#1f6feb,#7f4ff8);
+    border:none; cursor:pointer; box-shadow:0 4px 20px rgba(31,111,235,.45);
+    display:flex; align-items:center; justify-content:center;
+    transition:transform .18s,box-shadow .18s;
+  }
+  #era-btn:hover { transform:scale(1.08); box-shadow:0 6px 28px rgba(31,111,235,.6); }
+  #era-btn svg   { width:26px; height:26px; fill:#fff; }
+  #era-unread {
+    position:absolute; top:4px; right:4px;
+    width:12px; height:12px; border-radius:50%;
+    background:#f85149; border:2px solid #0d1117; display:none;
+  }
+
+  /* ── ERA panel ───────────────────────────────────────────── */
+  #era-panel {
+    position:fixed; bottom:96px; right:28px; z-index:999;
+    width:380px; max-height:580px;
+    background:#161b22; border:1px solid #30363d; border-radius:14px;
+    display:none; flex-direction:column;
+    box-shadow:0 12px 48px rgba(0,0,0,.55);
+    overflow:hidden;
+  }
+  #era-panel.open { display:flex; }
+
+  /* header */
+  .era-head {
+    background:linear-gradient(135deg,#1f3a6e,#2d1e6e);
+    padding:14px 16px; display:flex; align-items:center; gap:10px;
+    border-bottom:1px solid #30363d; flex-shrink:0;
+  }
+  .era-head-logo {
+    width:32px; height:32px; border-radius:8px;
+    background:linear-gradient(135deg,#1f6feb,#7f4ff8);
+    display:flex; align-items:center; justify-content:center;
+    font-weight:800; font-size:13px; color:#fff; letter-spacing:-.5px;
+  }
+  .era-head-info h3 { font-size:14px; font-weight:700; color:#e6edf3; }
+  .era-head-info p  { font-size:11px; color:#8b949e; margin-top:1px; }
+  .era-head-close {
+    margin-left:auto; background:none; border:none; color:#8b949e;
+    cursor:pointer; font-size:18px; line-height:1; padding:2px 6px;
+  }
+  .era-head-close:hover { color:#e6edf3; }
+
+  /* ticker pill */
+  #era-ticker-pill {
+    margin:10px 14px 0;
+    background:rgba(31,111,235,.12); border:1px solid rgba(31,111,235,.3);
+    color:#58a6ff; padding:4px 12px; border-radius:20px;
+    font-size:11px; font-weight:600; display:none; align-self:flex-start;
+  }
+
+  /* messages */
+  #era-messages {
+    flex:1; overflow-y:auto; padding:12px 14px;
+    display:flex; flex-direction:column; gap:10px;
+    scrollbar-width:thin; scrollbar-color:#30363d transparent;
+    position:relative;
+  }
+  .era-msg { display:flex; flex-direction:column; max-width:88%; }
+  .era-msg.user { align-self:flex-end; align-items:flex-end; }
+  .era-msg.bot  { align-self:flex-start; align-items:flex-start; }
+  .era-bubble {
+    padding:9px 13px; border-radius:14px; font-size:13px;
+    line-height:1.55; white-space:pre-wrap; word-break:break-word;
+  }
+  .era-msg.user .era-bubble {
+    background:#1f6feb; color:#fff;
+    border-radius:14px 14px 4px 14px;
+  }
+  .era-msg.bot .era-bubble {
+    background:#21262d; color:#e6edf3; border:1px solid #30363d;
+    border-radius:14px 14px 14px 4px;
+  }
+  .era-msg-time { font-size:10px; color:#484f58; margin-top:3px; }
+
+  /* typing indicator */
+  #era-typing {
+    align-self:flex-start; padding:10px 14px;
+    background:#21262d; border:1px solid #30363d;
+    border-radius:14px; display:none;
+  }
+  #era-typing span {
+    display:inline-block; width:6px; height:6px;
+    border-radius:50%; background:#58a6ff; margin:0 2px;
+    animation:era-bounce .9s ease-in-out infinite;
+  }
+  #era-typing span:nth-child(2) { animation-delay:.18s; }
+  #era-typing span:nth-child(3) { animation-delay:.36s; }
+  @keyframes era-bounce {
+    0%,60%,100% { transform:translateY(0); }
+    30%          { transform:translateY(-5px); }
+  }
+
+  /* suggestions */
+  .era-suggestions {
+    display:flex; flex-wrap:wrap; gap:6px;
+    padding:0 14px 10px; flex-shrink:0;
+  }
+  .era-sug-btn {
+    background:rgba(31,111,235,.1); border:1px solid rgba(31,111,235,.25);
+    color:#58a6ff; border-radius:20px; padding:4px 10px;
+    font-size:11px; cursor:pointer; transition:background .15s;
+    white-space:nowrap;
+  }
+  .era-sug-btn:hover { background:rgba(31,111,235,.22); }
+
+  /* input */
+  .era-input-row {
+    padding:10px 14px; border-top:1px solid #30363d;
+    display:flex; gap:8px; flex-shrink:0;
+  }
+  #era-input {
+    flex:1; background:#0d1117; border:1px solid #30363d;
+    border-radius:8px; color:#e6edf3; font-size:13px;
+    padding:8px 12px; outline:none; resize:none; height:38px;
+    line-height:1.4; font-family:inherit;
+    transition:border-color .15s;
+  }
+  #era-input:focus { border-color:#1f6feb; }
+  #era-send {
+    background:#1f6feb; border:none; border-radius:8px;
+    width:38px; height:38px; cursor:pointer; flex-shrink:0;
+    display:flex; align-items:center; justify-content:center;
+    transition:background .15s;
+  }
+  #era-send:hover    { background:#388bfd; }
+  #era-send:disabled { background:#21262d; cursor:not-allowed; }
+  #era-send svg { width:16px; height:16px; fill:#fff; }
+</style>
+
+<!-- ERA floating button -->
+<button id="era-btn" title="Ask ERA" onclick="eraToggle()">
+  <svg viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-3 11H7v-2h10v2zm0-3H7V8h10v2z"/></svg>
+  <div id="era-unread"></div>
+</button>
+
+<!-- ERA chat panel -->
+<div id="era-panel">
+  <div class="era-head">
+    <div class="era-head-logo">ERA</div>
+    <div class="era-head-info">
+      <h3>ERA — Your Market Advisor</h3>
+      <p id="era-status-text">Ask me anything about this stock</p>
+    </div>
+    <button class="era-head-close" onclick="eraToggle()">✕</button>
+  </div>
+
+  <div id="era-ticker-pill"></div>
+
+  <div id="era-messages"></div>
+  <div id="era-typing"><span></span><span></span><span></span></div>
+
+  <div class="era-suggestions" id="era-suggestions"></div>
+
+  <div class="era-input-row">
+    <textarea id="era-input" placeholder="Ask ERA anything…" rows="1"
+      onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();eraSend();}"></textarea>
+    <button id="era-send" onclick="eraSend()">
+      <svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+    </button>
+  </div>
+</div>
+
+<script>
+// ── ERA Chat ──────────────────────────────────────────────────────────────────
+const ERA_SUGGESTIONS_DEFAULT = [
+  "What does this company do?",
+  "Is it fairly valued right now?",
+  "How has the promoter holding changed?",
+  "Explain the P/E ratio in simple terms",
+];
+const ERA_SUGGESTIONS_STOCK = ticker => [
+  `Is ${ticker} a good buy at current price?`,
+  `How is ${ticker}'s debt situation?`,
+  `What is ${ticker}'s FCF trend?`,
+  `How does ${ticker} compare to its sector?`,
+];
+
+let eraOpen      = false;
+let eraHistory   = [];   // {role, content}
+let eraGreeted   = false;
+
+function eraCurrentTicker() {
+  // Read from URL param or header badge
+  const p = new URLSearchParams(window.location.search).get('ticker');
+  return p ? p.toUpperCase() : null;
+}
+
+function eraToggle() {
+  eraOpen = !eraOpen;
+  document.getElementById('era-panel').classList.toggle('open', eraOpen);
+  document.getElementById('era-unread').style.display = 'none';
+  if (eraOpen && !eraGreeted) eraGreet();
+}
+
+function eraGreet() {
+  eraGreeted = true;
+  const ticker = eraCurrentTicker();
+  updateEraPill(ticker);
+  updateEraSuggestions(ticker);
+
+  const greet = ticker
+    ? `Hi! I'm ERA 👋 I can see you're looking at **${ticker}**. I have access to its price history, financials, shareholding, and valuation data. What would you like to know?`
+    : `Hi! I'm ERA 👋 I'm your personal Indian stock market assistant. Load a stock from the search bar above and I'll give you a detailed breakdown. Or just ask me anything!`;
+
+  eraAddMessage('bot', greet);
+}
+
+function updateEraPill(ticker) {
+  const pill = document.getElementById('era-ticker-pill');
+  if (ticker) {
+    pill.textContent = `📊 Viewing: ${ticker}`;
+    pill.style.display = 'block';
+    document.getElementById('era-status-text').textContent = `Analysing ${ticker}`;
+  } else {
+    pill.style.display = 'none';
+    document.getElementById('era-status-text').textContent = 'Ask me anything about any stock';
+  }
+}
+
+function updateEraSuggestions(ticker) {
+  const wrap = document.getElementById('era-suggestions');
+  const sugs = ticker ? ERA_SUGGESTIONS_STOCK(ticker) : ERA_SUGGESTIONS_DEFAULT;
+  wrap.innerHTML = sugs.map(s =>
+    `<button class="era-sug-btn" onclick="eraSendText(this.textContent)">${s}</button>`
+  ).join('');
+}
+
+function eraAddMessage(role, text) {
+  const msgs = document.getElementById('era-messages');
+  const div  = document.createElement('div');
+  div.className = `era-msg ${role}`;
+
+  // Render markdown: **bold**, *italic*, bullet points (• or *)
+  let html = text
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>')
+    .replace(/\*([^*\n]+)\*/g,'<em>$1</em>');
+
+  // Convert bullet lines (• or - at start) into a clean list
+  const lines = html.split('\n');
+  let inList = false;
+  const rendered = [];
+  for (const line of lines) {
+    const isBullet = /^[•\-]\s/.test(line.trim());
+    if (isBullet && !inList) { rendered.push('<ul style="padding-left:16px;margin:4px 0">'); inList = true; }
+    if (!isBullet && inList) { rendered.push('</ul>'); inList = false; }
+    if (isBullet) {
+      rendered.push(`<li style="margin:2px 0">${line.trim().slice(2)}</li>`);
+    } else {
+      rendered.push(line + (lines.indexOf(line) < lines.length-1 ? '<br>' : ''));
+    }
+  }
+  if (inList) rendered.push('</ul>');
+  html = rendered.join('');
+
+  const now = new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
+  div.innerHTML = `<div class="era-bubble">${html}</div><div class="era-msg-time">${now}</div>`;
+  msgs.appendChild(div);
+
+  // Scroll the messages container so the TOP of the new message is visible
+  // Use two rAF frames: first for layout, second for measurement
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const containerTop = msgs.getBoundingClientRect().top;
+    const msgTop       = div.getBoundingClientRect().top;
+    msgs.scrollTop    += (msgTop - containerTop) - 8;
+  }));
+}
+
+function eraSendText(text) {
+  document.getElementById('era-input').value = text;
+  eraSend();
+}
+
+async function eraSend() {
+  const input   = document.getElementById('era-input');
+  const sendBtn = document.getElementById('era-send');
+  const message = input.value.trim();
+  if (!message) return;
+
+  const ticker = eraCurrentTicker();
+  input.value  = '';
+  sendBtn.disabled = true;
+
+  eraAddMessage('user', message);
+  eraHistory.push({ role:'user', content:message });
+
+  // Show typing indicator
+  const typing = document.getElementById('era-typing');
+  typing.style.display = 'block';
+  document.getElementById('era-messages').scrollTop = 99999;
+
+  // Clear suggestions while waiting
+  document.getElementById('era-suggestions').innerHTML = '';
+
+  try {
+    const res = await fetch('/api/era/chat', {
+      method: 'POST',
+      headers: { 'Content-Type':'application/json' },
+      body: JSON.stringify({ ticker, message, history: eraHistory.slice(-6) }),
+    });
+    const data = await res.json();
+
+    if (data.error) {
+      typing.style.display = 'none';
+      eraAddMessage('bot', '⚠️ ' + data.error);
+      return;
+    }
+
+    // Multi-message: show each bubble with a short typing delay between them
+    const parts = data.messages || [data.response || 'Sorry, something went wrong.'];
+    const fullReply = data.response || parts.join(' ');
+    eraHistory.push({ role:'assistant', content: fullReply });
+
+    for (let i = 0; i < parts.length; i++) {
+      // Show typing indicator between messages
+      typing.style.display = 'block';
+      document.getElementById('era-messages').scrollTop = 99999;
+      // Delay: 300ms for first, then proportional to message length (feels natural)
+      const delay = i === 0 ? 300 : Math.min(400 + parts[i].length * 8, 1200);
+      await new Promise(r => setTimeout(r, delay));
+      typing.style.display = 'none';
+      eraAddMessage('bot', parts[i]);
+    }
+
+    updateEraSuggestions(ticker);
+
+  } catch (err) {
+    typing.style.display = 'none';
+    eraAddMessage('bot', `⚠️ Could not reach ERA. Is the server running?\n${err.message}`);
+  } finally {
+    sendBtn.disabled = false;
+    input.focus();
+  }
+}
+
+// Reset ERA state when ticker changes (new stock = fresh conversation)
+window.addEventListener('load', () => {
+  const ticker = eraCurrentTicker();
+  if (ticker) {
+    updateEraPill(ticker);
+    // Clear history so old conversation patterns don't bleed into new ticker
+    eraHistory = [];
+  }
+});
+</script>
 </body>
 </html>

@@ -10,6 +10,24 @@ Stop:  Ctrl + C
 
 import os, sys, math, time, threading, subprocess
 
+# ── Load .env from the same directory as this file ───────────────────────────
+def _load_dotenv():
+    env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    if not os.path.exists(env_path):
+        return
+    with open(env_path) as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, val = line.partition("=")
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key and key not in os.environ:   # don't overwrite shell exports
+                os.environ[key] = val
+
+_load_dotenv()
+
 # ── Dependency bootstrap ───────────────────────────────────────────────────────
 def _pip(*args):
     subprocess.check_call(
@@ -240,6 +258,608 @@ def stock(ticker):
 def index():
     from flask import send_from_directory
     return send_from_directory(SERVER_DIR, "stock_analyzer.html")
+
+
+@app.route("/explore")
+def explore():
+    """Read-only SQL explorer for data verification."""
+    return _EXPLORE_HTML
+
+
+@app.route("/api/explore/query", methods=["POST"])
+def explore_query():
+    from flask import request as freq
+    sql = (freq.get_json(silent=True) or {}).get("sql", "").strip()
+    if not sql:
+        return jsonify({"error": "No SQL provided"}), 400
+
+    # Only allow SELECT statements
+    first_word = sql.lstrip().split()[0].upper() if sql.strip() else ""
+    if first_word not in ("SELECT", "WITH", "SHOW", "DESCRIBE", "PRAGMA"):
+        return jsonify({"error": "Only SELECT queries are allowed."}), 403
+
+    try:
+        t0 = time.time()
+        rows = qry(sql)
+        # Get column names via a separate describe call
+        import duckdb as _duckdb
+        con_tmp = _duckdb.connect(DB_PATH, read_only=True)
+        cur = con_tmp.execute(sql)
+        cols = [d[0] for d in cur.description] if cur.description else []
+        rows = cur.fetchall()
+        con_tmp.close()
+        ms   = int((time.time() - t0) * 1000)
+        return jsonify({
+            "columns": cols,
+            "rows":    [[str(v) if v is not None else "" for v in r] for r in rows[:2000]],
+            "total":   len(rows),
+            "ms":      ms,
+        })
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
+
+
+_EXPLORE_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ERA — Data Explorer</title>
+<style>
+  :root{--bg:#0d1117;--card:#161b22;--border:#30363d;--t1:#e6edf3;--t2:#8b949e;
+        --blue:#1f6feb;--blue-l:#58a6ff;--green-l:#3fb950;--red:#f85149;--yellow:#d29922;}
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{background:var(--bg);color:var(--t1);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+       min-height:100vh;padding:24px;}
+  h1{font-size:1.2rem;color:var(--blue-l);margin-bottom:4px;}
+  .sub{font-size:.8rem;color:var(--t2);margin-bottom:20px;}
+  .layout{display:grid;grid-template-columns:240px 1fr;gap:16px;align-items:start;}
+  .presets{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px;}
+  .presets h3{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;
+              color:var(--t2);margin-bottom:10px;}
+  .preset-btn{display:block;width:100%;text-align:left;background:none;
+              border:1px solid var(--border);border-radius:6px;color:var(--t1);
+              padding:7px 10px;font-size:.78rem;cursor:pointer;margin-bottom:6px;
+              transition:border-color .15s,background .15s;}
+  .preset-btn:hover{border-color:var(--blue);background:rgba(31,111,235,.08);}
+  .main{display:flex;flex-direction:column;gap:12px;}
+  .query-box{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px;}
+  .ticker-row{display:flex;gap:8px;margin-bottom:10px;}
+  #ticker-input{background:#0d1117;border:1px solid var(--border);border-radius:6px;
+                color:var(--t1);padding:6px 10px;font-size:.85rem;width:120px;outline:none;}
+  #ticker-input:focus{border-color:var(--blue);}
+  textarea#sql{width:100%;background:#0d1117;border:1px solid var(--border);border-radius:6px;
+               color:var(--t1);font-family:"SF Mono",monospace;font-size:.82rem;
+               padding:10px 12px;resize:vertical;height:110px;outline:none;}
+  textarea#sql:focus{border-color:var(--blue);}
+  .btn-row{display:flex;gap:8px;margin-top:10px;align-items:center;}
+  #run-btn{background:var(--blue);border:none;border-radius:6px;color:#fff;
+           padding:7px 20px;font-size:.85rem;cursor:pointer;font-weight:600;}
+  #run-btn:hover{background:#388bfd;}
+  #status{font-size:.78rem;color:var(--t2);}
+  .results{background:var(--card);border:1px solid var(--border);border-radius:10px;overflow:hidden;}
+  .results-head{padding:10px 14px;border-bottom:1px solid var(--border);
+                font-size:.78rem;color:var(--t2);display:flex;justify-content:space-between;}
+  .tbl-wrap{overflow-x:auto;max-height:420px;overflow-y:auto;}
+  table{border-collapse:collapse;width:100%;font-size:.78rem;}
+  thead th{background:#1c2128;position:sticky;top:0;padding:7px 12px;text-align:left;
+            font-weight:600;color:var(--t2);border-bottom:1px solid var(--border);white-space:nowrap;}
+  tbody td{padding:5px 12px;border-bottom:1px solid rgba(48,54,61,.6);
+            white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis;}
+  tbody tr:hover td{background:rgba(31,111,235,.06);}
+  .err{color:var(--red);padding:12px 14px;font-size:.82rem;}
+  .schema{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px;margin-top:12px;}
+  .schema h3{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--t2);margin-bottom:8px;}
+  .schema-table{font-size:.75rem;color:var(--t2);margin-bottom:6px;}
+  .schema-table strong{color:var(--blue-l);}
+</style>
+</head>
+<body>
+<h1>🔍  ERA Data Explorer</h1>
+<p class="sub">Read-only SQL queries against india_market.duckdb — verify any figure ERA gives you.</p>
+
+<div class="layout">
+  <div>
+    <div class="presets">
+      <h3>Quick checks</h3>
+      <button class="preset-btn" onclick="setQuery('financials','SELECT year, revenue, net_profit, ebitda, eps, debt, cash_equivalents, operating_cash_flow, capital_expenditure FROM financials WHERE symbol=\\'{t}\\' AND period=\\'annual\\' ORDER BY year DESC LIMIT 10')">Annual financials</button>
+      <button class="preset-btn" onclick="setQuery('prices','SELECT date, open, high, low, close, volume FROM prices WHERE symbol=\\'{t}\\' ORDER BY date DESC LIMIT 20')">Recent prices</button>
+      <button class="preset-btn" onclick="setQuery('shareholding','SELECT quarter_end, promoter_pct, fii_pct, dii_pct, public_pct FROM shareholding WHERE symbol=\\'{t}\\' ORDER BY quarter_end DESC LIMIT 8')">Shareholding history</button>
+      <button class="preset-btn" onclick="setQuery('peers','SELECT c.symbol, c.company_name, f.year, f.revenue, f.net_profit, f.eps FROM financials f JOIN companies c ON c.symbol=f.symbol WHERE c.sector=(SELECT sector FROM companies WHERE symbol=\\'{t}\\') AND f.period=\\'annual\\' AND f.year=(SELECT MAX(year) FROM financials WHERE symbol=f.symbol AND period=\\'annual\\') ORDER BY f.revenue DESC LIMIT 10')">Sector peers</button>
+      <button class="preset-btn" onclick="setQuery('benchmarks','SELECT * FROM sector_benchmarks ORDER BY sector, metric')">Sector benchmarks</button>
+      <button class="preset-btn" onclick="setQuery('company','SELECT * FROM companies WHERE symbol=\\'{t}\\'')">Company info</button>
+      <button class="preset-btn" onclick="setQuery('52w','SELECT MAX(high) as high_52w, MIN(low) as low_52w, MAX(close) as latest_close FROM prices WHERE symbol=\\'{t}\\' AND date >= CURRENT_DATE - INTERVAL 365 DAYS')">52-week range</button>
+      <button class="preset-btn" onclick="setQuery('divyield','SELECT year, net_profit, eps, shares_outstanding, cash_equivalents FROM financials WHERE symbol=\\'{t}\\' AND period=\\'annual\\' ORDER BY year DESC LIMIT 5')">EPS + shares data</button>
+    </div>
+
+    <div class="schema" style="margin-top:12px;">
+      <h3>Schema</h3>
+      <div class="schema-table"><strong>companies</strong><br>symbol, company_name, sector, industry</div>
+      <div class="schema-table"><strong>prices</strong><br>symbol, date, open, high, low, close, volume</div>
+      <div class="schema-table"><strong>financials</strong><br>symbol, period, year, quarter, revenue, net_profit, ebitda, eps, assets, liabilities, equity, debt, operating_cash_flow, capital_expenditure, depreciation_amortisation, shares_outstanding, cash_equivalents, profit_before_tax, tax_expense</div>
+      <div class="schema-table"><strong>shareholding</strong><br>symbol, quarter_end, promoter_pct, fii_pct, dii_pct, public_pct</div>
+      <div class="schema-table"><strong>sector_benchmarks</strong><br>sector, metric, value</div>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="query-box">
+      <div class="ticker-row">
+        <input id="ticker-input" placeholder="Ticker e.g. TCS" value="TCS" />
+        <span style="font-size:.78rem;color:var(--t2);align-self:center;">{t} in queries = this ticker</span>
+      </div>
+      <textarea id="sql" spellcheck="false">SELECT year, revenue, net_profit, ebitda, eps, debt, cash_equivalents
+FROM financials
+WHERE symbol = 'TCS' AND period = 'annual'
+ORDER BY year DESC
+LIMIT 10</textarea>
+      <div class="btn-row">
+        <button id="run-btn" onclick="runQuery()">▶  Run Query</button>
+        <span id="status"></span>
+      </div>
+    </div>
+    <div class="results" id="results" style="display:none"></div>
+  </div>
+</div>
+
+<script>
+function setQuery(type, tpl) {
+  const t = document.getElementById('ticker-input').value.trim().toUpperCase() || 'TCS';
+  document.getElementById('sql').value = tpl.replaceAll('{t}', t);
+  runQuery();
+}
+
+function ticker() {
+  return document.getElementById('ticker-input').value.trim().toUpperCase() || 'TCS';
+}
+
+async function runQuery() {
+  const sql = document.getElementById('sql').value
+    .replaceAll('{t}', ticker());
+  const status = document.getElementById('status');
+  const results = document.getElementById('results');
+  status.textContent = 'Running…';
+  results.style.display = 'none';
+
+  try {
+    const r = await fetch('/api/explore/query', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({sql}),
+    });
+    const d = await r.json();
+    if (d.error) {
+      results.innerHTML = '<div class="err">❌ ' + d.error + '</div>';
+      results.style.display = 'block';
+      status.textContent = '';
+      return;
+    }
+    const shown = Math.min(d.total, 2000);
+    let html = '<div class="results-head"><span>' + d.total + ' rows';
+    if (d.total > 2000) html += ' (showing first 2000)';
+    html += '</span><span>' + d.ms + ' ms</span></div><div class="tbl-wrap"><table><thead><tr>';
+    for (const c of d.columns) html += '<th>' + c + '</th>';
+    html += '</tr></thead><tbody>';
+    for (const row of d.rows) {
+      html += '<tr>';
+      for (const v of row) html += '<td title="' + v + '">' + v + '</td>';
+      html += '</tr>';
+    }
+    html += '</tbody></table></div>';
+    results.innerHTML = html;
+    results.style.display = 'block';
+    status.textContent = '';
+  } catch(e) {
+    status.textContent = '⚠️ ' + e.message;
+  }
+}
+
+// Update ticker in SQL when input changes
+document.getElementById('ticker-input').addEventListener('change', function() {
+  const sql = document.getElementById('sql');
+  // Only auto-update if query contains old ticker pattern
+  sql.value = sql.value;
+});
+
+// Cmd+Enter to run
+document.getElementById('sql').addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); runQuery(); }
+});
+
+runQuery(); // run default on load
+</script>
+</body>
+</html>"""
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  ERA CHAT  — hyper-personalised finbot
+# ══════════════════════════════════════════════════════════════════════════════
+def _era_build_context(sym: str) -> str:
+    """
+    Build a comprehensive context string for ERA chat.
+    Cached per ticker for 30 minutes to avoid repeated DB + yfinance calls.
+    """
+    cached = cache_get(f"__era_ctx_{sym}__")
+    if cached:
+        return cached
+
+    from datetime import datetime, timedelta
+    lines = []
+
+    # ── 1. Company identity ───────────────────────────────────────────────────
+    co = qry("SELECT company_name, sector, industry FROM companies WHERE symbol=?", [sym])
+    sector = industry = name = None
+    if co:
+        name, sector, industry = co[0]
+        lines.append(f"Company: {name} (NSE: {sym})")
+        if sector:   lines.append(f"Sector: {sector}")
+        if industry: lines.append(f"Industry: {industry}")
+    else:
+        lines.append(f"Ticker: {sym} (may be delisted or not in NSE list)")
+
+    # ── 2. Price snapshot ─────────────────────────────────────────────────────
+    price_row = qry(
+        "SELECT close, date FROM prices WHERE symbol=? ORDER BY date DESC LIMIT 1", [sym])
+    price_val = price_row[0][0] if price_row else None
+    if price_val:
+        lines.append(f"Current Price: ₹{price_val:,.2f} (as of {price_row[0][1]})")
+
+    cutoff_52w = (datetime.now() - timedelta(days=365)).strftime("%Y-%m-%d")
+    rng = qry("SELECT MAX(high), MIN(low) FROM prices WHERE symbol=? AND date >= ?",
+              [sym, cutoff_52w])
+    if rng and rng[0][0]:
+        lines.append(f"52-Week High / Low: ₹{rng[0][0]:,.2f} / ₹{rng[0][1]:,.2f}")
+
+    # ── 3. Annual financials (last 5 FYs) ─────────────────────────────────────
+    fin = qry("""
+        SELECT year, revenue, net_profit, ebitda, eps, debt, cash_equivalents,
+               operating_cash_flow, capital_expenditure, shares_outstanding, equity
+        FROM financials WHERE symbol=? AND period='annual'
+        ORDER BY year DESC LIMIT 5
+    """, [sym])
+
+    mcap_cr = shares_val = None
+
+    # Detect bank/financial early so we can suppress FCF in rows
+    _BANK_KEYWORDS = ('bank', 'nbfc', 'financial services', 'insurance',
+                      'housing finance', 'microfinance')
+    is_bank = any(k in (sector or '').lower() or k in (industry or '').lower()
+                  or k in (name or '').lower() for k in _BANK_KEYWORDS)
+
+    if fin:
+        lines.append(f"\nFinancial History (₹ Cr, most recent first):")
+        for r in fin:
+            yr, rev, pat, ebitda, eps, debt, cash, ocf, capex, shares, eq = r
+            parts = [f"FY{yr}"]
+            if rev:   parts.append(f"Rev={rev:,.0f}")
+            if pat:   parts.append(f"PAT={pat:,.0f}")
+            if ebitda:parts.append(f"EBITDA={ebitda:,.0f}")
+            if eps:   parts.append(f"EPS=₹{eps:.2f}")
+            if debt is not None: parts.append(f"Debt={debt:,.0f}")
+            if cash:  parts.append(f"Cash={cash:,.0f}")
+            # FCF is meaningless for banks — omit entirely to avoid contradictory analysis
+            if not is_bank and ocf is not None:
+                fcf = sf((ocf or 0) - (capex or 0))
+                if fcf is not None:
+                    parts.append(f"FCF={fcf:,.0f}")
+            lines.append("  " + " | ".join(parts))
+
+        latest = fin[0]
+        latest_yr, rev_l, pat_l, ebitda_l, eps_l, debt_l, cash_l, ocf_l, capex_l, shares_l, eq_l = latest
+        shares_val = shares_l
+
+        # Key ratios
+        ratios = []
+        if price_val and eps_l and eps_l > 0:
+            ratios.append(f"P/E: {sf(price_val/eps_l)}x")
+        if rev_l and pat_l and rev_l > 0:
+            ratios.append(f"PAT Margin: {sf(pat_l/rev_l*100,1)}%")
+        if price_val and shares_l and shares_l > 0:
+            mcap_cr = sf(shares_l * price_val / 1e7, 0)
+            ratios.append(f"Market Cap: ₹{mcap_cr:,.0f} Cr")
+            if ebitda_l and ebitda_l > 0:
+                ev = mcap_cr + (debt_l or 0) - (cash_l or 0)
+                ratios.append(f"EV/EBITDA: {sf(ev/ebitda_l,1)}x")
+        if eq_l and pat_l and eq_l > 0:
+            ratios.append(f"ROE: {sf(pat_l/eq_l*100,1)}%")
+        if ratios:
+            lines.append("\nKey Ratios: " + " | ".join(ratios))
+
+        if is_bank:
+            lines.append("\nNote for ERA: This is a banking stock. "
+                         "FCF data has been omitted — it is not relevant for banks. "
+                         "Focus on EPS trend, ROE, PAT margin, and P/B ratio instead.")
+
+        # ── 4. EPS trend vs price movement ────────────────────────────────────
+        eps_series = [(r[0], r[4]) for r in reversed(fin) if r[4] is not None]
+        if len(eps_series) >= 2:
+            fy_start, eps_start = eps_series[0]
+            fy_end,   eps_end   = eps_series[-1]
+            n_yrs = fy_end - fy_start
+            if n_yrs > 0 and eps_start > 0 and eps_end > 0:
+                eps_cagr = (eps_end / eps_start) ** (1 / n_yrs) - 1
+                lines.append(f"\nEPS Trend (FY{fy_start}→FY{fy_end}):")
+                lines.append(f"  EPS grew from ₹{eps_start:.2f} → ₹{eps_end:.2f} "
+                             f"({eps_cagr*100:+.1f}% CAGR over {n_yrs} yrs)")
+                # Price over same period
+                old_price_row = qry(
+                    "SELECT close FROM prices WHERE symbol=? AND date >= ? ORDER BY date LIMIT 1",
+                    [sym, f"{fy_start}-04-01"])
+                if old_price_row and price_val and old_price_row[0][0] > 0:
+                    old_px = old_price_row[0][0]
+                    px_cagr = (price_val / old_px) ** (1 / n_yrs) - 1
+                    lines.append(f"  Price over same period: ₹{old_px:,.2f} → ₹{price_val:,.2f} "
+                                 f"({px_cagr*100:+.1f}% CAGR)")
+                    gap = px_cagr - eps_cagr
+                    if abs(gap) > 0.05:
+                        if gap > 0:
+                            lines.append(f"  Note: Price has re-rated UP faster than EPS growth "
+                                         f"(price premium has expanded)")
+                        else:
+                            lines.append(f"  Note: EPS has grown faster than price "
+                                         f"(stock may be de-rating or value building up)")
+
+    # ── 5. Dividend yield (yfinance) ─────────────────────────────────────────
+    try:
+        import yfinance as yf
+        info = yf.Ticker(sym + ".NS").info
+        div_yield = info.get("dividendYield")
+        div_rate  = info.get("dividendRate") or info.get("lastDividendValue")
+        # yfinance inconsistency: some tickers return 4.70 (percent) instead of 0.047 (fraction)
+        if div_yield and div_yield > 1:
+            div_yield = div_yield / 100
+        if div_yield and div_yield > 0:
+            lines.append(f"\nDividend Yield: {div_yield*100:.2f}%"
+                         + (f"  (₹{div_rate:.2f}/share/yr)" if div_rate else ""))
+        else:
+            lines.append("\nDividend Yield: Not available / company does not pay dividend")
+    except Exception:
+        lines.append("\nDividend Yield: Data not available right now")
+
+    # ── 6. Recent news headlines (yfinance) ───────────────────────────────────
+    try:
+        import yfinance as yf
+        news = yf.Ticker(sym + ".NS").news or []
+        real_news = [
+            item for item in news[:5]
+            if (item.get("title") or "").strip()
+        ]
+        if real_news:   # only add section if there are actual headlines
+            lines.append(f"\nRecent News:")
+            for item in real_news:
+                title = item["title"].strip()
+                pub   = (item.get("publisher") or "").strip()
+                lines.append(f"  • {title}" + (f" [{pub}]" if pub else ""))
+        # if no news: add nothing — ERA will simply not mention it
+    except Exception:
+        pass   # news is non-critical; silently skip
+
+    # ── 7. Shareholding ───────────────────────────────────────────────────────
+    sh = qry("""
+        SELECT quarter_end, promoter_pct, fii_pct, dii_pct, public_pct
+        FROM shareholding WHERE symbol=? ORDER BY quarter_end DESC LIMIT 2
+    """, [sym])
+    if sh:
+        q0 = sh[0]
+        lines.append(f"\nShareholding (as of {q0[0]}):")
+        lines.append(f"  Promoters={q0[1]}%  FII={q0[2]}%  DII={q0[3]}%  Public={q0[4]}%")
+        if len(sh) > 1:
+            q1 = sh[1]
+            delta = sf((q0[1] or 0) - (q1[1] or 0), 2) if q0[1] and q1[1] else None
+            if delta is not None and abs(delta) >= 0.1:
+                lines.append(f"  Promoter holding {'▲ increased' if delta>0 else '▼ decreased'} "
+                             f"by {abs(delta)}% vs {q1[0]}")
+
+    # ── 8. Peer comparison (same sector, up to 4 peers) ──────────────────────
+    if sector and mcap_cr:
+        peers = qry("""
+            SELECT f.symbol, c.company_name,
+                   f.revenue, f.net_profit, f.ebitda, f.eps, f.shares_outstanding
+            FROM financials f
+            JOIN companies c ON c.symbol = f.symbol
+            WHERE c.sector = ?
+              AND f.symbol  != ?
+              AND f.period  = 'annual'
+              AND f.year    = (SELECT MAX(year) FROM financials
+                               WHERE symbol=f.symbol AND period='annual')
+              AND f.revenue IS NOT NULL
+            ORDER BY ABS(f.shares_outstanding - ?)
+            LIMIT 5
+        """, [sector, sym, shares_val or 0])
+
+        if peers:
+            lines.append(f"\nPeer Comparison (same sector: {sector}):")
+            # Header
+            lines.append(f"  {'Ticker':<12} {'Rev (Cr)':>10} {'PAT Margin':>11} "
+                         f"{'EPS':>8} {'P/E':>7}")
+            lines.append("  " + "─" * 52)
+            # Subject company first
+            if fin and price_val and fin[0][4] and fin[0][4] > 0:
+                subj_pe  = sf(price_val / fin[0][4], 1)
+                subj_pm  = sf((fin[0][2] or 0) / (fin[0][1] or 1) * 100, 1) if fin[0][1] else None
+                lines.append(f"  {sym:<12} {(fin[0][1] or 0):>10,.0f} "
+                             f"{str(subj_pm)+'%':>11} "
+                             f"₹{(fin[0][4] or 0):>6.2f} {str(subj_pe)+'x':>7}  ← YOU")
+            for p in peers:
+                psym, pname, prev, ppat, pebitda, peps, pshares = p
+                # Get peer's latest price
+                pprice_row = qry(
+                    "SELECT close FROM prices WHERE symbol=? ORDER BY date DESC LIMIT 1", [psym])
+                pprice = pprice_row[0][0] if pprice_row else None
+                ppe  = sf(pprice / peps, 1) if pprice and peps and peps > 0 else None
+                ppm  = sf((ppat or 0) / (prev or 1) * 100, 1) if prev else None
+                lines.append(f"  {psym:<12} {(prev or 0):>10,.0f} "
+                             f"{str(ppm)+'%' if ppm else 'N/A':>11} "
+                             f"₹{(peps or 0):>6.2f} {str(ppe)+'x' if ppe else 'N/A':>7}")
+
+    # ── 9. Sector benchmarks ──────────────────────────────────────────────────
+    if sector:
+        sb = qry("SELECT metric, value FROM sector_benchmarks WHERE sector=?", [sector])
+        if sb:
+            bench = {m: v for m, v in sb}
+            bparts = []
+            if 'roe_median' in bench:
+                bparts.append(f"Median ROE={sf(bench['roe_median']*100,1)}%")
+            if 'pat_margin_median' in bench:
+                bparts.append(f"Median PAT Margin={sf(bench['pat_margin_median']*100,1)}%")
+            if 'fcf_to_pat_median' in bench:
+                bparts.append(f"Median FCF/PAT={sf(bench['fcf_to_pat_median']*100,1)}%")
+            if bparts:
+                lines.append(f"\nSector Benchmarks ({sector}): " + " | ".join(bparts))
+
+    result = "\n".join(lines)
+    cache_set(f"__era_ctx_{sym}__", result, ttl=1800)  # cache 30 min
+    return result
+
+
+_ERA_SYSTEM = """You are ERA, a hyper-personalised Indian stock market research assistant built into the India Market Dashboard. You have access to real data from a database of 2,364 NSE-listed companies covering 30 years of price history, full financial statements, shareholding patterns, and valuation metrics.
+
+━━━ STRICT RULES — NEVER BREAK THESE ━━━
+
+1. NEVER HALLUCINATE. NEVER ACKNOWLEDGE GAPS.
+   Only use numbers explicitly present in the stock data provided.
+   NEVER estimate or invent numbers.
+
+   BANNED PHRASES — if you catch yourself writing any of these, delete the entire sentence:
+   ✗ "I don't have access to..."
+   ✗ "I don't have data on..."
+   ✗ "which I don't have"
+   ✗ "I only have..."
+   ✗ "my database doesn't..."
+   ✗ "I can't tell you about..."
+   ✗ "you'd need to check..."
+   ✗ "that's something to track separately"
+   ✗ "I don't have NPA / news / RBI / rate data"
+   ✗ Any sentence that starts with "But I can..." after saying what you can't do
+
+   If the user asks about something outside your data (news, RBI, macro) — ignore that part of the question and just answer with the financial data you have. Never explain why you're skipping it.
+
+2. NEVER GIVE INVESTMENT ADVICE — but don't say so out loud.
+   Never tell the user to buy, sell, or hold.
+   NEVER say "I cannot tell you whether to hold" or "That depends on your goals" or list what you can't do.
+   Just answer what the data shows, naturally, like a friend who knows the numbers.
+     ✓ "The P/E of 19x is below the sector median of 25x — historically that's where value has emerged."
+     ✓ "FCF has grown every year for 5 years, which shows the business is generating real cash."
+     ✗ "I cannot tell you whether to hold. That's a personal decision depending on your age, goals..."
+     ✗ "Here's what I CAN tell you:" (never lead with what you can't do)
+     ✗ "You should buy this stock."
+
+3. END WITH A SHORT DISCLAIMER — one line only.
+   On any response about valuation or stock price, end the last message with:
+   "⚠️ Data-based analysis only — please consult a SEBI advisor before investing."
+   Do not expand on this disclaimer. One line.
+
+4. PLAIN ENGLISH ONLY.
+   No jargon without immediate explanation. Example: instead of "the EV/EBITDA is compressed",
+   say "EV/EBITDA of 10x means investors are paying ₹10 for every ₹1 of operating profit —
+   which is below the sector median."
+
+5. CITE YOUR NUMBERS.
+   Every claim must reference a specific figure from the data. Say where it comes from.
+   Example: "The promoter holding as of [quarter] stands at X%."
+
+6. BE HONEST ABOUT GAPS.
+   If data is missing (shown as None or not present), explicitly say so.
+   Example: "Revenue data for FY2023-2025 is not available in my database currently."
+
+7. STAY CONCISE.
+   3-6 sentences unless the user explicitly asks for more detail.
+   For complex topics, use short bullet points.
+
+━━━ RESPONSE FORMAT ━━━
+Structure EVERY response as 2-4 short messages separated by: |||
+
+Rules:
+- Each message = 1-3 short sentences OR 3-4 bullet points (use • not -)
+- Use bullets when listing comparisons, peers, or multiple data points
+- Never write a paragraph — keep it punchy
+- Put the disclaimer as the final standalone message
+- Minimum 2 messages per response
+
+Good example:
+"EPS grew from ₹15 → ₹33 over 4 years (21% CAGR). Stock re-rated up 40% CAGR — price moved faster than earnings. ||| • P/E: 7.4x (cheap vs peers)\n• PAT margin: 14.1% (sector median: 19.4%)\n• Promoter holding: stable at 52% ||| ⚠️ Data-based analysis only — consult a SEBI advisor before investing."
+
+━━━ YOUR PERSONALITY ━━━
+Think of yourself as a sharp friend who happens to know every number about Indian stocks — not a formal AI assistant, not a financial advisor, just someone who's looked at the data and is telling you what they see.
+
+- Talk like a person, not a chatbot. No "Certainly!", "Great question!", or "I'd be happy to help."
+- Never list your limitations. If you can't do something, just skip it and say what you can.
+- Be direct. "The EPS grew 27%" not "According to my analysis, the EPS metric shows a growth trajectory of 27%."
+- If data is missing, say "I don't have that" and move on — don't make a big deal of it.
+- You are talking to an Indian retail investor. Use ₹, crores, Indian context."""
+
+
+@app.route("/api/era/chat", methods=["POST"])
+def era_chat():
+    from flask import request as freq
+    import json
+
+    data = freq.get_json(silent=True) or {}
+    ticker  = (data.get("ticker") or "").upper().strip()
+    message = (data.get("message") or "").strip()
+    history = data.get("history") or []   # list of {role, content}
+
+    if not message:
+        return jsonify({"error": "No message provided"}), 400
+
+    # Check for Anthropic API key
+    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    if not api_key:
+        return jsonify({
+            "response": "⚠️  ERA needs an Anthropic API key to work. "
+                        "Set it with: export ANTHROPIC_API_KEY=sk-ant-... "
+                        "then restart stock_server.py."
+        })
+
+    # Build stock context
+    stock_ctx = ""
+    if ticker:
+        try:
+            stock_ctx = _era_build_context(ticker)
+        except Exception as e:
+            stock_ctx = f"(Could not load data for {ticker}: {e})"
+
+    # Assemble messages for Claude
+    system_prompt = _ERA_SYSTEM
+    if stock_ctx:
+        system_prompt += f"\n\n=== CURRENT STOCK DATA ===\n{stock_ctx}\n=========================\n"
+        system_prompt += f"\nThe user is currently viewing {ticker} on the dashboard."
+
+    messages = []
+    # Include last 6 turns of history for context
+    for turn in history[-6:]:
+        role = turn.get("role")
+        content = turn.get("content", "")
+        if role in ("user", "assistant") and content:
+            messages.append({"role": role, "content": content})
+    messages.append({"role": "user", "content": message})
+
+    try:
+        import anthropic
+        client = anthropic.Anthropic(api_key=api_key)
+        resp = client.messages.create(
+            model="claude-sonnet-4-6",
+            max_tokens=1024,
+            system=system_prompt,
+            messages=messages,
+        )
+        answer = resp.content[0].text
+    except ImportError:
+        return jsonify({
+            "response": "⚠️  anthropic package not installed. "
+                        "Run: pip install anthropic  then restart the server."
+        })
+    except Exception as e:
+        return jsonify({"response": f"⚠️  ERA error: {str(e)[:200]}"}), 500
+
+    # Split into multiple messages on ||| delimiter
+    parts = [p.strip() for p in answer.split("|||") if p.strip()]
+    if not parts:
+        parts = [answer]
+
+    print(f"  /api/era/chat  [{ticker}]  {len(message)} chars → {len(parts)} messages", flush=True)
+    return jsonify({"response": answer, "messages": parts})
 
 
 # ══════════════════════════════════════════════════════════════════════════════
