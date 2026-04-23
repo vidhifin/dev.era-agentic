@@ -36,8 +36,53 @@
     header .logo { font-size:1.5rem; }
     .hdr-text h1 { font-size:1.1rem; font-weight:700; color:var(--blue-l); }
     .hdr-text p  { font-size:.75rem; color:var(--t2); margin-top:2px; }
+    /* ── ZERODHA CONNECT BUTTON ──────────────────────────────────────────── */
+    #zerodha-btn {
+      margin-left:auto; padding:5px 14px; border-radius:20px; font-size:.73rem;
+      font-weight:600; border:1px solid rgba(255,255,255,.2); cursor:pointer;
+      transition:background .15s;
+    }
+    #zerodha-btn.disconnected {
+      background:rgba(255,103,0,.12); border-color:rgba(255,103,0,.4); color:#ff6700;
+    }
+    #zerodha-btn.connected {
+      background:rgba(46,160,67,.12); border-color:rgba(46,160,67,.4); color:var(--green-l);
+    }
+    /* ── PORTFOLIO PANEL ─────────────────────────────────────────────────── */
+    #portfolio-panel {
+      background:var(--card); border-bottom:1px solid var(--border);
+      padding:0 28px; display:none; flex-direction:column;
+    }
+    #portfolio-panel.open { display:flex; }
+    .port-header {
+      display:flex; align-items:center; gap:16px; padding:12px 0;
+      border-bottom:1px solid var(--border);
+    }
+    .port-stat { display:flex; flex-direction:column; }
+    .port-stat-label { font-size:.68rem; color:var(--t2); }
+    .port-stat-value { font-size:.92rem; font-weight:700; }
+    .port-stat-value.pos { color:var(--green-l); }
+    .port-stat-value.neg { color:var(--red); }
+    .port-tbl-wrap { overflow-x:auto; max-height:240px; overflow-y:auto; margin:10px 0; }
+    .port-tbl { width:100%; border-collapse:collapse; font-size:.78rem; }
+    .port-tbl th { padding:6px 10px; text-align:left; color:var(--t2);
+                   font-weight:600; border-bottom:1px solid var(--border);
+                   position:sticky; top:0; background:var(--card); white-space:nowrap; }
+    .port-tbl td { padding:5px 10px; border-bottom:1px solid rgba(48,54,61,.5);
+                   white-space:nowrap; }
+    .port-tbl tr:hover td { background:rgba(31,111,235,.05); }
+    .port-tbl tr.current-stock td { background:rgba(31,111,235,.1); }
+    .pnl-pos { color:var(--green-l); }
+    .pnl-neg { color:var(--red); }
+    .sector-bar {
+      display:flex; gap:4px; padding:8px 0; flex-wrap:wrap; align-items:center;
+    }
+    .sector-chip {
+      background:rgba(31,111,235,.1); border:1px solid rgba(31,111,235,.2);
+      color:var(--blue-l); padding:2px 10px; border-radius:20px; font-size:.7rem;
+    }
     .hdr-badge {
-      margin-left:auto; display:none;
+      display:none;
       background:rgba(31,111,235,.12); border:1px solid rgba(31,111,235,.3);
       color:var(--blue-l); padding:3px 12px; border-radius:20px; font-size:.73rem; font-weight:600;
     }
@@ -177,7 +222,55 @@
     <p>30-Year Price History &nbsp;·&nbsp; Annual EPS &nbsp;·&nbsp; P/E Ratio &nbsp;·&nbsp; 2,364 NSE Stocks</p>
   </div>
   <span class="hdr-badge" id="hdr-badge"></span>
+  <button id="zerodha-btn" class="disconnected" onclick="zerodhaConnect()">
+    🔗 Connect Zerodha
+  </button>
 </header>
+
+<!-- Portfolio panel — visible when Zerodha is connected -->
+<div id="portfolio-panel">
+  <div class="port-header">
+    <div class="port-stat">
+      <span class="port-stat-label">Portfolio Value</span>
+      <span class="port-stat-value" id="port-value">—</span>
+    </div>
+    <div class="port-stat">
+      <span class="port-stat-label">Invested</span>
+      <span class="port-stat-value" id="port-invested">—</span>
+    </div>
+    <div class="port-stat">
+      <span class="port-stat-label">Total P&amp;L</span>
+      <span class="port-stat-value" id="port-pnl">—</span>
+    </div>
+    <div class="port-stat">
+      <span class="port-stat-label">Positions</span>
+      <span class="port-stat-value" id="port-count">—</span>
+    </div>
+    <button onclick="loadPortfolio()" style="margin-left:auto;background:none;
+      border:1px solid var(--border);color:var(--t2);border-radius:6px;
+      padding:4px 12px;font-size:.75rem;cursor:pointer;">↻ Refresh</button>
+    <button onclick="togglePortfolioTable()" style="background:none;
+      border:1px solid var(--border);color:var(--t2);border-radius:6px;
+      padding:4px 12px;font-size:.75rem;cursor:pointer;" id="port-toggle-btn">
+      Show holdings ▾
+    </button>
+  </div>
+  <div id="port-table-wrap" style="display:none">
+    <div class="port-tbl-wrap">
+      <table class="port-tbl" id="port-tbl">
+        <thead>
+          <tr>
+            <th>Symbol</th><th>Name</th><th>Sector</th>
+            <th>Qty</th><th>Avg Price</th><th>Current</th>
+            <th>Invested</th><th>Value</th><th>P&amp;L</th><th>P&amp;L %</th><th>Day %</th>
+          </tr>
+        </thead>
+        <tbody id="port-tbody"></tbody>
+      </table>
+    </div>
+    <div class="sector-bar" id="sector-bar"></div>
+  </div>
+</div>
 
 <div class="srv-banner" id="srv-banner">
   <span>⏳</span><span>Connecting to local data server…</span>
@@ -710,6 +803,135 @@ async function run() {
     busy(false);
   }
 }
+</script>
+
+<!-- ═══════════════════════════════════════════════════════════
+     ZERODHA PORTFOLIO
+     ═══════════════════════════════════════════════════════════ -->
+<script>
+let portfolioData = null;
+let portTableVisible = false;
+
+async function zerodhaConnect() {
+  const btn = document.getElementById('zerodha-btn');
+  // Check current status first
+  try {
+    const r = await fetch('/api/portfolio/status');
+    const d = await r.json();
+    if (d.connected) {
+      // Already connected — toggle portfolio panel
+      document.getElementById('portfolio-panel').classList.toggle('open');
+      if (document.getElementById('portfolio-panel').classList.contains('open')) {
+        loadPortfolio();
+      }
+      return;
+    }
+  } catch(e) {}
+  // Not connected — redirect to Zerodha OAuth
+  window.location.href = '/zerodha/login';
+}
+
+async function loadPortfolio() {
+  try {
+    const r = await fetch('/api/portfolio/holdings');
+    const d = await r.json();
+    if (!d.connected) {
+      document.getElementById('zerodha-btn').className = 'disconnected';
+      document.getElementById('zerodha-btn').textContent = '🔗 Connect Zerodha';
+      document.getElementById('portfolio-panel').classList.remove('open');
+      if (d.error && d.error.includes('expired')) {
+        alert('Zerodha session expired. Click Connect Zerodha to refresh.');
+      }
+      return;
+    }
+
+    portfolioData = d;
+    renderPortfolio(d);
+    document.getElementById('portfolio-panel').classList.add('open');
+    document.getElementById('zerodha-btn').className = 'connected';
+    document.getElementById('zerodha-btn').textContent =
+      `✅ ${d.summary.count} stocks · ₹${(d.summary.total_current/100000).toFixed(1)}L`;
+
+  } catch(e) {
+    console.error('Portfolio load error:', e);
+  }
+}
+
+function renderPortfolio(d) {
+  const s = d.summary;
+  const pnlPct = s.total_pnl_pct;
+
+  document.getElementById('port-value').textContent    = '₹' + fmt(s.total_current);
+  document.getElementById('port-invested').textContent = '₹' + fmt(s.total_invested);
+  document.getElementById('port-count').textContent    = s.count + ' stocks';
+
+  const pnlEl = document.getElementById('port-pnl');
+  pnlEl.textContent = (pnlPct >= 0 ? '▲ +' : '▼ ') +
+    '₹' + fmt(Math.abs(s.total_pnl)) + ` (${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(1)}%)`;
+  pnlEl.className = 'port-stat-value ' + (pnlPct >= 0 ? 'pos' : 'neg');
+
+  // Table
+  const currentTicker = (new URLSearchParams(window.location.search).get('ticker') || '').toUpperCase();
+  const tbody = document.getElementById('port-tbody');
+  tbody.innerHTML = d.holdings.map(h => {
+    const isCurrent = h.symbol === currentTicker;
+    const cls = isCurrent ? 'current-stock' : '';
+    const pnlCls = h.pnl >= 0 ? 'pnl-pos' : 'pnl-neg';
+    return `<tr class="${cls}">
+      <td><strong>${h.symbol}</strong>${isCurrent ? ' 👁' : ''}</td>
+      <td>${h.name.substring(0,22)}</td>
+      <td>${h.sector || '—'}</td>
+      <td>${h.quantity}</td>
+      <td>₹${h.avg_price.toFixed(2)}</td>
+      <td>₹${h.current_price.toFixed(2)}</td>
+      <td>₹${fmt(h.invested_value)}</td>
+      <td>₹${fmt(h.current_value)}</td>
+      <td class="${pnlCls}">₹${fmt(Math.abs(h.pnl))} ${h.pnl>=0?'▲':'▼'}</td>
+      <td class="${pnlCls}">${h.pnl_pct >= 0 ? '+' : ''}${h.pnl_pct.toFixed(1)}%</td>
+      <td class="${h.day_change_pct>=0?'pnl-pos':'pnl-neg'}">${h.day_change_pct>=0?'+':''}${h.day_change_pct.toFixed(2)}%</td>
+    </tr>`;
+  }).join('');
+
+  // Sector allocation chips
+  const sectorBar = document.getElementById('sector-bar');
+  sectorBar.innerHTML = Object.entries(d.sector_allocation)
+    .map(([s, pct]) => `<span class="sector-chip">${s} ${pct}%</span>`)
+    .join('');
+}
+
+function togglePortfolioTable() {
+  portTableVisible = !portTableVisible;
+  document.getElementById('port-table-wrap').style.display = portTableVisible ? 'block' : 'none';
+  document.getElementById('port-toggle-btn').textContent =
+    portTableVisible ? 'Hide holdings ▴' : 'Show holdings ▾';
+}
+
+function fmt(n) {
+  if (n >= 10000000) return (n/10000000).toFixed(2) + 'Cr';
+  if (n >= 100000)   return (n/100000).toFixed(1) + 'L';
+  return n.toLocaleString('en-IN', {maximumFractionDigits:0});
+}
+
+// Auto-load portfolio on page load if already connected
+window.addEventListener('load', async () => {
+  // Check if returning from Zerodha OAuth
+  if (window.location.search.includes('zerodha=connected')) {
+    history.replaceState({}, '', window.location.pathname +
+      (window.location.search.replace('?zerodha=connected','').replace('&zerodha=connected','') || ''));
+    await loadPortfolio();
+    return;
+  }
+  // Silently check if already connected
+  try {
+    const r = await fetch('/api/portfolio/status');
+    const d = await r.json();
+    if (d.connected) {
+      document.getElementById('zerodha-btn').className = 'connected';
+      document.getElementById('zerodha-btn').textContent = '✅ Portfolio connected';
+      await loadPortfolio();
+    }
+  } catch(e) {}
+});
 </script>
 
 <!-- ═══════════════════════════════════════════════════════════

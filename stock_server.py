@@ -8,7 +8,7 @@ Run:   python3 stock_server.py
 Stop:  Ctrl + C
 """
 
-import os, sys, math, time, threading, subprocess
+import os, sys, math, time, threading, subprocess, hashlib, json
 
 # ── Load .env from the same directory as this file ───────────────────────────
 def _load_dotenv():
@@ -252,6 +252,226 @@ def stock(ticker):
     except Exception as e:
         import traceback; traceback.print_exc()
         return jsonify({"success": False, "error": str(e)}), 500
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  ZERODHA KITE CONNECT — Portfolio integration
+# ══════════════════════════════════════════════════════════════════════════════
+KITE_API_KEY    = os.environ.get("KITE_API_KEY", "")
+KITE_API_SECRET = os.environ.get("KITE_API_SECRET", "")
+KITE_ACCESS_TOKEN = os.environ.get("KITE_ACCESS_TOKEN", "")
+KITE_BASE = "https://api.kite.trade"
+
+# In-memory portfolio cache (refreshed on every /api/portfolio/holdings call)
+_portfolio_cache: list = []
+
+
+def _kite_headers() -> dict:
+    return {
+        "Authorization": f"token {KITE_API_KEY}:{KITE_ACCESS_TOKEN}",
+        "X-Kite-Version": "3",
+    }
+
+
+def _update_env_key(key: str, value: str):
+    """Persist a key=value into the .env file (update if exists, append if not)."""
+    env_path = os.path.join(SERVER_DIR, ".env")
+    lines = []
+    found = False
+    if os.path.exists(env_path):
+        with open(env_path) as f:
+            lines = f.readlines()
+        for i, line in enumerate(lines):
+            if line.strip().startswith(f"{key}="):
+                lines[i] = f"{key}={value}\n"
+                found = True
+                break
+    if not found:
+        lines.append(f"{key}={value}\n")
+    with open(env_path, "w") as f:
+        f.writelines(lines)
+    os.environ[key] = value  # update live process too
+
+
+@app.route("/zerodha/login")
+def zerodha_login():
+    """Redirect user to Zerodha OAuth login page."""
+    if not KITE_API_KEY:
+        return ("<h3>KITE_API_KEY not set.</h3>"
+                "<p>Add it to your .env file: <code>KITE_API_KEY=your_key</code></p>"), 400
+    from flask import redirect
+    return redirect(
+        f"https://kite.zerodha.com/connect/login?api_key={KITE_API_KEY}&v=3"
+    )
+
+
+@app.route("/zerodha/callback")
+def zerodha_callback():
+    """Handle Zerodha OAuth callback — exchange request_token for access_token."""
+    global KITE_ACCESS_TOKEN, _portfolio_cache
+    from flask import request as freq, redirect
+
+    status        = freq.args.get("status", "")
+    request_token = freq.args.get("request_token", "")
+
+    if status != "success" or not request_token:
+        return ("<h3>Zerodha login failed.</h3>"
+                f"<p>Status: {status}</p>"
+                "<p><a href='/'>← Back to dashboard</a></p>"), 400
+
+    # Generate checksum: SHA256(api_key + request_token + api_secret)
+    raw       = f"{KITE_API_KEY}{request_token}{KITE_API_SECRET}"
+    checksum  = hashlib.sha256(raw.encode()).hexdigest()
+
+    import requests as _req
+    r = _req.post(f"{KITE_BASE}/session/token",
+                  data={"api_key": KITE_API_KEY,
+                        "request_token": request_token,
+                        "checksum": checksum},
+                  headers={"X-Kite-Version": "3"})
+
+    if r.status_code != 200:
+        return (f"<h3>Token exchange failed.</h3><pre>{r.text}</pre>"
+                "<p><a href='/'>← Back</a></p>"), 400
+
+    data         = r.json().get("data", {})
+    access_token = data.get("access_token", "")
+    if not access_token:
+        return "<h3>No access token in response.</h3>", 400
+
+    # Persist token to .env so it survives server restarts
+    _update_env_key("KITE_ACCESS_TOKEN", access_token)
+    KITE_ACCESS_TOKEN = access_token
+    _portfolio_cache  = []   # clear stale cache
+
+    print(f"  ✅  Zerodha connected — access token refreshed.", flush=True)
+    return redirect("/?zerodha=connected")
+
+
+@app.route("/api/portfolio/status")
+def portfolio_status():
+    """Quick check: is Zerodha connected and token valid?"""
+    if not KITE_API_KEY:
+        return jsonify({"connected": False, "reason": "no_api_key"})
+    if not KITE_ACCESS_TOKEN:
+        return jsonify({"connected": False, "reason": "no_token"})
+
+    import requests as _req
+    r = _req.get(f"{KITE_BASE}/user/profile", headers=_kite_headers())
+    if r.status_code == 200:
+        name = r.json().get("data", {}).get("user_name", "")
+        return jsonify({"connected": True, "user": name})
+    return jsonify({"connected": False, "reason": "token_expired"})
+
+
+@app.route("/api/portfolio/holdings")
+def portfolio_holdings():
+    """Fetch live holdings from Zerodha and return with DB-enriched data."""
+    global _portfolio_cache
+    if not KITE_ACCESS_TOKEN:
+        return jsonify({"connected": False,
+                        "error": "Not connected — click Connect Zerodha"})
+
+    import requests as _req
+    r = _req.get(f"{KITE_BASE}/portfolio/holdings", headers=_kite_headers())
+
+    if r.status_code == 403:
+        return jsonify({"connected": False,
+                        "error": "Session expired — click Reconnect to refresh"})
+    if not r.ok:
+        return jsonify({"connected": False, "error": r.text[:200]})
+
+    raw_holdings = r.json().get("data", [])
+    holdings     = []
+
+    for h in raw_holdings:
+        sym = h.get("tradingsymbol", "")
+        qty = h.get("quantity", 0)
+        if qty <= 0:
+            continue   # skip sold-out positions
+
+        avg_px  = h.get("average_price", 0)
+        last_px = h.get("last_price", 0) or avg_px
+        pnl     = (last_px - avg_px) * qty
+        pnl_pct = ((last_px - avg_px) / avg_px * 100) if avg_px > 0 else 0
+
+        # Enrich with sector from DB
+        co = qry("SELECT company_name, sector FROM companies WHERE symbol=?", [sym])
+        name   = co[0][0] if co else sym
+        sector = co[0][1] if co else None
+
+        holdings.append({
+            "symbol":          sym,
+            "name":            name,
+            "sector":          sector,
+            "quantity":        qty,
+            "avg_price":       round(avg_px, 2),
+            "current_price":   round(last_px, 2),
+            "invested_value":  round(avg_px * qty, 2),
+            "current_value":   round(last_px * qty, 2),
+            "pnl":             round(pnl, 2),
+            "pnl_pct":         round(pnl_pct, 2),
+            "day_change_pct":  round(h.get("day_change_percentage", 0), 2),
+        })
+
+    # Sort by current value descending
+    holdings.sort(key=lambda x: x["current_value"], reverse=True)
+    _portfolio_cache = holdings   # store for ERA context
+
+    # Portfolio summary
+    total_invested = sum(h["invested_value"] for h in holdings)
+    total_current  = sum(h["current_value"]  for h in holdings)
+    total_pnl      = total_current - total_invested
+    total_pnl_pct  = (total_pnl / total_invested * 100) if total_invested > 0 else 0
+
+    # Sector allocation
+    sector_alloc = {}
+    for h in holdings:
+        s = h["sector"] or "Unknown"
+        sector_alloc[s] = sector_alloc.get(s, 0) + h["current_value"]
+
+    print(f"  /api/portfolio/holdings  {len(holdings)} positions  "
+          f"₹{total_current:,.0f}  ({total_pnl_pct:+.1f}%)", flush=True)
+
+    return jsonify({
+        "connected":      True,
+        "holdings":       holdings,
+        "summary": {
+            "total_invested": round(total_invested, 2),
+            "total_current":  round(total_current, 2),
+            "total_pnl":      round(total_pnl, 2),
+            "total_pnl_pct":  round(total_pnl_pct, 2),
+            "count":          len(holdings),
+        },
+        "sector_allocation": {
+            k: round(v / total_current * 100, 1)
+            for k, v in sorted(sector_alloc.items(),
+                                key=lambda x: -x[1])
+        } if total_current > 0 else {},
+    })
+
+
+def _era_portfolio_context() -> str:
+    """Build a portfolio context string for ERA from cached holdings."""
+    if not _portfolio_cache:
+        return ""
+    lines = ["\n=== USER'S LIVE PORTFOLIO (Zerodha) ==="]
+    total_v = sum(h["current_value"] for h in _portfolio_cache)
+    for h in _portfolio_cache:
+        weight = h["current_value"] / total_v * 100 if total_v > 0 else 0
+        lines.append(
+            f"  {h['symbol']:12s} {h['quantity']:>6} shares | "
+            f"avg ₹{h['avg_price']:>8.2f} | "
+            f"current ₹{h['current_price']:>8.2f} | "
+            f"P&L {h['pnl_pct']:+.1f}% (₹{h['pnl']:+,.0f}) | "
+            f"weight {weight:.1f}%"
+        )
+    total_pnl_pct = sum(h["pnl"] for h in _portfolio_cache) / \
+                    sum(h["invested_value"] for h in _portfolio_cache) * 100 \
+                    if _portfolio_cache else 0
+    lines.append(f"\n  Overall portfolio P&L: {total_pnl_pct:+.1f}%")
+    lines.append("=== END PORTFOLIO ===")
+    return "\n".join(lines)
 
 
 @app.route("/")
@@ -825,6 +1045,21 @@ def era_chat():
     if stock_ctx:
         system_prompt += f"\n\n=== CURRENT STOCK DATA ===\n{stock_ctx}\n=========================\n"
         system_prompt += f"\nThe user is currently viewing {ticker} on the dashboard."
+
+    # Inject live portfolio if available
+    portfolio_ctx = _era_portfolio_context()
+    if portfolio_ctx:
+        system_prompt += portfolio_ctx
+        # Flag if user holds the current stock
+        holding = next((h for h in _portfolio_cache
+                        if h["symbol"] == ticker), None)
+        if holding:
+            system_prompt += (
+                f"\n\nIMPORTANT: The user HOLDS {holding['quantity']} shares of {ticker} "
+                f"at avg price ₹{holding['avg_price']:.2f}. "
+                f"Current P&L: {holding['pnl_pct']:+.1f}% (₹{holding['pnl']:+,.0f}). "
+                f"Always frame your answer in context of their actual position."
+            )
 
     messages = []
     # Include last 6 turns of history for context

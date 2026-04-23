@@ -46,7 +46,10 @@ yarn-error.log*
 
 # ── Secrets ──────────────────────────────────────────────────────
 .env
-.env.*
+.env.local
+.env.*.local
+# Allow .env.example — it contains no real keys, just a template
+!.env.example
 *.pem
 *.key
 secrets/
