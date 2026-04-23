@@ -1073,8 +1073,8 @@ window.addEventListener('load', async () => {
   #era-send svg { width:16px; height:16px; fill:#fff; }
 </style>
 
-<!-- ERA floating button -->
-<button id="era-btn" title="Ask ERA" onclick="eraToggle()">
+<!-- ERA floating button — opens full-screen chat -->
+<button id="era-btn" title="Ask ERA" onclick="eraLaunch()">
   <svg viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-3 11H7v-2h10v2zm0-3H7V8h10v2z"/></svg>
   <div id="era-unread"></div>
 </button>
@@ -1131,11 +1131,14 @@ function eraCurrentTicker() {
   return p ? p.toUpperCase() : null;
 }
 
+function eraLaunch() {
+  const ticker = eraCurrentTicker();
+  const url    = ticker ? `/era?ticker=${ticker}` : '/era';
+  window.open(url, '_blank');
+}
+
 function eraToggle() {
-  eraOpen = !eraOpen;
-  document.getElementById('era-panel').classList.toggle('open', eraOpen);
-  document.getElementById('era-unread').style.display = 'none';
-  if (eraOpen && !eraGreeted) eraGreet();
+  eraLaunch();
 }
 
 function eraGreet() {
@@ -1284,10 +1287,84 @@ window.addEventListener('load', () => {
   const ticker = eraCurrentTicker();
   if (ticker) {
     updateEraPill(ticker);
-    // Clear history so old conversation patterns don't bleed into new ticker
     eraHistory = [];
+    // Log stock view for DNA tracking
+    logStockView(ticker);
+    // Load nudges if portfolio connected
+    loadNudges();
   }
 });
+
+// ── DNA tracking ──────────────────────────────────────────────────────────────
+async function logStockView(ticker) {
+  if (!ticker) return;
+  try {
+    // Get current price from header badge if available
+    const badge = document.getElementById('hdr-badge');
+    const priceMatch = badge ? badge.textContent.match(/₹([\d,.]+)/) : null;
+    const price = priceMatch ? parseFloat(priceMatch[1].replace(',','')) : null;
+    await fetch('/api/dna/view', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ticker, price}),
+    });
+  } catch(e) {}
+}
+
+async function loadNudges() {
+  try {
+    const r = await fetch('/api/dna/nudges');
+    const d = await r.json();
+    if (d.nudges && d.nudges.length > 0) {
+      showNudges(d.nudges);
+    }
+  } catch(e) {}
+}
+
+function showNudges(nudges) {
+  // Remove existing nudge bar if any
+  const existing = document.getElementById('nudge-bar');
+  if (existing) existing.remove();
+
+  const bar = document.createElement('div');
+  bar.id = 'nudge-bar';
+  bar.style.cssText = `
+    background:rgba(31,111,235,.08); border-bottom:1px solid rgba(31,111,235,.2);
+    padding:8px 28px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;
+  `;
+
+  const label = document.createElement('span');
+  label.style.cssText = 'font-size:.72rem; font-weight:700; color:#58a6ff; flex-shrink:0;';
+  label.textContent = '💡 ERA INSIGHTS';
+  bar.appendChild(label);
+
+  nudges.slice(0,3).forEach(n => {
+    const chip = document.createElement('span');
+    chip.style.cssText = `
+      font-size:.72rem; color:#e6edf3; background:rgba(255,255,255,.06);
+      border:1px solid rgba(255,255,255,.12); border-radius:20px;
+      padding:3px 12px; cursor:pointer;
+    `;
+    const icon = n.type === 'alert' ? '⚠️' : n.type === 'price' ? '📊' : '🔍';
+    chip.textContent = `${icon} ${n.message}`;
+    chip.onclick = () => {
+      // Send nudge to ERA chat
+      if (!document.getElementById('era-panel').classList.contains('open')) eraToggle();
+      eraSendText(n.message);
+    };
+    bar.appendChild(chip);
+  });
+
+  const close = document.createElement('button');
+  close.style.cssText = 'margin-left:auto; background:none; border:none; color:#8b949e; cursor:pointer; font-size:14px;';
+  close.textContent = '✕';
+  close.onclick = () => bar.remove();
+  bar.appendChild(close);
+
+  // Insert after portfolio panel
+  const portfolioPanel = document.getElementById('portfolio-panel');
+  portfolioPanel.after(bar);
+}
 </script>
 </body>
 </html>

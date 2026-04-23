@@ -11,11 +11,19 @@ Stop:  Ctrl + C
 import os, sys, math, time, threading, subprocess, hashlib, json
 
 # ── Load .env from the same directory as this file ───────────────────────────
-def _load_dotenv():
-    env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
-    if not os.path.exists(env_path):
+_ENV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+
+def _load_dotenv(force: bool = False):
+    """
+    Load key=value pairs from .env into os.environ.
+    force=True: re-read ALL keys even if already in os.environ (used after writes).
+    Default: only set keys not already in the environment (don't override shell exports),
+             EXCEPT for KITE_ACCESS_TOKEN which is always refreshed from file.
+    """
+    if not os.path.exists(_ENV_PATH):
         return
-    with open(env_path) as f:
+    always_refresh = {"KITE_ACCESS_TOKEN"}   # these expire — always read fresh
+    with open(_ENV_PATH) as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
@@ -23,7 +31,7 @@ def _load_dotenv():
             key, _, val = line.partition("=")
             key = key.strip()
             val = val.strip().strip('"').strip("'")
-            if key and key not in os.environ:   # don't overwrite shell exports
+            if key and (force or key not in os.environ or key in always_refresh):
                 os.environ[key] = val
 
 _load_dotenv()
@@ -35,7 +43,8 @@ def _pip(*args):
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
 
-for _pkg, _imp in [("flask", "flask"), ("flask-cors", "flask_cors"), ("duckdb", "duckdb")]:
+for _pkg, _imp in [("flask", "flask"), ("flask-cors", "flask_cors"),
+                   ("duckdb", "duckdb"), ("kiteconnect", "kiteconnect")]:
     try:
         __import__(_imp)
     except ImportError:
@@ -45,6 +54,16 @@ for _pkg, _imp in [("flask", "flask"), ("flask-cors", "flask_cors"), ("duckdb", 
 from flask import Flask, jsonify
 from flask_cors import CORS
 import duckdb
+
+# ── ERA Investor DNA ──────────────────────────────────────────────────────────
+try:
+    from era_profile import get_profile, classify_question, classify_sentiment
+    _ERA_PROFILE_ENABLED = True
+except Exception:
+    _ERA_PROFILE_ENABLED = False
+    def get_profile(): return None
+    def classify_question(t): return "general"
+    def classify_sentiment(t): return "neutral"
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  CONFIG
@@ -259,7 +278,9 @@ def stock(ticker):
 # ══════════════════════════════════════════════════════════════════════════════
 KITE_API_KEY    = os.environ.get("KITE_API_KEY", "")
 KITE_API_SECRET = os.environ.get("KITE_API_SECRET", "")
-KITE_ACCESS_TOKEN = os.environ.get("KITE_ACCESS_TOKEN", "")
+# KITE_ACCESS_TOKEN: read dynamically — never cache as module-level var
+# (expires at 6 AM daily; always read fresh from os.environ which _load_dotenv keeps current)
+KITE_ACCESS_TOKEN = ""   # kept for backward compat; real value always from os.environ
 KITE_BASE = "https://api.kite.trade"
 
 # In-memory portfolio cache (refreshed on every /api/portfolio/holdings call)
@@ -267,19 +288,27 @@ _portfolio_cache: list = []
 
 
 def _kite_headers() -> dict:
+    """Always read fresh from os.environ — never use stale module-level vars."""
+    _load_dotenv()   # re-read .env in case token was refreshed externally
+    key   = os.environ.get("KITE_API_KEY",      "").strip()
+    token = os.environ.get("KITE_ACCESS_TOKEN", "").strip()
     return {
-        "Authorization": f"token {KITE_API_KEY}:{KITE_ACCESS_TOKEN}",
+        "Authorization": f"token {key}:{token}",
         "X-Kite-Version": "3",
     }
 
 
 def _update_env_key(key: str, value: str):
-    """Persist a key=value into the .env file (update if exists, append if not)."""
-    env_path = os.path.join(SERVER_DIR, ".env")
+    """
+    Persist a key=value into .env atomically (write to temp → rename).
+    Also updates os.environ immediately so the live process sees the new value.
+    Atomic write prevents file corruption if the process crashes mid-write.
+    """
+    import tempfile
     lines = []
     found = False
-    if os.path.exists(env_path):
-        with open(env_path) as f:
+    if os.path.exists(_ENV_PATH):
+        with open(_ENV_PATH) as f:
             lines = f.readlines()
         for i, line in enumerate(lines):
             if line.strip().startswith(f"{key}="):
@@ -288,64 +317,184 @@ def _update_env_key(key: str, value: str):
                 break
     if not found:
         lines.append(f"{key}={value}\n")
-    with open(env_path, "w") as f:
-        f.writelines(lines)
-    os.environ[key] = value  # update live process too
+
+    # Atomic write: write to a temp file in the same directory, then rename
+    dir_ = os.path.dirname(_ENV_PATH)
+    fd, tmp_path = tempfile.mkstemp(dir=dir_, prefix=".env.tmp.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.writelines(lines)
+        os.replace(tmp_path, _ENV_PATH)   # atomic on POSIX systems
+    except Exception:
+        try: os.unlink(tmp_path)
+        except Exception: pass
+        raise
+
+    os.environ[key] = value   # update live process immediately
 
 
 @app.route("/zerodha/login")
 def zerodha_login():
-    """Redirect user to Zerodha OAuth login page."""
-    if not KITE_API_KEY:
+    """Show Zerodha login page with manual token fallback."""
+    _load_dotenv()
+    api_key = os.environ.get("KITE_API_KEY", "").strip()
+    if not api_key:
         return ("<h3>KITE_API_KEY not set.</h3>"
-                "<p>Add it to your .env file: <code>KITE_API_KEY=your_key</code></p>"), 400
+                "<p>Add it to your .env file.</p>"), 400
+    login_url = f"https://kite.zerodha.com/connect/login?api_key={api_key}&v=3"
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Connect Zerodha — ERA</title>
+<style>
+  body{{background:#0d1117;color:#e6edf3;font-family:-apple-system,sans-serif;
+       display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}}
+  .box{{background:#161b22;border:1px solid #30363d;border-radius:12px;
+        padding:32px 36px;width:460px}}
+  h2{{font-size:1.1rem;color:#58a6ff;margin:0 0 6px}}
+  p{{font-size:.85rem;color:#8b949e;margin:0 0 20px;line-height:1.6}}
+  .btn{{display:block;width:100%;padding:11px;border-radius:8px;font-size:.9rem;
+        font-weight:600;text-align:center;text-decoration:none;cursor:pointer;
+        border:none;box-sizing:border-box}}
+  .btn-primary{{background:#1f6feb;color:#fff;margin-bottom:16px}}
+  .btn-primary:hover{{background:#388bfd}}
+  hr{{border:none;border-top:1px solid #30363d;margin:20px 0}}
+  label{{font-size:.8rem;color:#8b949e;display:block;margin-bottom:6px}}
+  input{{width:100%;background:#0d1117;border:1px solid #30363d;border-radius:6px;
+         color:#e6edf3;padding:9px 12px;font-size:.85rem;outline:none;
+         box-sizing:border-box;margin-bottom:10px}}
+  input:focus{{border-color:#1f6feb}}
+  .btn-secondary{{background:#21262d;color:#e6edf3;border:1px solid #30363d}}
+  .step{{font-size:.75rem;color:#484f58;margin-bottom:4px}}
+</style>
+</head>
+<body>
+<div class="box">
+  <h2>Connect Zerodha</h2>
+  <p>Login to Zerodha, then paste the request_token from the redirect URL.</p>
+
+  <p class="step">Step 1 — Click below to open Zerodha login in a new tab</p>
+  <a href="{login_url}" target="_blank" class="btn btn-primary">
+    Open Zerodha Login ↗
+  </a>
+
+  <p class="step">Step 2 — After login, Zerodha redirects to localhost.<br>
+  Copy the <strong>request_token</strong> from the URL bar:<br>
+  <code style="font-size:.75rem;color:#58a6ff">
+    http://localhost:5050/zerodha/callback?<strong>request_token=PASTE_THIS</strong>&status=success
+  </code></p>
+
+  <hr>
+
+  <form method="POST" action="/zerodha/manual">
+    <label>Paste your request_token here:</label>
+    <input type="text" name="request_token" placeholder="e.g. Kxxxxxxxxxxxxxxxx" required autofocus>
+    <button type="submit" class="btn btn-secondary">Exchange Token →</button>
+  </form>
+</div>
+</body>
+</html>"""
+
+
+@app.route("/zerodha/debug")
+def zerodha_debug():
+    """Debug page — shows exactly what keys are loaded and tests checksum."""
+    import hashlib as _hl
+    _load_dotenv()
+    api_key    = os.environ.get("KITE_API_KEY",    "").strip()
+    api_secret = os.environ.get("KITE_API_SECRET", "").strip()
+
+    # Check for hidden characters
+    key_bytes    = [hex(ord(c)) for c in api_key]
+    secret_bytes = [hex(ord(c)) for c in api_secret]
+    has_bad_chars_key    = any(ord(c) > 127 or ord(c) < 32 for c in api_key)
+    has_bad_chars_secret = any(ord(c) > 127 or ord(c) < 32 for c in api_secret)
+
+    test_token    = "test_token_123"
+    test_checksum = _hl.sha256((api_key + test_token + api_secret).encode()).hexdigest()
+
+    return f"""<pre style="background:#0d1117;color:#e6edf3;padding:24px;font-size:13px">
+KITE_API_KEY:
+  value  = [{api_key}]
+  length = {len(api_key)}
+  bad chars = {has_bad_chars_key}
+
+KITE_API_SECRET:
+  value  = [{api_secret[:8]}...{api_secret[-6:]}]
+  length = {len(api_secret)}
+  bad chars = {has_bad_chars_secret}
+  first 3 bytes = {[hex(ord(c)) for c in api_secret[:3]]}
+  last 3 bytes  = {[hex(ord(c)) for c in api_secret[-3:]]}
+
+Test checksum (for 'test_token_123'):
+  {test_checksum}
+
+.env file line count for KITE_API_SECRET line:
+  {[len(line) for line in open(os.path.join(SERVER_DIR,'.env')) if 'KITE_API_SECRET' in line]}
+</pre>"""
+
+
+@app.route("/zerodha/manual", methods=["POST"])
+def zerodha_manual():
+    """Manual token exchange — user pastes request_token directly."""
+    global KITE_ACCESS_TOKEN, _portfolio_cache
+    from flask import request as freq, redirect
+    request_token = (freq.form.get("request_token") or "").strip()
+    if not request_token:
+        return redirect("/zerodha/login")
+    return _exchange_token(request_token)
+
+
+def _exchange_token(request_token: str):
+    """Shared token exchange logic used by both callback and manual routes."""
+    global KITE_ACCESS_TOKEN, _portfolio_cache
     from flask import redirect
-    return redirect(
-        f"https://kite.zerodha.com/connect/login?api_key={KITE_API_KEY}&v=3"
-    )
+
+    _load_dotenv()
+    api_key    = os.environ.get("KITE_API_KEY",    "").strip()
+    api_secret = os.environ.get("KITE_API_SECRET", "").strip()
+
+    if not api_key or not api_secret:
+        return ("<h3>API keys missing.</h3>"
+                "<p>Add KITE_API_KEY and KITE_API_SECRET to .env</p>"), 400
+    try:
+        from kiteconnect import KiteConnect
+        kite         = KiteConnect(api_key=api_key)
+        session_data = kite.generate_session(request_token, api_secret=api_secret)
+        access_token = session_data.get("access_token", "")
+        user_name    = session_data.get("user_name", "")
+    except Exception as e:
+        return (f"""<!DOCTYPE html><html><body style="background:#0d1117;color:#e6edf3;
+                font-family:sans-serif;padding:40px;max-width:500px;margin:auto">
+                <h3 style="color:#f85149">Token exchange failed</h3>
+                <pre style="background:#161b22;padding:16px;border-radius:8px;
+                font-size:.8rem">{str(e)}</pre>
+                <p style="color:#8b949e">The request_token can only be used once and
+                expires within seconds of login. Please
+                <a href="/zerodha/login" style="color:#58a6ff">try again</a>
+                — paste the token immediately after login.</p>
+                </body></html>"""), 400
+
+    if not access_token:
+        return "<h3>No access token in response.</h3>", 400
+
+    _update_env_key("KITE_ACCESS_TOKEN", access_token)
+    KITE_ACCESS_TOKEN = access_token
+    _portfolio_cache  = []
+    print(f"  ✅  Zerodha connected — {user_name}", flush=True)
+    return redirect("/?zerodha=connected")
 
 
 @app.route("/zerodha/callback")
 def zerodha_callback():
-    """Handle Zerodha OAuth callback — exchange request_token for access_token."""
-    global KITE_ACCESS_TOKEN, _portfolio_cache
+    """Handle Zerodha OAuth callback — try auto-exchange, fallback to manual."""
     from flask import request as freq, redirect
-
     status        = freq.args.get("status", "")
-    request_token = freq.args.get("request_token", "")
-
+    request_token = (freq.args.get("request_token") or "").strip()
     if status != "success" or not request_token:
-        return ("<h3>Zerodha login failed.</h3>"
-                f"<p>Status: {status}</p>"
-                "<p><a href='/'>← Back to dashboard</a></p>"), 400
-
-    # Generate checksum: SHA256(api_key + request_token + api_secret)
-    raw       = f"{KITE_API_KEY}{request_token}{KITE_API_SECRET}"
-    checksum  = hashlib.sha256(raw.encode()).hexdigest()
-
-    import requests as _req
-    r = _req.post(f"{KITE_BASE}/session/token",
-                  data={"api_key": KITE_API_KEY,
-                        "request_token": request_token,
-                        "checksum": checksum},
-                  headers={"X-Kite-Version": "3"})
-
-    if r.status_code != 200:
-        return (f"<h3>Token exchange failed.</h3><pre>{r.text}</pre>"
-                "<p><a href='/'>← Back</a></p>"), 400
-
-    data         = r.json().get("data", {})
-    access_token = data.get("access_token", "")
-    if not access_token:
-        return "<h3>No access token in response.</h3>", 400
-
-    # Persist token to .env so it survives server restarts
-    _update_env_key("KITE_ACCESS_TOKEN", access_token)
-    KITE_ACCESS_TOKEN = access_token
-    _portfolio_cache  = []   # clear stale cache
-
-    print(f"  ✅  Zerodha connected — access token refreshed.", flush=True)
-    return redirect("/?zerodha=connected")
+        return redirect("/zerodha/login")
+    return _exchange_token(request_token)
 
 
 @app.route("/api/portfolio/status")
@@ -430,6 +579,16 @@ def portfolio_holdings():
         s = h["sector"] or "Unknown"
         sector_alloc[s] = sector_alloc.get(s, 0) + h["current_value"]
 
+    # Take a daily DNA snapshot
+    if _ERA_PROFILE_ENABLED:
+        try:
+            threading.Thread(
+                target=lambda: get_profile().take_portfolio_snapshot(holdings),
+                daemon=True
+            ).start()
+        except Exception:
+            pass
+
     print(f"  /api/portfolio/holdings  {len(holdings)} positions  "
           f"₹{total_current:,.0f}  ({total_pnl_pct:+.1f}%)", flush=True)
 
@@ -463,6 +622,8 @@ def _era_portfolio_context() -> str:
             f"  {h['symbol']:12s} {h['quantity']:>6} shares | "
             f"avg ₹{h['avg_price']:>8.2f} | "
             f"current ₹{h['current_price']:>8.2f} | "
+            f"invested ₹{h['invested_value']:>10,.0f} | "
+            f"current value ₹{h['current_value']:>10,.0f} | "
             f"P&L {h['pnl_pct']:+.1f}% (₹{h['pnl']:+,.0f}) | "
             f"weight {weight:.1f}%"
         )
@@ -472,6 +633,99 @@ def _era_portfolio_context() -> str:
     lines.append(f"\n  Overall portfolio P&L: {total_pnl_pct:+.1f}%")
     lines.append("=== END PORTFOLIO ===")
     return "\n".join(lines)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  INVESTOR DNA API
+# ══════════════════════════════════════════════════════════════════════════════
+
+@app.route("/api/dna/view", methods=["POST"])
+def dna_log_view():
+    """Log a stock view event."""
+    if not _ERA_PROFILE_ENABLED:
+        return jsonify({"ok": False})
+    from flask import request as freq
+    d      = freq.get_json(silent=True) or {}
+    ticker = (d.get("ticker") or "").upper()
+    price  = d.get("price")
+    held   = any(h["symbol"] == ticker for h in _portfolio_cache)
+    try:
+        get_profile().log_stock_view(ticker, held=held, price=price)
+    except Exception:
+        pass
+    return jsonify({"ok": True})
+
+
+@app.route("/api/dna/profile")
+def dna_profile():
+    """Return the current Investor DNA profile."""
+    if not _ERA_PROFILE_ENABLED:
+        return jsonify({"enabled": False})
+    try:
+        p       = get_profile()
+        profile = p.get_profile()
+        con     = p._conn()
+        total_q = con.execute("SELECT COUNT(*) FROM era_conversations").fetchone()[0]
+        total_v = con.execute("SELECT COUNT(DISTINCT ticker) FROM era_stock_views").fetchone()[0]
+        snaps   = con.execute("SELECT COUNT(*) FROM era_portfolio_snapshots").fetchone()[0]
+
+        # Top asked stocks
+        top_asked = con.execute("""
+            SELECT ticker, COUNT(*) as n FROM era_conversations
+            WHERE ticker != '' GROUP BY ticker ORDER BY n DESC LIMIT 5
+        """).fetchall()
+
+        # Question type breakdown
+        qtypes = con.execute("""
+            SELECT question_type, COUNT(*) as n FROM era_conversations
+            GROUP BY question_type ORDER BY n DESC
+        """).fetchall()
+        con.close()
+
+        return jsonify({
+            "enabled":     True,
+            "profile":     profile,
+            "stats": {
+                "conversations":  total_q,
+                "stocks_viewed":  total_v,
+                "snapshot_days":  snaps,
+            },
+            "top_asked": [{"symbol": r[0], "count": r[1]} for r in top_asked],
+            "question_types": [{"type": r[0], "count": r[1]} for r in qtypes],
+        })
+    except Exception as e:
+        return jsonify({"enabled": True, "error": str(e)})
+
+
+@app.route("/api/dna/nudges")
+def dna_nudges():
+    """Return proactive portfolio nudges."""
+    if not _ERA_PROFILE_ENABLED or not _portfolio_cache:
+        return jsonify({"nudges": []})
+    try:
+        nudges = get_profile().get_nudges(_portfolio_cache, DB_PATH)
+        return jsonify({"nudges": nudges})
+    except Exception as e:
+        return jsonify({"nudges": [], "error": str(e)})
+
+
+@app.route("/api/dna/rebuild", methods=["POST"])
+def dna_rebuild():
+    """Manually trigger a profile rebuild."""
+    if not _ERA_PROFILE_ENABLED:
+        return jsonify({"ok": False})
+    try:
+        traits = get_profile().rebuild_profile()
+        return jsonify({"ok": True, "traits_updated": len(traits)})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)})
+
+
+@app.route("/era")
+def era_fullscreen():
+    """Full-screen ERA chat page."""
+    from flask import send_from_directory
+    return send_from_directory(SERVER_DIR, "era_chat.html")
 
 
 @app.route("/")
@@ -1000,6 +1254,36 @@ Rules:
 Good example:
 "EPS grew from ₹15 → ₹33 over 4 years (21% CAGR). Stock re-rated up 40% CAGR — price moved faster than earnings. ||| • P/E: 7.4x (cheap vs peers)\n• PAT margin: 14.1% (sector median: 19.4%)\n• Promoter holding: stable at 52% ||| ⚠️ Data-based analysis only — consult a SEBI advisor before investing."
 
+━━━ ASKING QUESTIONS ━━━
+You may occasionally ask ONE short question to better understand this investor.
+This makes you genuinely more useful over time — but only when it's natural.
+
+ASK when ALL of these are true:
+- You haven't asked a question in the last 5 conversation turns
+- The user is at a real decision moment ("should I hold?", "is this a good entry?", "should I average down?")
+  OR you've spotted a pattern you don't understand yet
+  OR a key profile gap means your analysis could go either way
+- The question would meaningfully change your answer
+
+NEVER ask:
+- When the user wants a quick factual answer
+- When you already know the answer from their Investor DNA profile
+- More than one question at a time
+- In a mechanical or survey-like way
+
+GOOD examples (feel natural, not like a form):
+- "Before I dig in — are you thinking long-term hold here, or looking to trade this?"
+- "You've asked about [stock] a lot lately while it's been falling — are you building conviction or questioning the thesis?"
+- "What's drawing you to banking stocks specifically? Helps me frame the right comparison."
+- "Is this a new position you're considering, or something you already hold?"
+
+BAD examples (avoid):
+- "What is your investment horizon?" (too formal)
+- "Can you tell me your risk tolerance on a scale of 1-10?" (survey-like)
+- "I need more information to answer this." (evasive)
+
+When the user answers your question, update your understanding naturally and weave it into the rest of your response. Don't make a big deal of it.
+
 ━━━ YOUR PERSONALITY ━━━
 Think of yourself as a sharp friend who happens to know every number about Indian stocks — not a formal AI assistant, not a financial advisor, just someone who's looked at the data and is telling you what they see.
 
@@ -1050,6 +1334,15 @@ def era_chat():
     portfolio_ctx = _era_portfolio_context()
     if portfolio_ctx:
         system_prompt += portfolio_ctx
+
+    # Inject Investor DNA profile + question state
+    if _ERA_PROFILE_ENABLED:
+        p = get_profile()
+        dna = p.get_dna_context()
+        if dna:
+            system_prompt += dna
+        # Tell ERA whether it's ok to ask a question right now
+        system_prompt += p.get_question_context()
         # Flag if user holds the current stock
         holding = next((h for h in _portfolio_cache
                         if h["symbol"] == ticker), None)
@@ -1073,13 +1366,30 @@ def era_chat():
     try:
         import anthropic
         client = anthropic.Anthropic(api_key=api_key)
-        resp = client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=1024,
-            system=system_prompt,
-            messages=messages,
-        )
-        answer = resp.content[0].text
+        # Extended thinking: Claude reasons internally before writing
+        # This eliminates mid-sentence corrections and half-stated numbers
+        try:
+            resp = client.messages.create(
+                model="claude-sonnet-4-6",
+                max_tokens=8000,
+                thinking={"type": "enabled", "budget_tokens": 3000},
+                system=system_prompt,
+                messages=messages,
+            )
+            # Extract only the visible text blocks — skip internal thinking blocks
+            answer = " ".join(
+                block.text for block in resp.content
+                if hasattr(block, "text") and block.type == "text"
+            ).strip()
+        except Exception:
+            # Fallback if extended thinking not supported on this model version
+            resp = client.messages.create(
+                model="claude-sonnet-4-6",
+                max_tokens=1024,
+                system=system_prompt,
+                messages=messages,
+            )
+            answer = resp.content[0].text
     except ImportError:
         return jsonify({
             "response": "⚠️  anthropic package not installed. "
@@ -1092,6 +1402,26 @@ def era_chat():
     parts = [p.strip() for p in answer.split("|||") if p.strip()]
     if not parts:
         parts = [answer]
+
+    # Log conversation + extract answer insights if ERA asked a question before
+    if _ERA_PROFILE_ENABLED:
+        try:
+            p = get_profile()
+            # If the previous ERA message was a question, treat this as an answer
+            if history:
+                last_era = next((h["content"] for h in reversed(history)
+                                 if h["role"] == "assistant"), "")
+                if last_era.rstrip().endswith("?"):
+                    threading.Thread(
+                        target=p.extract_answer_insights,
+                        args=(last_era, message), daemon=True
+                    ).start()
+            p.log_conversation(ticker, message, answer)
+            # Rebuild profile every 10 conversations
+            if p.conversation_count() % 10 == 0:
+                threading.Thread(target=p.rebuild_profile, daemon=True).start()
+        except Exception:
+            pass
 
     print(f"  /api/era/chat  [{ticker}]  {len(message)} chars → {len(parts)} messages", flush=True)
     return jsonify({"response": answer, "messages": parts})

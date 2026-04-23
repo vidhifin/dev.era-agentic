@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>ERA — Your Market Advisor</title>
+<style>
+  :root{
+    --bg:#0d1117; --card:#161b22; --border:#30363d;
+    --t1:#e6edf3; --t2:#8b949e;
+    --blue:#1f6feb; --blue-l:#58a6ff;
+    --green-l:#3fb950; --red:#f85149;
+    --purple:#7f4ff8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{
+    background:var(--bg);color:var(--t1);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    height:100vh;display:flex;flex-direction:column;overflow:hidden;
+  }
+
+  /* ── Header ── */
+  .era-header{
+    background:var(--card);border-bottom:1px solid var(--border);
+    padding:12px 24px;display:flex;align-items:center;gap:12px;flex-shrink:0;
+  }
+  .era-logo{
+    width:36px;height:36px;border-radius:10px;flex-shrink:0;
+    background:linear-gradient(135deg,#1f6feb,#7f4ff8);
+    display:flex;align-items:center;justify-content:center;
+    font-weight:800;font-size:13px;color:#fff;
+  }
+  .era-title{font-size:1rem;font-weight:700;color:var(--blue-l);}
+  .era-sub{font-size:.75rem;color:var(--t2);margin-top:1px;}
+  #era-ticker-badge{
+    margin-left:8px;background:rgba(31,111,235,.12);
+    border:1px solid rgba(31,111,235,.3);color:var(--blue-l);
+    padding:3px 12px;border-radius:20px;font-size:.72rem;font-weight:600;
+    display:none;
+  }
+  .era-header-right{margin-left:auto;display:flex;align-items:center;gap:10px;}
+  #portfolio-badge{
+    font-size:.72rem;color:var(--green-l);
+    background:rgba(46,160,67,.1);border:1px solid rgba(46,160,67,.3);
+    padding:3px 12px;border-radius:20px;display:none;
+  }
+  .back-btn{
+    font-size:.75rem;color:var(--t2);background:none;
+    border:1px solid var(--border);border-radius:6px;
+    padding:5px 12px;cursor:pointer;text-decoration:none;
+  }
+  .back-btn:hover{color:var(--t1);border-color:var(--blue);}
+
+  /* ── Layout ── */
+  .era-body{
+    display:flex;flex:1;min-height:0;
+  }
+
+  /* ── Sidebar ── */
+  .era-sidebar{
+    width:240px;flex-shrink:0;background:var(--card);
+    border-right:1px solid var(--border);
+    display:flex;flex-direction:column;padding:16px 12px;gap:6px;overflow-y:auto;
+  }
+  .sidebar-label{
+    font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;
+    color:var(--t2);padding:4px 8px;margin-top:6px;
+  }
+  .sug-btn{
+    background:none;border:1px solid var(--border);border-radius:8px;
+    color:var(--t2);padding:8px 10px;font-size:.78rem;text-align:left;
+    cursor:pointer;transition:all .15s;line-height:1.4;width:100%;
+  }
+  .sug-btn:hover{border-color:var(--blue);color:var(--t1);background:rgba(31,111,235,.06);}
+  .sug-btn.portfolio{border-color:rgba(46,160,67,.3);color:var(--green-l);}
+  .sug-btn.portfolio:hover{background:rgba(46,160,67,.08);}
+
+  /* ── Chat area ── */
+  .era-main{
+    flex:1;display:flex;flex-direction:column;min-width:0;
+  }
+  #era-messages{
+    flex:1;overflow-y:auto;padding:24px 32px;
+    display:flex;flex-direction:column;gap:16px;
+    scrollbar-width:thin;scrollbar-color:var(--border) transparent;
+  }
+  .era-msg{display:flex;flex-direction:column;max-width:72%;}
+  .era-msg.user{align-self:flex-end;align-items:flex-end;}
+  .era-msg.bot {align-self:flex-start;align-items:flex-start;}
+  .era-bubble{
+    padding:12px 16px;border-radius:16px;font-size:.9rem;
+    line-height:1.65;white-space:pre-wrap;word-break:break-word;
+  }
+  .era-msg.user .era-bubble{
+    background:var(--blue);color:#fff;
+    border-radius:16px 16px 4px 16px;
+  }
+  .era-msg.bot .era-bubble{
+    background:var(--card);color:var(--t1);
+    border:1px solid var(--border);
+    border-radius:16px 16px 16px 4px;
+  }
+  .era-msg.bot .era-bubble ul{padding-left:18px;margin:6px 0;}
+  .era-msg.bot .era-bubble li{margin:3px 0;}
+  .era-msg-time{font-size:.68rem;color:var(--t2);margin-top:4px;}
+
+  /* Typing indicator */
+  #era-typing{
+    align-self:flex-start;padding:12px 16px;
+    background:var(--card);border:1px solid var(--border);
+    border-radius:16px;display:none;
+  }
+  #era-typing span{
+    display:inline-block;width:7px;height:7px;border-radius:50%;
+    background:var(--blue-l);margin:0 2px;
+    animation:bounce .9s ease-in-out infinite;
+  }
+  #era-typing span:nth-child(2){animation-delay:.18s;}
+  #era-typing span:nth-child(3){animation-delay:.36s;}
+  @keyframes bounce{0%,60%,100%{transform:translateY(0);}30%{transform:translateY(-6px);}}
+
+  /* ── Input ── */
+  .era-input-bar{
+    padding:16px 24px;border-top:1px solid var(--border);
+    display:flex;gap:10px;align-items:flex-end;flex-shrink:0;
+    background:var(--card);
+  }
+  #era-input{
+    flex:1;background:var(--bg);border:1px solid var(--border);
+    border-radius:10px;color:var(--t1);font-size:.9rem;
+    padding:10px 14px;outline:none;resize:none;
+    min-height:44px;max-height:120px;font-family:inherit;line-height:1.5;
+    transition:border-color .15s;
+  }
+  #era-input:focus{border-color:var(--blue);}
+  #era-send{
+    background:var(--blue);border:none;border-radius:10px;
+    width:44px;height:44px;cursor:pointer;flex-shrink:0;
+    display:flex;align-items:center;justify-content:center;
+    transition:background .15s;
+  }
+  #era-send:hover{background:#388bfd;}
+  #era-send:disabled{background:#21262d;cursor:not-allowed;}
+  #era-send svg{width:18px;height:18px;fill:#fff;}
+
+  /* ── DNA panel (right) ── */
+  .era-dna{
+    width:220px;flex-shrink:0;background:var(--card);
+    border-left:1px solid var(--border);padding:16px 14px;
+    overflow-y:auto;display:none;
+  }
+  .era-dna.visible{display:block;}
+  .dna-title{font-size:.72rem;font-weight:700;color:var(--purple);
+             text-transform:uppercase;letter-spacing:.06em;margin-bottom:12px;}
+  .dna-trait{margin-bottom:10px;}
+  .dna-trait-name{font-size:.68rem;color:var(--t2);margin-bottom:2px;}
+  .dna-trait-val{font-size:.78rem;color:var(--t1);}
+  .dna-conf{
+    display:inline-block;height:3px;background:var(--purple);
+    border-radius:2px;margin-top:3px;
+  }
+</style>
+</head>
+<body>
+
+<div class="era-header">
+  <div class="era-logo">ERA</div>
+  <div>
+    <div class="era-title">ERA — Your Market Advisor</div>
+    <div class="era-sub">Hyper-personalised · Powered by your portfolio + 30yr market data</div>
+  </div>
+  <span id="era-ticker-badge"></span>
+  <div class="era-header-right">
+    <span id="portfolio-badge">Portfolio connected</span>
+    <a href="/" class="back-btn">← Dashboard</a>
+  </div>
+</div>
+
+<div class="era-body">
+
+  <!-- Sidebar: suggestions -->
+  <div class="era-sidebar" id="era-sidebar">
+    <div class="sidebar-label">Quick questions</div>
+    <button class="sug-btn" onclick="ask('Analyse my full portfolio — what are the strengths and weak spots?')">Analyse my portfolio</button>
+    <button class="sug-btn" onclick="ask('Which of my holdings are overvalued right now?')">Overvalued holdings</button>
+    <button class="sug-btn" onclick="ask('Where is my portfolio most concentrated and is that a risk?')">Concentration risk</button>
+    <button class="sug-btn" onclick="ask('Which stocks in my portfolio have the best and worst earnings quality?')">Earnings quality</button>
+    <button class="sug-btn" onclick="ask('How has promoter holding changed across my portfolio?')">Promoter changes</button>
+    <div class="sidebar-label" id="stock-qs-label" style="display:none">Current stock</div>
+    <div id="stock-suggestions"></div>
+  </div>
+
+  <!-- Main chat -->
+  <div class="era-main">
+    <div id="era-messages"></div>
+    <div id="era-typing"><span></span><span></span><span></span></div>
+    <div class="era-input-bar">
+      <textarea id="era-input" placeholder="Ask ERA anything about your portfolio or any stock…" rows="1"
+        onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();send();}"></textarea>
+      <button id="era-send" onclick="send()">
+        <svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- DNA panel -->
+  <div class="era-dna" id="era-dna-panel">
+    <div class="dna-title">Your Investor DNA</div>
+    <div id="dna-traits"></div>
+  </div>
+
+</div>
+
+<script>
+const API = '';  // same origin
+let history = [];
+let currentTicker = new URLSearchParams(window.location.search).get('ticker') || '';
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+window.addEventListener('load', async () => {
+  if (currentTicker) {
+    const badge = document.getElementById('era-ticker-badge');
+    badge.textContent = '📊 ' + currentTicker;
+    badge.style.display = 'inline-block';
+    updateStockSuggestions(currentTicker);
+  }
+
+  // Check portfolio
+  try {
+    const r = await fetch('/api/portfolio/status');
+    const d = await r.json();
+    if (d.connected) {
+      document.getElementById('portfolio-badge').style.display = 'inline-block';
+    }
+  } catch(e) {}
+
+  // Load DNA
+  loadDNA();
+
+  // Greeting
+  const greet = currentTicker
+    ? `Hi! You're looking at **${currentTicker}**. I have its full financials, shareholding history, and your portfolio position if you hold it. What would you like to know?`
+    : `Hi! I'm ERA — your personal market analyst. I have data on 2,364 NSE stocks and your live Zerodha portfolio. Ask me anything.`;
+  addMessage('bot', greet);
+});
+
+function updateStockSuggestions(ticker) {
+  document.getElementById('stock-qs-label').style.display = 'block';
+  const wrap = document.getElementById('stock-suggestions');
+  const qs = [
+    `Is ${ticker} fairly valued right now?`,
+    `How has ${ticker}'s EPS trended vs price?`,
+    `What does the promoter holding say about ${ticker}?`,
+    `How does ${ticker} compare to its sector peers?`,
+  ];
+  wrap.innerHTML = qs.map(q =>
+    `<button class="sug-btn" onclick="ask('${q.replace(/'/g,"\\\'")}')">${q}</button>`
+  ).join('');
+}
+
+// ── DNA ───────────────────────────────────────────────────────────────────────
+async function loadDNA() {
+  try {
+    const r = await fetch('/api/dna/profile');
+    const d = await r.json();
+    if (!d.enabled || !d.profile || Object.keys(d.profile).length === 0) return;
+
+    const panel = document.getElementById('era-dna-panel');
+    panel.classList.add('visible');
+    const wrap  = document.getElementById('dna-traits');
+    wrap.innerHTML = '';
+    for (const [trait, data] of Object.entries(d.profile)) {
+      if (data.confidence < 0.6) continue;
+      const div = document.createElement('div');
+      div.className = 'dna-trait';
+      const pct = Math.round(data.confidence * 100);
+      div.innerHTML = `
+        <div class="dna-trait-name">${trait.replace(/_/g,' ')}</div>
+        <div class="dna-trait-val">${data.value}</div>
+        <div class="dna-conf" style="width:${pct}%"></div>`;
+      wrap.appendChild(div);
+    }
+  } catch(e) {}
+}
+
+// ── Messages ──────────────────────────────────────────────────────────────────
+function addMessage(role, text) {
+  const msgs = document.getElementById('era-messages');
+  const div  = document.createElement('div');
+  div.className = `era-msg ${role}`;
+
+  let html = text
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>')
+    .replace(/\*([^*\n]+)\*/g,'<em>$1</em>');
+
+  // Convert bullets to list
+  const lines = html.split('\n');
+  let out = [], inList = false;
+  for (const line of lines) {
+    const isBullet = /^[•\-]\s/.test(line.trim());
+    if (isBullet && !inList) { out.push('<ul>'); inList = true; }
+    if (!isBullet && inList) { out.push('</ul>'); inList = false; }
+    out.push(isBullet ? `<li>${line.trim().slice(2)}</li>` : line + '<br>');
+  }
+  if (inList) out.push('</ul>');
+  html = out.join('').replace(/<br>$/, '');
+
+  const now = new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
+  div.innerHTML = `<div class="era-bubble">${html}</div><div class="era-msg-time">${now}</div>`;
+  msgs.appendChild(div);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const ct = msgs.getBoundingClientRect().top;
+    const mt = div.getBoundingClientRect().top;
+    msgs.scrollTop += (mt - ct) - 8;
+  }));
+}
+
+function ask(q) { document.getElementById('era-input').value = q; send(); }
+
+// ── Send ──────────────────────────────────────────────────────────────────────
+async function send() {
+  const input   = document.getElementById('era-input');
+  const sendBtn = document.getElementById('era-send');
+  const message = input.value.trim();
+  if (!message) return;
+
+  input.value = '';
+  input.style.height = 'auto';
+  sendBtn.disabled = true;
+  addMessage('user', message);
+  history.push({role:'user', content:message});
+
+  const typing = document.getElementById('era-typing');
+  typing.style.display = 'block';
+  document.getElementById('era-messages').scrollTop = 99999;
+
+  try {
+    const r = await fetch('/api/era/chat', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ticker:currentTicker, message, history:history.slice(-8)}),
+    });
+    const d = await r.json();
+    const parts = d.messages || [d.response || 'Something went wrong.'];
+    history.push({role:'assistant', content: d.response || parts.join(' ')});
+
+    for (let i = 0; i < parts.length; i++) {
+      typing.style.display = 'block';
+      document.getElementById('era-messages').scrollTop = 99999;
+      const delay = i === 0 ? 200 : Math.min(300 + parts[i].length * 6, 1000);
+      await new Promise(r => setTimeout(r, delay));
+      typing.style.display = 'none';
+      addMessage('bot', parts[i]);
+    }
+
+    // Refresh DNA after every 5 messages
+    if (history.length % 10 === 0) loadDNA();
+
+  } catch(e) {
+    typing.style.display = 'none';
+    addMessage('bot', '⚠️ Could not reach ERA — is the server running?');
+  } finally {
+    sendBtn.disabled = false;
+    input.focus();
+  }
+}
+
+// Auto-resize textarea
+document.getElementById('era-input').addEventListener('input', function() {
+  this.style.height = 'auto';
+  this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+});
+</script>
+</body>
+</html>
