@@ -635,6 +635,248 @@ def _era_portfolio_context() -> str:
     return "\n".join(lines)
 
 
+# Approximate sector P/E medians for Indian listed companies
+_SECTOR_PE_MEDIAN = {
+    "Technology":            28, "Financial Services":  16,
+    "Consumer Defensive":    35, "Healthcare":          32,
+    "Consumer Cyclical":     22, "Industrials":         24,
+    "Basic Materials":       12, "Energy":              11,
+    "Communication Services":20, "Real Estate":         20,
+    "Utilities":             15,
+}
+
+def _has_position_context(ticker: str, history: list) -> bool:
+    """
+    Check if the conversation already contains information about the user's
+    position in this stock — so ERA doesn't ask the same question twice.
+    Looks for position signals in the last 10 turns.
+    """
+    position_signals = [
+        "i hold", "i own", "i bought", "i have", "my average", "my avg",
+        "i purchased", "shares at", "% of my", "percent of", "not holding",
+        "don't hold", "don't own", "looking to buy", "thinking of buying",
+        "considering buying", "on my watchlist", "watching it",
+        "just curious", "researching it",
+    ]
+    # Check recent history
+    for turn in history[-10:]:
+        content = (turn.get("content") or "").lower()
+        if any(sig in content for sig in position_signals):
+            return True
+        # Also check if ERA already asked a position question
+        if turn.get("role") == "assistant":
+            if any(q in content for q in ["do you hold", "are you holding",
+                                           "do you own", "is this a position"]):
+                return True
+    return False
+
+
+def _era_position_context(ticker: str, message: str, history: list) -> str:
+    """
+    Returns instructions for ERA about whether to ask the user about their
+    position before giving analysis.
+
+    Rules:
+    - Stock is in Zerodha portfolio → ERA already has full context, no question needed
+    - Stock NOT in portfolio AND context already established → no question needed
+    - Stock NOT in portfolio AND no context yet → ERA should ask ONE contextual question
+      before diving into analysis (unless it's a purely factual question like "what does X do")
+    """
+    if not ticker:
+        return ""
+
+    # Check if stock is in connected portfolio
+    in_portfolio = any(h["symbol"] == ticker for h in _portfolio_cache)
+    if in_portfolio:
+        return ""   # ERA already has position context from portfolio data
+
+    # Check if context already established in this conversation
+    if _has_position_context(ticker, history):
+        return ""   # Don't ask again
+
+    # Determine the nature of the question
+    msg_lower = message.lower()
+    is_factual = any(w in msg_lower for w in [
+        "what does", "who is", "what is", "tell me about", "explain",
+        "history of", "background", "what sector"
+    ])
+    if is_factual:
+        return ""   # Factual questions don't need position context
+
+    needs_context = any(w in msg_lower for w in [
+        "buy", "sell", "hold", "invest", "overvalued", "undervalued",
+        "good", "bad", "worth", "should i", "valuation", "fair value",
+        "target", "upside", "downside", "risk", "recommendation",
+        "analyse", "analyze", "review", "check", "opinion",
+        "entry", "exit", "add", "reduce", "book", "profit",
+        "expensive", "cheap", "falling", "rising", "why",
+    ])
+
+    if not needs_context:
+        return ""
+
+    # Classify the question to pick the right question to ask
+    is_anxious   = any(w in msg_lower for w in ["falling", "down", "loss",
+                                                  "dropped", "crashing", "worried"])
+    is_buy_intent= any(w in msg_lower for w in ["buy", "invest", "entry",
+                                                  "initiate", "add", "start"])
+    is_valuation = any(w in msg_lower for w in ["overvalued", "undervalued",
+                                                  "fair value", "worth", "expensive", "cheap"])
+
+    if is_anxious:
+        q_hint = ("ask: Are you reviewing a position you currently hold, "
+                  "or is this on your watchlist?")
+    elif is_buy_intent:
+        q_hint = ("ask: What's drawing you to it right now — "
+                  "value opportunity, growth story, or something specific you've seen?")
+    elif is_valuation:
+        q_hint = ("ask: Do you hold this stock, or are you evaluating it "
+                  "as a potential entry?")
+    else:
+        q_hint = ("ask: Do you hold this, or are you looking at it fresh? "
+                  "Helps me frame the analysis around what's relevant to you.")
+
+    return (
+        f"\n=== POSITION CONTEXT MISSING ===\n"
+        f"{ticker} is NOT in the user's connected portfolio and they haven't told "
+        f"you whether they hold it or why they're asking.\n"
+        f"Before giving investment analysis: {q_hint}\n"
+        f"Ask this as your FIRST message (one short question only). "
+        f"Give brief factual data only if needed while waiting for their answer. "
+        f"Once they answer, tailor your full analysis to their actual situation.\n"
+        f"=== END ===\n"
+    )
+
+
+_PORTFOLIO_WIDE_TRIGGERS = [
+    "my portfolio", "my holding", "all my", "all stock", "which stock",
+    "which of my", "any stock", "any of my", "overvalued", "overweight",
+    "undervalued", "book profit", "profit booking", "best performer",
+    "worst performer", "analyse my", "analyze my", "review my",
+    "check my", "scan my", "across portfolio", "portfolio health",
+]
+
+def _is_portfolio_wide_question(message: str) -> bool:
+    m = message.lower()
+    return any(kw in m for kw in _PORTFOLIO_WIDE_TRIGGERS)
+
+
+def _era_portfolio_valuation_context() -> str:
+    """
+    Pre-compute valuations for ALL holdings and return a smart analysis table.
+    Called when ERA gets a portfolio-wide question.
+
+    Smart logic (user-defined):
+    - Profitable position (P&L > 0) + weight ≥ 5% + P/E stretched
+      → flag as worth considering partial profit booking
+    - Loss-making position + extremely overvalued (P/E > 2× sector median)
+      → flag: thesis may be broken (both price AND valuation against you)
+    - Loss-making + reasonable valuation
+      → stay invested; valuation isn't the problem
+    - Pre-profit companies (no P/E)
+      → use revenue growth direction instead
+    """
+    if not _portfolio_cache:
+        return ""
+
+    total_value = sum(h["current_value"] for h in _portfolio_cache)
+    symbols     = [h["symbol"] for h in _portfolio_cache]
+
+    # Batch-fetch latest financials for all holdings
+    ph = ",".join(["?" for _ in symbols])
+    rows = qry(f"""
+        SELECT f.symbol, f.year, f.eps, f.revenue, f.net_profit, c.sector
+        FROM financials f
+        JOIN companies c ON c.symbol = f.symbol
+        WHERE f.symbol IN ({ph})
+          AND f.period = 'annual'
+          AND f.year = (SELECT MAX(year) FROM financials
+                        WHERE symbol = f.symbol AND period = 'annual')
+    """, symbols)
+    fin_by_sym = {r[0]: {"year":r[1],"eps":r[2],"revenue":r[3],"pat":r[4],"sector":r[5]}
+                  for r in (rows or [])}
+
+    lines = ["\n=== PORTFOLIO-WIDE VALUATION ANALYSIS ===",
+             "ERA has pre-computed the following for EVERY holding. "
+             "Use this to give a complete, portfolio-wide answer.\n",
+             f"{'Symbol':<12}{'Weight':>7}{'P&L':>8}{'P/E':>7}"
+             f"{'Sect Median P/E':>16}{'Signal':<20} Notes"]
+    lines.append("─" * 85)
+
+    for h in sorted(_portfolio_cache, key=lambda x: -x["current_value"]):
+        sym     = h["symbol"]
+        weight  = h["current_value"] / total_value * 100 if total_value > 0 else 0
+        pnl_pct = h["pnl_pct"]
+        price   = h["current_price"]
+        fin     = fin_by_sym.get(sym, {})
+        sector  = fin.get("sector") or ""
+        eps     = fin.get("eps")
+        pat     = fin.get("pat")
+        revenue = fin.get("revenue")
+
+        # Compute P/E
+        pe = None
+        if eps and eps > 0 and price:
+            pe = round(price / eps, 1)
+
+        sect_pe = _SECTOR_PE_MEDIAN.get(sector)
+
+        # ── Smart signal logic ────────────────────────────────────────────
+        is_profitable_position = pnl_pct > 0
+        is_high_weight         = weight >= 5.0
+        is_loss_position       = pnl_pct < -5
+
+        if pe is None:
+            # Pre-profit company
+            rev_note = f"Revenue ₹{revenue:,.0f} Cr" if revenue else "Revenue N/A"
+            signal   = "Pre-profit"
+            note     = f"{rev_note}. Value depends on path to profitability."
+        elif is_profitable_position and is_high_weight:
+            # Profitable + meaningful weight — most important to check
+            if sect_pe and pe > sect_pe * 1.3:
+                signal = "⚠️  Rich — review"
+                note   = (f"P/E {pe}x vs sector {sect_pe}x median. "
+                          f"Profitable position at {weight:.1f}% weight — "
+                          f"worth considering partial profit booking.")
+            elif sect_pe and pe < sect_pe * 0.75:
+                signal = "✓  Cheap"
+                note   = f"P/E {pe}x below sector median {sect_pe}x. Room to run."
+            else:
+                signal = "✓  Reasonable"
+                note   = f"P/E {pe}x near sector median {sect_pe}x."
+        elif is_loss_position:
+            # Loss-making — only flag if valuation is also working against you
+            if sect_pe and pe > sect_pe * 1.8:
+                signal = "⚠️  Thesis at risk"
+                note   = (f"Down {pnl_pct:.1f}% AND P/E {pe}x is {pe/sect_pe:.1f}x "
+                          f"sector median. Both price and valuation are against you.")
+            else:
+                signal = "Hold — valuation ok"
+                note   = (f"Down {pnl_pct:.1f}% but P/E {pe}x is reasonable vs "
+                          f"sector {sect_pe}x. Valuation isn't the problem.")
+        else:
+            # Profitable but small weight, or marginal
+            if sect_pe and pe > sect_pe * 1.3:
+                signal = "Slightly rich"
+                note   = f"P/E {pe}x above sector {sect_pe}x but small position ({weight:.1f}%)."
+            else:
+                signal = "✓  Fine"
+                note   = f"P/E {pe}x vs sector {sect_pe}x. No action needed."
+
+        pe_str   = f"{pe}x"   if pe      else "N/A"
+        sect_str = f"{sect_pe}x" if sect_pe else "—"
+        lines.append(
+            f"{sym:<12}{weight:>6.1f}%{pnl_pct:>+7.1f}%{pe_str:>7}"
+            f"{sect_str:>16}  {signal:<20} {note}"
+        )
+
+    lines.append("─" * 85)
+    lines.append("When answering: lead with the ⚠️ flagged positions, "
+                 "then the large holdings, then the rest.")
+    lines.append("=== END VALUATION ANALYSIS ===\n")
+    return "\n".join(lines)
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  INVESTOR DNA API
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1335,24 +1577,38 @@ def era_chat():
     if portfolio_ctx:
         system_prompt += portfolio_ctx
 
+    # For portfolio-wide questions, pre-compute valuations for ALL holdings
+    if _portfolio_cache and _is_portfolio_wide_question(message):
+        val_ctx = _era_portfolio_valuation_context()
+        if val_ctx:
+            system_prompt += val_ctx
+            system_prompt += (
+                "\nIMPORTANT: The user asked a PORTFOLIO-WIDE question. "
+                "Do NOT limit your answer to the currently viewed stock. "
+                "Use the PORTFOLIO-WIDE VALUATION ANALYSIS above to cover ALL holdings. "
+                "Lead with ⚠️ flagged positions, then work through holdings by weight."
+            )
+
     # Inject Investor DNA profile + question state
     if _ERA_PROFILE_ENABLED:
         p = get_profile()
         dna = p.get_dna_context()
         if dna:
             system_prompt += dna
-        # Tell ERA whether it's ok to ask a question right now
         system_prompt += p.get_question_context()
-        # Flag if user holds the current stock
-        holding = next((h for h in _portfolio_cache
-                        if h["symbol"] == ticker), None)
-        if holding:
-            system_prompt += (
-                f"\n\nIMPORTANT: The user HOLDS {holding['quantity']} shares of {ticker} "
-                f"at avg price ₹{holding['avg_price']:.2f}. "
-                f"Current P&L: {holding['pnl_pct']:+.1f}% (₹{holding['pnl']:+,.0f}). "
-                f"Always frame your answer in context of their actual position."
-            )
+
+    # Flag if user holds the current stock (from portfolio)
+    holding = next((h for h in _portfolio_cache if h["symbol"] == ticker), None)
+    if holding:
+        system_prompt += (
+            f"\n\nIMPORTANT: The user HOLDS {holding['quantity']} shares of {ticker} "
+            f"at avg price ₹{holding['avg_price']:.2f}. "
+            f"Current P&L: {holding['pnl_pct']:+.1f}% (₹{holding['pnl']:+,.0f}). "
+            f"Always frame your answer in context of their actual position."
+        )
+
+    # Position context — ask user about their position if not known
+    system_prompt += _era_position_context(ticker, message, history)
 
     messages = []
     # Include last 6 turns of history for context
