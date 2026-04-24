@@ -18,7 +18,7 @@ from typing import Optional
 
 load_dotenv()
 
-from agents import news_agent, reddit_agent, market_agent, portfolio_agent
+from agents import news_agent, reddit_agent, market_agent, portfolio_agent, macro_agent
 from data_sources.nse import get_company_profile, get_basic_financials
 from data_sources.zerodha import get_holdings, get_holding_for_ticker
 from synthesizer import run as synthesize
@@ -78,7 +78,7 @@ async def synthesize_ticker(req: SynthesizeRequest):
     if not ticker:
         raise HTTPException(status_code=400, detail="ticker is required")
 
-    # Run all data fetching concurrently
+    # Run all data fetching concurrently (profile first to get sector for macro_agent)
     loop = asyncio.get_event_loop()
     (
         news_result,
@@ -97,6 +97,12 @@ async def synthesize_ticker(req: SynthesizeRequest):
     )
 
     company_name = req.company_name or profile.get("name") or ticker
+    nse_sector   = profile.get("sector", "")
+
+    # Macro agent runs after profile (needs sector); still async via executor
+    macro_result = await loop.run_in_executor(
+        None, macro_agent.run, ticker, nse_sector
+    )
 
     card = synthesize(
         ticker=ticker,
@@ -106,6 +112,7 @@ async def synthesize_ticker(req: SynthesizeRequest):
         market=market_result,
         portfolio=portfolio_result,
         financials=financials,
+        macro=macro_result,
     )
 
     return card.model_dump()

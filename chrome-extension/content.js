@@ -152,6 +152,15 @@ function buildCard(data) {
     reddit_sentiment, reddit_signal, reddit_posts,
     is_holding, portfolio_data,
     synthesis, overall_signal,
+    // Macro causal context (v3)
+    macro_sector_label,
+    macro_net_signal,
+    macro_active_events,
+    macro_immediate_view,
+    macro_medium_term_view,
+    macro_primary_risks,
+    macro_primary_tailwinds,
+    macro_cascade_warnings,
   } = data;
 
   if (loading) {
@@ -223,6 +232,65 @@ function buildCard(data) {
          <div style="font-size:12px;line-height:1.6;color:#c9d1d9">${synthesis}</div>
        </div>`
     : '';
+
+  // ── Macro causal outlook ─────────────────────────────────────────────────
+  const macroSigCfg = {
+    bullish: { color: '#22c55e', bg: '#22c55e12', label: '▲ TAILWIND'  },
+    bearish: { color: '#ef4444', bg: '#ef444412', label: '▼ HEADWIND'  },
+    watch:   { color: '#f97316', bg: '#f9731612', label: '⚡ MIXED'     },
+    neutral: { color: '#6b7280', bg: '#6b728012', label: '◆ NEUTRAL'   },
+  };
+  let macroHtml = '';
+  if (macro_active_events && macro_active_events.length) {
+    const ms   = macroSigCfg[macro_net_signal] || macroSigCfg.neutral;
+    const mBadge = `<span style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:4px;color:${ms.color};background:${ms.bg};border:1px solid ${ms.color}40">${ms.label}</span>`;
+
+    // Active event pills (up to 4)
+    const dirColor = { positive: '#22c55e', negative: '#ef4444', neutral: '#6b7280' };
+    const evPills = macro_active_events.slice(0, 4).map(ev => {
+      const dc = dirColor[ev.stock_impact] || '#6b7280';
+      const arr = ev.stock_impact === 'positive' ? '▲' : (ev.stock_impact === 'negative' ? '▼' : '◆');
+      return `<div style="display:flex;gap:6px;align-items:flex-start;margin-bottom:6px">
+        <span style="color:${dc};font-size:11px;flex-shrink:0;margin-top:2px">${arr}</span>
+        <div style="min-width:0">
+          <div style="font-size:11px;color:#484f58;margin-bottom:1px">
+            <span style="color:${dc};font-weight:600">${ev.event_label}</span>
+            <span style="color:#30363d"> · ${ev.magnitude} · ${ev.timeframe.replace('_',' ')}</span>
+          </div>
+          <div style="font-size:11.5px;color:#8b949e;line-height:1.45">${ev.impact_reason}</div>
+        </div>
+      </div>`;
+    }).join('');
+
+    // Immediate + medium-term text
+    const horizonHtml = `
+      <div style="margin-top:8px;display:flex;flex-direction:column;gap:5px">
+        ${macro_immediate_view ? `<div style="font-size:11.5px;color:#c9d1d9;line-height:1.5"><span style="color:#484f58;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-right:5px">0-2d</span>${macro_immediate_view}</div>` : ''}
+        ${macro_medium_term_view ? `<div style="font-size:11.5px;color:#8b949e;line-height:1.5"><span style="color:#484f58;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-right:5px">1-3mo</span>${macro_medium_term_view}</div>` : ''}
+      </div>`;
+
+    // Cascade warnings
+    const cascadeHtml = (macro_cascade_warnings && macro_cascade_warnings.length)
+      ? `<div style="margin-top:7px;padding:6px 8px;background:#f9731608;border:1px solid #f9731630;border-radius:6px">
+           <div style="font-size:9.5px;color:#f97316;font-weight:700;letter-spacing:.5px;margin-bottom:3px">⚡ LIKELY CASCADES</div>
+           ${macro_cascade_warnings.map(w => `<div style="font-size:11px;color:#8b949e;line-height:1.45;margin-bottom:2px">• ${w}</div>`).join('')}
+         </div>`
+      : '';
+
+    macroHtml = `
+      <div class="era-section">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+          <div style="display:flex;align-items:center;gap:6px">
+            <div class="era-section-label" style="margin-bottom:0">🌐 MACRO OUTLOOK</div>
+            <span style="font-size:9.5px;color:#484f58">${macro_sector_label || ''}</span>
+          </div>
+          ${mBadge}
+        </div>
+        ${evPills}
+        ${horizonHtml}
+        ${cascadeHtml}
+      </div>`;
+  }
 
   // ── News insights ─────────────────────────────────────────────────────────
   const impactColor = { positive: '#22c55e', negative: '#ef4444', neutral: '#6b7280', mixed: '#f97316' };
@@ -361,6 +429,7 @@ function buildCard(data) {
 
     ${contextHtml}
     ${synthesisHtml}
+    ${macroHtml}
 
     <div class="era-section">
       <div class="era-section-label">📰 NEWS</div>
