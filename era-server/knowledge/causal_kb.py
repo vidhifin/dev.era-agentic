@@ -744,12 +744,19 @@ NSE_SECTOR_TO_KB = {
     "HEALTHCARE":                 PHARMA,
     "HEALTH CARE":                PHARMA,
     "HOSPITAL & HEALTHCARE":      PHARMA,
-    # Energy
+    # Energy / Oil
     "ENERGY":                     ENERGY,
     "OIL AND GAS":                ENERGY,
     "OIL GAS":                    ENERGY,
     "OIL & GAS":                  ENERGY,
     "PETROLEUM PRODUCTS":         ENERGY,
+    "REFINERIES":                 ENERGY,
+    "REFINERIES & MARKETING":     ENERGY,
+    "REFINERIES AND MARKETING":   ENERGY,
+    "OIL EXPLORATION":            ENERGY,
+    "OIL EXPLORATION & PRODUCTION": ENERGY,
+    "GAS":                        ENERGY,
+    "LNG":                        ENERGY,
     # Utilities
     "POWER":                      UTILITIES,
     "UTILITIES":                  UTILITIES,

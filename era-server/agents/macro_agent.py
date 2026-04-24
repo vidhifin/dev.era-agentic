@@ -51,33 +51,47 @@ MACRO_SEARCH_TERMS = [
 
 MACRO_EVENT_PROMPT = """You are a macro event classifier for Indian stock markets.
 
-Given the following recent macro news headlines, identify which events from the taxonomy below
-are currently ACTIVE or have happened very recently (last 2-3 days).
+Given the following recent macro news headlines, identify ALL macro events that appear to be
+ACTIVE, ONGOING, or have happened RECENTLY (last 7 days). Be inclusive — include events even
+if confidence is moderate (0.4+). Macro trends persist for days/weeks.
 
-EVENT TAXONOMY (use these exact IDs):
+EVENT TAXONOMY — use ONLY these exact IDs:
 {event_list}
 
+MAPPING GUIDE (examples of how headlines map to event IDs):
+- "RBI cuts repo rate" / "MPC holds rates" → interest_rate_cut or interest_rate_hike
+- "Fed raises/cuts rates" → interest_rate_hike or interest_rate_cut
+- "Crude oil rises/falls" / "Brent at $X" → commodity_price_rise or commodity_price_fall
+- "FII sell / FII buy / FPI outflows" → institutional_selling or institutional_buying
+- "Rupee weakens/strengthens vs dollar" → currency_depreciation or currency_appreciation
+- "India inflation CPI at X%" → inflation_rise or inflation_fall
+- "India GDP growth" / "PMI data" → gdp_growth_beat or gdp_slowdown
+- "US tariffs on India" / "trade war" → trade_restrictions
+- "Budget / government capex / infra spend" → govt_spending_increase
+- "War / sanctions / Iran / Israel / Russia" → geopolitical_conflict
+- "Liquidity / system liquidity tight" → liquidity_crunch or monetary_tightening
+- "Rate cut cycle / easy money" → monetary_easing
+- "Market selloff / Nifty crashes" → margin_tightening
+
 Rules:
-- Only return events you are confident about based on the headlines
-- For each event, give a confidence score 0.0–1.0
-- Magnitude: "high" | "medium" | "low" (how significant is this event)
-- Timeframe of impact: "immediate" | "medium_term" | "structural"
-- Evidence: the specific headline(s) that led you to this conclusion
+- Use confidence 0.4–0.6 for implied/indirect signals, 0.7–0.9 for explicit headlines
+- magnitude: "high" if it's a major policy decision or >5% commodity move, else "medium" or "low"
+- timeframe: "immediate" for market moves today/this week, "medium_term" for policy cycles,
+  "structural" for long-term shifts (tech disruption, trade regime change)
+- Include up to 8 events. If truly NO macro signals at all, return empty list.
 
 Return JSON only — no markdown, no commentary:
 {{
   "active_events": [
     {{
-      "event_id": "<exact ID from taxonomy>",
-      "confidence": 0.85,
+      "event_id": "<exact ID from taxonomy above>",
+      "confidence": 0.75,
       "magnitude": "high",
       "timeframe": "immediate",
-      "evidence": "headline text here"
+      "evidence": "specific headline that signals this"
     }}
   ]
 }}
-
-If no clear macro events are present, return: {{"active_events": []}}
 
 HEADLINES:
 {headlines}
@@ -160,14 +174,17 @@ def _classify_events(headlines: list[str], api_key: str) -> list[dict]:
     try:
         msg = client.messages.create(
             model="claude-haiku-4-5-20251001",
-            max_tokens=800,
+            max_tokens=1000,
             messages=[{"role": "user", "content": prompt}],
         )
         raw = msg.content[0].text.strip()
+        print(f"[MacroAgent] Haiku raw response: {raw[:300]}")
         if raw.startswith("```"):
             raw = "\n".join(raw.split("\n")[1:-1]).strip()
         parsed = json.loads(raw)
-        return parsed.get("active_events", [])
+        events = parsed.get("active_events", [])
+        print(f"[MacroAgent] Classified {len(events)} active macro events")
+        return events
     except Exception as e:
         print(f"[MacroAgent] Event classification error: {e}")
         return []
@@ -304,6 +321,9 @@ def run(ticker: str, nse_sector: str = "") -> MacroContext:
 
     # 1. Fetch macro headlines
     headlines = _fetch_macro_headlines()
+    print(f"[MacroAgent] Fetched {len(headlines)} macro headlines for {ticker} ({nse_sector})")
+    if headlines:
+        print(f"[MacroAgent] Sample: {headlines[0][:80]}")
     if not headlines:
         return empty_ctx
 
