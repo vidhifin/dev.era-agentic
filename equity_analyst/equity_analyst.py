@@ -145,6 +145,99 @@ VALUATION_METHODS = {
     'Holding Companies': ['SOTP', 'P/B + Excess Return'],
 }
 
+# ── NSE index → equity analyst sector mapping ─────────────────────────────────
+# Used to fetch live sector P/E from NSE's allIndices API.
+SECTOR_TO_NSE_INDEX: Dict[str, str] = {
+    'Banks':             'NIFTY BANK',
+    'SaaS':              'NIFTY IT',
+    'Real Estate':       'NIFTY REALTY',
+    'Commodities':       'NIFTY METAL',
+    'Infrastructure':    'NIFTY INFRA',
+    # Manufacturing is sub-sector aware — resolved at runtime below
+}
+
+# Sub-sector keyword → NSE index (checked in order; first match wins)
+MANUFACTURING_SUBSECTOR_INDEX: List[tuple] = [
+    ('capital goods',   'NIFTY CAPITAL GOODS'),
+    ('engineering',     'NIFTY CAPITAL GOODS'),
+    ('machinery',       'NIFTY CAPITAL GOODS'),
+    ('defence',         'NIFTY INDIA DEFENCE'),
+    ('pharma',          'NIFTY PHARMA'),
+    ('healthcare',      'NIFTY HEALTHCARE INDEX'),
+    ('automobile',      'NIFTY AUTO'),
+    ('auto component',  'NIFTY AUTO'),
+    ('fmcg',            'NIFTY FMCG'),
+    ('consumer goods',  'NIFTY FMCG'),
+    ('tobacco',         'NIFTY FMCG'),
+    ('paint',           'NIFTY FMCG'),
+    ('food processing', 'NIFTY FMCG'),
+    ('chemical',        'NIFTY INDIA MANUFACTURING'),
+    ('textile',         'NIFTY INDIA MANUFACTURING'),
+]
+
+
+def fetch_nse_sector_pe(sector_type: str, company_info: dict) -> Tuple[Optional[float], str]:
+    """
+    Fetch live sector P/E from NSE India's allIndices API.
+
+    Strategy:
+      1. Resolve which NSE index matches this sector/sub-sector.
+      2. GET https://www.nseindia.com/ first to acquire session cookies.
+      3. GET https://www.nseindia.com/api/allIndices and parse the 'pe' field.
+
+    Returns:
+        (pe_float, index_name)  — pe_float is None if the fetch failed.
+    """
+    import time as _time
+
+    # ── 1. Resolve index name ─────────────────────────────────────────────────
+    nse_index = SECTOR_TO_NSE_INDEX.get(sector_type)
+
+    if sector_type == 'Manufacturing':
+        industry_text = (
+            company_info.get('industry', '') + ' ' +
+            company_info.get('sector',   '') + ' ' +
+            company_info.get('name',     '')
+        ).lower()
+        for keyword, idx in MANUFACTURING_SUBSECTOR_INDEX:
+            if keyword in industry_text:
+                nse_index = idx
+                break
+        if not nse_index:
+            nse_index = 'NIFTY INDIA MANUFACTURING'
+
+    if not nse_index:
+        return None, ''
+
+    # ── 2. Fetch from NSE ─────────────────────────────────────────────────────
+    _headers = {
+        'User-Agent': ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
+                       'AppleWebKit/537.36 (KHTML, like Gecko) '
+                       'Chrome/124.0.0.0 Safari/537.36'),
+        'Accept':          'application/json, text/plain, */*',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Referer':         'https://www.nseindia.com/',
+    }
+    try:
+        session = requests.Session()
+        # Seed cookies — NSE blocks direct API calls without a prior page visit
+        session.get('https://www.nseindia.com/', headers=_headers, timeout=12)
+        _time.sleep(1.0)
+        resp = session.get(
+            'https://www.nseindia.com/api/allIndices',
+            headers=_headers, timeout=15
+        )
+        if resp.status_code != 200:
+            return None, nse_index
+        for item in resp.json().get('data', []):
+            if item.get('index', '').upper() == nse_index.upper():
+                pe_val = item.get('pe')
+                if pe_val and float(pe_val) > 0:
+                    return round(float(pe_val), 1), nse_index
+        return None, nse_index
+    except Exception:
+        return None, nse_index
+
 
 # ════════════════════════════════════════════════════════════════════════════
 # SCREENER.IN DATA FETCHER
@@ -2296,8 +2389,10 @@ def build_evebitda_trace(wb, result: ValuationResult, ext: FinancialDataExtracto
 # ─────────────────────────────────────────────────────────────────────────────
 
 def build_pe_trace(wb, result: ValuationResult, ext: FinancialDataExtractor,
-                   ctype: str, fd_rows: Dict = None, fd_ncols: Dict = None):
+                   ctype: str, fd_rows: Dict = None, fd_ncols: Dict = None,
+                   overrides: Dict = None):
     fd_rows  = fd_rows  or {}
+    overrides = overrides or {}
     fd_ncols = fd_ncols or {}
     ws = wb.create_sheet("P-E — Trace")
     _sheet_title(ws, "P/E MULTIPLE VALUATION — FORMULA TRACE",
@@ -2412,7 +2507,7 @@ def build_pe_trace(wb, result: ValuationResult, ext: FinancialDataExtractor,
     R += 1
     _step_hdr(ws, R, "  STEP 2 — APPLY SECTOR P/E MULTIPLE", span=3); R += 1
 
-    bmark_pe = SECTOR_BENCHMARKS.get(ctype, {}).get('pe', 22.0)
+    bmark_pe = overrides.get('pe', SECTOR_BENCHMARKS.get(ctype, {}).get('pe', 22.0))
     cur_pe   = km.get('pe_ratio', 0) or 0
     _inp(ws, R, 1, f"Target P/E Multiple (sector: {ctype})", bmark_pe, "0.0x",
          note="Change to consensus analyst P/E or 3-yr avg sector P/E")
@@ -2741,16 +2836,18 @@ def build_vc_trace(wb, result: ValuationResult, ext: FinancialDataExtractor):
 
 def build_formula_trace(wb, result: ValuationResult,
                          ext: FinancialDataExtractor, raw: Dict, ctype: str,
-                         fd_rows: Dict = None, fd_ncols: Dict = None):
+                         fd_rows: Dict = None, fd_ncols: Dict = None,
+                         overrides: Dict = None):
     fd_rows  = fd_rows  or {}
     fd_ncols = fd_ncols or {}
+    overrides = overrides or {}
     m = result.method
     if m == 'DCF':
         build_dcf_trace(wb, result, ext, raw, fd_rows, fd_ncols, ctype=ctype)
     elif m == 'EV/EBITDA':
         build_evebitda_trace(wb, result, ext, ctype, fd_rows, fd_ncols)
     elif m == 'P/E Multiple':
-        build_pe_trace(wb, result, ext, ctype, fd_rows, fd_ncols)
+        build_pe_trace(wb, result, ext, ctype, fd_rows, fd_ncols, overrides=overrides)
     elif m == 'P/B + Excess Return':
         build_pb_trace(wb, result, ext)
     elif m == 'DDM':
@@ -2986,7 +3083,7 @@ def build_explanation(wb, expl: Dict, cname: str):
 
 def generate_excel(raw: Dict, ctype: str, results: List[ValuationResult],
                    expl: Dict, ext: FinancialDataExtractor,
-                   methods: List[str], output_path: str):
+                   methods: List[str], output_path: str, overrides: Dict = None):
 
     print(f"\n📝 Building Excel report…")
     wb = openpyxl.Workbook()
@@ -3002,7 +3099,7 @@ def generate_excel(raw: Dict, ctype: str, results: List[ValuationResult],
     print("   ✅ Assumptions")
 
     for r in results:
-        build_formula_trace(wb, r, ext, raw, ctype, fd_rows, fd_ncols)
+        build_formula_trace(wb, r, ext, raw, ctype, fd_rows, fd_ncols, overrides=overrides or {})
         print(f"   ✅ {r.method} — Formula Trace")
 
     build_explanation(wb, expl, raw['company_info'].get('name', raw['ticker']))
@@ -3149,6 +3246,18 @@ def main():
     print(f"\n🏭 Company Type: {ctype}  [source: {source_label}]")
     print(f"   Recommended methods: {', '.join(VALUATION_METHODS[ctype])}")
 
+    # 2b. Fetch live sector P/E from NSE (skip if user already passed --target-pe)
+    if 'pe' not in cli_overrides:
+        print(f"\n📡  Fetching live sector P/E from NSE India…", flush=True)
+        live_pe, nse_idx = fetch_nse_sector_pe(ctype, raw['company_info'])
+        if live_pe:
+            cli_overrides['pe'] = live_pe
+            print(f"   ✅  NSE {nse_idx}  →  P/E: {live_pe:.1f}x  (replaces hardcoded default)")
+        else:
+            fallback = SECTOR_BENCHMARKS[ctype]['pe']
+            idx_hint = nse_idx or ctype
+            print(f"   ⚠   NSE fetch failed for '{idx_hint}' — using hardcoded default {fallback:.1f}x")
+
     # 3. Extract financials
     ext = FinancialDataExtractor(raw)
 
@@ -3180,7 +3289,7 @@ def main():
     print(f"\n   ▶  VERDICT: {expl['overall']}")
 
     # 7. Generate Excel
-    generate_excel(raw, ctype, results, expl, ext, methods, output)
+    generate_excel(raw, ctype, results, expl, ext, methods, output, overrides=cli_overrides)
 
     print(f"\n🎉 Done! Open: {output}\n")
 
