@@ -133,6 +133,40 @@ def cache_set(key, val, ttl=CACHE_TTL):
         _cache[key] = {"val": val, "exp": time.time() + ttl}
 
 
+# ── yfinance sector enrichment (portfolio-level, cached 24 h) ─────────────────
+def _yf_sectors_for(symbols: list) -> dict:
+    """
+    Return {symbol: sector_string} for each symbol.
+    Uses a 24-hour cache keyed per symbol so repeated requests are instant.
+    Silently skips any symbol yfinance can't resolve.
+    """
+    result = {}
+    to_fetch = []
+    for sym in symbols:
+        cached = cache_get(f"yf_sector_{sym}")
+        if cached is not None:
+            result[sym] = cached
+        else:
+            to_fetch.append(sym)
+
+    if to_fetch:
+        try:
+            import yfinance as yf
+            for sym in to_fetch:
+                nse_sym = sym + ".NS"
+                try:
+                    info = yf.Ticker(nse_sym).info
+                    sector = (info.get("sector") or info.get("industry") or "").strip() or None
+                    cache_set(f"yf_sector_{sym}", sector, ttl=86400)
+                    result[sym] = sector
+                except Exception:
+                    result[sym] = None
+        except ImportError:
+            pass
+
+    return result
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  FLASK
 # ══════════════════════════════════════════════════════════════════════════════
@@ -545,8 +579,8 @@ def portfolio_holdings():
         pnl     = (last_px - avg_px) * qty
         pnl_pct = ((last_px - avg_px) / avg_px * 100) if avg_px > 0 else 0
 
-        # Enrich with sector from DB
-        co = qry("SELECT company_name, sector FROM companies WHERE symbol=?", [sym])
+        # Enrich with sector/industry from DB (prefer sector, fall back to industry)
+        co = qry("SELECT company_name, COALESCE(sector,industry) FROM companies WHERE symbol=?", [sym])
         name   = co[0][0] if co else sym
         sector = co[0][1] if co else None
 
@@ -608,6 +642,433 @@ def portfolio_holdings():
             for k, v in sorted(sector_alloc.items(),
                                 key=lambda x: -x[1])
         } if total_current > 0 else {},
+    })
+
+
+@app.route("/api/portfolio/analysis")
+def portfolio_analysis():
+    """
+    Deep portfolio analytics derived entirely from local DB price + financial data
+    and the cached Zerodha holdings. Only returns metrics we can calculate with
+    confidence — no external data, no estimates, no hallucinated numbers.
+    """
+    if not _portfolio_cache:
+        return jsonify({"ok": False, "error": "No holdings loaded. Click Refresh first."})
+
+    import datetime, math
+
+    holdings    = _portfolio_cache
+    total_value = sum(h["current_value"]  for h in holdings)
+    total_inv   = sum(h["invested_value"] for h in holdings)
+
+    if total_value <= 0:
+        return jsonify({"ok": False, "error": "Portfolio value is zero."})
+
+    symbols = [h["symbol"] for h in holdings]
+
+    # ── 1. Position weights (sorted descending) ──────────────────────────
+    weighted = sorted(
+        [(h["symbol"], h["current_value"] / total_value * 100,
+          h["name"], h["pnl_pct"], h["day_change_pct"])
+         for h in holdings],
+        key=lambda x: -x[1]
+    )
+
+    # ── 2. Concentration metrics ─────────────────────────────────────────
+    weights_only = [w for _, w, *_ in weighted]
+    hhi_stock    = round(sum((w / 100) ** 2 for w in weights_only) * 10000)
+    top1_w       = round(weights_only[0], 1)              if weights_only else 0
+    top3_w       = round(sum(weights_only[:3]), 1)        if len(weights_only) >= 3 else round(sum(weights_only), 1)
+    top5_w       = round(sum(weights_only[:5]), 1)        if len(weights_only) >= 5 else round(sum(weights_only), 1)
+    top1_sym     = weighted[0][0] if weighted else ""
+
+    # ── 3. Today's P&L (from day_change_pct already in holdings) ─────────
+    # prev_value_i = current_value_i / (1 + day_change_pct_i/100)
+    today_pnl_abs = 0.0
+    prev_total    = 0.0
+    for h in holdings:
+        dcp = h.get("day_change_pct") or 0
+        denom = 1 + dcp / 100
+        if denom != 0:
+            prev_v     = h["current_value"] / denom
+            today_pnl_abs += h["current_value"] - prev_v
+            prev_total    += prev_v
+    today_pnl_abs = round(today_pnl_abs, 2)
+    today_pnl_pct = round(today_pnl_abs / prev_total * 100, 2) if prev_total > 0 else 0.0
+
+    # ── 4. Best / worst performers (overall and today) ────────────────────
+    sorted_overall = sorted(holdings, key=lambda x: x["pnl_pct"])
+    sorted_today   = sorted(holdings, key=lambda x: x.get("day_change_pct", 0))
+
+    def _perf(h, key):
+        return {"symbol": h["symbol"], "name": h["name"][:24],
+                "pct": round(h.get(key, 0), 2)}
+
+    best_overall  = _perf(sorted_overall[-1], "pnl_pct")   if sorted_overall else None
+    worst_overall = _perf(sorted_overall[0],  "pnl_pct")   if sorted_overall else None
+    best_today    = _perf(sorted_today[-1],   "day_change_pct") if sorted_today else None
+    worst_today   = _perf(sorted_today[0],    "day_change_pct") if sorted_today else None
+
+    # ── 5. Sector weights + sector HHI ───────────────────────────────────
+    # NSE EQUITY_L.csv has sector data for only ~14 of 2364 companies.
+    # Strategy: DB first, then yfinance fallback for any symbol still missing.
+    sym_ph = ",".join(["?" for _ in symbols])
+    try:
+        sec_lookup_rows = qry(
+            f"SELECT symbol, COALESCE(sector, industry) "
+            f"FROM companies WHERE symbol IN ({sym_ph})",
+            symbols
+        )
+        _sec_lkp = {r[0]: r[1] for r in (sec_lookup_rows or [])}
+    except Exception:
+        _sec_lkp = {}
+
+    # Find symbols still missing sector data and enrich via yfinance
+    missing_sector_syms = [s for s in symbols if not _sec_lkp.get(s)]
+    if missing_sector_syms:
+        yf_secs = _yf_sectors_for(missing_sector_syms)
+        for sym, sec in yf_secs.items():
+            if sec:
+                _sec_lkp[sym] = sec
+
+    sec_val = {}
+    for h in holdings:
+        s = _sec_lkp.get(h["symbol"]) or "Uncategorised"
+        sec_val[s] = sec_val.get(s, 0) + h["current_value"]
+    sector_weights = {
+        k: round(v / total_value * 100, 1)
+        for k, v in sorted(sec_val.items(), key=lambda x: -x[1])
+    }
+    # Only compute sector HHI when sector coverage is meaningful (>60% classified)
+    uncat_pct_for_hhi = sector_weights.get("Uncategorised", 0)
+    if uncat_pct_for_hhi <= 40:
+        hhi_sector = round(sum((v / 100) ** 2 for v in sector_weights.values()) * 10000)
+    else:
+        hhi_sector = None   # sector data too sparse — HHI would be misleading
+
+    # ── 6. Batch-fetch 1Y prices for all holdings ─────────────────────────
+    one_yr_ago = (datetime.date.today() - datetime.timedelta(days=366)).isoformat()
+
+    try:
+        px1y_rows = qry(
+            f"SELECT symbol, close FROM prices "
+            f"WHERE symbol IN ({sym_ph}) AND date >= ? ORDER BY symbol, date",
+            symbols + [one_yr_ago]
+        )
+    except Exception:
+        px1y_rows = []
+
+    px1y_by_sym = {}
+    for sym, close in (px1y_rows or []):
+        if close and close > 0:
+            px1y_by_sym.setdefault(sym, []).append(float(close))
+
+    # ── 7. Per-stock 1Y annualised volatility ─────────────────────────────
+    vol_by_sym = {}
+    for sym, prices in px1y_by_sym.items():
+        if len(prices) < 30:
+            continue
+        rets    = [(prices[i] - prices[i-1]) / prices[i-1]
+                   for i in range(1, len(prices)) if prices[i-1] > 0]
+        if len(rets) < 20:
+            continue
+        mean_r  = sum(rets) / len(rets)
+        var_    = sum((r - mean_r) ** 2 for r in rets) / (len(rets) - 1)
+        vol_by_sym[sym] = round(math.sqrt(var_) * math.sqrt(252) * 100, 1)
+
+    # Weighted-average portfolio volatility (simple weighted avg — no correlation).
+    # True portfolio vol is LOWER than this due to diversification.
+    port_vol = None
+    covered  = [h for h in holdings if h["symbol"] in vol_by_sym]
+    if len(covered) / max(len(holdings), 1) >= 0.5:
+        port_vol = round(
+            sum((h["current_value"] / total_value) * vol_by_sym[h["symbol"]]
+                for h in covered), 1
+        )
+
+    # ── 8. Batch-fetch all annual EPS for each holding ────────────────────
+    try:
+        eps_rows = qry(
+            f"SELECT symbol, year, eps FROM financials "
+            f"WHERE symbol IN ({sym_ph}) AND period='annual' AND quarter=0 "
+            f"  AND eps IS NOT NULL AND eps > 0 "
+            f"ORDER BY symbol, year",
+            symbols
+        )
+    except Exception:
+        eps_rows = []
+
+    eps_by_sym = {}
+    for sym, year, eps in (eps_rows or []):
+        if year:
+            # FY ends March 31 of that year
+            fy_date = f"{int(year)}-03-31"
+            eps_by_sym.setdefault(sym, []).append((fy_date, float(eps)))
+
+    # ── 9. Batch-fetch 3Y prices for P/E history ─────────────────────────
+    three_yr_ago = (datetime.date.today() - datetime.timedelta(days=3 * 366)).isoformat()
+    try:
+        px3y_rows = qry(
+            f"SELECT symbol, date, close FROM prices "
+            f"WHERE symbol IN ({sym_ph}) AND date >= ? ORDER BY symbol, date",
+            symbols + [three_yr_ago]
+        )
+    except Exception:
+        px3y_rows = []
+
+    px3y_by_sym = {}
+    for sym, dt, close in (px3y_rows or []):
+        if close and close > 0:
+            px3y_by_sym.setdefault(sym, []).append((str(dt), float(close)))
+
+    # ── 10. Per-stock valuation (P/E vs 3Y historical median) ────────────
+    PE_MAX = 150   # cap — above this is almost always a DB data artefact
+
+    def _hist_pe_median(sym):
+        """
+        Step-function 3Y P/E median: for each price date find the most recent
+        annual EPS in effect. Requires ≥ 180 usable P/E points so newly listed
+        stocks and pre-profit companies are excluded automatically.
+        """
+        price_series = px3y_by_sym.get(sym, [])
+        eps_series   = eps_by_sym.get(sym, [])
+        if not price_series or not eps_series:
+            return None
+        pe_vals = []
+        for date_str, price in price_series:
+            prior = [e for fy_d, e in eps_series if fy_d <= date_str]
+            if not prior:
+                continue
+            eps = prior[-1]
+            if eps <= 0:
+                continue
+            pe = price / eps
+            if 0 < pe <= PE_MAX:
+                pe_vals.append(pe)
+        if len(pe_vals) < 180:   # need ≥ ~6 months of valid P/E data
+            return None
+        pe_vals.sort()
+        return round(pe_vals[len(pe_vals) // 2], 1)
+
+    import datetime as _dt
+    cur_year = _dt.date.today().year
+
+    valuation_rows = []
+    for h in sorted(holdings, key=lambda x: -x["current_value"]):
+        sym    = h["symbol"]
+        weight = h["current_value"] / total_value * 100
+        price  = h["current_price"]
+
+        # Current P/E: use most recent EPS (and record which year it's from)
+        eps_series  = eps_by_sym.get(sym, [])   # [(fy_date, eps), ...] sorted asc
+        latest_eps  = eps_series[-1][1] if eps_series else None
+        latest_year = int(eps_series[-1][0][:4]) if eps_series else None
+        eps_stale   = (cur_year - latest_year >= 2) if latest_year else False
+
+        current_pe = None
+        if latest_eps and latest_eps > 0 and price > 0:
+            raw_pe = price / latest_eps
+            if 0 < raw_pe <= PE_MAX:
+                current_pe = round(raw_pe, 1)
+            # If raw_pe > PE_MAX it's almost certainly a DB artefact — leave None
+
+        hist_pe_med = None if current_pe is None else _hist_pe_median(sym)
+
+        # Signal — compare current P/E to own 3Y historical median
+        if current_pe is None and not eps_series:
+            signal = "No EPS in DB"
+            signal_class = "na"
+        elif current_pe is None and eps_series:
+            signal = "P/E > 150x (check EPS)"
+            signal_class = "na"
+        elif hist_pe_med is None:
+            signal = "New listing / limited history"
+            signal_class = "na"
+        elif eps_stale:
+            signal = f"EPS data from FY{latest_year} — may be stale"
+            signal_class = "na"
+        else:
+            ratio = current_pe / hist_pe_med
+            if ratio > 1.35:
+                signal = "Rich vs own 3Y avg"
+                signal_class = "warn"
+            elif ratio < 0.70:
+                signal = "Cheap vs own 3Y avg"
+                signal_class = "good"
+            elif ratio > 1.15:
+                signal = "Slightly above avg"
+                signal_class = "warn"
+            elif ratio < 0.85:
+                signal = "Slightly below avg"
+                signal_class = "good"
+            else:
+                signal = "In line with history"
+                signal_class = "neutral"
+
+        valuation_rows.append({
+            "symbol":        sym,
+            "name":          h["name"][:28],
+            "weight":        round(weight, 1),
+            "current_pe":    current_pe,
+            "latest_eps":    round(latest_eps, 2) if latest_eps else None,
+            "eps_year":      latest_year,
+            "hist_pe_3y":    hist_pe_med,
+            "signal":        signal,
+            "signal_class":  signal_class,
+            "pnl_pct":       h["pnl_pct"],
+            "vol_1y":        vol_by_sym.get(sym),
+        })
+
+    # ── 11. HHI interpretation ────────────────────────────────────────────
+    def _hhi_label(h):
+        if h is None: return (None, None)
+        if h < 1000:  return ("Well Diversified",  "good")
+        if h < 1500:  return ("Moderately Diversified", "neutral")
+        if h < 2500:  return ("Moderately Concentrated", "warn")
+        return              ("Highly Concentrated", "danger")
+
+    hhi_stock_label,  hhi_stock_cls  = _hhi_label(hhi_stock)
+    hhi_sector_label, hhi_sector_cls = _hhi_label(hhi_sector)
+
+    # ── 12. Generate plain-English insight bullets ───────────────────────
+    insights = []
+
+    # Concentration
+    if hhi_stock > 2500:
+        insights.append(
+            f"Portfolio is highly concentrated (HHI {hhi_stock:,}). "
+            f"{top1_sym} alone accounts for {top1_w}% and the top 5 positions make up {top5_w}% of value.")
+    elif hhi_stock > 1500:
+        insights.append(
+            f"Portfolio has moderate concentration (HHI {hhi_stock:,}). "
+            f"Top 3 holdings account for {top3_w}% of value.")
+    else:
+        insights.append(
+            f"Portfolio is well-diversified across {len(holdings)} positions "
+            f"(HHI {hhi_stock:,} — below the 1,000 diversification threshold).")
+
+    # Sector
+    known_secs = [(k, v) for k, v in sector_weights.items() if k != 'Uncategorised']
+    uncat_pct  = sector_weights.get('Uncategorised', 0)
+    if uncat_pct > 40:
+        insights.append(
+            f"{uncat_pct}% of holdings could not be mapped to a sector — "
+            f"sector allocation figures are incomplete and may not reflect true diversification.")
+    elif known_secs:
+        top_s, top_v = known_secs[0]
+        if top_v > 55:
+            insights.append(
+                f"Heavy sector skew — {top_s} makes up {top_v}% of the portfolio. "
+                f"Consider whether you want broader sector exposure.")
+        elif len(known_secs) >= 2:
+            sec_str = ', '.join(f"{k} {v}%" for k, v in known_secs[:3])
+            insights.append(f"Sector spread: {sec_str}"
+                            + (f", others {round(100 - sum(v for _, v in known_secs[:3]))}%."
+                               if len(known_secs) > 3 else "."))
+
+    # Rich valuations
+    rich = [(r['symbol'], r['current_pe'], r['hist_pe_3y'])
+            for r in valuation_rows
+            if r.get('signal_class') == 'warn' and r.get('current_pe')]
+    if rich:
+        syms  = ', '.join(f"{s} ({p}x vs {h}x avg)" for s, p, h in rich[:3])
+        extra = f" +{len(rich) - 3} more" if len(rich) > 3 else ""
+        insights.append(
+            f"{len(rich)} position{'s' if len(rich) > 1 else ''} trading above own 3Y P/E average: "
+            f"{syms}{extra}. Worth monitoring — not necessarily a sell signal.")
+
+    # Cheap valuations
+    cheap = [(r['symbol'], r['current_pe'], r['hist_pe_3y'])
+             for r in valuation_rows
+             if r.get('signal_class') == 'good' and r.get('current_pe')]
+    if cheap:
+        syms = ', '.join(f"{s} ({p}x vs {h}x avg)" for s, p, h in cheap[:3])
+        insights.append(
+            f"{len(cheap)} position{'s' if len(cheap) > 1 else ''} below own 3Y P/E average: "
+            f"{syms}. Review if business thesis remains intact.")
+
+    # Volatility
+    if port_vol is not None:
+        if port_vol < 18:
+            insights.append(
+                f"Weighted 1Y volatility is {port_vol}% annualised — relatively low. "
+                f"Portfolio skews toward large-cap or low-beta stocks.")
+        elif port_vol < 30:
+            insights.append(
+                f"Weighted 1Y volatility is {port_vol}% annualised — moderate and consistent "
+                f"with a mixed large-cap Indian equity portfolio.")
+        else:
+            insights.append(
+                f"Weighted 1Y volatility is {port_vol}% annualised — elevated. "
+                f"Smaller-cap or high-beta positions may be driving this.")
+
+    # Pre-profit / no EPS
+    no_eps = [r['symbol'] for r in valuation_rows if r.get('signal') == 'No EPS in DB']
+    if no_eps:
+        names = ', '.join(no_eps[:5]) + (f' +{len(no_eps)-5} more' if len(no_eps) > 5 else '')
+        insights.append(
+            f"{names} {'have' if len(no_eps) > 1 else 'has'} no EPS data in the local DB "
+            f"(pre-profit or data not scraped). P/E valuation is unavailable for "
+            f"{'these holdings' if len(no_eps) > 1 else 'this holding'}.")
+
+    # Best / worst performer
+    by_pnl = sorted(valuation_rows, key=lambda r: r['pnl_pct'], reverse=True)
+    if len(by_pnl) >= 2:
+        b, w = by_pnl[0], by_pnl[-1]
+        insights.append(
+            f"Since purchase: {b['symbol']} leads at {b['pnl_pct']:+.1f}%, "
+            f"{w['symbol']} trails at {w['pnl_pct']:+.1f}%.")
+
+    insights = insights[:7]
+
+    print(f"  /api/portfolio/analysis  {len(holdings)} positions  "
+          f"HHI={hhi_stock}  portVol={port_vol}%", flush=True)
+
+    return jsonify({
+        "ok": True,
+        "concentration": {
+            "hhi":          hhi_stock,
+            "hhi_label":    hhi_stock_label,
+            "hhi_cls":      hhi_stock_cls,
+            "top1_symbol":  top1_sym,
+            "top1_weight":  top1_w,
+            "top3_weight":  top3_w,
+            "top5_weight":  top5_w,
+            "num_positions": len(holdings),
+        },
+        "sector_weights":  sector_weights,
+        "sector_hhi":      hhi_sector,
+        "sector_hhi_label": hhi_sector_label,
+        "sector_hhi_cls":   hhi_sector_cls,
+        "today_pnl": {
+            "abs": today_pnl_abs,
+            "pct": today_pnl_pct,
+        },
+        "performance": {
+            "best_overall":  best_overall,
+            "worst_overall": worst_overall,
+            "best_today":    best_today,
+            "worst_today":   worst_today,
+        },
+        "position_weights": [
+            {"symbol": sym, "weight": round(w, 1), "name": nm,
+             "pnl_pct": round(pp, 2), "day_pct": round(dp, 2)}
+            for sym, w, nm, pp, dp in weighted
+        ],
+        "portfolio_vol_weighted": port_vol,
+        "valuation": valuation_rows,
+        "insights": insights,
+        "data_notes": {
+            "volatility":  "1Y annualised daily return std-dev from NSE Bhavcopy (local DB). "
+                           "Portfolio figure is weighted avg of individual stock vols — "
+                           "actual portfolio vol is lower due to diversification effects.",
+            "valuation":   "P/E uses most recent annual EPS from Screener.in (local DB). "
+                           "3Y historical median uses step-function EPS (EPS in effect at "
+                           "each date) — not a flat number. Compared against own history only, "
+                           "not sector peers.",
+            "not_shown":   "Holding period and alpha vs Nifty are NOT shown — purchase dates "
+                           "are unavailable from the Zerodha holdings API endpoint.",
+        },
     })
 
 

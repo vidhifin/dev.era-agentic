@@ -81,12 +81,6 @@
       background:rgba(31,111,235,.1); border:1px solid rgba(31,111,235,.2);
       color:var(--blue-l); padding:2px 10px; border-radius:20px; font-size:.7rem;
     }
-    .hdr-badge {
-      display:none;
-      background:rgba(31,111,235,.12); border:1px solid rgba(31,111,235,.3);
-      color:var(--blue-l); padding:3px 12px; border-radius:20px; font-size:.73rem; font-weight:600;
-    }
-
     /* ── SERVER BANNER ────────────────────────────────────────────────────── */
     .srv-banner {
       padding:10px 28px; font-size:.82rem;
@@ -211,6 +205,164 @@
     .welcome { text-align:center; padding:64px 20px; color:var(--t2); }
     .welcome h2 { font-size:1.1rem; color:var(--t1); margin-bottom:6px; }
     .welcome p  { font-size:.85rem; }
+
+    /* ══════════════════════════════════════════════════════════════════════
+       PORTFOLIO ANALYTICS — floating modal overlay
+       ══════════════════════════════════════════════════════════════════ */
+
+    /* backdrop */
+    #pa-backdrop {
+      display:none; position:fixed; inset:0; z-index:800;
+      background:rgba(1,4,9,.55); backdrop-filter:blur(1px);
+    }
+    #pa-backdrop.open { display:block; }
+
+    /* modal card */
+    #pa {
+      display:none; position:fixed; z-index:801;
+      top:50%; left:50%; transform:translate(-50%,-50%);
+      width:min(860px, 92vw);
+      background:#161b22; border:1px solid var(--border);
+      border-radius:12px; box-shadow:0 24px 64px rgba(0,0,0,.7);
+      overflow:hidden; max-height:88vh; flex-direction:column;
+    }
+    #pa.open { display:flex; animation:pa-pop .18s cubic-bezier(.34,1.3,.64,1); }
+    @keyframes pa-pop {
+      from { opacity:0; transform:translate(-50%,-52%) scale(.97); }
+      to   { opacity:1; transform:translate(-50%,-50%) scale(1); }
+    }
+
+    /* modal header */
+    .pa-hdr {
+      display:flex; align-items:center; gap:10px; padding:9px 14px 9px 16px;
+      border-bottom:1px solid var(--border); font-size:.72rem;
+      background:#0d1117; flex-shrink:0;
+    }
+    .pa-hdr-title { font-weight:700; color:var(--t1); font-size:.8rem; }
+    .pa-hdr-status { color:var(--t2); flex:1; font-size:.68rem; }
+    .pa-hbtn {
+      background:none; border:none; color:var(--t2); cursor:pointer;
+      padding:3px 9px; border-radius:5px; font-size:.7rem; line-height:1.6;
+    }
+    .pa-hbtn:hover { background:rgba(48,54,61,.8); color:var(--t1); }
+    /* OK / dismiss — blue-outlined */
+    .pa-hbtn-ok {
+      background:none; border:1px solid rgba(31,111,235,.5); color:var(--blue-l);
+      cursor:pointer; padding:3px 14px; border-radius:5px; font-size:.72rem;
+      font-weight:600; line-height:1.6;
+    }
+    .pa-hbtn-ok:hover { background:rgba(31,111,235,.12); }
+
+    /* scrollable body */
+    #pa-inner { overflow-y:auto; }
+
+    /* 3-column grid */
+    .pa-cols {
+      display:grid; grid-template-columns:1fr 1fr 1fr; gap:0;
+    }
+    .pa-col { padding:10px 13px 10px; border-right:1px solid var(--border); }
+    .pa-col:last-child { border-right:none; }
+    .pa-col-hd {
+      font-size:.58rem; text-transform:uppercase; letter-spacing:.7px;
+      color:var(--t2); font-weight:700; margin-bottom:7px;
+      padding-bottom:4px; border-bottom:1px solid var(--border);
+      display:flex; align-items:center; justify-content:space-between;
+    }
+
+    /* position weight mini-bars */
+    .pb { display:flex; align-items:center; gap:5px; margin-bottom:3px; line-height:1.3; }
+    .pb-sym {
+      font-size:.69rem; font-weight:700; color:var(--blue-l);
+      cursor:pointer; min-width:64px; white-space:nowrap;
+    }
+    .pb-sym:hover { text-decoration:underline; }
+    .pb-bar { flex:1; height:3px; background:rgba(48,54,61,.7); border-radius:2px; overflow:hidden; }
+    .pb-fill { height:100%; border-radius:2px; }
+    .pb-w  { font-size:.63rem; color:var(--t2); min-width:28px; text-align:right; }
+    .pb-pnl{ font-size:.63rem; min-width:44px; text-align:right; }
+    .pb-more{ font-size:.62rem; color:var(--t2); margin-top:4px; }
+
+    /* sector bars */
+    .sb { display:flex; align-items:center; gap:5px; margin-bottom:3px; line-height:1.3; }
+    .sb-name{
+      font-size:.69rem; color:var(--t1); min-width:96px;
+      white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    }
+    .sb-bar { flex:1; height:3px; background:rgba(48,54,61,.7); border-radius:2px; overflow:hidden; }
+    .sb-fill{ height:100%; border-radius:2px; }
+    .sb-pct { font-size:.63rem; color:var(--t2); min-width:30px; text-align:right; }
+
+    /* valuation rows */
+    .vr { display:flex; align-items:baseline; gap:6px; margin-bottom:3px; line-height:1.3; }
+    .vr-sym {
+      font-size:.69rem; font-weight:700; color:var(--blue-l);
+      cursor:pointer; min-width:64px; white-space:nowrap;
+    }
+    .vr-sym:hover { text-decoration:underline; }
+    .vr-pe  { font-size:.65rem; color:var(--t2); min-width:34px; }
+    .vr-sig { font-size:.64rem; flex:1; }
+    .vr-eps { font-size:.59rem; color:rgba(139,148,158,.55); }
+
+    /* signal colours */
+    .sv-rich    { color:var(--yellow); }
+    .sv-cheap   { color:var(--green-l); }
+    .sv-ok      { color:var(--t2); }
+    .sv-na      { color:rgba(139,148,158,.5); }
+
+    /* HHI badge inline */
+    .hhi-b {
+      display:inline-block; padding:1px 7px; border-radius:10px;
+      font-size:.62rem; font-weight:700; margin-bottom:5px;
+    }
+    .hhi-good    { background:rgba(46,160,67,.15);  color:var(--green-l); }
+    .hhi-neutral { background:rgba(31,111,235,.15); color:var(--blue-l); }
+    .hhi-warn    { background:rgba(210,153,34,.15); color:var(--yellow); }
+    .hhi-danger  { background:rgba(248,81,73,.15);  color:var(--red); }
+
+    /* today P&L inline chip */
+    .tdpnl {
+      display:inline-block; padding:1px 7px; border-radius:10px;
+      font-size:.63rem; font-weight:700;
+    }
+    .tdpnl-pos { background:rgba(46,160,67,.12);  color:var(--green-l); }
+    .tdpnl-neg { background:rgba(248,81,73,.12);  color:var(--red); }
+    .tdpnl-nil { background:rgba(48,54,61,.4);    color:var(--t2); }
+
+    /* pa note */
+    .pa-note { font-size:.59rem; color:rgba(139,148,158,.45); margin-top:6px; line-height:1.5; }
+
+    /* insights strip */
+    .pa-insights {
+      border-top:1px solid var(--border); padding:7px 14px 10px;
+      display:grid; grid-template-columns:1fr 1fr; gap:1px 20px;
+      background:#0d1117;
+    }
+    .pa-bullet {
+      font-size:.68rem; color:var(--t2); padding:3px 0 3px 11px;
+      position:relative; line-height:1.5;
+    }
+    .pa-bullet::before {
+      content:'·'; position:absolute; left:1px; color:var(--blue-l); font-weight:700;
+    }
+    .pa-bullet b { color:var(--t1); font-weight:600; }
+
+    /* data staleness banner (sits above modal trigger, in page) */
+    .stale-banner {
+      padding:5px 16px; font-size:.74rem; display:flex; align-items:center;
+      gap:8px; background:rgba(210,153,34,.07); border-bottom:1px solid rgba(210,153,34,.2);
+      color:var(--yellow);
+    }
+    .stale-banner code {
+      background:rgba(255,255,255,.07); padding:1px 6px; border-radius:4px;
+      font-family:monospace; font-size:.72rem; color:#e6edf3;
+    }
+
+    /* loading */
+    .pa-spin {
+      display:flex; align-items:center; gap:10px; padding:20px 16px;
+      font-size:.76rem; color:var(--t2);
+    }
+    .pa-spin .spinner { width:16px; height:16px; border-width:2px; flex-shrink:0; }
   </style>
 </head>
 <body>
@@ -221,7 +373,6 @@
     <h1>India Market Dashboard</h1>
     <p>30-Year Price History &nbsp;·&nbsp; Annual EPS &nbsp;·&nbsp; P/E Ratio &nbsp;·&nbsp; 2,364 NSE Stocks</p>
   </div>
-  <span class="hdr-badge" id="hdr-badge"></span>
   <button id="zerodha-btn" class="disconnected" onclick="zerodhaConnect()">
     🔗 Connect Zerodha
   </button>
@@ -254,6 +405,11 @@
       padding:4px 12px;font-size:.75rem;cursor:pointer;" id="port-toggle-btn">
       Show holdings ▾
     </button>
+    <button id="pa-open-btn" onclick="openPA(true)" style="display:none;background:none;
+      border:1px solid rgba(31,111,235,.4);color:var(--blue-l);border-radius:6px;
+      padding:4px 12px;font-size:.75rem;cursor:pointer;">
+      Analysis ▸
+    </button>
   </div>
   <div id="port-table-wrap" style="display:none">
     <div class="port-tbl-wrap">
@@ -269,6 +425,30 @@
       </table>
     </div>
     <div class="sector-bar" id="sector-bar"></div>
+  </div>
+</div>
+
+<!-- Data-staleness banner — shown when price DB is behind today -->
+<div id="stale-banner" class="stale-banner" style="display:none">
+  ⚠ &nbsp;<strong>Price data is behind</strong> — DB latest: <span id="stale-date"></span>.
+  Run <code>python3 india_market.py --fill-gap</code> in your ERA folder to fetch recent prices.
+</div>
+
+<!-- Portfolio Analytics — floating modal (shown when Zerodha connected) -->
+<div id="pa-backdrop"></div>
+<div id="pa">
+  <div class="pa-hdr">
+    <span class="pa-hdr-title">📊 Portfolio Analysis</span>
+    <span class="pa-hdr-status" id="pa-status"></span>
+    <button class="pa-hbtn" onclick="reloadPA()" title="Refresh">↻ Refresh</button>
+    <button class="pa-hbtn-ok" id="pa-close-btn">OK</button>
+  </div>
+  <div id="pa-inner">
+    <div class="pa-spin" id="pa-loading">
+      <div class="spinner"></div>Computing analytics from local price &amp; financial DB…
+    </div>
+    <div class="pa-cols" id="pa-cols" style="display:none"></div>
+    <div class="pa-insights" id="pa-insights" style="display:none"></div>
   </div>
 </div>
 
@@ -358,6 +538,20 @@ async function checkServer() {
       + `${(j.fin_records||0).toLocaleString()} financial records · `
       + `Latest: ${j.newest_date || '—'}`;
     loadSymbols();   // pre-load autocomplete now that server is ready
+
+    // ── Data freshness check ──────────────────────────────────────────
+    if (j.newest_date) {
+      const newest  = new Date(j.newest_date);
+      const today   = new Date(); today.setHours(0,0,0,0);
+      const diffMs  = today - newest;
+      const diffDays = Math.round(diffMs / 86400000);
+      // Allow up to 3 days for weekends; warn beyond that
+      if (diffDays > 3) {
+        const sb = document.getElementById('stale-banner');
+        document.getElementById('stale-date').textContent = j.newest_date;
+        sb.style.display = 'flex';
+      }
+    }
   } catch {
     b.className = 'srv-banner error';
     b.innerHTML = '⚠️ &nbsp;<strong>Server not running.</strong> &nbsp;'
@@ -756,7 +950,6 @@ async function run() {
   $('periods').classList.remove('on');
   $('co-header').classList.remove('on');
   $('welcome').style.display = 'none';
-  $('hdr-badge').style.display = 'none';
   // Properly destroy old Plotly chart before replacing — prevents state leaks
   try { Plotly.purge('chart'); } catch(e) {}
   $('chart').innerHTML = '';
@@ -788,9 +981,6 @@ async function run() {
     showStats(payload, peArr);
     doPlot(payload, peArr);
     $('periods').classList.add('on');
-
-    $('hdr-badge').textContent = `${sym} · ${payload.source || 'NSE'}`;
-    $('hdr-badge').style.display = 'inline-block';
 
     if (!annualData.some(a => a.eps != null)) {
       setMsg('ℹ️  No EPS / financial data available for this ticker — price chart only.', 'note');
@@ -897,6 +1087,11 @@ function renderPortfolio(d) {
   sectorBar.innerHTML = Object.entries(d.sector_allocation)
     .map(([s, pct]) => `<span class="sector-chip">${s} ${pct}%</span>`)
     .join('');
+
+  // Open analytics strip only on first-ever load (not on every stock nav).
+  // Once the user dismisses it, sessionStorage keeps it dismissed until they
+  // explicitly re-open via the "Analysis ▸" button.
+  setTimeout(() => { if (typeof openPA === 'function') openPA(false); }, 0);
 }
 
 function togglePortfolioTable() {
@@ -932,6 +1127,252 @@ window.addEventListener('load', async () => {
     }
   } catch(e) {}
 });
+</script>
+
+<!-- ═══════════════════════════════════════════════════════════
+     PORTFOLIO ANALYTICS — compact 3-col JS
+     ═══════════════════════════════════════════════════════════ -->
+<script>
+const SEC_PAL = ['#1f6feb','#bc8cff','#f0883e','#3fb950','#d29922',
+                 '#58a6ff','#e6533c','#2ea043','#a371f7','#6e7681'];
+
+const PA_DISMISSED_KEY = 'pa_dismissed_v1';
+
+// ── Open / close PA floating modal ─────────────────────────────────
+// force=true  → always open (user clicked "Analysis ▸" explicitly)
+// force=false → only open if not previously dismissed this session
+function _paShow() {
+  document.getElementById('pa').classList.add('open');
+  document.getElementById('pa-backdrop').classList.add('open');
+  document.getElementById('pa-open-btn').style.display = 'none';
+}
+function _paHide() {
+  document.getElementById('pa').classList.remove('open');
+  document.getElementById('pa-backdrop').classList.remove('open');
+  document.getElementById('pa-open-btn').style.display = 'inline-block';
+}
+
+function openPA(force = false) {
+  if (!force && sessionStorage.getItem(PA_DISMISSED_KEY) === '1') {
+    // User dismissed earlier in this session — show reopen btn, don't auto-open
+    document.getElementById('pa-open-btn').style.display = 'inline-block';
+    return;
+  }
+  sessionStorage.removeItem(PA_DISMISSED_KEY);
+  _paShow();
+  reloadPA();
+}
+
+// OK button dismisses
+document.getElementById('pa-close-btn').addEventListener('click', () => {
+  sessionStorage.setItem(PA_DISMISSED_KEY, '1');
+  _paHide();
+});
+
+// Clicking backdrop also dismisses
+document.getElementById('pa-backdrop').addEventListener('click', () => {
+  sessionStorage.setItem(PA_DISMISSED_KEY, '1');
+  _paHide();
+});
+
+// "Analysis ▸" header button forces open
+document.getElementById('pa-open-btn').addEventListener('click', () => openPA(true));
+
+function reloadPA() {
+  const loading  = document.getElementById('pa-loading');
+  const cols     = document.getElementById('pa-cols');
+  const insights = document.getElementById('pa-insights');
+  const status   = document.getElementById('pa-status');
+  loading.style.display  = 'flex';
+  cols.style.display     = 'none';
+  insights.style.display = 'none';
+  status.textContent     = '';
+
+  fetch(`${API}/api/portfolio/analysis`)
+    .then(r => r.json())
+    .then(d => {
+      loading.style.display = 'none';
+      if (!d.ok) { status.textContent = '⚠ ' + (d.error || 'Analysis failed'); return; }
+      cols.innerHTML    = buildCols(d);
+      cols.style.display = 'grid';
+      // Insights strip
+      const ins = d.insights || [];
+      if (ins.length) {
+        insights.innerHTML    = ins.map(t => `<div class="pa-bullet">${t}</div>`).join('');
+        insights.style.display = 'grid';
+      }
+    })
+    .catch(e => {
+      loading.style.display = 'none';
+      status.textContent = '⚠ Could not load: ' + e.message;
+    });
+}
+
+// ── Helpers ────────────────────────────────────────────────────────
+function _pp(v, d=1) { // format percent with sign
+  if (v == null) return '—';
+  return (v >= 0 ? '+' : '') + v.toFixed(d) + '%';
+}
+function _pm(v) { // format money
+  if (v == null) return '—';
+  const a = Math.abs(v), s = v < 0 ? '−' : v > 0 ? '+' : '';
+  if (a >= 10000000) return s + '₹' + (a/10000000).toFixed(1) + ' Cr';
+  if (a >= 100000)   return s + '₹' + (a/100000).toFixed(2) + 'L';
+  return s + '₹' + a.toLocaleString('en-IN', {maximumFractionDigits:0});
+}
+function _pc(v) { return v == null ? '' : v >= 0 ? 'style="color:var(--green-l)"' : 'style="color:var(--red)"'; }
+
+// ── Build 3-column HTML ────────────────────────────────────────────
+function buildCols(d) {
+  return `
+    ${colConcentration(d)}
+    ${colSector(d)}
+    ${colValuation(d)}
+  `;
+}
+
+// ── Col 1: Concentration ───────────────────────────────────────────
+function colConcentration(d) {
+  const c   = d.concentration;
+  const pw  = d.position_weights;
+  const pv  = d.portfolio_vol_weighted;
+  const tp  = d.today_pnl;
+  const pf  = d.performance;
+
+  // HHI badge class
+  const hcls = c.hhi_cls === 'good' ? 'hhi-good' :
+               c.hhi_cls === 'neutral' ? 'hhi-neutral' :
+               c.hhi_cls === 'danger'  ? 'hhi-danger' : 'hhi-warn';
+
+  // Today P&L chip
+  const todayAbs = Math.abs(tp.abs) > 1;
+  let todayHtml = '';
+  if (todayAbs) {
+    const tcls = tp.abs >= 0 ? 'tdpnl-pos' : 'tdpnl-neg';
+    todayHtml = `<span class="tdpnl ${tcls}">${_pm(tp.abs)} today (${_pp(tp.pct)})</span>`;
+  }
+
+  // Top 6 positions (rest collapsed)
+  const maxW = pw[0]?.weight || 1;
+  const show = pw.slice(0, 7);
+  const rest = pw.length - show.length;
+  const bars = show.map(p => {
+    const barCol = p.weight > 20 ? '#d29922' : p.weight > 10 ? '#58a6ff' : '#3fb950';
+    return `<div class="pb">
+      <span class="pb-sym" onclick="ql('${p.symbol}')">${p.symbol}</span>
+      <div class="pb-bar"><div class="pb-fill" style="width:${(p.weight/maxW*100).toFixed(0)}%;background:${barCol}"></div></div>
+      <span class="pb-w">${p.weight}%</span>
+      <span class="pb-pnl" ${_pc(p.pnl_pct)}>${_pp(p.pnl_pct)}</span>
+    </div>`;
+  }).join('');
+
+  const volLine = pv != null
+    ? `<div class="pa-note" style="margin-top:5px">Wtd. vol 1Y: <strong style="color:var(--t1)">${pv}%</strong> (weighted avg of individual stock vols; actual portfolio vol is lower due to diversification)</div>`
+    : '';
+
+  return `<div class="pa-col">
+    <div class="pa-col-hd">
+      <span>Concentration &amp; Holdings</span>
+      <span class="hhi-b ${hcls}">HHI ${c.hhi.toLocaleString()} · ${c.hhi_label}</span>
+    </div>
+    ${todayHtml ? `<div style="margin-bottom:7px">${todayHtml}</div>` : ''}
+    <div style="font-size:.66rem;color:var(--t2);margin-bottom:6px">
+      Top 1: <strong style="color:var(--t1)">${c.top1_weight}%</strong> (${c.top1_symbol}) &nbsp;·&nbsp;
+      Top 3: <strong style="color:var(--t1)">${c.top3_weight}%</strong> &nbsp;·&nbsp;
+      Top 5: <strong style="color:var(--t1)">${c.top5_weight}%</strong>
+    </div>
+    ${bars}
+    ${rest > 0 ? `<div class="pb-more">+ ${rest} more position${rest>1?'s':''}</div>` : ''}
+    ${volLine}
+    <div class="pa-note">Best overall: <span style="color:var(--green-l)">${pf.best_overall?.symbol} ${_pp(pf.best_overall?.pct)}</span> &nbsp;·&nbsp; Worst: <span style="color:var(--red)">${pf.worst_overall?.symbol} ${_pp(pf.worst_overall?.pct)}</span></div>
+  </div>`;
+}
+
+// ── Col 2: Sector ─────────────────────────────────────────────────
+function colSector(d) {
+  const sw  = d.sector_weights;
+  const ent = Object.entries(sw);
+  const maxP = Math.max(...ent.map(([,v]) => v));
+
+  // Only show sector HHI badge when data is reliable (server sets it to null otherwise)
+  let hhiBadge = '';
+  if (d.sector_hhi != null && d.sector_hhi_label) {
+    const hcls = d.sector_hhi_cls === 'good' ? 'hhi-good' :
+                 d.sector_hhi_cls === 'neutral' ? 'hhi-neutral' :
+                 d.sector_hhi_cls === 'danger'  ? 'hhi-danger' : 'hhi-warn';
+    hhiBadge = `<span class="hhi-b ${hcls}">HHI ${d.sector_hhi.toLocaleString()} · ${d.sector_hhi_label}</span>`;
+  }
+
+  const bars = ent.map(([name, pct], i) => `
+    <div class="sb">
+      <span class="sb-name">${name}</span>
+      <div class="sb-bar"><div class="sb-fill" style="width:${(pct/maxP*100).toFixed(0)}%;background:${SEC_PAL[i%SEC_PAL.length]}"></div></div>
+      <span class="sb-pct">${pct}%</span>
+    </div>`).join('');
+
+  const uncatPct = sw['Uncategorised'] || 0;
+  const sectorNote = uncatPct > 10
+    ? `<div class="pa-note">${uncatPct}% of holdings could not be mapped to a sector via NSE DB or market data lookup.</div>`
+    : '';
+
+  return `<div class="pa-col">
+    <div class="pa-col-hd">
+      <span>Sector Allocation</span>
+      ${hhiBadge}
+    </div>
+    ${bars}
+    ${sectorNote}
+  </div>`;
+}
+
+// ── Col 3: Valuation ──────────────────────────────────────────────
+function colValuation(d) {
+  const rows = d.valuation;
+  const rich  = rows.filter(r => r.signal_class === 'warn').length;
+  const cheap = rows.filter(r => r.signal_class === 'good').length;
+
+  const sigIcon = sc => sc === 'warn' ? '⚠' : sc === 'good' ? '✓' : sc === 'na' ? '—' : '·';
+  const sigCl   = sc => sc === 'warn' ? 'sv-rich' : sc === 'good' ? 'sv-cheap' : 'sv-na';
+
+  // Show top 10 by portfolio weight so column doesn't get unwieldy with large portfolios
+  const topRows = [...rows].sort((a, b) => (b.weight || 0) - (a.weight || 0)).slice(0, 10);
+
+  const vrRows = topRows.map(r => {
+    const pe = r.current_pe != null ? `${r.current_pe}x` : '—';
+    const hist = r.hist_pe_3y != null ? ` / ${r.hist_pe_3y}x avg` : '';
+    const epsNote = r.latest_eps != null
+      ? `<span class="vr-eps"> EPS ₹${r.latest_eps} FY${r.eps_year}</span>`
+      : '';
+    return `<div class="vr">
+      <span class="vr-sym" onclick="ql('${r.symbol}')">${r.symbol}</span>
+      <span class="vr-pe">${pe}${hist}</span>
+      <span class="vr-sig ${sigCl(r.signal_class)}">${sigIcon(r.signal_class)} ${r.signal}</span>
+      ${epsNote}
+    </div>`;
+  }).join('');
+
+  const summary = rich > 0 || cheap > 0
+    ? `<div style="font-size:.65rem;color:var(--t2);margin-bottom:6px">
+        <span style="color:var(--yellow)">⚠ ${rich} rich</span> &nbsp;·&nbsp;
+        <span style="color:var(--green-l)">✓ ${cheap} cheap</span> &nbsp;·&nbsp;
+        vs own 3Y P/E history
+       </div>`
+    : '';
+
+  const truncNote = rows.length > 10
+    ? `<div style="font-size:.62rem;color:var(--t2);margin:4px 0 2px">Showing top 10 of ${rows.length} holdings by weight</div>`
+    : '';
+
+  return `<div class="pa-col">
+    <div class="pa-col-hd">
+      <span>Valuation (P/E vs 3Y history)</span>
+    </div>
+    ${summary}
+    ${truncNote}
+    ${vrRows}
+    <div class="pa-note">Current P/E = price ÷ latest annual EPS (Screener.in DB). 3Y median uses step-function EPS. P/E &gt;150x hidden (likely DB artefact). No holding periods or alpha — purchase dates unavailable from Zerodha holdings API.</div>
+  </div>`;
+}
 </script>
 
 <!-- ═══════════════════════════════════════════════════════════
@@ -1299,10 +1740,7 @@ window.addEventListener('load', () => {
 async function logStockView(ticker) {
   if (!ticker) return;
   try {
-    // Get current price from header badge if available
-    const badge = document.getElementById('hdr-badge');
-    const priceMatch = badge ? badge.textContent.match(/₹([\d,.]+)/) : null;
-    const price = priceMatch ? parseFloat(priceMatch[1].replace(',','')) : null;
+    const price = null; // price logging not used
     await fetch('/api/dna/view', {
       method: 'POST',
       headers: {'Content-Type':'application/json'},
