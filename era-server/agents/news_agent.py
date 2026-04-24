@@ -1,0 +1,141 @@
+"""
+News Agent — fetches Google News RSS for a ticker and uses Claude Haiku
+to extract structured insights: theme, impact direction, timeframe, and
+a one-line insight per article. Returns a list of NewsInsight objects.
+"""
+
+import os
+import json
+import feedparser
+import requests
+import anthropic
+from typing import Optional
+from pydantic import BaseModel
+
+
+RSS_NOISE_KEYWORDS = [
+    "live update", "stock price today", "share price", "intraday",
+    "nse bse", "today's price", "price target", "trading halt"
+]
+
+COMPANY_ALIASES = {
+    "ICICIBANK": "ICICI Bank",
+    "HDFCBANK": "HDFC Bank",
+    "RELIANCE": "Reliance Industries",
+    "TCS": "Tata Consultancy Services",
+    "INFY": "Infosys",
+    "WIPRO": "Wipro",
+    "TATAMOTORS": "Tata Motors",
+    "AXISBANK": "Axis Bank",
+    "SBIN": "State Bank of India",
+    "BAJFINANCE": "Bajaj Finance",
+    "ITC": "ITC Limited",
+    "HINDUNILVR": "Hindustan Unilever",
+    "ADANIENT": "Adani Enterprises",
+    "LT": "Larsen & Toubro",
+    "KOTAKBANK": "Kotak Mahindra Bank",
+}
+
+NEWS_AGENT_PROMPT = """You are a financial news analyst specialising in Indian equity markets.
+
+You will receive a list of news headlines and snippets for a stock. For each article:
+1. Categorise the news theme: one of [earnings, regulatory, strategic, competitive, macro, analyst_action, other]
+2. Assess impact on the stock: positive / negative / neutral
+3. Assess time horizon: immediate (0-1 week) or long_term (beyond 1 week)
+4. Write a single concise insight (max 15 words) that tells an investor what this means
+
+Return a JSON array only — no explanation, no markdown. Format:
+[
+  {
+    "headline": "<original headline>",
+    "theme": "<theme>",
+    "impact": "<positive|negative|neutral>",
+    "timeframe": "<immediate|long_term>",
+    "insight": "<your one-line investor insight>"
+  },
+  ...
+]
+
+Filter out noise: skip articles about live price trackers, intraday tips, or anything that doesn't convey new information about the company.
+If no articles are worth keeping, return an empty array [].
+"""
+
+
+class NewsInsight(BaseModel):
+    headline: str
+    theme: str
+    impact: str
+    timeframe: str
+    insight: str
+
+
+def _fetch_rss_headlines(company_name: str, ticker: str, max_articles: int = 6) -> list:
+    """Fetch Google News RSS for a company. Returns list of {headline, snippet} dicts."""
+    query = f'"{company_name}" stock'
+    url = f"https://news.google.com/rss/search?q={requests.utils.quote(query)}&hl=en-IN&gl=IN&ceid=IN:en"
+    try:
+        feed = feedparser.parse(url)
+        articles = []
+        for entry in feed.entries[:max_articles * 2]:
+            headline = entry.get("title", "").replace("]]>", "").strip()
+            snippet = entry.get("summary", "")[:200]
+            if not headline:
+                continue
+            if any(kw in headline.lower() for kw in RSS_NOISE_KEYWORDS):
+                continue
+            articles.append({"headline": headline, "snippet": snippet})
+            if len(articles) >= max_articles:
+                break
+        return articles
+    except Exception as e:
+        print(f"[NewsAgent] RSS fetch error: {e}")
+        return []
+
+
+def run(ticker: str, company_name: Optional[str] = None) -> list[NewsInsight]:
+    """
+    Main entry point. Fetches news for ticker and runs Claude Haiku analysis.
+    Returns list of NewsInsight objects (may be empty).
+    """
+    name = company_name or COMPANY_ALIASES.get(ticker.upper(), ticker)
+    articles = _fetch_rss_headlines(name, ticker)
+
+    if not articles:
+        return []
+
+    api_key = os.getenv("ANTHROPIC_API_KEY")
+    if not api_key:
+        print("[NewsAgent] ANTHROPIC_API_KEY not set — returning raw headlines")
+        return [
+            NewsInsight(
+                headline=a["headline"],
+                theme="other",
+                impact="neutral",
+                timeframe="immediate",
+                insight=a["headline"][:80],
+            )
+            for a in articles
+        ]
+
+    client = anthropic.Anthropic(api_key=api_key)
+    articles_text = "\n".join(
+        [f"{i+1}. {a['headline']} — {a['snippet']}" for i, a in enumerate(articles)]
+    )
+
+    try:
+        message = client.messages.create(
+            model="claude-haiku-4-5",
+            max_tokens=800,
+            messages=[
+                {
+                    "role": "user",
+                    "content": f"{NEWS_AGENT_PROMPT}\n\nArticles for {name} ({ticker}):\n{articles_text}",
+                }
+            ],
+        )
+        raw = message.content[0].text.strip()
+        parsed = json.loads(raw)
+        return [NewsInsight(**item) for item in parsed]
+    except Exception as e:
+        print(f"[NewsAgent] Claude call error: {e}")
+        return []
