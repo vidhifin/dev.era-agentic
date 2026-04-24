@@ -1,12 +1,17 @@
 """
 Yahoo Finance data source — Indian market indices and stock price data.
-Used for broad market context (Nifty 50, Bank Nifty, Sensex) and
-current price / day change for detected ticker.
+Uses Yahoo Finance v7 batch API directly (no yfinance library) to avoid
+rate-limiting and crumb issues that affect the yfinance package.
 """
 
-import yfinance as yf
+import requests
 from typing import Optional
 
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Accept": "application/json",
+    "Referer": "https://finance.yahoo.com",
+}
 
 INDICES = {
     "Nifty 50":   "^NSEI",
@@ -14,51 +19,63 @@ INDICES = {
     "Sensex":     "^BSESN",
 }
 
+YF_V7_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
+YF_V7_URL_FALLBACK = "https://query2.finance.yahoo.com/v7/finance/quote"
+
+
+def _fetch_quotes(symbols: list[str]) -> dict:
+    """
+    Fetches quotes for a list of symbols using Yahoo Finance v7 batch API.
+    Returns dict keyed by symbol with quote data.
+    """
+    params = {"symbols": ",".join(symbols), "fields": "regularMarketPrice,regularMarketChangePercent,regularMarketPreviousClose"}
+    for url in [YF_V7_URL, YF_V7_URL_FALLBACK]:
+        try:
+            resp = requests.get(url, params=params, headers=HEADERS, timeout=8)
+            if resp.status_code == 200:
+                data = resp.json()
+                results = data.get("quoteResponse", {}).get("result", [])
+                return {r["symbol"]: r for r in results}
+        except Exception as e:
+            print(f"[YFinance] v7 fetch error ({url}): {e}")
+    return {}
+
 
 def get_market_indices() -> dict:
     """
     Fetches current day change % for Nifty 50, Bank Nifty, Sensex.
-    Returns dict like: {"Nifty 50": +0.42, "Bank Nifty": -0.18, "Sensex": +0.38}
+    Returns dict like: {"Nifty 50": {"price": 22400, "change_pct": +0.42}, ...}
     """
+    symbols = list(INDICES.values())
+    quotes = _fetch_quotes(symbols)
+
     result = {}
     for name, symbol in INDICES.items():
-        try:
-            ticker = yf.Ticker(symbol)
-            info = ticker.fast_info
-            prev_close = info.previous_close
-            current = info.last_price
-            if prev_close and current:
-                change_pct = round((current - prev_close) / prev_close * 100, 2)
-                result[name] = {
-                    "price": round(current, 2),
-                    "change_pct": change_pct,
-                }
-        except Exception as e:
-            print(f"[YFinance] index fetch error for {name}: {e}")
+        q = quotes.get(symbol)
+        if q:
+            result[name] = {
+                "price": round(q.get("regularMarketPrice", 0), 2),
+                "change_pct": round(q.get("regularMarketChangePercent", 0), 2),
+            }
+        else:
             result[name] = None
     return result
 
 
 def get_stock_quote(ticker_symbol: str) -> dict:
     """
-    Fetches current price, day change %, and previous close for a stock.
-    Tries NSE first (.NS suffix), falls back to BSE (.BO).
+    Fetches current price and day change % for a stock.
+    Tries NSE (.NS) and BSE (.BO) suffixes.
     """
-    for suffix in [".NS", ".BO", ""]:
+    for suffix in [".NS", ".BO"]:
         symbol = ticker_symbol + suffix
-        try:
-            ticker = yf.Ticker(symbol)
-            info = ticker.fast_info
-            prev_close = info.previous_close
-            current = info.last_price
-            if prev_close and current:
-                change_pct = round((current - prev_close) / prev_close * 100, 2)
-                return {
-                    "symbol": symbol,
-                    "price": round(current, 2),
-                    "prev_close": round(prev_close, 2),
-                    "change_pct": change_pct,
-                }
-        except Exception:
-            continue
+        quotes = _fetch_quotes([symbol])
+        q = quotes.get(symbol)
+        if q and q.get("regularMarketPrice"):
+            return {
+                "symbol": symbol,
+                "price": round(q.get("regularMarketPrice", 0), 2),
+                "prev_close": round(q.get("regularMarketPreviousClose", 0), 2),
+                "change_pct": round(q.get("regularMarketChangePercent", 0), 2),
+            }
     return {}

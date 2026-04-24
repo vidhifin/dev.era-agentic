@@ -69,6 +69,16 @@ class NewsInsight(BaseModel):
     insight: str
 
 
+def _extract_json(text: str) -> str:
+    """Strip markdown code fences from Claude responses before JSON parsing."""
+    text = text.strip()
+    if text.startswith("```"):
+        lines = text.split("\n")
+        # Remove first line (```json or ```) and last line (```)
+        text = "\n".join(lines[1:-1]).strip()
+    return text
+
+
 def _fetch_rss_headlines(company_name: str, ticker: str, max_articles: int = 6) -> list:
     """Fetch Google News RSS for a company. Returns list of {headline, snippet} dicts."""
     query = f'"{company_name}" stock'
@@ -124,7 +134,7 @@ def run(ticker: str, company_name: Optional[str] = None) -> list[NewsInsight]:
 
     try:
         message = client.messages.create(
-            model="claude-haiku-4-5",
+            model="claude-haiku-4-5-20251001",
             max_tokens=800,
             messages=[
                 {
@@ -133,7 +143,7 @@ def run(ticker: str, company_name: Optional[str] = None) -> list[NewsInsight]:
                 }
             ],
         )
-        raw = message.content[0].text.strip()
+        raw = _extract_json(message.content[0].text)
         parsed = json.loads(raw)
         return [NewsInsight(**item) for item in parsed]
     except Exception as e:

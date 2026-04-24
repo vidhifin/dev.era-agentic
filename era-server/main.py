@@ -19,8 +19,8 @@ from typing import Optional
 load_dotenv()
 
 from agents import news_agent, reddit_agent, market_agent, portfolio_agent
-from data_sources.finnhub import get_company_profile, get_basic_financials
-from data_sources.zerodha import get_holdings
+from data_sources.nse import get_company_profile, get_basic_financials
+from data_sources.zerodha import get_holdings, get_holding_for_ticker
 from synthesizer import run as synthesize
 
 app = FastAPI(title="ERA Agentic Server", version="2.0.0")
@@ -56,6 +56,16 @@ def holdings(access_token: Optional[str] = None):
     """Returns raw Zerodha holdings list. access_token can be passed as query param."""
     data = get_holdings(access_token)
     return {"holdings": data}
+
+
+@app.get("/api/portfolio/status")
+def portfolio_status(access_token: Optional[str] = None):
+    """
+    Legacy endpoint — supports the era-market Chrome extension.
+    Returns holdings in the same format as the original ERA server.
+    """
+    data = get_holdings(access_token)
+    return {"status": "ok", "holdings": data}
 
 
 @app.post("/synthesize")

@@ -52,6 +52,15 @@ class RedditSignal(BaseModel):
     signal: str
 
 
+def _extract_json(text: str) -> str:
+    """Strip markdown code fences from Claude responses before JSON parsing."""
+    text = text.strip()
+    if text.startswith("```"):
+        lines = text.split("\n")
+        text = "\n".join(lines[1:-1]).strip()
+    return text
+
+
 def _search_subreddit(subreddit: str, ticker: str, company_name: str) -> list[dict]:
     """Search a subreddit for posts mentioning the ticker (title only)."""
     headers = {"User-Agent": "ERA-Agentic/1.0"}
@@ -111,7 +120,7 @@ def run(ticker: str, company_name: Optional[str] = None) -> RedditSignal:
 
     try:
         message = client.messages.create(
-            model="claude-haiku-4-5",
+            model="claude-haiku-4-5-20251001",
             max_tokens=600,
             messages=[
                 {
@@ -120,7 +129,7 @@ def run(ticker: str, company_name: Optional[str] = None) -> RedditSignal:
                 }
             ],
         )
-        raw = message.content[0].text.strip()
+        raw = _extract_json(message.content[0].text)
         parsed = json.loads(raw)
         return RedditSignal(**parsed)
     except Exception as e:

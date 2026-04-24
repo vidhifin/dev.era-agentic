@@ -41,6 +41,15 @@ Return JSON only:
 """
 
 
+def _extract_json(text: str) -> str:
+    """Strip markdown code fences from Claude responses before JSON parsing."""
+    text = text.strip()
+    if text.startswith("```"):
+        lines = text.split("\n")
+        text = "\n".join(lines[1:-1]).strip()
+    return text
+
+
 class SynthesisResult(BaseModel):
     synthesis: str
     overall_signal: str
@@ -144,7 +153,7 @@ def run(
                     }
                 ],
             )
-            raw = message.content[0].text.strip()
+            raw = _extract_json(message.content[0].text)
             parsed = json.loads(raw)
             synthesis = parsed.get("synthesis", synthesis)
             overall_signal = parsed.get("overall_signal", "neutral")
