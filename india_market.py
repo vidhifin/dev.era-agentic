@@ -63,7 +63,8 @@ from tqdm import tqdm
 # ══════════════════════════════════════════════════════════════════════════════
 #  CONFIG
 # ══════════════════════════════════════════════════════════════════════════════
-DB_PATH      = os.path.join(os.path.dirname(os.path.abspath(__file__)), "india_market.duckdb")
+import db_config  # reads .env and resolves local-vs-MotherDuck target
+DB_PATH      = db_config.db_target()   # human-readable label for banners/logs
 PRICE_YEARS  = 30   # years of price history to download
 WORKERS      = 3    # parallel bhavcopy download workers (keep low to avoid NSE rate-limit)
 SCRAPE_DELAY = 1.2  # seconds between Screener.in requests (be polite)
@@ -91,7 +92,7 @@ _SCR_HDR = {
 # ══════════════════════════════════════════════════════════════════════════════
 def get_db() -> duckdb.DuckDBPyConnection:
     """Return a fresh DuckDB connection (thread-local — do NOT share across threads)."""
-    return duckdb.connect(DB_PATH)
+    return db_config.connect()
 
 
 def init_db():

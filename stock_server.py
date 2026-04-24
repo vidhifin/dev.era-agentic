@@ -68,8 +68,9 @@ except Exception:
 # ══════════════════════════════════════════════════════════════════════════════
 #  CONFIG
 # ══════════════════════════════════════════════════════════════════════════════
+import db_config   # reads .env, picks local DuckDB or MotherDuck
 SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH    = os.path.join(SERVER_DIR, "india_market.duckdb")
+DB_PATH    = db_config.db_target()   # human-readable label (path or "md:…")
 PORT       = 5050
 CACHE_TTL  = 3600
 
@@ -84,7 +85,7 @@ _conn: duckdb.DuckDBPyConnection = None
 def get_db() -> duckdb.DuckDBPyConnection:
     global _conn
     if _conn is None:
-        _conn = duckdb.connect(DB_PATH, read_only=True)
+        _conn = db_config.connect(read_only=True)
     return _conn
 
 def qry(sql: str, params=None):
@@ -945,7 +946,7 @@ def dna_nudges():
     if not _ERA_PROFILE_ENABLED or not _portfolio_cache:
         return jsonify({"nudges": []})
     try:
-        nudges = get_profile().get_nudges(_portfolio_cache, DB_PATH)
+        nudges = get_profile().get_nudges(_portfolio_cache, db_config.connection_string())
         return jsonify({"nudges": nudges})
     except Exception as e:
         return jsonify({"nudges": [], "error": str(e)})
@@ -998,8 +999,7 @@ def explore_query():
         t0 = time.time()
         rows = qry(sql)
         # Get column names via a separate describe call
-        import duckdb as _duckdb
-        con_tmp = _duckdb.connect(DB_PATH, read_only=True)
+        con_tmp = db_config.connect(read_only=True)
         cur = con_tmp.execute(sql)
         cols = [d[0] for d in cur.description] if cur.description else []
         rows = cur.fetchall()
@@ -1687,13 +1687,19 @@ def era_chat():
 #  MAIN
 # ══════════════════════════════════════════════════════════════════════════════
 if __name__ == "__main__":
-    if not os.path.exists(DB_PATH):
-        print(f"❌  Database not found: {DB_PATH}")
+    try:
+        db_config.assert_db_exists()
+    except FileNotFoundError as e:
+        print(f"❌  {e}")
         sys.exit(1)
 
     # Warm-up — open a connection in the main thread to verify DB is accessible
-    print("🔌  Opening database…", flush=True)
-    _warmup = duckdb.connect(DB_PATH, read_only=True)
+    print(f"🔌  Opening database  ({db_config.DB_MODE})…", flush=True)
+    try:
+        _warmup = db_config.connect(read_only=True)
+    except Exception as e:
+        print(f"❌  Could not open database: {e}")
+        sys.exit(1)
     rows      = _warmup.execute("SELECT COUNT(*) FROM prices").fetchone()[0]
     newest    = _warmup.execute("SELECT MAX(date) FROM prices").fetchone()[0]
     companies = _warmup.execute("SELECT COUNT(*) FROM companies").fetchone()[0]

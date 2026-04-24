@@ -16,6 +16,7 @@ Usage:
 """
 
 import os
+import sys
 import math
 from datetime import datetime, timedelta
 from typing import Optional
@@ -27,6 +28,15 @@ try:
 except ImportError:
     _DUCKDB = False
 
+# ── Shared DB config (supports local DuckDB and MotherDuck) ──────────────────
+_PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
+try:
+    import db_config
+except Exception:
+    db_config = None
+
 
 # ── DB search paths (relative to this file and common locations) ─────────────
 _DB_SEARCH = [
@@ -37,9 +47,23 @@ _DB_SEARCH = [
 
 
 def find_db(hint: str = None) -> Optional[str]:
-    """Return absolute path to india_market.duckdb, or None if not found."""
-    candidates = ([hint] if hint else []) + _DB_SEARCH
-    for p in candidates:
+    """
+    Return the connection string for india_market data:
+      - explicit hint, if it exists on disk
+      - db_config.connection_string() (online MotherDuck or configured local path)
+      - first existing path in _DB_SEARCH (legacy fallback)
+      - None if nothing matches
+    """
+    if hint and os.path.exists(hint):
+        return os.path.abspath(hint)
+
+    if db_config is not None:
+        if db_config.DB_MODE == "online":
+            return db_config.connection_string()
+        if os.path.exists(db_config.LOCAL_DB_PATH):
+            return db_config.LOCAL_DB_PATH
+
+    for p in _DB_SEARCH:
         if p and os.path.exists(p):
             return os.path.abspath(p)
     return None
