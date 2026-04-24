@@ -62,6 +62,7 @@ class CardPayload(BaseModel):
     # Market context
     move_type: str
     move_label: str
+    stock_price: float
     stock_change_pct: float
     nifty_change_pct: float
     banknifty_change_pct: float
@@ -165,6 +166,7 @@ def run(
         company_name=company_name,
         move_type=market.move_type,
         move_label=market.label,
+        stock_price=market.stock_price,
         stock_change_pct=market.stock_change_pct,
         nifty_change_pct=market.nifty_change_pct,
         banknifty_change_pct=market.banknifty_change_pct,

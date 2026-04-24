@@ -13,6 +13,7 @@ BROAD_MARKET_THRESHOLD = 0.4  # If indices move >= 0.4% in same direction, it's 
 
 class MarketContext(BaseModel):
     move_type: str          # "broad-market" | "stock-specific" | "counter-trend"
+    stock_price: float      # Current stock price (0 if market closed / unavailable)
     stock_change_pct: float
     nifty_change_pct: float
     banknifty_change_pct: float
@@ -33,6 +34,7 @@ def run(ticker: str) -> MarketContext:
     bn_chg = (indices.get("Bank Nifty") or {}).get("change_pct", 0.0)
     sensex_chg = (indices.get("Sensex") or {}).get("change_pct", 0.0)
     stock_chg = stock.get("change_pct", 0.0)
+    stock_price = stock.get("price", 0.0)
 
     avg_market = (nifty_chg + sensex_chg) / 2
 
@@ -72,6 +74,7 @@ def run(ticker: str) -> MarketContext:
 
     return MarketContext(
         move_type=move_type,
+        stock_price=stock_price,
         stock_change_pct=stock_chg,
         nifty_change_pct=nifty_chg,
         banknifty_change_pct=bn_chg,

@@ -140,7 +140,19 @@ function detectTicker() {
 
 // ── Card HTML builder ─────────────────────────────────────────────────────────
 function buildCard(data) {
-  const { ticker, companyName, stockQuote, marketContext, newsSummary, redditPoints, portfolio, asOf, loading, error } = data;
+  const {
+    ticker, loading, error, asOf,
+    // Server v2 payload fields
+    company_name,
+    move_type, move_label,
+    stock_price, stock_change_pct,
+    nifty_change_pct, banknifty_change_pct, sensex_change_pct,
+    pe_ttm, week52_high, week52_low,
+    news_insights,
+    reddit_sentiment, reddit_signal, reddit_posts,
+    is_holding, portfolio_data,
+    synthesis, overall_signal,
+  } = data;
 
   if (loading) {
     return `
@@ -161,92 +173,170 @@ function buildCard(data) {
       <div class="era-section"><div class="era-muted">⚠ ${error}</div></div>`;
   }
 
-  // Stock price header data
-  const sqChgColor = (stockQuote?.chg ?? 0) >= 0 ? '#22c55e' : '#ef4444';
-  const sqArrow    = (stockQuote?.chg ?? 0) >= 0 ? '▲' : '▼';
-  const sqChgSign  = (stockQuote?.chg ?? 0) >= 0 ? '+' : '';
-  const priceHtml  = stockQuote?.price
+  // ── Overall signal badge ──────────────────────────────────────────────────
+  const sigCfg = {
+    bullish: { color: '#22c55e', bg: '#22c55e18', label: '▲ BULLISH' },
+    bearish: { color: '#ef4444', bg: '#ef444418', label: '▼ BEARISH' },
+    watch:   { color: '#f97316', bg: '#f9731618', label: '⚡ WATCH'  },
+    neutral: { color: '#6b7280', bg: '#6b728018', label: '◆ NEUTRAL' },
+  };
+  const sig = sigCfg[overall_signal] || sigCfg.neutral;
+  const signalBadge = `<span style="font-size:10px;font-weight:700;letter-spacing:.5px;padding:2px 7px;border-radius:4px;color:${sig.color};background:${sig.bg};border:1px solid ${sig.color}40">${sig.label}</span>`;
+
+  // ── Price header ──────────────────────────────────────────────────────────
+  const chg      = stock_change_pct ?? 0;
+  const chgColor = chg >= 0 ? '#22c55e' : '#ef4444';
+  const chgArrow = chg >= 0 ? '▲' : '▼';
+  const priceHtml = stock_price
     ? `<div class="era-price-row">
-         <span class="era-price">₹${stockQuote.price.toLocaleString('en-IN')}</span>
-         <span class="era-price-chg" style="color:${sqChgColor}">${sqArrow}${Math.abs(stockQuote.chg).toFixed(2)}% (${sqChgSign}₹${Math.abs(stockQuote.chgAbs || 0).toFixed(2)})</span>
+         <span class="era-price">₹${Number(stock_price).toLocaleString('en-IN')}</span>
+         <span class="era-price-chg" style="color:${chgColor}">${chgArrow}${Math.abs(chg).toFixed(2)}%</span>
        </div>`
     : '';
 
-  // Market context section
-  const indices    = (marketContext?.indices || []);
-  const broadMove  = marketContext?.broadMove;
-  // Label is the key insight — pills already show the numbers, no need to repeat them in text
-  const broadLabel = broadMove === true  ? '🌐 BROAD MARKET MOVE'
-                   : broadMove === false ? '🎯 STOCK-SPECIFIC MOVE'
-                   : '📊 MARKET CONTEXT';
+  // ── Market context pills ──────────────────────────────────────────────────
+  const idxData = [
+    { name: 'Nifty 50',   chg: nifty_change_pct    },
+    { name: 'Bank Nifty', chg: banknifty_change_pct },
+    { name: 'Sensex',     chg: sensex_change_pct    },
+  ].filter(i => i.chg !== 0);
 
-  // Split indices: same-day vs prev-close
-  const sameDayIdx = indices.filter(i => i.note === 'today'      && i.chg !== 0);
-  const prevDayIdx = indices.filter(i => i.note === 'prev close' && i.chg !== 0);
-
-  const pillsHtml = (arr, label) => {
-    if (!arr.length) return '';
-    const pills = arr.map(idx => {
-      const c = idx.chg >= 0 ? '#22c55e' : '#ef4444';
-      const a = idx.chg >= 0 ? '▲' : '▼';
-      return `<span class="era-pill" style="border-color:${c}40;color:${c};background:${c}10">${idx.name} ${a}${Math.abs(idx.chg).toFixed(2)}%</span>`;
-    }).join('');
-    return `<div class="era-pill-group"><span class="era-pill-label">${label}</span>${pills}</div>`;
-  };
-
-  const indexHtml = pillsHtml(sameDayIdx, 'Today') + pillsHtml(prevDayIdx, 'Prev close');
-
-  // News: 1-2 crisp bullet points explaining impact (from Claude or plain fallback)
-  const summaryPoints = (newsSummary && newsSummary.length) ? newsSummary : ['No relevant news found in the last 48h.'];
-  const newsBulletsHtml = summaryPoints.map(point =>
-    `<div style="display:flex;gap:7px;margin-bottom:6px;align-items:flex-start">
-       <span style="color:#58a6ff;font-size:13px;line-height:1.4;flex-shrink:0">•</span>
-       <span style="font-size:12px;line-height:1.5;color:#c9d1d9">${point}</span>
-     </div>`
-  ).join('');
-
-  // Reddit: per-post inference as clickable link (inference text IS the link)
-  const redditHtml = (redditPoints || []).map(pt => {
-    const linkAttr = pt.link ? `href="${pt.link}" target="_blank"` : '';
-    const meta = [pt.source, pt.age].filter(Boolean).join(' · ');
-    return `<div style="display:flex;gap:7px;align-items:flex-start;margin-bottom:7px">
-      <span style="color:#f97316;font-size:12px;line-height:1.5;flex-shrink:0;margin-top:1px">•</span>
-      <div style="min-width:0">
-        <a ${linkAttr} class="era-reddit-link" style="font-size:12px;color:#c9d1d9;text-decoration:none;line-height:1.5;display:block">
-          ${pt.inference}${pt.link ? ' <span style="color:#f97316;font-size:10px">↗</span>' : ''}
-        </a>
-        ${meta ? `<span style="font-size:10px;color:#484f58">${meta}</span>` : ''}
-      </div>
-    </div>`;
+  const pillsHtml = idxData.map(idx => {
+    const c = idx.chg >= 0 ? '#22c55e' : '#ef4444';
+    const a = idx.chg >= 0 ? '▲' : '▼';
+    return `<span class="era-pill" style="border-color:${c}40;color:${c};background:${c}10">${idx.name} ${a}${Math.abs(idx.chg).toFixed(2)}%</span>`;
   }).join('');
 
-  // Portfolio section
+  const contextHtml = `
+    <div class="era-section era-context">
+      <div class="era-section-label">${move_label || '📊 MARKET CONTEXT'}</div>
+      ${pillsHtml ? `<div class="era-pill-group">${pillsHtml}</div>` : '<div class="era-muted" style="font-size:11px">Market closed or data unavailable</div>'}
+    </div>`;
+
+  // ── Synthesis paragraph ───────────────────────────────────────────────────
+  const synthesisHtml = synthesis
+    ? `<div class="era-section">
+         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+           <div class="era-section-label" style="margin-bottom:0">🧠 ERA ANALYSIS</div>
+           ${signalBadge}
+         </div>
+         <div style="font-size:12px;line-height:1.6;color:#c9d1d9">${synthesis}</div>
+       </div>`
+    : '';
+
+  // ── News insights ─────────────────────────────────────────────────────────
+  const impactColor = { positive: '#22c55e', negative: '#ef4444', neutral: '#6b7280', mixed: '#f97316' };
+  const themeEmoji  = { earnings: '📊', regulatory: '⚖️', strategic: '♟️', competitive: '⚔️', macro: '🌍', analyst_action: '🔭', other: '📌' };
+
+  const newsHtml = (news_insights && news_insights.length)
+    ? news_insights.map(n => {
+        const ic = impactColor[n.impact] || '#6b7280';
+        const te = themeEmoji[n.theme] || '📌';
+        return `<div style="display:flex;gap:8px;margin-bottom:8px;align-items:flex-start">
+          <span style="color:${ic};font-size:11px;flex-shrink:0;margin-top:2px">●</span>
+          <div style="min-width:0">
+            <div style="font-size:11px;color:#484f58;margin-bottom:2px">
+              ${te} <span style="text-transform:uppercase;letter-spacing:.3px">${n.theme}</span>
+              · <span style="color:${ic}">${n.impact}</span>
+              · <span>${n.timeframe === 'immediate' ? '⚡ now' : '📅 long-term'}</span>
+            </div>
+            <div style="font-size:12px;line-height:1.5;color:#c9d1d9">${n.insight}</div>
+          </div>
+        </div>`;
+      }).join('')
+    : '<div class="era-muted">No relevant news found.</div>';
+
+  // ── Reddit ────────────────────────────────────────────────────────────────
+  const sentColor = { bullish: '#22c55e', bearish: '#ef4444', neutral: '#6b7280', mixed: '#f97316' };
+  const sc = sentColor[reddit_sentiment] || '#6b7280';
+
+  const redditPostsHtml = (reddit_posts && reddit_posts.length)
+    ? reddit_posts.map(pt =>
+        `<div style="display:flex;gap:7px;align-items:flex-start;margin-bottom:7px">
+          <span style="color:#f97316;font-size:12px;flex-shrink:0;margin-top:1px">•</span>
+          <div style="min-width:0">
+            <a href="${pt.url}" target="_blank" class="era-reddit-link"
+               style="font-size:12px;color:#c9d1d9;text-decoration:none;line-height:1.5;display:block">
+              ${pt.inference} <span style="color:#f97316;font-size:10px">↗</span>
+            </a>
+          </div>
+        </div>`
+      ).join('')
+    : '';
+
+  const redditHtml = reddit_signal
+    ? `<div class="era-section">
+         <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px">
+           <div class="era-section-label" style="margin-bottom:0">💬 REDDIT</div>
+           <span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:3px;color:${sc};background:${sc}18;border:1px solid ${sc}40;text-transform:uppercase">${reddit_sentiment}</span>
+         </div>
+         <div style="font-size:12px;color:#8b949e;margin-bottom:8px;line-height:1.5">${reddit_signal}</div>
+         ${redditPostsHtml}
+       </div>`
+    : '';
+
+  // ── Valuation strip ───────────────────────────────────────────────────────
+  let valuationHtml = '';
+  if (pe_ttm || week52_high || week52_low) {
+    const peStr  = pe_ttm    ? `PE ${pe_ttm.toFixed(1)}x` : null;
+    const hiStr  = week52_high ? `52W H ₹${Number(week52_high).toLocaleString('en-IN')}` : null;
+    const loStr  = week52_low  ? `52W L ₹${Number(week52_low).toLocaleString('en-IN')}`  : null;
+    const parts  = [peStr, hiStr, loStr].filter(Boolean);
+
+    // 52-week position bar
+    let rangeBar = '';
+    if (week52_high && week52_low && stock_price) {
+      const pct = Math.max(0, Math.min(100, ((stock_price - week52_low) / (week52_high - week52_low)) * 100));
+      rangeBar = `
+        <div style="margin-top:6px">
+          <div style="font-size:10px;color:#484f58;margin-bottom:3px">52W position</div>
+          <div style="background:#30363d;border-radius:4px;height:4px;position:relative">
+            <div style="position:absolute;left:${pct.toFixed(0)}%;transform:translateX(-50%);width:8px;height:8px;border-radius:50%;background:#58a6ff;top:-2px"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:10px;color:#484f58;margin-top:2px">
+            <span>Low</span><span>High</span>
+          </div>
+        </div>`;
+    }
+
+    valuationHtml = `
+      <div class="era-section">
+        <div class="era-section-label">📐 VALUATION</div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap">
+          ${parts.map(p => `<span style="font-size:12px;color:#8b949e">${p}</span>`).join('')}
+        </div>
+        ${rangeBar}
+      </div>`;
+  }
+
+  // ── Portfolio ─────────────────────────────────────────────────────────────
   let portfolioHtml = '';
-  if (portfolio) {
-    const pnlColor = portfolio.pnl_pct >= 0 ? '#22c55e' : '#ef4444';
-    const dayColor = portfolio.day_change_pct >= 0 ? '#22c55e' : '#ef4444';
-    const pnlSign  = portfolio.pnl_pct >= 0 ? '+' : '';
-    const daySign  = portfolio.day_change_pct >= 0 ? '+' : '';
-    const prompt   = buildPrompt(portfolio, marketContext);
+  if (is_holding && portfolio_data) {
+    const p       = portfolio_data;
+    const pnlColor = p.pnl_pct >= 0 ? '#22c55e' : '#ef4444';
+    const dayColor = p.day_change_pct >= 0 ? '#22c55e' : '#ef4444';
+    const pnlSign  = p.pnl_pct >= 0 ? '+' : '';
+    const daySign  = p.day_change_pct >= 0 ? '+' : '';
+    const prompt   = buildPrompt(p, stock_change_pct, nifty_change_pct, move_type);
     portfolioHtml = `
       <div class="era-section">
         <div class="era-section-label">📂 YOUR POSITION</div>
         <div class="era-portfolio-grid">
           <div class="era-port-item">
             <div class="era-port-key">Qty · Avg</div>
-            <div class="era-port-val">${portfolio.quantity} × ₹${portfolio.avg_price.toLocaleString('en-IN')}</div>
+            <div class="era-port-val">${p.qty} × ₹${Number(p.avg_price).toLocaleString('en-IN')}</div>
           </div>
           <div class="era-port-item">
             <div class="era-port-key">Today</div>
-            <div class="era-port-val" style="color:${dayColor}">${daySign}${portfolio.day_change_pct.toFixed(2)}%</div>
+            <div class="era-port-val" style="color:${dayColor}">${daySign}${p.day_change_pct.toFixed(2)}%</div>
           </div>
           <div class="era-port-item">
             <div class="era-port-key">Invested</div>
-            <div class="era-port-val">₹${portfolio.invested_value.toLocaleString('en-IN')}</div>
+            <div class="era-port-val">₹${Number(p.invested).toLocaleString('en-IN')}</div>
           </div>
           <div class="era-port-item">
             <div class="era-port-key">Overall P&L</div>
-            <div class="era-port-val" style="color:${pnlColor}">${pnlSign}${portfolio.pnl_pct.toFixed(2)}% (₹${Math.abs(portfolio.pnl).toLocaleString('en-IN')})</div>
+            <div class="era-port-val" style="color:${pnlColor}">${pnlSign}${p.pnl_pct.toFixed(2)}% (₹${Math.abs(p.pnl).toLocaleString('en-IN')})</div>
           </div>
         </div>
         ${prompt ? `<div class="era-prompt">${prompt}</div>` : ''}
@@ -258,7 +348,7 @@ function buildCard(data) {
       <div style="min-width:0">
         <div style="display:flex;align-items:center;gap:8px">
           <span class="era-ticker">${ticker}</span>
-          ${companyName ? `<span class="era-company">${companyName}</span>` : ''}
+          ${company_name ? `<span class="era-company">${company_name}</span>` : ''}
         </div>
         ${priceHtml}
       </div>
@@ -269,52 +359,42 @@ function buildCard(data) {
       </div>
     </div>
 
-    ${indexHtml ? `
-    <div class="era-section era-context">
-      <div class="era-section-label">${broadLabel}</div>
-      ${indexHtml}
-    </div>` : ''}
+    ${contextHtml}
+    ${synthesisHtml}
 
     <div class="era-section">
       <div class="era-section-label">📰 NEWS</div>
-      ${newsBulletsHtml}
+      ${newsHtml}
     </div>
 
-    ${redditHtml ? `
-    <div class="era-section">
-      <div class="era-section-label">💬 REDDIT</div>
-      ${redditHtml}
-    </div>` : ''}
-
+    ${redditHtml}
+    ${valuationHtml}
     ${portfolioHtml}
 
     <div class="era-footer">
-      <span class="era-powered">ERA Stock Lens</span>
+      <span class="era-powered">ERA Stock Lens v2</span>
       <a href="https://screener.in/company/${ticker}/" target="_blank" class="era-screener-link">Screener ↗</a>
     </div>`;
 }
 
-function buildPrompt(portfolio, marketContext) {
+function buildPrompt(portfolio, stockChangePct, niftyChangePct, moveType) {
   const day     = portfolio.day_change_pct;
   const overall = portfolio.pnl_pct;
-  const broad   = marketContext?.broadMove;
-  const nifty   = marketContext?.indices?.find(i => i.name === 'Nifty 50');
-  const niftyChg = nifty?.chg || 0;
 
-  if (day < -3 && broad) {
-    return `💡 Down ${Math.abs(day).toFixed(1)}% today but Nifty is also down ${Math.abs(niftyChg).toFixed(1)}% — looks like broad market weakness, not ${portfolio.symbol}-specific.`;
+  if (day < -3 && moveType === 'broad-market') {
+    return `💡 Down ${Math.abs(day).toFixed(1)}% today but Nifty is also down ${Math.abs(niftyChangePct).toFixed(1)}% — broad market weakness, not stock-specific.`;
   }
-  if (day < -3 && !broad) {
-    return `⚠️ Down ${Math.abs(day).toFixed(1)}% while market is flat/green — this is a stock-specific move. Check news above.`;
+  if (day < -3 && moveType !== 'broad-market') {
+    return `⚠️ Down ${Math.abs(day).toFixed(1)}% while market is flat/green — stock-specific move. Check news above.`;
   }
   if (day > 4 && overall > 15) {
-    return `📈 Up ${day.toFixed(1)}% today. Your overall gain is ${overall.toFixed(1)}% — consider whether to book partial profits.`;
+    return `📈 Up ${day.toFixed(1)}% today with ${overall.toFixed(1)}% overall gain — consider whether to book partial profits.`;
   }
   if (overall < -15) {
-    return `🔍 Position is down ${Math.abs(overall).toFixed(1)}% overall. Review if the original investment thesis still holds.`;
+    return `🔍 Position down ${Math.abs(overall).toFixed(1)}% overall. Review if the original investment thesis still holds.`;
   }
   if (overall > 50) {
-    return `🚀 Up ${overall.toFixed(1)}% overall. Strong position — keep monitoring for any change in fundamentals.`;
+    return `🚀 Up ${overall.toFixed(1)}% overall. Strong position — keep monitoring fundamentals.`;
   }
   return '';
 }
