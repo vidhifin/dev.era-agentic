@@ -5,6 +5,9 @@
   bottom: 24px;
   right: 24px;
   width: 360px;
+  max-height: calc(100vh - 48px);  /* never taller than the viewport */
+  display: flex;
+  flex-direction: column;
   background: #0d1117;
   border: 1px solid #21262d;
   border-radius: 14px;
@@ -16,6 +19,18 @@
   overflow: hidden;
   animation: eraSlideIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
+
+/* Scrollable body — header and footer stay pinned */
+#era-stock-lens-card .era-body {
+  overflow-y: auto;
+  flex: 1;
+  /* Thin custom scrollbar */
+  scrollbar-width: thin;
+  scrollbar-color: #30363d transparent;
+}
+#era-stock-lens-card .era-body::-webkit-scrollbar { width: 4px; }
+#era-stock-lens-card .era-body::-webkit-scrollbar-track { background: transparent; }
+#era-stock-lens-card .era-body::-webkit-scrollbar-thumb { background: #30363d; border-radius: 4px; }
 
 @keyframes eraSlideIn {
   from { opacity: 0; transform: translateY(16px) scale(0.97); }

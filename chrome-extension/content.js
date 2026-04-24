@@ -170,7 +170,7 @@ function buildCard(data) {
         <span class="era-loading-dots">Fetching data<span>.</span><span>.</span><span>.</span></span>
         <button class="era-close">✕</button>
       </div>
-      <div class="era-loading-bar"></div>`;
+      <div class="era-body"><div class="era-loading-bar"></div></div>`;
   }
 
   if (error) {
@@ -179,7 +179,7 @@ function buildCard(data) {
         <span class="era-ticker">${ticker}</span>
         <button class="era-close">✕</button>
       </div>
-      <div class="era-section"><div class="era-muted">⚠ ${error}</div></div>`;
+      <div class="era-body"><div class="era-section"><div class="era-muted">⚠ ${error}</div></div></div>`;
   }
 
   // ── Overall signal badge ──────────────────────────────────────────────────
@@ -427,18 +427,20 @@ function buildCard(data) {
       </div>
     </div>
 
-    ${contextHtml}
-    ${synthesisHtml}
-    ${macroHtml}
+    <div class="era-body">
+      ${contextHtml}
+      ${synthesisHtml}
+      ${macroHtml}
 
-    <div class="era-section">
-      <div class="era-section-label">📰 NEWS</div>
-      ${newsHtml}
+      <div class="era-section">
+        <div class="era-section-label">📰 NEWS</div>
+        ${newsHtml}
+      </div>
+
+      ${redditHtml}
+      ${valuationHtml}
+      ${portfolioHtml}
     </div>
-
-    ${redditHtml}
-    ${valuationHtml}
-    ${portfolioHtml}
 
     <div class="era-footer">
       <span class="era-powered">ERA Stock Lens v2</span>
