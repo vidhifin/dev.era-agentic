@@ -14,11 +14,11 @@ KITE_BASE = "https://api.kite.trade"
 def get_holdings(access_token: Optional[str] = None) -> list:
     """
     Fetches holdings from Zerodha Kite API.
-    access_token can be passed explicitly or read from ZERODHA_ACCESS_TOKEN env var.
+    access_token can be passed explicitly or read from KITE_ACCESS_TOKEN env var.
     Returns list of holding dicts, or empty list on failure.
     """
-    token = access_token or os.getenv("ZERODHA_ACCESS_TOKEN")
-    api_key = os.getenv("ZERODHA_API_KEY")
+    token   = access_token or os.getenv("KITE_ACCESS_TOKEN") or os.getenv("ZERODHA_ACCESS_TOKEN")
+    api_key = os.getenv("KITE_API_KEY") or os.getenv("ZERODHA_API_KEY")
 
     if not token or not api_key:
         print("[Zerodha] Missing ZERODHA_ACCESS_TOKEN or ZERODHA_API_KEY")

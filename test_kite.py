@@ -12,8 +12,13 @@ Steps:
 """
 import os, sys, re
 
-# Load .env
-env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+# Load era-server/.env (where KITE_API_KEY etc. live)
+script_dir = os.path.dirname(os.path.abspath(__file__))
+env_path   = os.path.join(script_dir, "era-server", ".env")
+if not os.path.exists(env_path):
+    # Fallback: root .env
+    env_path = os.path.join(script_dir, ".env")
+
 with open(env_path) as f:
     for line in f:
         line = line.strip()
@@ -72,7 +77,7 @@ try:
     print(f"   User:         {user_name}")
     print(f"   Access token: {access_token[:16]}...{access_token[-4:]}")
 
-    # Save to .env
+    # Save to era-server/.env so the ERA server picks it up automatically
     env_lines = []
     found = False
     with open(env_path) as f:
@@ -87,8 +92,9 @@ try:
     with open(env_path, "w") as f:
         f.writelines(env_lines)
 
-    print(f"\n✅  Access token saved to .env")
-    print("   Now restart stock_server.py and your portfolio will load automatically.\n")
+    print(f"\n✅  Access token saved to {env_path}")
+    print("   Now restart the ERA server (python3 era-server/main.py)")
+    print("   Your portfolio will appear automatically on the card.\n")
 
 except Exception as e:
     print(f"\n❌  FAILED: {e}")
