@@ -7,3 +7,6 @@ feedparser==6.0.11
 python-dotenv==1.0.1
 finnhub-python==2.4.20
 pydantic==2.7.1
+duckdb>=0.10.0
+kiteconnect>=5.0.1
+python-multipart>=0.0.9

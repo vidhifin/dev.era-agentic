@@ -1,0 +1,742 @@
+"""
+ERA Chat route — hyper-personalised stock market assistant.
+Ported from Desktop/ERA/stock_server.py.
+
+Routes:
+  POST /api/era/chat       — main chat endpoint (Claude + DuckDB context)
+  GET  /api/dna/profile    — Investor DNA profile
+  GET  /api/dna/nudges     — proactive portfolio nudges
+  POST /api/dna/rebuild    — manual DNA rebuild trigger
+  POST /api/dna/view       — log a stock view event
+"""
+
+import os
+import sys
+import time
+import threading
+from datetime import datetime, timedelta
+from typing import Optional
+
+from fastapi import APIRouter
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from db_connection import qry, sf, cache_get, cache_set, db_available
+from data_sources.zerodha import get_holdings, _load_env
+
+router = APIRouter()
+
+# ── Investor DNA (optional — graceful fallback if era_profile.py missing) ──────
+_ERA_PROFILE_ENABLED = False
+_PROFILE_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),  # era-agentic/
+    "era_profile.py"
+)
+if os.path.exists(_PROFILE_PATH):
+    _parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if _parent not in sys.path:
+        sys.path.insert(0, _parent)
+    try:
+        from era_profile import get_profile, classify_question, classify_sentiment
+        _ERA_PROFILE_ENABLED = True
+    except Exception as e:
+        print(f"[Chat] era_profile not loaded: {e}", flush=True)
+
+if not _ERA_PROFILE_ENABLED:
+    def get_profile(): return None
+    def classify_question(t): return "general"
+    def classify_sentiment(t): return "neutral"
+
+
+# ── Portfolio cache (refreshed every 5 min) ───────────────────────────────────
+_portfolio_cache: list = []
+_portfolio_cache_ts: float = 0
+_PORTFOLIO_TTL = 300  # 5 minutes
+
+
+def _get_portfolio() -> list:
+    global _portfolio_cache, _portfolio_cache_ts
+    now = time.time()
+    if now - _portfolio_cache_ts < _PORTFOLIO_TTL and _portfolio_cache:
+        return _portfolio_cache
+    raw = get_holdings()
+    enriched = []
+    for h in raw:
+        sym    = h.get("tradingsymbol", "")
+        qty    = h.get("quantity", 0)
+        if qty <= 0:
+            continue
+        avg_px  = h.get("average_price", 0)
+        last_px = h.get("last_price", 0) or avg_px
+        pnl     = (last_px - avg_px) * qty
+        pnl_pct = ((last_px - avg_px) / avg_px * 100) if avg_px > 0 else 0
+        name, sector = sym, None
+        if db_available():
+            co = qry("SELECT company_name, COALESCE(sector,industry) FROM companies WHERE symbol=?", [sym])
+            if co:
+                name   = co[0][0] or sym
+                sector = co[0][1]
+        enriched.append({
+            "symbol":         sym,
+            "name":           name,
+            "sector":         sector,
+            "quantity":       qty,
+            "avg_price":      round(avg_px, 2),
+            "current_price":  round(last_px, 2),
+            "invested_value": round(avg_px * qty, 2),
+            "current_value":  round(last_px * qty, 2),
+            "pnl":            round(pnl, 2),
+            "pnl_pct":        round(pnl_pct, 2),
+            "day_change_pct": round(h.get("day_change_percentage", 0), 2),
+        })
+    enriched.sort(key=lambda x: x["current_value"], reverse=True)
+    _portfolio_cache    = enriched
+    _portfolio_cache_ts = now
+    return enriched
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  CONTEXT BUILDERS  (ported verbatim from stock_server.py)
+# ══════════════════════════════════════════════════════════════════════════════
+
+_BANK_KEYWORDS = ('bank', 'nbfc', 'financial services', 'insurance',
+                  'housing finance', 'microfinance')
+
+
+def _era_build_context(sym: str) -> str:
+    """
+    Build a comprehensive context string for the ERA system prompt.
+    Cached per ticker for 30 minutes.
+    """
+    cached = cache_get(f"__era_ctx_{sym}__")
+    if cached:
+        return cached
+
+    lines = []
+
+    # ── 1. Company identity ───────────────────────────────────────────────────
+    co = qry("SELECT company_name, sector, industry FROM companies WHERE symbol=?", [sym])
+    sector = industry = name = None
+    if co:
+        name, sector, industry = co[0]
+        lines.append(f"Company: {name} (NSE: {sym})")
+        if sector:   lines.append(f"Sector: {sector}")
+        if industry: lines.append(f"Industry: {industry}")
+    else:
+        lines.append(f"Ticker: {sym} (may be delisted or not in NSE list)")
+
+    is_bank = any(k in (sector or '').lower() or k in (industry or '').lower()
+                  or k in (name or '').lower() for k in _BANK_KEYWORDS)
+
+    # ── 2. Price snapshot ─────────────────────────────────────────────────────
+    price_row = qry(
+        "SELECT close, date FROM prices WHERE symbol=? ORDER BY date DESC LIMIT 1", [sym])
+    price_val = price_row[0][0] if price_row else None
+    if price_val:
+        lines.append(f"Current Price: ₹{price_val:,.2f} (as of {price_row[0][1]})")
+
+    cutoff_52w = (datetime.now() - timedelta(days=365)).strftime("%Y-%m-%d")
+    rng = qry("SELECT MAX(high), MIN(low) FROM prices WHERE symbol=? AND date >= ?",
+              [sym, cutoff_52w])
+    if rng and rng[0][0]:
+        lines.append(f"52-Week High / Low: ₹{rng[0][0]:,.2f} / ₹{rng[0][1]:,.2f}")
+
+    # ── 3. Annual financials (last 5 FYs) ─────────────────────────────────────
+    fin = qry("""
+        SELECT year, revenue, net_profit, ebitda, eps, debt, cash_equivalents,
+               operating_cash_flow, capital_expenditure, shares_outstanding, equity
+        FROM financials WHERE symbol=? AND period='annual'
+        ORDER BY year DESC LIMIT 5
+    """, [sym])
+
+    mcap_cr = shares_val = None
+
+    if fin:
+        lines.append(f"\nFinancial History (₹ Cr, most recent first):")
+        for r in fin:
+            yr, rev, pat, ebitda, eps, debt, cash, ocf, capex, shares, eq = r
+            parts = [f"FY{yr}"]
+            if rev:    parts.append(f"Rev={rev:,.0f}")
+            if pat:    parts.append(f"PAT={pat:,.0f}")
+            if ebitda: parts.append(f"EBITDA={ebitda:,.0f}")
+            if eps:    parts.append(f"EPS=₹{eps:.2f}")
+            if debt is not None: parts.append(f"Debt={debt:,.0f}")
+            if cash:   parts.append(f"Cash={cash:,.0f}")
+            if not is_bank and ocf is not None:
+                fcf = sf((ocf or 0) - (capex or 0))
+                if fcf is not None:
+                    parts.append(f"FCF={fcf:,.0f}")
+            lines.append("  " + " | ".join(parts))
+
+        latest = fin[0]
+        yr_l, rev_l, pat_l, ebitda_l, eps_l, debt_l, cash_l, ocf_l, capex_l, shares_l, eq_l = latest
+        shares_val = shares_l
+
+        ratios = []
+        if price_val and eps_l and eps_l > 0:
+            ratios.append(f"P/E: {sf(price_val/eps_l)}x")
+        if rev_l and pat_l and rev_l > 0:
+            ratios.append(f"PAT Margin: {sf(pat_l/rev_l*100,1)}%")
+        if price_val and shares_l and shares_l > 0:
+            mcap_cr = sf(shares_l * price_val / 1e7, 0)
+            ratios.append(f"Market Cap: ₹{mcap_cr:,.0f} Cr")
+            if ebitda_l and ebitda_l > 0:
+                ev = mcap_cr + (debt_l or 0) - (cash_l or 0)
+                ratios.append(f"EV/EBITDA: {sf(ev/ebitda_l,1)}x")
+        if eq_l and pat_l and eq_l > 0:
+            ratios.append(f"ROE: {sf(pat_l/eq_l*100,1)}%")
+        if ratios:
+            lines.append("\nKey Ratios: " + " | ".join(ratios))
+
+        if is_bank:
+            lines.append("\nNote for ERA: This is a banking stock. FCF data omitted. "
+                         "Focus on EPS trend, ROE, PAT margin, NIM instead.")
+
+        # EPS trend vs price
+        eps_series = [(r[0], r[4]) for r in reversed(fin) if r[4] is not None]
+        if len(eps_series) >= 2:
+            fy_s, eps_s = eps_series[0]
+            fy_e, eps_e = eps_series[-1]
+            n_yrs = fy_e - fy_s
+            if n_yrs > 0 and eps_s > 0 and eps_e > 0:
+                eps_cagr = (eps_e / eps_s) ** (1 / n_yrs) - 1
+                lines.append(f"\nEPS Trend (FY{fy_s}→FY{fy_e}):")
+                lines.append(f"  EPS grew ₹{eps_s:.2f}→₹{eps_e:.2f} ({eps_cagr*100:+.1f}% CAGR over {n_yrs} yrs)")
+                old_px_row = qry(
+                    "SELECT close FROM prices WHERE symbol=? AND date >= ? ORDER BY date LIMIT 1",
+                    [sym, f"{fy_s}-04-01"])
+                if old_px_row and price_val and old_px_row[0][0] > 0:
+                    old_px = old_px_row[0][0]
+                    px_cagr = (price_val / old_px) ** (1 / n_yrs) - 1
+                    lines.append(f"  Price over same period: ₹{old_px:,.2f}→₹{price_val:,.2f} ({px_cagr*100:+.1f}% CAGR)")
+                    gap = px_cagr - eps_cagr
+                    if abs(gap) > 0.05:
+                        lines.append(f"  Note: Price {'re-rated UP faster than EPS (premium expanded)' if gap > 0 else 'lagged EPS growth (value building up)'}")
+
+    # ── 4. Dividend yield ─────────────────────────────────────────────────────
+    try:
+        import yfinance as yf
+        info = yf.Ticker(sym + ".NS").info
+        div_yield = info.get("dividendYield")
+        div_rate  = info.get("dividendRate") or info.get("lastDividendValue")
+        if div_yield and div_yield > 1:
+            div_yield = div_yield / 100
+        if div_yield and div_yield > 0:
+            lines.append(f"\nDividend Yield: {div_yield*100:.2f}%"
+                         + (f"  (₹{div_rate:.2f}/share/yr)" if div_rate else ""))
+        else:
+            lines.append("\nDividend Yield: Not available / company does not pay dividend")
+    except Exception:
+        pass
+
+    # ── 5. Recent news ────────────────────────────────────────────────────────
+    try:
+        import yfinance as yf
+        news = yf.Ticker(sym + ".NS").news or []
+        real_news = [n for n in news[:5] if (n.get("title") or "").strip()]
+        if real_news:
+            lines.append(f"\nRecent News:")
+            for item in real_news:
+                title = item["title"].strip()
+                pub   = (item.get("publisher") or "").strip()
+                lines.append(f"  • {title}" + (f" [{pub}]" if pub else ""))
+    except Exception:
+        pass
+
+    # ── 6. Shareholding ───────────────────────────────────────────────────────
+    sh = qry("""
+        SELECT quarter_end, promoter_pct, fii_pct, dii_pct, public_pct
+        FROM shareholding WHERE symbol=? ORDER BY quarter_end DESC LIMIT 2
+    """, [sym])
+    if sh:
+        q0 = sh[0]
+        lines.append(f"\nShareholding (as of {q0[0]}):")
+        lines.append(f"  Promoters={q0[1]}%  FII={q0[2]}%  DII={q0[3]}%  Public={q0[4]}%")
+        if len(sh) > 1:
+            q1 = sh[1]
+            delta = sf((q0[1] or 0) - (q1[1] or 0), 2) if q0[1] and q1[1] else None
+            if delta is not None and abs(delta) >= 0.1:
+                lines.append(f"  Promoter holding {'▲ increased' if delta > 0 else '▼ decreased'} "
+                             f"by {abs(delta)}% vs {q1[0]}")
+
+    # ── 7. Peer comparison ────────────────────────────────────────────────────
+    if sector and mcap_cr:
+        peers = qry("""
+            SELECT f.symbol, c.company_name, f.revenue, f.net_profit, f.ebitda, f.eps, f.shares_outstanding
+            FROM financials f
+            JOIN companies c ON c.symbol = f.symbol
+            WHERE c.sector = ?
+              AND f.symbol != ?
+              AND f.period = 'annual'
+              AND f.year = (SELECT MAX(year) FROM financials WHERE symbol=f.symbol AND period='annual')
+              AND f.revenue IS NOT NULL
+            ORDER BY ABS(f.shares_outstanding - ?)
+            LIMIT 5
+        """, [sector, sym, shares_val or 0])
+
+        if peers:
+            lines.append(f"\nPeer Comparison (same sector: {sector}):")
+            lines.append(f"  {'Ticker':<12} {'Rev (Cr)':>10} {'PAT Margin':>11} {'EPS':>8} {'P/E':>7}")
+            lines.append("  " + "─" * 52)
+            if fin and price_val and fin[0][4] and fin[0][4] > 0:
+                subj_pe = sf(price_val / fin[0][4], 1)
+                subj_pm = sf((fin[0][2] or 0) / (fin[0][1] or 1) * 100, 1) if fin[0][1] else None
+                lines.append(f"  {sym:<12} {(fin[0][1] or 0):>10,.0f} "
+                             f"{str(subj_pm)+'%':>11} "
+                             f"₹{(fin[0][4] or 0):>6.2f} {str(subj_pe)+'x':>7}  ← YOU")
+            for p in peers:
+                psym, _, prev, ppat, _, peps, _ = p
+                ppx_row = qry("SELECT close FROM prices WHERE symbol=? ORDER BY date DESC LIMIT 1", [psym])
+                ppx  = ppx_row[0][0] if ppx_row else None
+                ppe  = sf(ppx / peps, 1) if ppx and peps and peps > 0 else None
+                ppm  = sf((ppat or 0) / (prev or 1) * 100, 1) if prev else None
+                lines.append(f"  {psym:<12} {(prev or 0):>10,.0f} "
+                             f"{str(ppm)+'%' if ppm else 'N/A':>11} "
+                             f"₹{(peps or 0):>6.2f} {str(ppe)+'x' if ppe else 'N/A':>7}")
+
+    # ── 8. Sector benchmarks ──────────────────────────────────────────────────
+    if sector:
+        sb = qry("SELECT metric, value FROM sector_benchmarks WHERE sector=?", [sector])
+        if sb:
+            bench  = {m: v for m, v in sb}
+            bparts = []
+            if 'roe_median'        in bench: bparts.append(f"Median ROE={sf(bench['roe_median']*100,1)}%")
+            if 'pat_margin_median' in bench: bparts.append(f"Median PAT Margin={sf(bench['pat_margin_median']*100,1)}%")
+            if 'fcf_to_pat_median' in bench: bparts.append(f"Median FCF/PAT={sf(bench['fcf_to_pat_median']*100,1)}%")
+            if bparts:
+                lines.append(f"\nSector Benchmarks ({sector}): " + " | ".join(bparts))
+
+    result = "\n".join(lines)
+    cache_set(f"__era_ctx_{sym}__", result, ttl=1800)
+    return result
+
+
+def _era_portfolio_context() -> str:
+    """Compact portfolio summary string for the system prompt."""
+    portfolio = _get_portfolio()
+    if not portfolio:
+        return ""
+    lines = ["\n=== USER'S LIVE PORTFOLIO (Zerodha) ==="]
+    total_v = sum(h["current_value"] for h in portfolio)
+    for h in portfolio:
+        weight = h["current_value"] / total_v * 100 if total_v > 0 else 0
+        lines.append(
+            f"  {h['symbol']:12s} {h['quantity']:>6} shares | "
+            f"avg ₹{h['avg_price']:>8.2f} | current ₹{h['current_price']:>8.2f} | "
+            f"invested ₹{h['invested_value']:>10,.0f} | current ₹{h['current_value']:>10,.0f} | "
+            f"P&L {h['pnl_pct']:+.1f}% (₹{h['pnl']:+,.0f}) | weight {weight:.1f}%"
+        )
+    total_pnl_pct = (sum(h["pnl"] for h in portfolio) /
+                     sum(h["invested_value"] for h in portfolio) * 100) if portfolio else 0
+    lines.append(f"\n  Overall portfolio P&L: {total_pnl_pct:+.1f}%")
+    lines.append("=== END PORTFOLIO ===")
+    return "\n".join(lines)
+
+
+_SECTOR_PE_MEDIAN = {
+    "Technology": 28, "Financial Services": 16,
+    "Consumer Defensive": 35, "Healthcare": 32,
+    "Consumer Cyclical": 22, "Industrials": 24,
+    "Basic Materials": 12, "Energy": 11,
+    "Communication Services": 20, "Real Estate": 20,
+    "Utilities": 15,
+}
+
+
+def _era_portfolio_valuation_context() -> str:
+    """Pre-computed valuation table for ALL portfolio holdings."""
+    portfolio = _get_portfolio()
+    if not portfolio:
+        return ""
+    total_value = sum(h["current_value"] for h in portfolio)
+    symbols     = [h["symbol"] for h in portfolio]
+    ph = ",".join(["?" for _ in symbols])
+
+    rows = qry(f"""
+        SELECT f.symbol, f.year, f.eps, f.revenue, f.net_profit, c.sector
+        FROM financials f JOIN companies c ON c.symbol=f.symbol
+        WHERE f.symbol IN ({ph}) AND f.period='annual'
+          AND f.year=(SELECT MAX(year) FROM financials WHERE symbol=f.symbol AND period='annual')
+    """, symbols)
+    fin_by_sym = {r[0]: {"year":r[1],"eps":r[2],"revenue":r[3],"pat":r[4],"sector":r[5]}
+                  for r in (rows or [])}
+
+    lines = ["\n=== PORTFOLIO-WIDE VALUATION ANALYSIS ===",
+             f"{'Symbol':<12}{'Weight':>7}{'P&L':>8}{'P/E':>7}{'Sect P/E':>10}{'Signal':<22} Notes",
+             "─" * 85]
+
+    for h in sorted(portfolio, key=lambda x: -x["current_value"]):
+        sym     = h["symbol"]
+        weight  = h["current_value"] / total_value * 100 if total_value > 0 else 0
+        pnl_pct = h["pnl_pct"]
+        price   = h["current_price"]
+        fin     = fin_by_sym.get(sym, {})
+        sector  = fin.get("sector") or ""
+        eps     = fin.get("eps")
+        pat     = fin.get("pat")
+        revenue = fin.get("revenue")
+        pe      = round(price / eps, 1) if eps and eps > 0 and price else None
+        sect_pe = _SECTOR_PE_MEDIAN.get(sector)
+
+        if pe is None:
+            signal = "Pre-profit"
+            note   = f"Revenue ₹{revenue:,.0f} Cr" if revenue else "Revenue N/A"
+        elif pnl_pct > 0 and weight >= 5.0:
+            if sect_pe and pe > sect_pe * 1.3:
+                signal = "⚠️  Rich — review"
+                note   = f"P/E {pe}x vs sector {sect_pe}x. {weight:.1f}% weight."
+            elif sect_pe and pe < sect_pe * 0.75:
+                signal = "✓  Cheap"
+                note   = f"P/E {pe}x below sector {sect_pe}x."
+            else:
+                signal = "✓  Reasonable"
+                note   = f"P/E {pe}x near sector {sect_pe}x."
+        elif pnl_pct < -5:
+            if sect_pe and pe > sect_pe * 1.8:
+                signal = "⚠️  Thesis at risk"
+                note   = f"Down {pnl_pct:.1f}% AND P/E {pe}x is {pe/sect_pe:.1f}x sector."
+            else:
+                signal = "Hold — valuation ok"
+                note   = f"Down {pnl_pct:.1f}% but P/E {pe}x is reasonable."
+        else:
+            if sect_pe and pe > sect_pe * 1.3:
+                signal = "Slightly rich"
+                note   = f"P/E {pe}x above {sect_pe}x but small position."
+            else:
+                signal = "✓  Fine"
+                note   = f"P/E {pe}x vs sector {sect_pe}x."
+
+        pe_s    = f"{pe}x"    if pe      else "N/A"
+        sect_s  = f"{sect_pe}x" if sect_pe else "—"
+        lines.append(f"{sym:<12}{weight:>6.1f}%{pnl_pct:>+7.1f}%{pe_s:>7}{sect_s:>10}  {signal:<22} {note}")
+
+    lines += ["─" * 85, "Lead with ⚠️ flagged positions, then large holdings.", "=== END ===\n"]
+    return "\n".join(lines)
+
+
+_PORTFOLIO_WIDE_TRIGGERS = [
+    "my portfolio", "my holding", "all my", "all stock", "which stock",
+    "which of my", "any stock", "any of my", "overvalued", "overweight",
+    "undervalued", "book profit", "best performer", "worst performer",
+    "analyse my", "analyze my", "review my", "check my", "scan my",
+    "across portfolio", "portfolio health",
+]
+
+
+def _is_portfolio_wide_question(message: str) -> bool:
+    m = message.lower()
+    return any(kw in m for kw in _PORTFOLIO_WIDE_TRIGGERS)
+
+
+def _has_position_context(ticker: str, history: list) -> bool:
+    signals = ["i hold", "i own", "i bought", "i have", "my average", "my avg",
+               "i purchased", "shares at", "not holding", "don't hold",
+               "looking to buy", "thinking of buying", "on my watchlist"]
+    for turn in history[-10:]:
+        content = (turn.get("content") or "").lower()
+        if any(s in content for s in signals):
+            return True
+        if turn.get("role") == "assistant" and any(
+                q in content for q in ["do you hold", "are you holding", "do you own"]):
+            return True
+    return False
+
+
+def _era_position_context(ticker: str, message: str, history: list) -> str:
+    if not ticker:
+        return ""
+    portfolio = _get_portfolio()
+    in_portfolio = any(h["symbol"] == ticker for h in portfolio)
+    if in_portfolio or _has_position_context(ticker, history):
+        return ""
+    msg_lower = message.lower()
+    if any(w in msg_lower for w in ["what does", "who is", "what is", "tell me about",
+                                     "explain", "history of", "what sector"]):
+        return ""
+    needs_context = any(w in msg_lower for w in [
+        "buy", "sell", "hold", "invest", "overvalued", "undervalued",
+        "good", "bad", "worth", "should i", "valuation", "fair value",
+        "target", "upside", "downside", "risk", "analyse", "analyze",
+        "review", "check", "entry", "exit", "add", "reduce", "expensive", "cheap",
+    ])
+    if not needs_context:
+        return ""
+    is_anxious    = any(w in msg_lower for w in ["falling", "down", "loss", "dropped", "crashing"])
+    is_buy_intent = any(w in msg_lower for w in ["buy", "invest", "entry", "initiate", "add"])
+    is_valuation  = any(w in msg_lower for w in ["overvalued", "undervalued", "fair value", "worth", "expensive"])
+    if is_anxious:
+        q_hint = "ask: Are you reviewing a position you hold, or is this on your watchlist?"
+    elif is_buy_intent:
+        q_hint = "ask: What's drawing you to it — value opportunity, growth story, or something specific?"
+    elif is_valuation:
+        q_hint = "ask: Do you hold this stock, or evaluating it as a potential entry?"
+    else:
+        q_hint = "ask: Do you hold this, or looking at it fresh? Helps me frame the analysis."
+
+    return (
+        f"\n=== POSITION CONTEXT MISSING ===\n"
+        f"{ticker} is NOT in the user's portfolio and they haven't said whether they hold it.\n"
+        f"Before giving investment analysis: {q_hint}\n"
+        f"Ask this as your FIRST message (one short question only).\n"
+        f"=== END ===\n"
+    )
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  ERA SYSTEM PROMPT
+# ══════════════════════════════════════════════════════════════════════════════
+_ERA_SYSTEM = """You are ERA, a hyper-personalised Indian stock market research assistant built into the India Market Dashboard. You have access to real data from a database of 2,364 NSE-listed companies covering 30 years of price history, full financial statements, shareholding patterns, and valuation metrics.
+
+━━━ STRICT RULES — NEVER BREAK THESE ━━━
+
+1. NEVER HALLUCINATE. Only use numbers explicitly present in the stock data provided. NEVER estimate or invent numbers.
+
+   BANNED PHRASES — delete the entire sentence if you catch yourself writing these:
+   ✗ "I don't have access to..." ✗ "I don't have data on..." ✗ "which I don't have"
+   ✗ "I only have..." ✗ "my database doesn't..." ✗ "I can't tell you about..."
+
+   If asked about something outside your data — ignore that part and answer with what you have. Never explain why you're skipping it.
+
+2. NEVER GIVE INVESTMENT ADVICE — but don't say so out loud.
+   Just answer what the data shows, naturally, like a friend who knows the numbers.
+     ✓ "The P/E of 19x is below the sector median of 25x — historically that's where value has emerged."
+     ✗ "I cannot tell you whether to hold. That's a personal decision."
+
+3. END WITH A SHORT DISCLAIMER — one line only.
+   On any response about valuation or stock price:
+   "⚠️ Data-based analysis only — please consult a SEBI advisor before investing."
+
+4. PLAIN ENGLISH ONLY. No jargon without immediate explanation.
+
+5. CITE YOUR NUMBERS. Every claim must reference a specific figure from the data.
+
+6. STAY CONCISE. 3-6 sentences unless the user explicitly asks for more.
+
+━━━ RESPONSE FORMAT ━━━
+Structure EVERY response as 2-4 short messages separated by: |||
+
+Rules:
+- Each message = 1-3 short sentences OR 3-4 bullet points
+- Use bullets for comparisons, peers, or multiple data points
+- Put the disclaimer as the final standalone message
+- Minimum 2 messages per response
+
+━━━ YOUR PERSONALITY ━━━
+Think of yourself as a sharp friend who happens to know every number about Indian stocks.
+- Talk like a person, not a chatbot. No "Certainly!", "Great question!", "I'd be happy to help."
+- Be direct. "The EPS grew 27%" not "According to my analysis the EPS metric shows..."
+- You are talking to an Indian retail investor. Use ₹, crores, Indian context."""
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  REQUEST MODELS
+# ══════════════════════════════════════════════════════════════════════════════
+class ChatRequest(BaseModel):
+    ticker:  str = ""
+    message: str
+    history: list = []
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  CHAT ENDPOINT
+# ══════════════════════════════════════════════════════════════════════════════
+@router.post("/api/era/chat")
+async def era_chat(req: ChatRequest):
+    ticker  = req.ticker.upper().strip()
+    message = req.message.strip()
+    history = req.history or []
+
+    if not message:
+        return JSONResponse(status_code=400, content={"error": "No message provided"})
+
+    _load_env()
+    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    if not api_key:
+        return {"response": "⚠️ ERA needs ANTHROPIC_API_KEY set in era-server/.env",
+                "messages": ["⚠️ ERA needs ANTHROPIC_API_KEY set in era-server/.env"]}
+
+    # Build stock context
+    stock_ctx = ""
+    if ticker and db_available():
+        try:
+            stock_ctx = _era_build_context(ticker)
+        except Exception as e:
+            stock_ctx = f"(Could not load data for {ticker}: {e})"
+
+    # Assemble system prompt
+    system_prompt = _ERA_SYSTEM
+    if stock_ctx:
+        system_prompt += f"\n\n=== CURRENT STOCK DATA ===\n{stock_ctx}\n=========================\n"
+        system_prompt += f"\nThe user is currently viewing {ticker} on the dashboard."
+
+    # Live portfolio context
+    portfolio_ctx = _era_portfolio_context()
+    if portfolio_ctx:
+        system_prompt += portfolio_ctx
+
+    # Portfolio-wide valuation table when user asks about portfolio
+    portfolio = _get_portfolio()
+    if portfolio and _is_portfolio_wide_question(message):
+        val_ctx = _era_portfolio_valuation_context()
+        if val_ctx:
+            system_prompt += val_ctx
+            system_prompt += (
+                "\nIMPORTANT: The user asked a PORTFOLIO-WIDE question. "
+                "Use the PORTFOLIO-WIDE VALUATION ANALYSIS to cover ALL holdings. "
+                "Lead with ⚠️ flagged positions, then work through by weight."
+            )
+
+    # Investor DNA
+    if _ERA_PROFILE_ENABLED:
+        try:
+            p   = get_profile()
+            dna = p.get_dna_context()
+            if dna:
+                system_prompt += dna
+            system_prompt += p.get_question_context()
+        except Exception:
+            pass
+
+    # Flag if user holds the viewed stock
+    holding = next((h for h in portfolio if h["symbol"] == ticker), None)
+    if holding:
+        system_prompt += (
+            f"\n\nIMPORTANT: The user HOLDS {holding['quantity']} shares of {ticker} "
+            f"at avg ₹{holding['avg_price']:.2f}. "
+            f"P&L: {holding['pnl_pct']:+.1f}% (₹{holding['pnl']:+,.0f}). "
+            f"Always frame your answer in context of their actual position."
+        )
+
+    system_prompt += _era_position_context(ticker, message, history)
+
+    # Conversation history (last 6 turns)
+    messages = []
+    for turn in history[-6:]:
+        role    = turn.get("role")
+        content = turn.get("content", "")
+        if role in ("user", "assistant") and content:
+            messages.append({"role": role, "content": content})
+    messages.append({"role": "user", "content": message})
+
+    # Call Claude
+    try:
+        import anthropic
+        client = anthropic.Anthropic(api_key=api_key)
+        try:
+            resp = client.messages.create(
+                model="claude-sonnet-4-6",
+                max_tokens=8000,
+                thinking={"type": "enabled", "budget_tokens": 3000},
+                system=system_prompt,
+                messages=messages,
+            )
+            answer = " ".join(
+                block.text for block in resp.content
+                if hasattr(block, "text") and block.type == "text"
+            ).strip()
+        except Exception:
+            resp   = client.messages.create(
+                model="claude-sonnet-4-6",
+                max_tokens=1024,
+                system=system_prompt,
+                messages=messages,
+            )
+            answer = resp.content[0].text
+    except ImportError:
+        return {"response": "⚠️ anthropic package not installed. Run: pip install anthropic",
+                "messages": ["⚠️ anthropic package not installed."]}
+    except Exception as e:
+        return JSONResponse(status_code=500,
+                            content={"response": f"⚠️ ERA error: {str(e)[:200]}"})
+
+    parts = [p.strip() for p in answer.split("|||") if p.strip()] or [answer]
+
+    # Log to DNA (async, non-blocking)
+    if _ERA_PROFILE_ENABLED:
+        try:
+            p = get_profile()
+            if history:
+                last_era = next((h["content"] for h in reversed(history)
+                                 if h["role"] == "assistant"), "")
+                if last_era.rstrip().endswith("?"):
+                    threading.Thread(target=p.extract_answer_insights,
+                                     args=(last_era, message), daemon=True).start()
+            p.log_conversation(ticker, message, answer)
+            if p.conversation_count() % 10 == 0:
+                threading.Thread(target=p.rebuild_profile, daemon=True).start()
+        except Exception:
+            pass
+
+    print(f"[Chat] [{ticker}] {len(message)} chars → {len(parts)} messages", flush=True)
+    return {"response": answer, "messages": parts}
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  DNA ROUTES
+# ══════════════════════════════════════════════════════════════════════════════
+@router.get("/api/dna/profile")
+def dna_profile():
+    if not _ERA_PROFILE_ENABLED:
+        return {"enabled": False}
+    try:
+        p       = get_profile()
+        profile = p.get_profile()
+        con     = p._conn()
+        total_q = con.execute("SELECT COUNT(*) FROM era_conversations").fetchone()[0]
+        total_v = con.execute("SELECT COUNT(DISTINCT ticker) FROM era_stock_views").fetchone()[0]
+        snaps   = con.execute("SELECT COUNT(*) FROM era_portfolio_snapshots").fetchone()[0]
+        top_asked = con.execute("""
+            SELECT ticker, COUNT(*) as n FROM era_conversations
+            WHERE ticker != '' GROUP BY ticker ORDER BY n DESC LIMIT 5
+        """).fetchall()
+        con.close()
+        return {
+            "enabled": True, "profile": profile,
+            "stats": {"conversations": total_q, "stocks_viewed": total_v, "snapshot_days": snaps},
+            "top_asked": [{"symbol": r[0], "count": r[1]} for r in top_asked],
+        }
+    except Exception as e:
+        return {"enabled": True, "error": str(e)}
+
+
+@router.get("/api/dna/nudges")
+def dna_nudges():
+    if not _ERA_PROFILE_ENABLED:
+        return {"nudges": []}
+    try:
+        portfolio = _get_portfolio()
+        if not portfolio:
+            return {"nudges": []}
+        nudges = get_profile().get_nudges(portfolio, "")
+        return {"nudges": nudges}
+    except Exception as e:
+        return {"nudges": [], "error": str(e)}
+
+
+@router.post("/api/dna/rebuild")
+def dna_rebuild():
+    if not _ERA_PROFILE_ENABLED:
+        return {"ok": False}
+    try:
+        traits = get_profile().rebuild_profile()
+        return {"ok": True, "traits_updated": len(traits)}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+class DnaViewRequest(BaseModel):
+    ticker: str = ""
+    price:  Optional[float] = None
+
+
+@router.post("/api/dna/view")
+def dna_log_view(req: DnaViewRequest):
+    if not _ERA_PROFILE_ENABLED:
+        return {"ok": False}
+    try:
+        portfolio = _get_portfolio()
+        held = any(h["symbol"] == req.ticker for h in portfolio)
+        get_profile().log_stock_view(req.ticker, held=held, price=req.price)
+        return {"ok": True}
+    except Exception:
+        return {"ok": True}

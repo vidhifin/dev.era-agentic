@@ -1,0 +1,318 @@
+"""
+Shared DuckDB connection layer for era-server.
+
+Uses thread-local connections (read_only=True) so each uvicorn worker thread
+gets its own handle — avoids DuckDB's concurrency limitations while still
+being safe under FastAPI's default thread-pool execution.
+
+DB path resolution order:
+  1. LOCAL_DB_PATH env var (set in era-server/.env)
+  2. era-agentic/india_market.duckdb  (symlink or copy)
+  3. Desktop/ERA/india_market.duckdb  (original)
+"""
+
+import os
+import math
+import time
+import threading
+
+# ── Locate the DuckDB file ────────────────────────────────────────────────────
+_ERA_SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
+
+def _find_db() -> str:
+    """Return an absolute path to india_market.duckdb, or '' if not found."""
+    # 1. Explicit env var
+    explicit = os.getenv("LOCAL_DB_PATH", "").strip()
+    if explicit:
+        p = explicit if os.path.isabs(explicit) else os.path.join(_ERA_SERVER_DIR, explicit)
+        if os.path.exists(p):
+            return p
+
+    # 2. Sibling directories
+    candidates = [
+        os.path.join(_ERA_SERVER_DIR, "india_market.duckdb"),           # era-server/
+        os.path.join(_ERA_SERVER_DIR, "..", "india_market.duckdb"),      # era-agentic/
+        os.path.join(_ERA_SERVER_DIR, "..", "..", "india_market.duckdb"),# Desktop/ERA/
+    ]
+    for c in candidates:
+        if os.path.exists(os.path.normpath(c)):
+            return os.path.normpath(c)
+
+    return ""
+
+DB_PATH = _find_db()
+
+if DB_PATH:
+    print(f"[DB] Using database: {DB_PATH}", flush=True)
+else:
+    print("[DB] WARNING: india_market.duckdb not found. "
+          "Stock data routes will not work.", flush=True)
+
+
+# ── Thread-local connections ──────────────────────────────────────────────────
+_tls = threading.local()
+
+def get_db():
+    """Return a thread-local read-only DuckDB connection."""
+    if not DB_PATH:
+        raise RuntimeError("india_market.duckdb not found")
+    conn = getattr(_tls, "conn", None)
+    if conn is None:
+        import duckdb
+        _tls.conn = duckdb.connect(DB_PATH, read_only=True)
+    return _tls.conn
+
+
+def qry(sql: str, params=None):
+    """Execute SQL and return all rows. Auto-reconnects once on error."""
+    global _tls
+    for attempt in range(2):
+        try:
+            conn = get_db()
+            cur = conn.execute(sql, params) if params else conn.execute(sql)
+            return cur.fetchall()
+        except Exception as e:
+            print(f"[DB] reconnect attempt {attempt+1}: {e}", flush=True)
+            _tls.conn = None   # force reconnect
+            if attempt == 1:
+                raise
+
+
+def sf(v, nd: int = 2):
+    """Safe float round — returns None for NaN/Inf/non-numeric."""
+    try:
+        f = float(v)
+        return None if math.isnan(f) or math.isinf(f) else round(f, nd)
+    except Exception:
+        return None
+
+
+# ── Simple in-memory cache ────────────────────────────────────────────────────
+_cache: dict = {}
+_cache_lock = threading.Lock()
+CACHE_TTL = 3600   # 1 hour default
+
+
+def cache_get(key: str):
+    with _cache_lock:
+        entry = _cache.get(key)
+        if entry and time.time() < entry["exp"]:
+            return entry["val"]
+        if entry:
+            del _cache[key]
+    return None
+
+
+def cache_set(key: str, val, ttl: int = CACHE_TTL):
+    with _cache_lock:
+        _cache[key] = {"val": val, "exp": time.time() + ttl}
+
+
+def db_available() -> bool:
+    """True if the database file was found at startup."""
+    return bool(DB_PATH)
+
+
+# ── Fallback sector map (for symbols whose sector is NULL in DuckDB) ─────────
+# Sector strings must match what Screener.in / NSE puts in the companies table
+# so that causal_kb.resolve_sector() maps them correctly.
+FALLBACK_SECTORS: dict[str, str] = {
+    # Information Technology
+    "TCS":        "Information Technology",
+    "INFY":       "Information Technology",
+    "WIPRO":      "Information Technology",
+    "HCLTECH":    "Information Technology",
+    "TECHM":      "Information Technology",
+    "LTIM":       "Information Technology",
+    "MPHASIS":    "Information Technology",
+    "PERSISTENT": "Information Technology",
+    "COFORGE":    "Information Technology",
+    "KPITTECH":   "Information Technology",
+    "LTTS":       "Information Technology",
+    "OFSS":       "Information Technology",
+
+    # Financial Services / Banks
+    "HDFCBANK":   "Financial Services",
+    "ICICIBANK":  "Financial Services",
+    "SBIN":       "Financial Services",
+    "KOTAKBANK":  "Financial Services",
+    "AXISBANK":   "Financial Services",
+    "INDUSINDBK": "Financial Services",
+    "BANDHANBNK": "Financial Services",
+    "FEDERALBNK": "Financial Services",
+    "IDFCFIRSTB": "Financial Services",
+    "KTKBANK":    "Financial Services",
+    "RBLBANK":    "Financial Services",
+    "YESBANK":    "Financial Services",
+    "PNB":        "Financial Services",
+    "BANKBARODA": "Financial Services",
+    "CANBK":      "Financial Services",
+    "UNIONBANK":  "Financial Services",
+    "HDFCAMC":    "Financial Services",
+    "BAJFINANCE": "Financial Services",
+    "BAJAJFINSV": "Financial Services",
+    "CHOLAFIN":   "Financial Services",
+    "MUTHOOTFIN": "Financial Services",
+    "SBICARD":    "Financial Services",
+    "SBILIFE":    "Financial Services",
+    "HDFCLIFE":   "Financial Services",
+    "ICICIGI":    "Financial Services",
+    "ICICIPRULI": "Financial Services",
+
+    # Oil & Gas / Energy
+    "RELIANCE":   "Oil & Gas",
+    "ONGC":       "Oil & Gas",
+    "IOC":        "Oil & Gas",
+    "BPCL":       "Oil & Gas",
+    "HINDPETRO":  "Oil & Gas",
+    "GAIL":       "Oil & Gas",
+    "OIL":        "Oil & Gas",
+    "MGL":        "Oil & Gas",
+    "IGL":        "Oil & Gas",
+    "PETRONET":   "Oil & Gas",
+    "NTPC":       "Power",
+    "POWERGRID":  "Power",
+    "ADANIGREEN": "Power",
+    "ADANIPOWER": "Power",
+    "TATAPOWER":  "Power",
+    "CESC":       "Power",
+
+    # Pharma / Healthcare
+    "SUNPHARMA":  "Pharmaceuticals",
+    "DRREDDY":    "Pharmaceuticals",
+    "CIPLA":      "Pharmaceuticals",
+    "DIVISLAB":   "Pharmaceuticals",
+    "BIOCON":     "Pharmaceuticals",
+    "ALKEM":      "Pharmaceuticals",
+    "LUPIN":      "Pharmaceuticals",
+    "AUROPHARMA": "Pharmaceuticals",
+    "GLAND":      "Pharmaceuticals",
+    "IPCALAB":    "Pharmaceuticals",
+    "TORNTPHARM": "Pharmaceuticals",
+    "MAXHEALTH":  "Hospital & Healthcare",
+    "APOLLOHOSP": "Hospital & Healthcare",
+    "FORTIS":     "Hospital & Healthcare",
+    "NH":         "Hospital & Healthcare",
+
+    # FMCG
+    "HINDUNILVR": "Fast Moving Consumer Goods",
+    "NESTLEIND":  "Fast Moving Consumer Goods",
+    "BRITANNIA":  "Fast Moving Consumer Goods",
+    "DABUR":      "Fast Moving Consumer Goods",
+    "MARICO":     "Fast Moving Consumer Goods",
+    "COLPAL":     "Fast Moving Consumer Goods",
+    "GODREJCP":   "Fast Moving Consumer Goods",
+    "ITC":        "Fast Moving Consumer Goods",
+    "EMAMILTD":   "Fast Moving Consumer Goods",
+    "VBL":        "Fast Moving Consumer Goods",
+    "TATACONSUM": "Fast Moving Consumer Goods",
+
+    # Auto
+    "MARUTI":     "Automobile",
+    "TATAMOTORS": "Automobile",
+    "M&M":        "Automobile",
+    "BAJAJ-AUTO": "Automobile",
+    "HEROMOTOCO": "Automobile",
+    "TVSMOTORS":  "Automobile",
+    "EICHERMOT":  "Automobile",
+    "ASHOKLEY":   "Automobile",
+    "TVSMOTOR":   "Automobile",
+    "MRF":        "Automobile",
+    "MOTHERSON":  "Auto Components",
+    "BOSCHLTD":   "Auto Components",
+    "BALKRISIND": "Auto Components",
+    "EXIDEIND":   "Auto Components",
+
+    # Capital Goods / Industrials
+    "LT":         "Capital Goods",
+    "SIEMENS":    "Capital Goods",
+    "ABB":        "Capital Goods",
+    "BEL":        "Capital Goods",
+    "HAL":        "Capital Goods",
+    "BHEL":       "Capital Goods",
+    "THERMAX":    "Capital Goods",
+    "CUMMINSIND": "Capital Goods",
+    "GRINDWELL":  "Capital Goods",
+    "AIAENG":     "Capital Goods",
+
+    # Metals / Mining
+    "TATASTEEL":  "Metals & Mining",
+    "JSWSTEEL":   "Metals & Mining",
+    "HINDALCO":   "Metals & Mining",
+    "VEDL":       "Metals & Mining",
+    "COALINDIA":  "Metals & Mining",
+    "NMDC":       "Metals & Mining",
+    "SAIL":       "Metals & Mining",
+    "NATIONALUM": "Metals & Mining",
+
+    # Cement
+    "ULTRACEMCO": "Cement",
+    "SHREECEM":   "Cement",
+    "AMBUJACEM":  "Cement",
+    "ACC":        "Cement",
+    "DALMIACEMENTB": "Cement",
+    "RAMCOCEM":   "Cement",
+
+    # Consumer Durables
+    "TITAN":      "Consumer Durables",
+    "VOLTAS":     "Consumer Durables",
+    "HAVELLS":    "Consumer Durables",
+    "VGUARD":     "Consumer Durables",
+    "CROMPTON":   "Consumer Durables",
+    "SYMPHONY":   "Consumer Durables",
+    "BLUESTAR":   "Consumer Durables",
+    "WHIRLPOOL":  "Consumer Durables",
+    "AMBER":      "Consumer Durables",
+    "KAYNES":     "Consumer Durables",
+
+    # Telecom
+    "BHARTIARTL": "Telecommunication",
+    "IDEA":       "Telecommunication",
+
+    # Realty
+    "DLF":        "Realty",
+    "GODREJPROP": "Realty",
+    "OBEROIRLTY": "Realty",
+    "PRESTIGE":   "Realty",
+    "BRIGADE":    "Realty",
+    "PHOENIXLTD": "Realty",
+
+    # Chemicals
+    "PIDILITIND": "Chemicals",
+    "AARTIIND":   "Chemicals",
+    "DEEPAKNTR":  "Chemicals",
+    "VINATIORGA": "Chemicals",
+    "NAVINFLUOR": "Chemicals",
+    "CLEAN":      "Chemicals",
+    "SUDARSCHEM": "Chemicals",
+
+    # Retail / E-commerce
+    "DMART":      "Retailing",
+    "TRENT":      "Retailing",
+    "NYKAA":      "Retailing",
+    "ZOMATO":     "Retailing",
+
+    # Media
+    "ZEEL":       "Media & Entertainment",
+    "SUNTV":      "Media & Entertainment",
+
+    # Paints
+    "ASIANPAINT": "Paints",
+    "BERGER":     "Paints",
+    "KANSAINER":  "Paints",
+
+    # Infrastructure
+    "ADANIENT":   "Infrastructure",
+    "ADANIPORTS": "Infrastructure",
+    "GMRINFRA":   "Infrastructure",
+    "IRB":        "Infrastructure",
+    "L&TFH":      "Financial Services",
+}
+
+
+def get_sector(symbol: str, db_sector: str | None) -> str | None:
+    """Return sector for a symbol, using FALLBACK_SECTORS when DB has NULL."""
+    if db_sector:
+        return db_sector
+    return FALLBACK_SECTORS.get(symbol.upper().replace("-", "").replace("&", "")
+                                 ) or FALLBACK_SECTORS.get(symbol.upper())

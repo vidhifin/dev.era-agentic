@@ -26,6 +26,11 @@ const NSE_TICKERS = new Set([
 function detectTicker() {
   const url  = window.location.href;
   const host = window.location.hostname.replace('www.', '');
+
+  // Never inject on localhost / ERA's own dashboard
+  if (host === 'localhost' || host === '127.0.0.1' || host.startsWith('192.168.') || host === '') {
+    return null;
+  }
   let ticker = null;
 
   // Google Finance: /finance/quote/ICICIBANK:NSE  OR  /finance/beta/quote/ICICIBANK:NSE

@@ -1,31 +1,53 @@
 """
-ERA Agentic Server — FastAPI entrypoint.
-Runs on localhost:5050 and serves the Chrome extension.
+ERA Unified Server — FastAPI entrypoint.
+Runs on localhost:5050.
 
-Routes:
-  GET  /health           — server health check
-  GET  /holdings         — raw Zerodha holdings list
-  POST /synthesize       — main pipeline: ticker → full card payload
+Serves:
+  Chrome extension card pipeline  →  POST /synthesize
+  Plotly stock dashboard          →  GET  /
+  ERA chat interface              →  GET  /era
+  DuckDB stock + portfolio data   →  GET  /api/stock/{ticker}, /api/symbols, …
+  Zerodha OAuth flow              →  GET  /zerodha/login, /zerodha/callback, …
+  ERA chat (Claude + DuckDB)      →  POST /api/era/chat
+  Data explorer                   →  GET  /explore
 """
 
 import asyncio
 import os
+from pathlib import Path
+
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from typing import Optional
 
 load_dotenv()
 
+# ── Sub-routers (new unified modules) ────────────────────────────────────────
+from db_routes      import router as db_router
+from zerodha_oauth  import router as zerodha_router
+from chat_route     import router as chat_router
+from db_connection  import db_available, qry, get_sector
+
+# ── Original agents ───────────────────────────────────────────────────────────
 from agents import news_agent, reddit_agent, market_agent, portfolio_agent, macro_agent
-from data_sources.nse import get_company_profile, get_basic_financials
-from data_sources.zerodha import get_holdings, get_holding_for_ticker
-from synthesizer import run as synthesize
+from data_sources.nse     import get_company_profile, get_basic_financials
+from data_sources.zerodha import get_holdings, get_status, _load_env
+from synthesizer          import run as synthesize
 
-app = FastAPI(title="ERA Agentic Server", version="2.0.0")
+# ── HTML file locations ───────────────────────────────────────────────────────
+_ERA_SERVER_DIR = Path(__file__).parent          # era-agentic/era-server/
+_PROJECT_DIR    = _ERA_SERVER_DIR.parent         # era-agentic/
 
-# Allow requests from the Chrome extension (chrome-extension://* origin)
+def _html(name: str) -> Path:
+    """Resolve path to a static HTML file in the project root."""
+    return _PROJECT_DIR / name
+
+
+app = FastAPI(title="ERA Unified Server", version="3.0.0")
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -33,52 +55,110 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# ── Include sub-routers ───────────────────────────────────────────────────────
+app.include_router(db_router)
+app.include_router(zerodha_router)
+app.include_router(chat_router)
 
-class SynthesizeRequest(BaseModel):
-    ticker: str
-    company_name: Optional[str] = None
-    zerodha_access_token: Optional[str] = None
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  HTML VIEWS
+# ══════════════════════════════════════════════════════════════════════════════
+@app.get("/")
+def index():
+    """Serve the Plotly stock analyzer dashboard."""
+    p = _html("stock_analyzer.html")
+    if p.exists():
+        return FileResponse(str(p))
+    return JSONResponse({"error": "stock_analyzer.html not found in project root"}, status_code=404)
 
 
+@app.get("/era")
+def era_chat_page():
+    """Serve the ERA chat interface."""
+    p = _html("era_chat.html")
+    if p.exists():
+        return FileResponse(str(p))
+    return JSONResponse({"error": "era_chat.html not found in project root"}, status_code=404)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  PORTFOLIO STATUS  (Zerodha connection check)
+# ══════════════════════════════════════════════════════════════════════════════
+@app.get("/api/portfolio/status")
+def portfolio_status():
+    """
+    Proper Zerodha connection check — calls Kite /user/profile to verify token.
+    Used by both era_chat.html and the Chrome extension popup.
+    """
+    result = get_status()
+    # Chrome extension popup expects "connected" + "user_name"
+    # era_chat.html expects "connected"
+    return result
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  HEALTH
+# ══════════════════════════════════════════════════════════════════════════════
 @app.get("/health")
 def health():
-    """Quick health check — confirms server is running and env vars are set."""
+    from db_connection import DB_PATH
+    db_ok = db_available()
+    db_rows = companies = fin_records = 0
+    newest_date = None
+    if db_ok:
+        try:
+            r = qry("SELECT COUNT(*) FROM prices")
+            db_rows = r[0][0] if r else 0
+        except Exception:
+            pass
+        try:
+            r = qry("SELECT COUNT(*) FROM companies")
+            companies = r[0][0] if r else 0
+        except Exception:
+            pass
+        try:
+            r = qry("SELECT COUNT(*) FROM financials")
+            fin_records = r[0][0] if r else 0
+        except Exception:
+            pass
+        try:
+            r = qry("SELECT MAX(date) FROM prices")
+            newest_date = str(r[0][0]) if r and r[0][0] else None
+        except Exception:
+            pass
     return {
-        "status": "ok",
+        "status":       "ok",
         "anthropic_key": bool(os.getenv("ANTHROPIC_API_KEY")),
-        "finnhub_key": bool(os.getenv("FINNHUB_API_KEY")),
-        "zerodha_key": bool(os.getenv("ZERODHA_API_KEY")),
+        "zerodha_key":   bool(os.getenv("KITE_API_KEY")),
+        "db_available":  db_ok,
+        "db_path":       DB_PATH or "not found",
+        "db_rows":       db_rows,
+        "companies":     companies,
+        "fin_records":   fin_records,
+        "newest_date":   newest_date,
     }
 
 
-@app.get("/holdings")
-def holdings(access_token: Optional[str] = None):
-    """Returns raw Zerodha holdings list. access_token can be passed as query param."""
-    data = get_holdings(access_token)
-    return {"holdings": data}
-
-
-@app.get("/api/portfolio/status")
-def portfolio_status(access_token: Optional[str] = None):
-    """
-    Legacy endpoint — supports the era-market Chrome extension.
-    Returns holdings in the same format as the original ERA server.
-    """
-    data = get_holdings(access_token)
-    return {"status": "ok", "holdings": data}
+# ══════════════════════════════════════════════════════════════════════════════
+#  CHROME EXTENSION  —  synthesize pipeline (unchanged)
+# ══════════════════════════════════════════════════════════════════════════════
+class SynthesizeRequest(BaseModel):
+    ticker:               str
+    company_name:         Optional[str] = None
+    zerodha_access_token: Optional[str] = None
 
 
 @app.post("/synthesize")
 async def synthesize_ticker(req: SynthesizeRequest):
     """
-    Main pipeline. Runs all four agents in parallel, then synthesizes.
-    Returns a full CardPayload for the Chrome extension to render.
+    Main Chrome-extension pipeline.
+    Runs all agents in parallel, then synthesizes into a CardPayload.
     """
     ticker = req.ticker.upper().strip()
     if not ticker:
         raise HTTPException(status_code=400, detail="ticker is required")
 
-    # Run all data fetching concurrently (profile first to get sector for macro_agent)
     loop = asyncio.get_event_loop()
     (
         news_result,
@@ -88,18 +168,34 @@ async def synthesize_ticker(req: SynthesizeRequest):
         profile,
         financials,
     ) = await asyncio.gather(
-        loop.run_in_executor(None, news_agent.run, ticker, req.company_name),
-        loop.run_in_executor(None, reddit_agent.run, ticker, req.company_name),
-        loop.run_in_executor(None, market_agent.run, ticker),
+        loop.run_in_executor(None, news_agent.run,      ticker, req.company_name),
+        loop.run_in_executor(None, reddit_agent.run,    ticker, req.company_name),
+        loop.run_in_executor(None, market_agent.run,    ticker),
         loop.run_in_executor(None, portfolio_agent.run, ticker, req.zerodha_access_token),
         loop.run_in_executor(None, get_company_profile, ticker),
-        loop.run_in_executor(None, get_basic_financials, ticker),
+        loop.run_in_executor(None, get_basic_financials,ticker),
     )
 
     company_name = req.company_name or profile.get("name") or ticker
-    nse_sector   = profile.get("sector", "")
 
-    # Macro agent runs after profile (needs sector); still async via executor
+    # ── Sector: try NSE profile → FALLBACK_SECTORS dict → empty ─────────────
+    nse_sector = profile.get("sector", "") or get_sector(ticker, None) or ""
+
+    # ── Market price fallback: if yfinance returned ₹0, use last DuckDB price ─
+    # market_result is a Pydantic MarketContext object — use attribute access
+    if (not market_result.stock_price) and db_available():
+        try:
+            rows = qry(
+                "SELECT close FROM prices WHERE symbol=? ORDER BY date DESC LIMIT 1",
+                [ticker]
+            )
+            if rows and rows[0][0]:
+                market_result = market_result.model_copy(
+                    update={"stock_price": float(rows[0][0])}
+                )
+        except Exception:
+            pass
+
     macro_result = await loop.run_in_executor(
         None, macro_agent.run, ticker, nse_sector
     )
@@ -116,6 +212,15 @@ async def synthesize_ticker(req: SynthesizeRequest):
     )
 
     return card.model_dump()
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  LEGACY  —  raw holdings list (used by older extension versions)
+# ══════════════════════════════════════════════════════════════════════════════
+@app.get("/holdings")
+def holdings_raw(access_token: Optional[str] = None):
+    data = get_holdings(access_token)
+    return {"holdings": data}
 
 
 if __name__ == "__main__":
