@@ -712,37 +712,64 @@
   </div>
 </div>
 
-<!-- Valuation CTA — shown after ERA analysis loads -->
-<div id="valuation-cta" style="display:none;max-width:1240px;margin:0 auto 24px;padding:0 20px;">
-  <div style="background:#ffffff;border:1px solid #e1e4e8;border-radius:12px;padding:18px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px;box-shadow:0 1px 3px rgba(0,0,0,.06);">
-    <div>
-      <div style="font-size:.88rem;font-weight:700;color:#1a1f36;margin-bottom:3px;">📊 Full Equity Valuation</div>
-      <div style="font-size:.78rem;color:#6e7891;">DCF · EV/EBITDA · P/E · SOTP · NAV — powered by your local database</div>
-    </div>
-    <a id="valuation-link" href="/valuation" target="_blank"
-       style="background:#006fcd;color:#fff;border:none;border-radius:8px;padding:9px 20px;font-size:.84rem;font-weight:600;cursor:pointer;text-decoration:none;white-space:nowrap;display:flex;align-items:center;gap:7px;">
-      Run Valuation Report →
-    </a>
+<!-- Deep Analysis Tabs — shown after ERA analysis loads -->
+<div id="deep-tabs-wrap" style="display:none;max-width:1240px;margin:0 auto 32px;padding:0 20px;">
+  <!-- Tab bar -->
+  <div style="display:flex;gap:0;border-bottom:2px solid #e1e4e8;margin-bottom:0;">
+    <button id="dtab-valuation" onclick="switchDeepTab('valuation')"
+      style="padding:10px 22px;font-size:.84rem;font-weight:600;border:none;background:none;cursor:pointer;
+             border-bottom:3px solid #006fcd;color:#006fcd;margin-bottom:-2px;transition:all .15s;">
+      📊 Equity Valuation
+    </button>
+    <button id="dtab-reports" onclick="switchDeepTab('reports')"
+      style="padding:10px 22px;font-size:.84rem;font-weight:600;border:none;background:none;cursor:pointer;
+             border-bottom:3px solid transparent;color:#6e7891;margin-bottom:-2px;transition:all .15s;">
+      📋 Report Analysis
+    </button>
   </div>
-</div>
-
-<!-- Document Analysis CTA — shown after ERA analysis loads -->
-<div id="report-cta" style="display:none;max-width:1240px;margin:0 auto 24px;padding:0 20px;">
-  <div style="background:#ffffff;border:1px solid #e1e4e8;border-radius:12px;padding:18px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px;box-shadow:0 1px 3px rgba(0,0,0,.06);">
-    <div>
-      <div style="font-size:.88rem;font-weight:700;color:#1a1f36;margin-bottom:3px;">📋 Document Analysis &amp; Credibility Tracker</div>
-      <div style="font-size:.78rem;color:#6e7891;">Promises vs Delivery · Auditor Red Flags · RPT Risk · Management Credibility Grade · RAG Q&amp;A</div>
-    </div>
-    <a id="report-link" href="http://localhost:3000/promise-tracker" target="_blank"
-       style="background:#5c35cc;color:#fff;border:none;border-radius:8px;padding:9px 20px;font-size:.84rem;font-weight:600;cursor:pointer;text-decoration:none;white-space:nowrap;display:flex;align-items:center;gap:7px;">
-      Analyse Reports →
-    </a>
+  <!-- Tab content -->
+  <div style="background:#fff;border:1px solid #e1e4e8;border-top:none;border-radius:0 0 12px 12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.06);">
+    <iframe id="deep-frame-valuation" src="" title="Equity Valuation"
+      style="width:100%;height:720px;border:none;display:block;"></iframe>
+    <iframe id="deep-frame-reports" src="" title="Report Analysis"
+      style="width:100%;height:720px;border:none;display:none;"></iframe>
   </div>
 </div>
 
 <script>
 const API = 'http://localhost:5050';
 const $ = id => document.getElementById(id);
+
+// ── Deep Analysis Tabs (Valuation / Report Analysis) ──────────
+let _deepTabTicker = '';
+let _reportsLoaded = false;
+
+function switchDeepTab(tab) {
+  const valBtn  = $('dtab-valuation');
+  const rptBtn  = $('dtab-reports');
+  const valFrm  = $('deep-frame-valuation');
+  const rptFrm  = $('deep-frame-reports');
+
+  const ACTIVE   = 'border-bottom:3px solid #006fcd;color:#006fcd;';
+  const INACTIVE = 'border-bottom:3px solid transparent;color:#6e7891;';
+
+  if (tab === 'valuation') {
+    valBtn.style.cssText += ACTIVE;
+    rptBtn.style.cssText += INACTIVE;
+    valFrm.style.display = 'block';
+    rptFrm.style.display = 'none';
+  } else {
+    valBtn.style.cssText += INACTIVE;
+    rptBtn.style.cssText += ACTIVE;
+    valFrm.style.display = 'none';
+    rptFrm.style.display = 'block';
+    // Lazy-load reports iframe on first switch
+    if (!_reportsLoaded && _deepTabTicker) {
+      rptFrm.src = `http://localhost:3000/promise-tracker?symbol=${_deepTabTicker}`;
+      _reportsLoaded = true;
+    }
+  }
+}
 
 // ── Server health check (retries every 5s until connected) ────────────────
 let _serverReady = false;
@@ -1177,6 +1204,12 @@ async function run() {
   $('periods').classList.remove('on');
   $('co-header').classList.remove('on');
   $('welcome').style.display = 'none';
+  // Reset deep-tab state for new ticker
+  _reportsLoaded = false;
+  const _dtw = $('deep-tabs-wrap');
+  if (_dtw) _dtw.style.display = 'none';
+  const _rptFrm = $('deep-frame-reports');
+  if (_rptFrm) _rptFrm.src = '';
   // Properly destroy old Plotly chart before replacing — prevents state leaks
   try { Plotly.purge('chart'); } catch(e) {}
   $('chart').innerHTML = '';
@@ -1239,16 +1272,11 @@ async function runEraAnalysis(sym) {
   content.style.display = 'none';
   $('era-hdr-ticker').textContent = sym;
 
-  // Update valuation CTA link with current ticker
-  const ctaEl = $('valuation-cta');
-  if (ctaEl) {
-    $('valuation-link').href = `/valuation?ticker=${sym}`;
-  }
-
-  // Update document analysis CTA link with current ticker
-  const rptCtaEl = $('report-cta');
-  if (rptCtaEl) {
-    $('report-link').href = `http://localhost:3000/promise-tracker?symbol=${sym}`;
+  // Pre-load valuation iframe src (loads in background while ERA runs)
+  _deepTabTicker = sym;
+  const valFrame = $('deep-frame-valuation');
+  if (valFrame && !valFrame.src.includes(sym)) {
+    valFrame.src = `/valuation?ticker=${sym}`;
   }
 
   try {
@@ -1400,13 +1428,9 @@ function _renderEraAnalysis(d) {
   // Show content
   content.style.display = 'block';
 
-  // Show valuation CTA
-  const ctaEl = $('valuation-cta');
-  if (ctaEl) ctaEl.style.display = 'block';
-
-  // Show document analysis CTA
-  const rptCtaEl = $('report-cta');
-  if (rptCtaEl) rptCtaEl.style.display = 'block';
+  // Show deep-analysis tab bar
+  const tabWrap = $('deep-tabs-wrap');
+  if (tabWrap) tabWrap.style.display = 'block';
 }
 </script>
 
