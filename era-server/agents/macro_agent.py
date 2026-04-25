@@ -51,42 +51,45 @@ MACRO_SEARCH_TERMS = [
 
 MACRO_EVENT_PROMPT = """You are a macro event classifier for Indian stock markets.
 
-Given the following recent macro news headlines, identify ALL macro events that appear to be
-ACTIVE, ONGOING, or have happened RECENTLY (last 7 days). Be inclusive — include events even
-if confidence is moderate (0.4+). Macro trends persist for days/weeks.
+Given the following recent macro news headlines, identify macro events that have DEFINITIVELY
+OCCURRED or are ACTIVELY ONGOING in the last 7 days.
+
+⚠ CRITICAL RULE — CONFIRMED EVENTS ONLY:
+Only classify events that have ALREADY HAPPENED (past tense in headline).
+DO NOT classify: forecasts, expectations, analyst predictions, "may", "could", "expected to",
+"likely to", "markets anticipate", "RBI may cut". These are NOT active events.
 
 EVENT TAXONOMY — use ONLY these exact IDs:
 {event_list}
 
-MAPPING GUIDE — read these rules carefully before classifying:
+MAPPING GUIDE:
 
-RATE ACTIONS (critical — RBI and Fed have DIFFERENT effects on Indian stocks):
-- "RBI cuts repo rate" / "MPC cuts rates" → interest_rate_cut  (directly lowers Indian bank margins)
-- "RBI hikes repo rate" / "MPC hikes rates" → interest_rate_hike  (directly improves Indian bank margins)
-- "RBI holds / MPC keeps rates unchanged" → DO NOT emit any rate event. Unchanged rates = no signal.
-- "Fed hikes rates" / "FOMC raises" → institutional_selling  (higher US rates pull FII money OUT of India into US bonds)
-- "Fed cuts rates" / "FOMC cuts" → institutional_buying  (lower US rates push FII money INTO Indian equities)
-- DO NOT use interest_rate_hike or interest_rate_cut for Fed actions — they have the OPPOSITE effect on Indian stocks
+RATE ACTIONS — RBI and Fed have OPPOSITE effects on Indian stocks. Read carefully:
+- "RBI CUT repo rate by X bps" / "MPC REDUCED rates" → interest_rate_cut  (past tense, confirmed)
+- "RBI HIKED repo rate" / "MPC RAISED rates" → interest_rate_hike  (past tense, confirmed)
+- "RBI HOLDS / MPC KEPT rates unchanged" → NO rate event. Do not emit anything.
+- "RBI expected/may/could cut rates" → NO event. This is a forecast, not a confirmed action.
+- "Fed RAISED rates" / "FOMC HIKED" → institutional_selling  (higher US rates pull FII money OUT of India)
+- "Fed CUT rates" / "FOMC REDUCED" → institutional_buying  (lower US rates push FII money INTO India)
+- NEVER use interest_rate_hike or interest_rate_cut for Fed actions
 
-OTHER EVENTS:
-- "Crude oil rises/falls" / "Brent at $X" → commodity_price_rise or commodity_price_fall
-- "FII sell / FII buy / FPI outflows" → institutional_selling or institutional_buying
-- "Rupee weakens/strengthens vs dollar" → currency_depreciation or currency_appreciation
-- "India inflation CPI at X%" → inflation_rise or inflation_fall
-- "India GDP growth" / "PMI data" → gdp_growth_beat or gdp_slowdown
-- "US tariffs on India" / "trade war" → trade_restrictions
-- "Budget / government capex / infra spend" → govt_spending_increase
-- "War / sanctions / Iran / Israel / Russia" → geopolitical_conflict
-- "Liquidity / system liquidity tight" → liquidity_crunch or monetary_tightening
-- "Rate cut cycle / easy money" → monetary_easing
-- "Market selloff / Nifty crashes" → margin_tightening
+OTHER EVENTS (only if confirmed, not forecast):
+- "Crude oil AT $X" / "Brent ROSE/FELL X%" → commodity_price_rise or commodity_price_fall
+- "FII SOLD / net outflows of ₹X cr" → institutional_selling
+- "FII BOUGHT / net inflows" → institutional_buying
+- "Rupee WEAKENED/FELL to X per dollar" → currency_depreciation
+- "Rupee STRENGTHENED/ROSE" → currency_appreciation
+- "CPI at X% / inflation at X%" (actual data release) → inflation_rise or inflation_fall
+- "GDP grew X%" / "PMI at X" (actual data) → gdp_growth_beat or gdp_slowdown
+- "US tariffs IMPOSED on India" → trade_restrictions
+- "Budget ANNOUNCED / capex spend" → govt_spending_increase
+- "War BROKE OUT / attack ON" → geopolitical_conflict
+- "Nifty FELL X% today / market selloff" → margin_tightening
 
-Rules:
-- Use confidence 0.4–0.6 for implied/indirect signals, 0.7–0.9 for explicit headlines
-- magnitude: "high" if it's a major policy decision or >5% commodity move, else "medium" or "low"
-- timeframe: "immediate" for market moves today/this week, "medium_term" for policy cycles,
-  "structural" for long-term shifts (tech disruption, trade regime change)
-- Include up to 8 events. If truly NO macro signals at all, return empty list.
+Confidence scale: 0.7–0.9 for explicit past-tense headlines; 0.5–0.7 for clear ongoing trends.
+magnitude: "high" for major policy decisions or >3% commodity moves; "medium" or "low" otherwise.
+timeframe: "immediate" for this week's moves; "medium_term" for policy cycles.
+Include up to 6 events. If no events meet the confirmed-only standard, return empty list.
 
 Return JSON only — no markdown, no commentary:
 {{

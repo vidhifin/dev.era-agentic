@@ -81,30 +81,54 @@ def _extract_json(text: str) -> str:
 
 
 def _search_subreddit(subreddit: str, ticker: str, company_name: str) -> list[dict]:
-    """Search a subreddit for posts mentioning the ticker (title only)."""
-    headers = {"User-Agent": "ERA-Agentic/1.0"}
+    """
+    Search a subreddit for posts mentioning the ticker or company name.
+    Reddit's JSON API requires a non-generic User-Agent and returns HTML/403
+    for some user agents — we try several strategies.
+    """
+    headers = {
+        "User-Agent": "Mozilla/5.0 (compatible; ERA-StockLens/1.0; +https://github.com/era)",
+        "Accept": "application/json",
+    }
     results = []
-    queries = [ticker.upper(), company_name]
+    seen    = set()
+
+    # Build short name variants (e.g. "ICICI Bank" → ["ICICI Bank", "ICICI"])
+    name_short = company_name.split()[0] if company_name else ticker
+    queries = list(dict.fromkeys([ticker.upper(), company_name, name_short]))
 
     for query in queries:
-        try:
-            url = f"https://www.reddit.com/r/{subreddit}/search.json"
-            params = {"q": query, "restrict_sr": 1, "sort": "new", "limit": 15, "t": "week"}
-            resp = requests.get(url, headers=headers, params=params, timeout=5)
-            if resp.status_code != 200:
-                continue
-            data = resp.json()
-            posts = data.get("data", {}).get("children", [])
-            for post in posts:
-                p = post.get("data", {})
-                title = p.get("title", "")
-                post_url = f"https://reddit.com{p.get('permalink', '')}"
-                # Title-only match — must contain ticker or company name
-                title_upper = title.upper()
-                if ticker.upper() in title_upper or company_name.upper() in title_upper:
-                    results.append({"title": title, "url": post_url, "subreddit": subreddit})
-        except Exception as e:
-            print(f"[RedditAgent] Search error in r/{subreddit}: {e}")
+        for sort in ["new", "hot"]:
+            try:
+                url    = f"https://www.reddit.com/r/{subreddit}/search.json"
+                params = {"q": query, "restrict_sr": 1, "sort": sort,
+                          "limit": 10, "t": "month"}
+                resp   = requests.get(url, headers=headers, params=params, timeout=6)
+                if resp.status_code != 200:
+                    print(f"[RedditAgent] r/{subreddit} returned {resp.status_code} for '{query}'")
+                    continue
+                try:
+                    data = resp.json()
+                except ValueError:
+                    print(f"[RedditAgent] Non-JSON response from Reddit for '{query}'")
+                    continue
+
+                posts = data.get("data", {}).get("children", [])
+                for post in posts:
+                    p        = post.get("data", {})
+                    title    = p.get("title", "").strip()
+                    post_url = f"https://reddit.com{p.get('permalink', '')}"
+                    if not title or title in seen:
+                        continue
+                    title_up = title.upper()
+                    # Loose match: ticker OR first word of company name
+                    if (ticker.upper() in title_up
+                            or name_short.upper() in title_up
+                            or company_name.upper() in title_up):
+                        results.append({"title": title, "url": post_url, "subreddit": subreddit})
+                        seen.add(title)
+            except Exception as e:
+                print(f"[RedditAgent] Search error in r/{subreddit} ('{query}'): {e}")
 
     return results
 
@@ -125,6 +149,7 @@ def run(ticker: str, company_name: Optional[str] = None) -> RedditSignal:
                 all_posts.append(post)
                 seen_titles.add(post["title"])
 
+    print(f"[RedditAgent] Found {len(all_posts)} posts for {ticker}")
     if not all_posts:
         return RedditSignal(posts=[], sentiment="neutral", signal="No notable Reddit discussion found.")
 
@@ -140,7 +165,7 @@ def run(ticker: str, company_name: Optional[str] = None) -> RedditSignal:
     try:
         message = client.messages.create(
             model="claude-haiku-4-5-20251001",
-            max_tokens=600,
+            max_tokens=700,
             messages=[
                 {
                     "role": "user",
@@ -148,9 +173,16 @@ def run(ticker: str, company_name: Optional[str] = None) -> RedditSignal:
                 }
             ],
         )
-        raw = _extract_json(message.content[0].text)
+        raw = message.content[0].text
+        print(f"[RedditAgent] Raw Claude response: {raw[:300]}")
+        raw = _extract_json(raw)
         parsed = json.loads(raw)
-        return RedditSignal(**parsed)
+        result = RedditSignal(**parsed)
+        print(f"[RedditAgent] Sentiment: {result.sentiment} | Posts: {len(result.posts)}")
+        return result
+    except json.JSONDecodeError as e:
+        print(f"[RedditAgent] JSON parse error: {e} | raw snippet: {raw[:200]}")
+        return RedditSignal(posts=[], sentiment="neutral", signal="Could not parse Reddit analysis.")
     except Exception as e:
-        print(f"[RedditAgent] Claude call error: {e}")
+        print(f"[RedditAgent] Error: {type(e).__name__}: {e}")
         return RedditSignal(posts=[], sentiment="neutral", signal="Could not analyse Reddit posts.")
