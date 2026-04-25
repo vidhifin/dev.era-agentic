@@ -89,6 +89,16 @@ Price data: Bhavcopy (NSE archives) covers up to ~Jul 2024. Gap from Jul 2024 �
 - P/E is computed client-side: `price / most_recent_annual_EPS` for each date.
 - Three-panel layout: Price (55%) / EPS bars (22%) / P/E line (23%).
 
+## Future Considerations (Reminders)
+
+- **FinGPT sentiment model** — FinGPT (github.com/AI4Finance-Foundation/FinGPT) is a fine-tuned
+  Llama2-7b/13b model for financial NLP (sentiment, headline classification, NER). It has NO
+  valuation capability. The ONE concrete use case for this stack: replace Claude Haiku with a
+  locally-run FinGPT sentiment model for bulk news headline scoring in the Chrome extension /
+  news_agent — saving Claude API costs when processing high volumes of headlines.
+  **Revisit when**: Claude API bill for news analysis grows noticeably, or when we want an
+  offline-capable mode. The model is ~7B params and runs on a Mac M-series with ~8GB RAM.
+
 ## Known Gaps & Next Steps
 
 - **Shares outstanding** — not scraped; needed for market cap, P/B ratio, EV calculations.

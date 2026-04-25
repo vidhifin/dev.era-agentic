@@ -712,6 +712,20 @@
   </div>
 </div>
 
+<!-- Valuation CTA — shown after ERA analysis loads -->
+<div id="valuation-cta" style="display:none;max-width:1240px;margin:0 auto 24px;padding:0 20px;">
+  <div style="background:#ffffff;border:1px solid #e1e4e8;border-radius:12px;padding:18px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px;box-shadow:0 1px 3px rgba(0,0,0,.06);">
+    <div>
+      <div style="font-size:.88rem;font-weight:700;color:#1a1f36;margin-bottom:3px;">📊 Full Equity Valuation</div>
+      <div style="font-size:.78rem;color:#6e7891;">DCF · EV/EBITDA · P/E · SOTP · NAV — powered by your local database</div>
+    </div>
+    <a id="valuation-link" href="/valuation" target="_blank"
+       style="background:#006fcd;color:#fff;border:none;border-radius:8px;padding:9px 20px;font-size:.84rem;font-weight:600;cursor:pointer;text-decoration:none;white-space:nowrap;display:flex;align-items:center;gap:7px;">
+      Run Valuation Report →
+    </a>
+  </div>
+</div>
+
 <script>
 const API = 'http://localhost:5050';
 const $ = id => document.getElementById(id);
@@ -1211,6 +1225,12 @@ async function runEraAnalysis(sym) {
   content.style.display = 'none';
   $('era-hdr-ticker').textContent = sym;
 
+  // Update valuation CTA link with current ticker
+  const ctaEl = $('valuation-cta');
+  if (ctaEl) {
+    $('valuation-link').href = `/valuation?ticker=${sym}`;
+  }
+
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 60000);   // 60s timeout
@@ -1359,6 +1379,10 @@ function _renderEraAnalysis(d) {
 
   // Show content
   content.style.display = 'block';
+
+  // Show valuation CTA
+  const ctaEl = $('valuation-cta');
+  if (ctaEl) ctaEl.style.display = 'block';
 }
 </script>
 
