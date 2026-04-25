@@ -68,12 +68,30 @@ def _last_trade_date(q: dict) -> str:
         return ""
 
 
+def _compute_change_pct(q: dict) -> float:
+    """
+    Returns the last-session change %.
+    Yahoo Finance returns regularMarketChangePercent = 0 on weekends/holidays
+    even though the last session's data is still available via price vs prev_close.
+    We compute it manually when Yahoo gives us 0 but prices differ.
+    """
+    raw = q.get("regularMarketChangePercent", 0) or 0
+    if abs(raw) > 0.001:
+        return round(raw, 2)
+    price = q.get("regularMarketPrice", 0) or 0
+    prev  = q.get("regularMarketPreviousClose", 0) or 0
+    if price and prev and abs(price - prev) > 0.01:
+        return round((price - prev) / prev * 100, 2)
+    return 0.0
+
+
 def get_market_indices() -> dict:
     """
     Fetches change % for Nifty 50, Bank Nifty, Sensex.
     Returns dict like:
-      {"Nifty 50": {"price": 22400, "change_pct": +0.42, "market_closed": False, "last_trade_date": "Thu 24 Apr"}, ...}
-    When market is closed, change_pct reflects the previous session's move.
+      {"Nifty 50": {"price": 22400, "change_pct": -1.14, "market_closed": True, "last_trade_date": "Fri 25 Apr"}, ...}
+    On weekends/holidays, change_pct is computed from price vs prev_close so it
+    reflects the actual last session's move rather than 0.
     """
     symbols = list(INDICES.values())
     quotes = _fetch_quotes(symbols)
@@ -84,7 +102,7 @@ def get_market_indices() -> dict:
         if q:
             result[name] = {
                 "price":           round(q.get("regularMarketPrice", 0), 2),
-                "change_pct":      round(q.get("regularMarketChangePercent", 0), 2),
+                "change_pct":      _compute_change_pct(q),
                 "market_closed":   _market_closed(q),
                 "last_trade_date": _last_trade_date(q),
             }
@@ -98,6 +116,7 @@ def get_stock_quote(ticker_symbol: str) -> dict:
     Fetches price and day change % for a stock (NSE then BSE).
     Includes market_closed flag and last_trade_date so callers can
     label data correctly when markets are not live.
+    change_pct is computed from price/prev_close when Yahoo returns 0.
     """
     for suffix in [".NS", ".BO"]:
         symbol = ticker_symbol + suffix
@@ -108,7 +127,7 @@ def get_stock_quote(ticker_symbol: str) -> dict:
                 "symbol":          symbol,
                 "price":           round(q.get("regularMarketPrice", 0), 2),
                 "prev_close":      round(q.get("regularMarketPreviousClose", 0), 2),
-                "change_pct":      round(q.get("regularMarketChangePercent", 0), 2),
+                "change_pct":      _compute_change_pct(q),
                 "market_closed":   _market_closed(q),
                 "last_trade_date": _last_trade_date(q),
             }

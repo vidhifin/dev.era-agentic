@@ -196,16 +196,16 @@ EVENTS = {
         "negative": _impacts([COMMODITIES, ENERGY, METALS],    "lower prices reduce revenue per unit sold",   HIGH, MED_TERM),
     },
     "interest_rate_hike": {
-        "label":    "Interest rate hike",
+        "label":    "RBI Rate Hike",
         "category": "macro",
-        "positive": _impacts([BANKS],                            "higher rates improve bank lending margins",  MED,  IMM),
-        "negative": _impacts([REAL_ESTATE, TECH, NBFCS, AUTOS], "costlier borrowing hurts loans and growth stock valuations", HIGH, IMM),
+        "positive": _impacts([BANKS],                            "RBI hiking rates widens bank lending margins (NIM improvement)",  MED,  IMM),
+        "negative": _impacts([REAL_ESTATE, TECH, NBFCS, AUTOS], "higher borrowing costs slow loan growth and compress growth stock valuations", HIGH, IMM),
     },
     "interest_rate_cut": {
-        "label":    "Interest rate cut",
+        "label":    "RBI Rate Cut",
         "category": "macro",
-        "positive": _impacts([REAL_ESTATE, AUTOS, NBFCS], "cheaper loans stimulate borrowing and spending",  HIGH, MED_TERM),
-        "negative": _impacts([BANKS],                      "lower rates compress bank lending margins",       MED,  MED_TERM),
+        "positive": _impacts([REAL_ESTATE, AUTOS, NBFCS], "cheaper loans stimulate borrowing and consumer spending",  HIGH, MED_TERM),
+        "negative": _impacts([BANKS],                      "lower rates compress net interest margins for banks",       MED,  MED_TERM),
     },
     "monetary_easing": {
         "label":    "Monetary easing (more liquidity in system)",
@@ -236,8 +236,8 @@ EVENTS = {
     "currency_depreciation": {
         "label":    "Currency depreciation (rupee weakens)",
         "category": "macro",
-        "positive": _impacts([IT, PHARMA],        "a weaker rupee means exports earn more in rupee terms", HIGH, IMM),
-        "negative": _impacts([ENERGY, AVIATION],  "a weaker rupee makes oil and other imports more expensive", HIGH, IMM),
+        "positive": _impacts([IT, PHARMA],                "a weaker rupee means exports earn more in rupee terms",                       HIGH, IMM),
+        "negative": _impacts([ENERGY, AVIATION, BANKS],   "rupee weakness triggers FII outflows and raises forex-linked costs for banks", MED,  IMM),
     },
     "currency_appreciation": {
         "label":    "Currency appreciation (rupee strengthens)",

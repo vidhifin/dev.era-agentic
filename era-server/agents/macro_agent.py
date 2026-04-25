@@ -58,9 +58,17 @@ if confidence is moderate (0.4+). Macro trends persist for days/weeks.
 EVENT TAXONOMY — use ONLY these exact IDs:
 {event_list}
 
-MAPPING GUIDE (examples of how headlines map to event IDs):
-- "RBI cuts repo rate" / "MPC holds rates" → interest_rate_cut or interest_rate_hike
-- "Fed raises/cuts rates" → interest_rate_hike or interest_rate_cut
+MAPPING GUIDE — read these rules carefully before classifying:
+
+RATE ACTIONS (critical — RBI and Fed have DIFFERENT effects on Indian stocks):
+- "RBI cuts repo rate" / "MPC cuts rates" → interest_rate_cut  (directly lowers Indian bank margins)
+- "RBI hikes repo rate" / "MPC hikes rates" → interest_rate_hike  (directly improves Indian bank margins)
+- "RBI holds / MPC keeps rates unchanged" → DO NOT emit any rate event. Unchanged rates = no signal.
+- "Fed hikes rates" / "FOMC raises" → institutional_selling  (higher US rates pull FII money OUT of India into US bonds)
+- "Fed cuts rates" / "FOMC cuts" → institutional_buying  (lower US rates push FII money INTO Indian equities)
+- DO NOT use interest_rate_hike or interest_rate_cut for Fed actions — they have the OPPOSITE effect on Indian stocks
+
+OTHER EVENTS:
 - "Crude oil rises/falls" / "Brent at $X" → commodity_price_rise or commodity_price_fall
 - "FII sell / FII buy / FPI outflows" → institutional_selling or institutional_buying
 - "Rupee weakens/strengthens vs dollar" → currency_depreciation or currency_appreciation

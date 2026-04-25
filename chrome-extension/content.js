@@ -254,9 +254,10 @@ function buildCard(data) {
     const ms   = macroSigCfg[macro_net_signal] || macroSigCfg.neutral;
     const mBadge = `<span style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:4px;color:${ms.color};background:${ms.bg};border:1px solid ${ms.color}40">${ms.label}</span>`;
 
-    // Active event pills (up to 4)
+    // Only show events that actually impact this sector (filter out neutral)
+    const relevantEvents = macro_active_events.filter(ev => ev.stock_impact !== 'neutral');
     const dirColor = { positive: '#22c55e', negative: '#ef4444', neutral: '#6b7280' };
-    const evPills = macro_active_events.slice(0, 4).map(ev => {
+    const evPills = relevantEvents.slice(0, 4).map(ev => {
       const dc = dirColor[ev.stock_impact] || '#6b7280';
       const arr = ev.stock_impact === 'positive' ? '▲' : (ev.stock_impact === 'negative' ? '▼' : '◆');
       return `<div style="display:flex;gap:6px;align-items:flex-start;margin-bottom:6px">
@@ -287,6 +288,9 @@ function buildCard(data) {
          </div>`
       : '';
 
+    const evPillsHtml = evPills; // already joined above
+    const noRelevantEvents = relevantEvents.length === 0;
+
     macroHtml = `
       <div class="era-section">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
@@ -296,9 +300,10 @@ function buildCard(data) {
           </div>
           ${mBadge}
         </div>
-        ${evPills}
-        ${horizonHtml}
-        ${cascadeHtml}
+        ${noRelevantEvents
+          ? `<div class="era-muted" style="font-size:11.5px">No macro events directly impacting ${macro_sector_label || 'this sector'} right now.</div>`
+          : evPillsHtml + horizonHtml + cascadeHtml
+        }
       </div>`;
   }
 

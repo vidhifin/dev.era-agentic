@@ -62,11 +62,21 @@ class RedditSignal(BaseModel):
 
 
 def _extract_json(text: str) -> str:
-    """Strip markdown code fences from Claude responses before JSON parsing."""
+    """
+    Extract JSON object from Claude's response, handling:
+    - markdown code fences (```json ... ```)
+    - prose wrapping (text before/after the JSON object)
+    """
     text = text.strip()
+    # Strip markdown fences
     if text.startswith("```"):
         lines = text.split("\n")
         text = "\n".join(lines[1:-1]).strip()
+    # Find the outermost JSON object if wrapped in prose
+    start = text.find("{")
+    end   = text.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        text = text[start:end+1]
     return text
 
 

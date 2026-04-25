@@ -72,12 +72,20 @@ class NewsInsight(BaseModel):
 
 
 def _extract_json(text: str) -> str:
-    """Strip markdown code fences from Claude responses before JSON parsing."""
+    """
+    Extract JSON from Claude's response, handling fences and prose wrapping.
+    Finds the outermost [ array ] or { object } and returns it.
+    """
     text = text.strip()
     if text.startswith("```"):
         lines = text.split("\n")
-        # Remove first line (```json or ```) and last line (```)
         text = "\n".join(lines[1:-1]).strip()
+    # Find outermost array or object
+    for open_ch, close_ch in [("[", "]"), ("{", "}")]:
+        start = text.find(open_ch)
+        end   = text.rfind(close_ch)
+        if start != -1 and end != -1 and end > start:
+            return text[start:end+1]
     return text
 
 
