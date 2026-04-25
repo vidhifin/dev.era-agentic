@@ -392,14 +392,14 @@ EVENTS = {
     "institutional_buying": {
         "label":    "Large institutional buying (FII / DII net inflow)",
         "category": "market",
-        "positive": _impacts(["target_sector"], "heavy institutional buying pushes prices up",          HIGH, IMM),
+        "positive": _impacts(["broad_market"], "heavy institutional inflows lift valuations across all sectors", HIGH, IMM),
         "negative": [],
     },
     "institutional_selling": {
         "label":    "Large institutional selling (FII / DII net outflow)",
         "category": "market",
         "positive": [],
-        "negative": _impacts(["target_sector"], "heavy institutional selling creates sustained downward pressure", HIGH, IMM),
+        "negative": _impacts(["broad_market"], "sustained FII/DII outflows create broad selling pressure on all stocks", HIGH, IMM),
     },
     "margin_tightening": {
         "label":    "Margin tightening (risk-off / deleveraging)",
@@ -706,7 +706,11 @@ NSE_SECTOR_TO_KB = {
     "BANK":                       BANKS,
     "BANKING":                    BANKS,
     "PRIVATE BANK":               BANKS,
+    "PRIVATE SECTOR BANK":        BANKS,
     "PUBLIC SECTOR BANK":         BANKS,
+    "PUBLIC BANK":                BANKS,
+    "BANK - PRIVATE":             BANKS,
+    "BANK - PUBLIC":              BANKS,
     # IT
     "INFORMATION TECHNOLOGY":     IT,
     "IT":                         IT,

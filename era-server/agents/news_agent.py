@@ -38,25 +38,27 @@ COMPANY_ALIASES = {
 
 NEWS_AGENT_PROMPT = """You are a financial news analyst specialising in Indian equity markets.
 
-You will receive a list of news headlines and snippets for a stock. For each article:
+You will receive a list of news headlines and snippets for a stock. For each DISTINCT news event:
 1. Categorise the news theme: one of [earnings, regulatory, strategic, competitive, macro, analyst_action, other]
 2. Assess impact on the stock: positive / negative / neutral
 3. Assess time horizon: immediate (0-1 week) or long_term (beyond 1 week)
-4. Write a single concise insight (max 15 words) that tells an investor what this means
+4. Write a single concise insight (max 18 words) that tells an investor WHAT this means for the stock — include WHY it matters (e.g. "FII selling concentrated in ICICI, creating near-term price overhang" not "FII outflows reported")
 
-Return a JSON array only — no explanation, no markdown. Format:
+DEDUPLICATION RULE — critical: If multiple articles cover the same underlying event (e.g. two FII outflow articles, two dividend announcement articles), report it ONLY ONCE using the most informative version. Do not repeat the same event with different headlines.
+
+Return a JSON array only — no explanation, no markdown. Maximum 4 items. Format:
 [
   {
-    "headline": "<original headline>",
+    "headline": "<original headline of the best article for this event>",
     "theme": "<theme>",
     "impact": "<positive|negative|neutral>",
     "timeframe": "<immediate|long_term>",
-    "insight": "<your one-line investor insight>"
+    "insight": "<your one-line investor insight explaining what and why>"
   },
   ...
 ]
 
-Filter out noise: skip articles about live price trackers, intraday tips, or anything that doesn't convey new information about the company.
+Filter out: live price trackers, intraday tips, or anything that doesn't convey new information.
 If no articles are worth keeping, return an empty array [].
 """
 

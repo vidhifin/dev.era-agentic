@@ -209,7 +209,7 @@ function buildCard(data) {
     { name: 'Nifty 50',   chg: nifty_change_pct    },
     { name: 'Bank Nifty', chg: banknifty_change_pct },
     { name: 'Sensex',     chg: sensex_change_pct    },
-  ].filter(i => i.chg !== 0);
+  ].filter(i => i.chg != null && i.chg !== undefined);
 
   const pillsHtml = idxData.map(idx => {
     const c = idx.chg >= 0 ? '#22c55e' : '#ef4444';
