@@ -174,261 +174,261 @@ EVENTS = {
     "gdp_growth_beat": {
         "label":    "GDP growth (higher than expected)",
         "category": "macro",
-        "positive": _impacts([BANKS, INFRA, AUTOS],   "demand ↑ → CF ↑",              HIGH, MED_TERM),
-        "negative": _impacts([FMCG, UTILITIES],        "relative attractiveness ↓",    LOW,  MED_TERM),
+        "positive": _impacts([BANKS, INFRA, AUTOS],   "stronger economy drives loan and consumer demand",   HIGH, MED_TERM),
+        "negative": _impacts([FMCG, UTILITIES],        "investors rotate to cyclicals when growth is strong", LOW,  MED_TERM),
     },
     "gdp_slowdown": {
         "label":    "GDP slowdown",
         "category": "macro",
-        "positive": _impacts([FMCG, UTILITIES, PHARMA], "stable CF — defensive play", MED,  MED_TERM),
-        "negative": _impacts([BANKS, AUTOS, METALS],    "demand ↓ → CF ↓",            HIGH, MED_TERM),
+        "positive": _impacts([FMCG, UTILITIES, PHARMA], "recession-proof demand makes these safer havens",  MED,  MED_TERM),
+        "negative": _impacts([BANKS, AUTOS, METALS],    "slower economy weakens loan and consumer demand",  HIGH, MED_TERM),
     },
     "inflation_rise": {
         "label":    "Inflation rise",
         "category": "macro",
-        "positive": _impacts([COMMODITIES, ENERGY, METALS], "pricing power → CF ↑",   HIGH, IMM),
-        "negative": _impacts([FMCG, CONSUMER, PAINTS],      "cost ↑ → margins ↓",     HIGH, IMM),
+        "positive": _impacts([COMMODITIES, ENERGY, METALS], "rising prices boost producer revenues per unit", HIGH, IMM),
+        "negative": _impacts([FMCG, CONSUMER, PAINTS],      "higher input costs squeeze profit margins",      HIGH, IMM),
     },
     "inflation_fall": {
         "label":    "Inflation fall",
         "category": "macro",
-        "positive": _impacts([FMCG, CONSUMER, PAINTS, AUTOS], "input cost ↓ → margins ↑", HIGH, MED_TERM),
-        "negative": _impacts([COMMODITIES, ENERGY, METALS],    "pricing ↓ → CF ↓",         HIGH, MED_TERM),
+        "positive": _impacts([FMCG, CONSUMER, PAINTS, AUTOS], "falling input costs expand profit margins",   HIGH, MED_TERM),
+        "negative": _impacts([COMMODITIES, ENERGY, METALS],    "lower prices reduce revenue per unit sold",   HIGH, MED_TERM),
     },
     "interest_rate_hike": {
         "label":    "Interest rate hike",
         "category": "macro",
-        "positive": _impacts([BANKS],                         "NIM ↑ → CF ↑",              MED,  IMM),
-        "negative": _impacts([REAL_ESTATE, TECH, NBFCS, AUTOS], "DR ↑ → valuations ↓, borrowing cost ↑", HIGH, IMM),
+        "positive": _impacts([BANKS],                            "higher rates improve bank lending margins",  MED,  IMM),
+        "negative": _impacts([REAL_ESTATE, TECH, NBFCS, AUTOS], "costlier borrowing hurts loans and growth stock valuations", HIGH, IMM),
     },
     "interest_rate_cut": {
         "label":    "Interest rate cut",
         "category": "macro",
-        "positive": _impacts([REAL_ESTATE, AUTOS, NBFCS], "credit ↑ → CF ↑",           HIGH, MED_TERM),
-        "negative": _impacts([BANKS],                      "NIM pressure → CF ↓",        MED,  MED_TERM),
+        "positive": _impacts([REAL_ESTATE, AUTOS, NBFCS], "cheaper loans stimulate borrowing and spending",  HIGH, MED_TERM),
+        "negative": _impacts([BANKS],                      "lower rates compress bank lending margins",       MED,  MED_TERM),
     },
     "monetary_easing": {
-        "label":    "Monetary easing (QE / liquidity injection)",
+        "label":    "Monetary easing (more liquidity in system)",
         "category": "macro",
-        "positive": _impacts(["broad_market", SMALL_CAPS, TECH], "DR ↓ → valuations ↑", HIGH, MED_TERM),
+        "positive": _impacts(["broad_market", SMALL_CAPS, TECH], "more money in the system lifts asset valuations broadly", HIGH, MED_TERM),
         "negative": [],
     },
     "monetary_tightening": {
         "label":    "Monetary tightening (liquidity withdrawal)",
         "category": "macro",
         "positive": [],
-        "negative": _impacts([TECH, SMALL_CAPS, REAL_ESTATE], "DR ↑ → growth valuations ↓", HIGH, IMM),
+        "negative": _impacts([TECH, SMALL_CAPS, REAL_ESTATE], "withdrawing liquidity compresses high-growth valuations most", HIGH, IMM),
     },
     "unemployment_fall": {
         "label":    "Unemployment fall",
         "category": "macro",
-        "positive": _impacts([CONSUMER, AUTOS, BANKS], "income ↑ → demand ↑",       MED,  MED_TERM),
-        "negative": _impacts([IT],                     "wage inflation → margins ↓", MED,  MED_TERM),
+        "positive": _impacts([CONSUMER, AUTOS, BANKS], "more people earning means more spending",              MED,  MED_TERM),
+        "negative": _impacts([IT],                     "tight labour market pushes up wages, squeezing margins", MED,  MED_TERM),
     },
     "unemployment_rise": {
         "label":    "Unemployment rise",
         "category": "macro",
-        "positive": _impacts([IT],              "cost arbitrage ↑",          MED,  MED_TERM),
-        "negative": _impacts([CONSUMER, AUTOS], "spending ↓",                HIGH, MED_TERM),
+        "positive": _impacts([IT],              "lower wage inflation improves outsourcing cost advantage", MED,  MED_TERM),
+        "negative": _impacts([CONSUMER, AUTOS], "job losses reduce consumer spending",                     HIGH, MED_TERM),
     },
 
     # ── Macro: Currency & Commodities ─────────────────────────────────────────
     "currency_depreciation": {
-        "label":    "Currency depreciation (INR weakens)",
+        "label":    "Currency depreciation (rupee weakens)",
         "category": "macro",
-        "positive": _impacts([IT, PHARMA],        "FX gain → CF ↑",          HIGH, IMM),
-        "negative": _impacts([ENERGY, AVIATION],  "import cost ↑ → CF ↓",    HIGH, IMM),
+        "positive": _impacts([IT, PHARMA],        "a weaker rupee means exports earn more in rupee terms", HIGH, IMM),
+        "negative": _impacts([ENERGY, AVIATION],  "a weaker rupee makes oil and other imports more expensive", HIGH, IMM),
     },
     "currency_appreciation": {
-        "label":    "Currency appreciation (INR strengthens)",
+        "label":    "Currency appreciation (rupee strengthens)",
         "category": "macro",
-        "positive": _impacts([ENERGY, AVIATION],  "import cost ↓ → margins ↑", MED,  IMM),
-        "negative": _impacts([IT, PHARMA],         "revenue ↓ → CF ↓",         HIGH, IMM),
+        "positive": _impacts([ENERGY, AVIATION],  "a stronger rupee makes imports cheaper",                    MED,  IMM),
+        "negative": _impacts([IT, PHARMA],         "a stronger rupee reduces rupee value of export earnings",   HIGH, IMM),
     },
     "commodity_price_rise": {
         "label":    "Commodity price rise",
         "category": "macro",
-        "positive": _impacts([METALS, ENERGY, COMMODITIES, CHEMICALS], "realizations ↑ → CF ↑", HIGH, IMM),
-        "negative": _impacts([AUTOS, FMCG, PAINTS, AVIATION],          "input cost ↑ → margins ↓", HIGH, IMM),
+        "positive": _impacts([METALS, ENERGY, COMMODITIES, CHEMICALS], "higher commodity prices boost producer revenues", HIGH, IMM),
+        "negative": _impacts([AUTOS, FMCG, PAINTS, AVIATION],          "rising raw material costs squeeze profit margins", HIGH, IMM),
     },
     "commodity_price_fall": {
         "label":    "Commodity price fall",
         "category": "macro",
-        "positive": _impacts([AUTOS, FMCG, PAINTS, AVIATION],         "input cost ↓ → margins ↑",   HIGH, MED_TERM),
-        "negative": _impacts([METALS, ENERGY, COMMODITIES, CHEMICALS], "realization ↓ → CF ↓",       HIGH, IMM),
+        "positive": _impacts([AUTOS, FMCG, PAINTS, AVIATION],         "cheaper raw materials expand profit margins",       HIGH, MED_TERM),
+        "negative": _impacts([METALS, ENERGY, COMMODITIES, CHEMICALS], "lower prices reduce revenue for commodity sellers", HIGH, IMM),
     },
 
     # ── Macro: Government & Geopolitics ──────────────────────────────────────
     "govt_spending_increase": {
         "label":    "Government spending increase",
         "category": "macro",
-        "positive": _impacts([INFRA, CEMENT, DEFENSE, CAPITAL_GOODS], "order flow ↑ → CF ↑",    HIGH, MED_TERM),
-        "negative": _impacts(["fiscal_sensitive"],                     "bond yields ↑ → DR ↑",   LOW,  STRUCT),
+        "positive": _impacts([INFRA, CEMENT, DEFENSE, CAPITAL_GOODS], "government orders create direct revenue",        HIGH, MED_TERM),
+        "negative": _impacts(["fiscal_sensitive"],                     "heavy spending can push up bond yields",         LOW,  STRUCT),
     },
     "geopolitical_conflict": {
         "label":    "Geopolitical conflict",
         "category": "macro",
-        "positive": _impacts([DEFENSE, ENERGY],          "demand ↑ → CF ↑",            HIGH, IMM),
-        "negative": _impacts([AVIATION, CONSUMER, FMCG], "cost ↑ / disruption",        HIGH, IMM),
+        "positive": _impacts([DEFENSE, ENERGY],          "conflict raises demand for defense and energy",              HIGH, IMM),
+        "negative": _impacts([AVIATION, CONSUMER, FMCG], "supply chain disruption and higher fuel costs hurt margins", HIGH, IMM),
     },
     "trade_restrictions": {
         "label":    "Trade restrictions / tariffs",
         "category": "macro",
-        "positive": _impacts([CAPITAL_GOODS, "domestic_manufacturers"], "less competition → CF ↑", MED,  MED_TERM),
-        "negative": _impacts([IT, PHARMA],                               "market access ↓ → CF ↓", HIGH, MED_TERM),
+        "positive": _impacts([CAPITAL_GOODS, "domestic_manufacturers"], "import barriers protect domestic players",   MED,  MED_TERM),
+        "negative": _impacts([IT, PHARMA],                               "reduced access to export markets hurts revenues", HIGH, MED_TERM),
     },
     "natural_disaster": {
         "label":    "Natural disasters",
         "category": "macro",
-        "positive": _impacts([CEMENT, INFRA, CAPITAL_GOODS], "reconstruction demand ↑",  MED,  MED_TERM),
-        "negative": _impacts(["affected_region"],             "asset loss → CF ↓",        HIGH, IMM),
+        "positive": _impacts([CEMENT, INFRA, CAPITAL_GOODS], "rebuilding drives demand for construction materials", MED,  MED_TERM),
+        "negative": _impacts(["affected_region"],             "asset damage and business disruption reduce revenues",  HIGH, IMM),
     },
     "pandemic_crisis": {
         "label":    "Pandemic / global crisis",
         "category": "macro",
-        "positive": _impacts([PHARMA, IT],                     "demand ↑",                HIGH, MED_TERM),
-        "negative": _impacts([AVIATION, CONSUMER, AUTOS, FMCG], "demand collapse → CF ↓", HIGH, IMM),
+        "positive": _impacts([PHARMA, IT],                     "crisis accelerates demand for healthcare and digital services", HIGH, MED_TERM),
+        "negative": _impacts([AVIATION, CONSUMER, AUTOS, FMCG], "crisis collapses travel, retail, and discretionary spending",  HIGH, IMM),
     },
 
     # ── Corporate: Capital Allocation ─────────────────────────────────────────
     "dividend_increase": {
         "label":    "Dividend increase",
         "category": "corporate",
-        "positive": _impacts(["income_sectors"], "attract flows → DR ↓",          LOW, IMM),
+        "positive": _impacts(["income_sectors"], "higher dividends attract income-focused investors",  LOW, IMM),
         "negative": [],
     },
     "dividend_cut": {
         "label":    "Dividend cut",
         "category": "corporate",
         "positive": [],
-        "negative": _impacts(["company"], "financial stress signal → DR ↑",       MED, IMM),
+        "negative": _impacts(["company"], "dividend cut signals financial stress to the market",       MED, IMM),
     },
     "share_buyback": {
         "label":    "Share buyback",
         "category": "corporate",
-        "positive": _impacts(["company"], "EPS ↑, supply ↓ → price ↑",           MED, IMM),
+        "positive": _impacts(["company"], "fewer shares outstanding means more earnings per share",    MED, IMM),
         "negative": [],
     },
     "equity_issuance": {
         "label":    "Equity issuance / dilution",
         "category": "corporate",
         "positive": [],
-        "negative": _impacts(["company"], "EPS dilution → CF/share ↓",            MED, IMM),
+        "negative": _impacts(["company"], "new shares dilute each existing shareholder's stake",       MED, IMM),
     },
     "credit_upgrade": {
         "label":    "Credit rating upgrade",
         "category": "corporate",
-        "positive": _impacts(["company"], "borrowing cost ↓ → CF ↑",             MED, MED_TERM),
+        "positive": _impacts(["company"], "better rating means cheaper borrowing costs",               MED, MED_TERM),
         "negative": [],
     },
     "credit_downgrade": {
         "label":    "Credit rating downgrade",
         "category": "corporate",
         "positive": [],
-        "negative": _impacts(["company"], "cost ↑ → CF ↓, DR ↑",                 HIGH, IMM),
+        "negative": _impacts(["company"], "downgrade raises borrowing costs and investor risk perception", HIGH, IMM),
     },
 
     # ── Market Structure Events ────────────────────────────────────────────────
     "analyst_upgrade": {
         "label":    "Analyst upgrade",
         "category": "market",
-        "positive": _impacts(["target_sector"], "flows ↑ based on revised expectations", MED, IMM),
+        "positive": _impacts(["target_sector"], "revised target prices attract institutional buying",  MED, IMM),
         "negative": [],
     },
     "analyst_downgrade": {
         "label":    "Analyst downgrade",
         "category": "market",
         "positive": [],
-        "negative": _impacts(["target_sector"], "selling pressure → price ↓",     MED, IMM),
+        "negative": _impacts(["target_sector"], "lower target prices trigger institutional selling",   MED, IMM),
     },
     "industry_disruption": {
         "label":    "Industry disruption (new tech)",
         "category": "market",
-        "positive": _impacts(["new_tech_players"], "growth ↑ → CF ↑",             HIGH, STRUCT),
-        "negative": _impacts(["legacy_players"],   "obsolescence → CF ↓",         HIGH, STRUCT),
+        "positive": _impacts(["new_tech_players"], "new technology creates superior growth opportunities", HIGH, STRUCT),
+        "negative": _impacts(["legacy_players"],   "existing players face obsolescence of their business model", HIGH, STRUCT),
     },
     "competitor_entry": {
         "label":    "New competitor entry",
         "category": "market",
-        "positive": _impacts(["consumers"],   "pricing ↓ benefit",               LOW,  MED_TERM),
-        "negative": _impacts(["incumbents"],  "market share ↓ → CF ↓",           HIGH, MED_TERM),
+        "positive": _impacts(["consumers"],   "more competition drives prices down for buyers",         LOW,  MED_TERM),
+        "negative": _impacts(["incumbents"],  "new rival takes market share and pressures pricing",     HIGH, MED_TERM),
     },
     "competitor_exit": {
         "label":    "Competitor exit",
         "category": "market",
-        "positive": _impacts(["remaining_players"], "pricing power ↑ → CF ↑",    HIGH, MED_TERM),
+        "positive": _impacts(["remaining_players"], "fewer rivals allow remaining players to raise prices", HIGH, MED_TERM),
         "negative": [],
     },
     "supply_chain_disruption": {
         "label":    "Supply chain disruption",
         "category": "macro",
-        "positive": _impacts(["local_substitutes"],  "demand shift → CF ↑",       MED,  IMM),
-        "negative": _impacts(["dependent_sectors"],  "production ↓ → CF ↓",       HIGH, IMM),
+        "positive": _impacts(["local_substitutes"],  "disruption redirects orders to local alternatives", MED,  IMM),
+        "negative": _impacts(["dependent_sectors"],  "supply breaks halt production and hurt revenues",   HIGH, IMM),
     },
     "demand_surge": {
         "label":    "Demand surge (sector-specific)",
         "category": "macro",
-        "positive": _impacts(["sector"], "volume ↑ → CF ↑",                       HIGH, IMM),
+        "positive": _impacts(["sector"], "sudden demand spike drives volumes and revenues higher",      HIGH, IMM),
         "negative": [],
     },
     "demand_collapse": {
         "label":    "Demand collapse",
         "category": "macro",
-        "positive": _impacts([FMCG, UTILITIES, PHARMA], "relative stability",    MED,  MED_TERM),
-        "negative": _impacts([AUTOS, METALS, CAPITAL_GOODS], "volume ↓ → CF ↓", HIGH, IMM),
+        "positive": _impacts([FMCG, UTILITIES, PHARMA], "stable, everyday demand holds up even in downturns", MED,  MED_TERM),
+        "negative": _impacts([AUTOS, METALS, CAPITAL_GOODS], "discretionary and industrial demand falls sharply", HIGH, IMM),
     },
     "index_inclusion": {
         "label":    "Index inclusion",
         "category": "market",
-        "positive": _impacts(["included_stock"], "passive inflows → price ↑",    HIGH, IMM),
+        "positive": _impacts(["included_stock"], "passive index funds are forced to buy the stock",     HIGH, IMM),
         "negative": [],
     },
     "index_exclusion": {
         "label":    "Index exclusion",
         "category": "market",
         "positive": [],
-        "negative": _impacts(["excluded_stock"], "forced selling → price ↓",     HIGH, IMM),
+        "negative": _impacts(["excluded_stock"], "passive funds are forced to sell the stock",          HIGH, IMM),
     },
     "institutional_buying": {
-        "label":    "Large institutional buying (FII/DII net inflow)",
+        "label":    "Large institutional buying (FII / DII net inflow)",
         "category": "market",
-        "positive": _impacts(["target_sector"], "liquidity ↑ → price ↑",        HIGH, IMM),
+        "positive": _impacts(["target_sector"], "heavy institutional buying pushes prices up",          HIGH, IMM),
         "negative": [],
     },
     "institutional_selling": {
-        "label":    "Large institutional selling (FII/DII net outflow)",
+        "label":    "Large institutional selling (FII / DII net outflow)",
         "category": "market",
         "positive": [],
-        "negative": _impacts(["target_sector"], "price ↓ due to supply",         HIGH, IMM),
+        "negative": _impacts(["target_sector"], "heavy institutional selling creates sustained downward pressure", HIGH, IMM),
     },
     "margin_tightening": {
-        "label":    "Margin tightening (leverage reduction / risk-off)",
+        "label":    "Margin tightening (risk-off / deleveraging)",
         "category": "market",
-        "positive": _impacts([FMCG, UTILITIES, PHARMA], "low-beta defensives outperform", MED, IMM),
-        "negative": _impacts([SMALL_CAPS, AUTOS, METALS], "forced selling → price ↓",      HIGH, IMM),
+        "positive": _impacts([FMCG, UTILITIES, PHARMA], "investors move to stable, low-risk businesses",         MED, IMM),
+        "negative": _impacts([SMALL_CAPS, AUTOS, METALS], "leveraged positions are force-sold, hitting riskier stocks", HIGH, IMM),
     },
     "short_squeeze": {
         "label":    "Short squeeze",
         "category": "market",
-        "positive": _impacts(["shorted_stocks"], "forced buying → price ↑",      HIGH, IMM),
+        "positive": _impacts(["shorted_stocks"], "short sellers forced to buy back, amplifying price rise", HIGH, IMM),
         "negative": [],
     },
     "technical_breakout": {
         "label":    "Technical breakout / high volume move",
         "category": "market",
-        "positive": _impacts(["momentum_sectors"], "self-reinforcing buying → price ↑", MED, IMM),
+        "positive": _impacts(["momentum_sectors"], "price momentum attracts more buyers, reinforcing the move", MED, IMM),
         "negative": [],
     },
     "liquidity_crunch": {
         "label":    "Liquidity crunch",
         "category": "macro",
         "positive": [],
-        "negative": _impacts(["risk_assets", SMALL_CAPS, NBFCS], "forced selling → price ↓", HIGH, IMM),
+        "negative": _impacts(["risk_assets", SMALL_CAPS, NBFCS], "cash shortage forces investors to sell holdings", HIGH, IMM),
     },
     "social_media_frenzy": {
         "label":    "Social media / retail frenzy",
         "category": "market",
-        "positive": _impacts([SMALL_CAPS, "speculative"], "demand spike → price ↑", HIGH, IMM),
+        "positive": _impacts([SMALL_CAPS, "speculative"], "retail buying frenzy drives a speculative price spike", HIGH, IMM),
         "negative": [],
     },
 }
@@ -443,87 +443,83 @@ EVENTS = {
 EVENT_CHAINS = {
     "inflation_rise": {
         "triggers":      ["interest_rate_hike", "monetary_tightening"],
-        "cascade_label": "Inflation → rate hike → liquidity withdrawal likely",
+        "cascade_label": "High inflation usually forces the central bank to raise rates, which tightens liquidity.",
     },
     "inflation_fall": {
         "triggers":      ["interest_rate_cut", "monetary_easing"],
-        "cascade_label": "Falling inflation → rate cuts → liquidity expansion likely",
+        "cascade_label": "Falling inflation gives the central bank room to cut rates and add liquidity.",
     },
     "interest_rate_hike": {
         "triggers":      ["monetary_tightening"],
-        "cascade_label": "Rate hike tightens system liquidity; bond yields rise",
+        "cascade_label": "Rate hikes reduce money supply and push government bond yields higher.",
     },
     "interest_rate_cut": {
         "triggers":      ["monetary_easing"],
-        "cascade_label": "Rate cut expands credit and liquidity",
+        "cascade_label": "Rate cuts expand available credit and improve liquidity across the system.",
     },
     "gdp_growth_beat": {
         "triggers":      ["unemployment_fall", "inflation_rise"],
-        "cascade_label": "Strong GDP → employment up → inflation risk rises",
+        "cascade_label": "Strong growth typically creates more jobs, which can push wages and inflation higher.",
     },
     "gdp_slowdown": {
         "triggers":      ["unemployment_rise", "inflation_fall"],
-        "cascade_label": "GDP weakness → jobs at risk → inflation softens",
+        "cascade_label": "A slowing economy tends to raise unemployment and ease price pressures.",
     },
     "currency_depreciation": {
         "triggers":      ["inflation_rise"],
-        "cascade_label": "Weak INR raises import costs → inflation pressure",
+        "cascade_label": "A weaker rupee makes imports pricier, which feeds into higher domestic inflation.",
     },
     "currency_appreciation": {
         "triggers":      ["inflation_fall"],
-        "cascade_label": "Strong INR lowers import costs → inflation eases",
+        "cascade_label": "A stronger rupee lowers the cost of imports, easing inflation.",
     },
     "commodity_price_rise": {
         "triggers":      ["inflation_rise", "currency_depreciation"],
-        "cascade_label": "Higher commodities feed inflation; INR under pressure",
+        "cascade_label": "Rising commodity prices push consumer prices higher and put pressure on the rupee.",
     },
     "commodity_price_fall": {
         "triggers":      ["inflation_fall"],
-        "cascade_label": "Commodity deflation eases inflation; rate cuts possible",
+        "cascade_label": "Cheaper commodities ease inflation and may create room for interest rate cuts.",
     },
     "geopolitical_conflict": {
         "triggers":      ["commodity_price_rise", "liquidity_crunch", "institutional_selling"],
-        "cascade_label": "Conflict → oil/commodity surge + risk-off → FII outflows",
+        "cascade_label": "Conflicts typically drive oil prices up and trigger foreign investor selling from emerging markets.",
     },
     "govt_spending_increase": {
         "triggers":      ["inflation_rise"],
-        "cascade_label": "Fiscal expansion → bond yield pressure → possible inflation",
+        "cascade_label": "Heavy government spending can push up bond yields and add to inflation over time.",
     },
     "trade_restrictions": {
         "triggers":      ["currency_depreciation"],
-        "cascade_label": "Trade barriers can weaken INR via reduced export receipts",
+        "cascade_label": "Trade barriers can reduce export receipts and put downward pressure on the rupee.",
     },
     "monetary_easing": {
         "triggers":      ["institutional_buying"],
-        "cascade_label": "Liquidity injection drives institutional inflows into equities",
+        "cascade_label": "When liquidity improves, institutional investors tend to increase their equity positions.",
     },
     "monetary_tightening": {
         "triggers":      ["institutional_selling", "margin_tightening"],
-        "cascade_label": "Tighter liquidity forces deleveraging and institutional selling",
+        "cascade_label": "Tighter liquidity forces investors to reduce leveraged positions, often leading to broad selling.",
     },
     "supply_chain_disruption": {
         "triggers":      ["inflation_rise", "commodity_price_rise"],
-        "cascade_label": "Supply disruption → input cost spike → inflation pressure",
+        "cascade_label": "Supply chain breaks raise input costs for manufacturers and add to overall price inflation.",
     },
     "pandemic_crisis": {
         "triggers":      ["gdp_slowdown", "institutional_selling", "monetary_easing"],
-        "cascade_label": "Crisis → GDP shock → central bank easing to cushion blow",
-    },
-    "gdp_growth_beat": {
-        "triggers":      ["unemployment_fall", "inflation_rise"],
-        "cascade_label": "Strong growth → wage pressure → inflation rises",
+        "cascade_label": "A major crisis typically triggers a GDP shock followed by central bank stimulus to soften the blow.",
     },
     "unemployment_falls": {
         "triggers":      ["inflation_rise"],
-        "cascade_label": "Tight labour market → wage inflation → price pressure",
+        "cascade_label": "A tight job market pushes up wages, which feeds into higher prices across the economy.",
     },
     "credit_expansion": {
         "triggers":      ["institutional_buying", "inflation_rise"],
-        "cascade_label": "Credit boom → asset price inflation + possible overheating",
+        "cascade_label": "A credit boom inflates asset prices and may eventually lead to overheating.",
     },
     "credit_contraction": {
         "triggers":      ["liquidity_crunch", "institutional_selling"],
-        "cascade_label": "Credit squeeze → risk-off → forced selling",
+        "cascade_label": "A credit squeeze reduces market liquidity and often triggers selling as investors cut risk.",
     },
 }
 
@@ -824,30 +820,39 @@ def get_sector_impact(event_id: str, sector_key: str) -> dict:
     """
     Returns the impact dict for (event, sector):
       { "direction": "positive"|"negative"|"neutral", "reason": str, "magnitude": str, "timeframe": str }
-    Returns neutral with no reason if sector not found in event.
+
+    Lookup order:
+      1. Exact sector match
+      2. "broad_market" entry in the event (affects all sectors)
+      3. Neutral — this sector is not directly affected by this event
+
+    When sector_key is "broad_market" (unrecognised stock), only exact
+    "broad_market" entries in the event fire — we never spill bank/energy
+    reasoning onto an unrelated stock.
     """
     event = EVENTS.get(event_id)
     if not event:
         return {"direction": "neutral", "reason": "", "magnitude": LOW, "timeframe": MED_TERM}
 
+    # 1. Exact sector key match
     for impact in event.get("positive", []):
-        if sector_key in (impact["sector"], "broad_market", "sector"):
+        if impact["sector"] == sector_key:
             return {"direction": "positive", **{k: v for k, v in impact.items() if k != "sector"}}
-
     for impact in event.get("negative", []):
-        if sector_key in (impact["sector"], "broad_market", "sector"):
+        if impact["sector"] == sector_key:
             return {"direction": "negative", **{k: v for k, v in impact.items() if k != "sector"}}
 
-    # Broad market events affect everything
-    if sector_key != "broad_market":
-        for impact in event.get("positive", []):
-            if impact["sector"] == "broad_market":
-                return {"direction": "positive", **{k: v for k, v in impact.items() if k != "sector"}}
-        for impact in event.get("negative", []):
-            if impact["sector"] == "broad_market":
-                return {"direction": "negative", **{k: v for k, v in impact.items() if k != "sector"}}
+    # 2. "broad_market" entry — applies to all sectors, but only if sector is known
+    #    (if sector IS broad_market, we still allow broad_market entries through)
+    for impact in event.get("positive", []):
+        if impact["sector"] == "broad_market":
+            return {"direction": "positive", **{k: v for k, v in impact.items() if k != "sector"}}
+    for impact in event.get("negative", []):
+        if impact["sector"] == "broad_market":
+            return {"direction": "negative", **{k: v for k, v in impact.items() if k != "sector"}}
 
-    return {"direction": "neutral", "reason": "sector not directly impacted", "magnitude": LOW, "timeframe": MED_TERM}
+    # 3. Not directly impacted
+    return {"direction": "neutral", "reason": "this sector is not directly affected", "magnitude": LOW, "timeframe": MED_TERM}
 
 
 MAGNITUDE_WEIGHT = {HIGH: 1.0, MED: 0.6, LOW: 0.3}

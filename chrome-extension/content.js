@@ -269,11 +269,12 @@ function buildCard(data) {
         ${macro_medium_term_view ? `<div style="font-size:11.5px;color:#8b949e;line-height:1.5"><span style="color:#484f58;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-right:5px">1-3mo</span>${macro_medium_term_view}</div>` : ''}
       </div>`;
 
-    // Cascade warnings
-    const cascadeHtml = (macro_cascade_warnings && macro_cascade_warnings.length)
-      ? `<div style="margin-top:7px;padding:6px 8px;background:#f9731608;border:1px solid #f9731630;border-radius:6px">
-           <div style="font-size:9.5px;color:#f97316;font-weight:700;letter-spacing:.5px;margin-bottom:3px">⚡ LIKELY CASCADES</div>
-           ${macro_cascade_warnings.map(w => `<div style="font-size:11px;color:#8b949e;line-height:1.45;margin-bottom:2px">• ${w}</div>`).join('')}
+    // Cascade warnings — only show if sector is known and there are cascades worth surfacing
+    const relevantCascades = (macro_cascade_warnings || []).slice(0, 2);
+    const cascadeHtml = (relevantCascades.length && macro_sector_label !== 'Broad Market')
+      ? `<div style="margin-top:7px;padding:6px 8px;background:#30363d30;border-radius:6px">
+           <div style="font-size:9.5px;color:#8b949e;font-weight:700;letter-spacing:.4px;margin-bottom:4px">WHAT COULD FOLLOW</div>
+           ${relevantCascades.map(w => `<div style="font-size:11px;color:#6b7280;line-height:1.5;margin-bottom:3px">→ ${w}</div>`).join('')}
          </div>`
       : '';
 
