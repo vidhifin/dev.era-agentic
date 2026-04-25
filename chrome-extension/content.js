@@ -145,6 +145,7 @@ function buildCard(data) {
     // Server v2 payload fields
     company_name,
     move_type, move_label,
+    market_closed, last_trade_date,
     stock_price, stock_change_pct,
     nifty_change_pct, banknifty_change_pct, sensex_change_pct,
     pe_ttm, week52_high, week52_low,
@@ -216,10 +217,18 @@ function buildCard(data) {
     return `<span class="era-pill" style="border-color:${c}40;color:${c};background:${c}10">${idx.name} ${a}${Math.abs(idx.chg).toFixed(2)}%</span>`;
   }).join('');
 
+  const closedBanner = market_closed
+    ? `<div style="margin-bottom:7px;padding:5px 8px;background:#1f6feb18;border:1px solid #1f6feb30;border-radius:6px;display:flex;align-items:center;gap:6px">
+         <span style="font-size:11px">🔒</span>
+         <span style="font-size:11px;color:#8b949e">Market closed — showing ${last_trade_date ? last_trade_date + ' session' : 'previous session'} data</span>
+       </div>`
+    : '';
+
   const contextHtml = `
     <div class="era-section era-context">
       <div class="era-section-label">${move_label || '📊 MARKET CONTEXT'}</div>
-      ${pillsHtml ? `<div class="era-pill-group">${pillsHtml}</div>` : '<div class="era-muted" style="font-size:11px">Market closed or data unavailable</div>'}
+      ${closedBanner}
+      ${pillsHtml ? `<div class="era-pill-group">${pillsHtml}</div>` : '<div class="era-muted" style="font-size:11px">Index data unavailable</div>'}
     </div>`;
 
   // ── Synthesis paragraph ───────────────────────────────────────────────────
