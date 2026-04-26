@@ -37,7 +37,8 @@ financials      (symbol, period, year, quarter PK,
                  assets, liabilities, equity, debt,
                  -- valuation fields added by --enrich:
                  operating_cash_flow, capital_expenditure, depreciation_amortisation,
-                 shares_outstanding, cash_equivalents, profit_before_tax, tax_expense)
+                 shares_outstanding, cash_equivalents, profit_before_tax, tax_expense,
+                 cash_from_financing)
 corporate_actions (symbol, date, action_type PK, value, remarks)
 shareholding    (symbol, quarter_end PK, promoter_pct, fii_pct, dii_pct, public_pct, total_shares)
 fetched_dates   (date PK)  -- tracks which bhavcopy dates were attempted
@@ -48,16 +49,17 @@ sector_benchmarks (sector, metric PK, value, updated_date)
 
 **Critical**: `quarter = 0` for annual records, `1–4` for quarterly. DuckDB PRIMARY KEY enforces NOT NULL — using `None` will silently fail all inserts.
 
-### Valuation fields (populated by `--enrich`)
+### Valuation fields (populated by `--enrich` or `rescrape_nulls.py`)
 | Column | Source | Unit | Notes |
 |---|---|---|---|
 | `operating_cash_flow` | Screener.in CF table | ₹ Cr | Cash from operations |
-| `capital_expenditure` | Screener.in CF (investing proxy) → yfinance override | ₹ Cr | Positive = outflow |
+| `capital_expenditure` | Screener.in CF (investing proxy) → yfinance override | ₹ Cr | abs(investing CF); positive = outflow |
 | `depreciation_amortisation` | Screener.in P&L | ₹ Cr | D&A line item |
 | `profit_before_tax` | Screener.in P&L | ₹ Cr | PBT |
 | `tax_expense` | Computed: PBT − PAT | ₹ Cr | |
 | `shares_outstanding` | Computed: net_profit × 1e7 ÷ EPS | count | Latest year overridden by yfinance |
 | `cash_equivalents` | Screener.in Balance Sheet | ₹ Cr | Cash & bank balances |
+| `cash_from_financing` | Screener.in CF table | ₹ Cr | Cash from financing activities (negative = outflow) |
 
 ## Data Sources & Coverage
 
@@ -76,7 +78,13 @@ Price data: Bhavcopy (NSE archives) covers up to ~Jul 2024. Gap from Jul 2024 �
 ### india_market.py
 - `build_price_history()` uses a write-queue pattern: 3 download threads feed a `queue.Queue`, one dedicated writer thread drains it — avoids DuckDB concurrent-write errors.
 - `_scrape_financials()` classifies Screener.in tables by row label content (not section IDs), handling both annual P&L and balance sheet in one pass.
+- `_classify_table()` uses word-boundary regex for "revenue" (`\brevenue\b`) to avoid false-positive matches on KPI table rows like "annualized ai services revenueusd billion" — which previously overwrote good P&L data with nulls.
 - `_normalise_date()` handles all NSE date formats (DD-Mon-YYYY, YYYY-MM-DD, DD/MM/YYYY).
+
+### Maintenance scripts (era-agentic/)
+- `rescrape_nulls.py` — re-scrapes Screener.in for symbols with null EPS/revenue, or `--all` for full refresh. Also adds `cash_from_financing` column migration. Run after fixing scraper bugs.
+- `backfill_eps.py` — Phase 0: fills null annual EPS from quarterly sums (no internet). Phase 1: yfinance (NOTE: does not work for Indian NSE stocks — income_stmt returns empty).
+- `check_db_status.py` — quick completeness report for financials table.
 
 ### stock_server.py
 - Single-threaded Flask (`threaded=False`) with one persistent DuckDB read-only connection. DuckDB connections are not thread-safe — multi-threaded mode causes hangs on the second request.
@@ -101,7 +109,9 @@ Price data: Bhavcopy (NSE archives) covers up to ~Jul 2024. Gap from Jul 2024 �
 
 ## Known Gaps & Next Steps
 
-- **Shares outstanding** — not scraped; needed for market cap, P/B ratio, EV calculations.
-- **Cash flow statements** — not in DB; needed for DCF valuation.
+- **EPS null rate ~31%** — ~1,069 companies have null EPS since FY2015. These are genuinely missing from Screener.in (micro-caps, delisted, unusual formats). Not fixable without a paid data source.
+- **cash_from_financing ~53% null** — run `python3 rescrape_nulls.py --all` (~45 min) to populate for all companies. Only companies in the null-EPS rescrape run have it populated so far.
 - **Corporate actions** — NSE API requires session cookies; only 14 records scraped. Splits/bonuses are not reflected in historical price adjustments.
 - **Screener.in rate limiting** — `SCRAPE_DELAY = 1.2s` between requests; reduce carefully.
+- **Pre-FY2015 financials** — Screener.in only provides 10 years of history. Price data goes to 1996 but P&L/BS/CF can only go back to ~FY2015. No free source for older fundamentals.
+- **TATAMOTORS** — reorganised/delisted; has price data but no annual financials in DB.

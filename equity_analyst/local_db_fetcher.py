@@ -85,26 +85,35 @@ class LocalDBFetcher:
     Mapping from DB columns → Screener.in table rows:
       profit_loss rows:
         'Sales'             ← revenue
-        'Net Profit'        ← net_profit
-        'Operating Profit'  ← ebitda
+        'Expenses'          ← revenue - ebitda  (derived)
+        'Operating Profit'  ← ebitda  (= EBITDA)
         'OPM %'             ← ebitda / revenue * 100
-        'EPS in Rs'         ← eps
+        'Other Income'      ← N/A (not in DB)
+        'Interest'          ← N/A (not in DB)
         'Depreciation'      ← depreciation_amortisation
+        'EBIT'              ← ebitda - depreciation_amortisation  (derived)
         'Profit before tax' ← profit_before_tax
         'Tax %'             ← tax_expense / profit_before_tax * 100
+        'Net Profit'        ← net_profit
+        'EPS in Rs'         ← eps
 
       balance_sheet rows:
-        'Borrowings'        ← debt
-        'Total Assets'      ← assets
-        'Total Liabilities' ← liabilities
-        'Reserves'          ← equity  (equity = Share Capital + Reserves)
-        'Cash'              ← cash_equivalents
+        'Share Capital + Reserves' ← equity
+        'Borrowings'               ← debt
+        'Other Liabilities'        ← liabilities - debt - equity  (derived)
+        'Total Liabilities'        ← liabilities
+        'Fixed Assets'             ← N/A (not in DB)
+        'Investments'              ← N/A (not in DB)
+        'Other Assets'             ← assets - cash_equivalents  (derived)
+        'Cash & Equivalents'       ← cash_equivalents
+        'Total Assets'             ← assets
 
       cash_flow rows:
         'Cash from Operations'  ← operating_cash_flow
-        'Capital Expenditure'   ← capital_expenditure (positive = outflow)
         'Cash from Investing'   ← -capital_expenditure (proxy; negative = outflow)
-        'Net Cash Flow'         ← operating_cash_flow - capital_expenditure
+        'Cash from Financing'   ← cash_from_financing (from Screener.in; populated by rescrape_nulls.py)
+        'Net Cash Flow'         ← OCF + Investing + Financing (all three when available)
+        'Free Cash Flow'        ← operating_cash_flow - capital_expenditure
 
       key_metrics:
         current_price    ← latest close from prices table
@@ -257,7 +266,10 @@ class LocalDBFetcher:
                    assets, liabilities, equity, debt,
                    operating_cash_flow, capital_expenditure,
                    depreciation_amortisation, shares_outstanding,
-                   cash_equivalents, profit_before_tax, tax_expense
+                   cash_equivalents, profit_before_tax, tax_expense,
+                   cash_from_financing,
+                   interest_expense, other_income, fixed_assets, investments_bs,
+                   investing_cf, net_cash_flow, free_cash_flow
             FROM financials
             WHERE symbol = ? AND period = 'annual'
             ORDER BY year ASC
@@ -288,6 +300,14 @@ class LocalDBFetcher:
         cash  = col(13)
         pbt   = col(14)
         tax_e = col(15)
+        fin_cf_db   = col(16)   # cash_from_financing
+        int_exp     = col(17)   # interest_expense
+        oth_inc     = col(18)   # other_income
+        fixed_ast   = col(19)   # fixed_assets
+        inv_bs      = col(20)   # investments_bs
+        investing_cf= col(21)   # signed investing CF from Screener
+        ncf_db      = col(22)   # net_cash_flow from Screener
+        fcf_db      = col(23)   # free_cash_flow from Screener
 
         # Derived series (with None safety)
         def safe_div(a, b, scale=1.0):
@@ -297,20 +317,53 @@ class LocalDBFetcher:
 
         opm_pct  = [safe_div(e, r, 100) for e, r in zip(ebitda, rev)]
         tax_pct  = [safe_div(t, p, 100) for t, p in zip(tax_e, pbt)]
-        # Capex as negative cash flow (investing outflow)
-        capex_cf = [(-c if c is not None else None) for c in capex]
-        ncf      = [
-            (_sf((o or 0) - (c or 0)) if (o is not None or c is not None) else None)
-            for o, c in zip(ocf, capex)
+        # Expenses = Sales − Operating Profit (EBITDA); only when both are non-null.
+        # For banks/NBFCs, ebitda is null → Expenses is null (avoids Expenses = Revenue bug).
+        expenses = [
+            (_sf(r - e) if (r is not None and e is not None) else None)
+            for r, e in zip(rev, ebitda)
+        ]
+        # EBIT = Operating Profit − Depreciation; only when ebitda is present.
+        # For banks, ebitda is null → EBIT is null (avoids EBIT = −Depreciation bug).
+        ebit = [
+            (_sf(e - (d or 0)) if e is not None else None)
+            for e, d in zip(ebitda, dep)
+        ]
+        # Cash from Investing: use Screener's signed value when available,
+        # fall back to -capex (abs proxy, negated) for older records
+        cash_investing = [
+            inv if inv is not None else (-c if c is not None else None)
+            for inv, c in zip(investing_cf, capex)
+        ]
+        # Free Cash Flow: use Screener's own FCF when available,
+        # fall back to OCF − CapEx
+        fcf = [
+            (fdb if fdb is not None
+             else (_sf((o or 0) - (c or 0)) if (o is not None or c is not None) else None))
+            for fdb, o, c in zip(fcf_db, ocf, capex)
+        ]
+        # Financing CF
+        fin_cf = fin_cf_db
+        # Net Cash Flow: use Screener's own value when available,
+        # fall back to OCF + Investing + Financing
+        ncf_est = [
+            (ndb if ndb is not None
+             else (_sf((o or 0) + (ci or 0) + (f or 0))
+                   if (o is not None or ci is not None or f is not None) else None))
+            for ndb, o, ci, f in zip(ncf_db, ocf, cash_investing, fin_cf)
         ]
 
         profit_loss = {
             "headers": headers,
             "rows": {
                 "Sales":             rev,
-                "Operating Profit":  ebitda,
+                "Expenses":          expenses,      # derived: Sales − Operating Profit (null for banks)
+                "Operating Profit":  ebitda,        # EBITDA / Financing Profit for banks
                 "OPM %":             opm_pct,
+                "Other Income":      oth_inc,       # from DB
+                "Interest":          int_exp,       # from DB
                 "Depreciation":      dep,
+                "EBIT":              ebit,          # null for banks (ebitda null)
                 "Profit before tax": pbt,
                 "Tax %":             tax_pct,
                 "Net Profit":        pat,
@@ -321,11 +374,23 @@ class LocalDBFetcher:
         balance_sheet = {
             "headers": headers,
             "rows": {
-                "Reserves":          eq,      # equity ≈ share capital + reserves
+                "Share Capital + Reserves": eq,
                 "Borrowings":        debt,
+                "Other Liabilities": [
+                    (_sf((l or 0) - (d or 0) - (e or 0))
+                     if (l is not None) else None)
+                    for l, d, e in zip(liab, debt, eq)
+                ],
                 "Total Liabilities": liab,
+                "Fixed Assets":      fixed_ast,     # from DB
+                "Investments":       inv_bs,         # from DB
+                "Other Assets":      [
+                    (_sf((a or 0) - (c or 0) - (fa or 0) - (ib or 0))
+                     if (a is not None) else None)
+                    for a, c, fa, ib in zip(assets, cash, fixed_ast, inv_bs)
+                ],
+                "Cash & Equivalents":cash,
                 "Total Assets":      assets,
-                "Cash":              cash,
             }
         }
 
@@ -333,9 +398,10 @@ class LocalDBFetcher:
             "headers": headers,
             "rows": {
                 "Cash from Operations": ocf,
-                "Capital Expenditure":  capex,      # positive = outflow
-                "Cash from Investing":  capex_cf,   # negative = outflow (proxy)
-                "Net Cash Flow":        ncf,
+                "Cash from Investing":  cash_investing,  # signed from Screener
+                "Cash from Financing":  fin_cf,
+                "Net Cash Flow":        ncf_est,         # Screener's own or computed
+                "Free Cash Flow":       fcf,             # Screener's own or OCF−CapEx
             }
         }
 

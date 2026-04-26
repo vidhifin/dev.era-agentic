@@ -202,6 +202,11 @@ async def run_valuation(req: ValuationRequest):
             "equity_risk_prem": req.equity_risk_prem,
             "terminal_growth":  req.terminal_growth,
         },
+        "financials": {
+            "profit_loss":   raw.get("profit_loss",   {"headers": [], "rows": {}}),
+            "balance_sheet": raw.get("balance_sheet", {"headers": [], "rows": {}}),
+            "cash_flow":     raw.get("cash_flow",     {"headers": [], "rows": {}}),
+        },
     }
 
 
