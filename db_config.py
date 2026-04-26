@@ -48,7 +48,18 @@ _load_dotenv()
 
 DB_MODE = os.environ.get("DB_MODE", "local").strip().lower() or "local"
 
-_local_raw = os.environ.get("LOCAL_DB_PATH", "").strip() or "india_market.duckdb"
+_local_raw = os.environ.get("LOCAL_DB_PATH", "").strip()
+if not _local_raw:
+    # Default: look for india_market.duckdb in this directory first,
+    # then fall back to the parent ERA/ directory (the real data store).
+    _candidate_local = os.path.join(_THIS_DIR, "india_market.duckdb")
+    _candidate_parent = os.path.join(os.path.dirname(_THIS_DIR), "india_market.duckdb")
+    if os.path.exists(_candidate_local) and os.path.getsize(_candidate_local) > 1_000_000:
+        _local_raw = _candidate_local   # local copy is real (>1MB)
+    elif os.path.exists(_candidate_parent):
+        _local_raw = _candidate_parent  # use parent ERA/ DB
+    else:
+        _local_raw = _candidate_local   # fallback to local (will fail gracefully)
 LOCAL_DB_PATH = (
     _local_raw if os.path.isabs(_local_raw) else os.path.join(_THIS_DIR, _local_raw)
 )

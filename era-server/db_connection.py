@@ -28,15 +28,16 @@ def _find_db() -> str:
         if os.path.exists(p):
             return p
 
-    # 2. Sibling directories
+    # 2. Sibling directories — skip stubs (<1MB = empty schema placeholder)
     candidates = [
         os.path.join(_ERA_SERVER_DIR, "india_market.duckdb"),           # era-server/
         os.path.join(_ERA_SERVER_DIR, "..", "india_market.duckdb"),      # era-agentic/
         os.path.join(_ERA_SERVER_DIR, "..", "..", "india_market.duckdb"),# Desktop/ERA/
     ]
     for c in candidates:
-        if os.path.exists(os.path.normpath(c)):
-            return os.path.normpath(c)
+        p = os.path.normpath(c)
+        if os.path.exists(p) and os.path.getsize(p) > 1_000_000:
+            return p
 
     return ""
 
