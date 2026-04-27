@@ -19,6 +19,13 @@ import math
 import time
 import datetime
 
+try:
+    import yfinance as _yf
+    import pandas as _pd
+    _YF_OK = True
+except ImportError:
+    _YF_OK = False
+
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
@@ -56,6 +63,345 @@ def symbols():
     result = [{"symbol": r[0], "name": r[1] or r[0]} for r in rows]
     cache_set("__symbols__", result, ttl=86400)
     return result
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  MACRO DATA
+# ══════════════════════════════════════════════════════════════════════════════
+@router.get("/api/macro")
+def macro_data(metrics: str = "", from_date: str = "", to_date: str = ""):
+    """
+    Return macro_data time series for the Macro Explorer chart.
+    ?metrics=nifty50,bse_sensex,india_repo_rate_pct (comma-separated, max 10)
+    ?from_date=YYYY-MM-DD  (default: 5 years ago)
+    ?to_date=YYYY-MM-DD    (default: today)
+    """
+    if not db_available():
+        return _no_db()
+    if not metrics.strip():
+        return JSONResponse({"error": "metrics param required"}, status_code=400)
+
+    requested = [m.strip() for m in metrics.split(",") if m.strip()]
+    if len(requested) > 10:
+        return JSONResponse({"error": "max 10 metrics at once"}, status_code=400)
+
+    today    = datetime.date.today()
+    fd = from_date or str(today - datetime.timedelta(days=5 * 365))
+    td = to_date   or str(today)
+
+    # Check table exists
+    try:
+        qry("SELECT 1 FROM macro_data LIMIT 1")
+    except Exception:
+        return JSONResponse(
+            {"error": "macro_data table not found — run build_macro_data.py first"},
+            status_code=404
+        )
+
+    result, units, missing = {}, {}, []
+    for metric in requested:
+        try:
+            rows = qry(
+                "SELECT date, value, unit FROM macro_data "
+                "WHERE metric = ? AND date >= ? AND date <= ? ORDER BY date",
+                [metric, fd, td]
+            )
+            if not rows:
+                missing.append(metric)
+                continue
+            result[metric] = [{"date": str(r[0]), "value": float(r[1])} for r in rows]
+            units[metric]  = rows[0][2]
+        except Exception as e:
+            missing.append(metric)
+
+    return {"metrics": result, "units": units, "missing": missing}
+
+
+@router.get("/api/macro/available")
+def macro_available():
+    """List all metrics in macro_data with row counts and date ranges."""
+    if not db_available():
+        return _no_db()
+    try:
+        rows = qry(
+            "SELECT metric, unit, frequency, COUNT(*) as n, MIN(date), MAX(date) "
+            "FROM macro_data GROUP BY metric, unit, frequency ORDER BY frequency, metric"
+        )
+        return [{"metric": r[0], "unit": r[1], "frequency": r[2],
+                 "rows": r[3], "from": str(r[4]), "to": str(r[5])} for r in rows]
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+
+
+@router.get("/api/macro/scenario")
+def macro_scenario(target: str, conditions: str = "", from_date: str = "2007-01-01", to_date: str = ""):
+    """
+    Scenario analysis: classify months into High/Mid/Low terciles per metric,
+    filter months where ALL conditions are met, compute target monthly returns.
+    conditions = "metric:high,metric:low,metric:mid"  (up to 4)
+    """
+    if not _YF_OK:
+        return JSONResponse({"error": "pandas not available"}, status_code=500)
+    if not db_available():
+        return _no_db()
+
+    td = to_date or str(datetime.date.today())
+
+    # Parse conditions
+    cond_list = []
+    for item in (conditions or "").split(","):
+        item = item.strip()
+        if ":" not in item:
+            continue
+        met, lvl = item.split(":", 1)
+        met, lvl = met.strip(), lvl.strip().lower()
+        if lvl in ("high", "low", "mid"):
+            cond_list.append((met, lvl))
+
+    if not target:
+        return JSONResponse({"error": "target metric required"}, status_code=400)
+
+    all_metrics = list(set([target] + [c[0] for c in cond_list]))
+    placeholders = ",".join("?" * len(all_metrics))
+
+    try:
+        rows = qry(
+            f"SELECT date, metric, value FROM macro_data "
+            f"WHERE metric IN ({placeholders}) AND date >= ? AND date <= ? ORDER BY date",
+            all_metrics + [from_date, td]
+        )
+        if not rows:
+            return JSONResponse({"error": "no data found"}, status_code=404)
+
+        df = _pd.DataFrame(rows, columns=["date", "metric", "value"])
+        df["date"]  = _pd.to_datetime(df["date"])
+        df["value"] = _pd.to_numeric(df["value"], errors="coerce")
+
+        wide   = df.pivot_table(index="date", columns="metric", values="value", aggfunc="last")
+        wide_m = wide.resample("ME").last().ffill(limit=12)
+
+        if target not in wide_m.columns:
+            return JSONResponse({"error": f"target '{target}' not in data"}, status_code=404)
+
+        # Monthly % change in target
+        target_vals    = wide_m[target]
+        target_returns = target_vals.pct_change() * 100
+
+        # Build condition mask — classify using full-period terciles
+        mask       = _pd.Series(True, index=wide_m.index)
+        cond_descs = []
+        for met, lvl in cond_list:
+            if met not in wide_m.columns:
+                continue
+            col  = wide_m[met].ffill()
+            p33  = float(col.quantile(0.33))
+            p67  = float(col.quantile(0.67))
+            if lvl == "high":
+                mask &= col > p67
+            elif lvl == "low":
+                mask &= col < p33
+            else:  # mid
+                mask &= (col >= p33) & (col <= p67)
+            cond_descs.append({"metric": met, "level": lvl,
+                               "p33": round(p33, 2), "p67": round(p67, 2)})
+
+        valid     = target_returns.notna()
+        match_all = mask & valid
+
+        def _safe(series):
+            return float(series.mean()) if len(series) and not series.empty else None
+        def _pos(series):
+            return float((series > 0).mean() * 100) if len(series) and not series.empty else None
+
+        all_ret   = target_returns[valid]
+        match_ret = target_returns[match_all]
+
+        avg_all   = _safe(all_ret)
+        avg_match = _safe(match_ret)
+
+        timeline = []
+        for dt in target_returns.index:
+            r = target_returns.get(dt)
+            if _pd.isna(r):
+                continue
+            timeline.append({
+                "date":    dt.strftime("%Y-%m-%d"),
+                "return":  round(float(r), 2),
+                "matches": bool(mask.get(dt, False)),
+            })
+
+        return {
+            "target":     target,
+            "conditions": cond_descs,
+            "stats": {
+                "n_total":               int(valid.sum()),
+                "n_matching":            int(match_all.sum()),
+                "pct_matching":          round(float(match_all.sum() / valid.sum() * 100), 1) if valid.sum() else 0,
+                "avg_return_all":        round(avg_all,   2) if avg_all   is not None else None,
+                "avg_return_matching":   round(avg_match, 2) if avg_match is not None else None,
+                "annualized_all":        round(avg_all   * 12, 1) if avg_all   is not None else None,
+                "annualized_matching":   round(avg_match * 12, 1) if avg_match is not None else None,
+                "pct_positive_all":      round(_pos(all_ret),   1) if _pos(all_ret)   is not None else None,
+                "pct_positive_matching": round(_pos(match_ret), 1) if _pos(match_ret) is not None else None,
+            },
+            "timeline":  timeline,
+            "from_date": from_date,
+            "to_date":   td,
+        }
+
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+@router.get("/api/macro/correlation")
+def macro_correlation(from_date: str = "2007-01-01", to_date: str = ""):
+    """
+    Return pairwise Pearson correlation matrix for all macro metrics.
+    Resamples everything to month-end, forward-fills gaps (max 12 months),
+    then computes pairwise correlations requiring ≥24 overlapping observations.
+    """
+    if not db_available():
+        return _no_db()
+    if not _YF_OK:
+        return JSONResponse({"error": "pandas not available"}, status_code=500)
+
+    td = to_date or str(datetime.date.today())
+    try:
+        rows = qry(
+            "SELECT date, metric, value FROM macro_data "
+            "WHERE date >= ? AND date <= ? ORDER BY date",
+            [from_date, td]
+        )
+        if not rows:
+            return JSONResponse({"error": "no data in range"}, status_code=404)
+
+        df = _pd.DataFrame(rows, columns=["date", "metric", "value"])
+        df["date"]  = _pd.to_datetime(df["date"])
+        df["value"] = _pd.to_numeric(df["value"], errors="coerce")
+
+        wide = df.pivot_table(index="date", columns="metric",
+                              values="value", aggfunc="last")
+
+        # Resample to month-end; forward-fill daily/monthly gaps up to 12 months
+        wide_m = wide.resample("ME").last().ffill(limit=12)
+
+        # Drop columns with < 50 % coverage in the window
+        thresh = int(len(wide_m) * 0.50)
+        wide_m = wide_m.dropna(axis=1, thresh=thresh)
+
+        corr = wide_m.corr(method="pearson", min_periods=24)
+
+        labels  = list(corr.columns)
+        matrix  = [[None if _pd.isna(v) else round(float(v), 3)
+                     for v in row]
+                    for row in corr.values]
+
+        return {"labels": labels, "matrix": matrix,
+                "from": from_date, "to": td,
+                "n_months": len(wide_m)}
+
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+@router.get("/api/macro/surprise")
+def macro_surprise(target: str, from_date: str = "2007-01-01", to_date: str = ""):
+    """
+    Auto-discover which metric×level combinations best predict target going up/down.
+    For every metric × level (H/M/L), compute average monthly return of target
+    during those months vs baseline. Rank by deviation and return top 3 bull
+    and top 3 bear conditions.
+    """
+    if not _YF_OK:
+        return JSONResponse({"error": "pandas not available"}, status_code=500)
+    if not db_available():
+        return _no_db()
+
+    td = to_date or str(datetime.date.today())
+
+    try:
+        rows = qry(
+            "SELECT date, metric, value FROM macro_data "
+            "WHERE date >= ? AND date <= ? ORDER BY date",
+            [from_date, td]
+        )
+        if not rows:
+            return JSONResponse({"error": "no macro data found"}, status_code=404)
+
+        df = _pd.DataFrame(rows, columns=["date", "metric", "value"])
+        df["date"]  = _pd.to_datetime(df["date"])
+        df["value"] = _pd.to_numeric(df["value"], errors="coerce")
+
+        wide   = df.pivot_table(index="date", columns="metric", values="value", aggfunc="last")
+        wide_m = wide.resample("ME").last().ffill(limit=12)
+
+        if target not in wide_m.columns:
+            return JSONResponse({"error": f"target '{target}' not in data"}, status_code=404)
+
+        # Monthly % change in target
+        target_returns = wide_m[target].pct_change() * 100
+        valid          = target_returns.notna()
+        baseline_avg   = float(target_returns[valid].mean())
+
+        results = []
+        other_metrics = [c for c in wide_m.columns if c != target]
+
+        for met in other_metrics:
+            col = wide_m[met].ffill()
+            if col.notna().sum() < 24:
+                continue
+            p33 = float(col.quantile(0.33))
+            p67 = float(col.quantile(0.67))
+            thresholds = {"p33": round(p33, 3), "p67": round(p67, 3)}
+
+            for lvl in ("high", "mid", "low"):
+                if lvl == "high":
+                    mask = col > p67
+                elif lvl == "low":
+                    mask = col < p33
+                else:
+                    mask = (col >= p33) & (col <= p67)
+
+                match_idx = mask & valid
+                n = int(match_idx.sum())
+                if n < 6:   # need at least 6 months to be meaningful
+                    continue
+
+                avg_r = float(target_returns[match_idx].mean())
+                delta = avg_r - baseline_avg
+                pct_pos = float((target_returns[match_idx] > 0).mean() * 100)
+
+                results.append({
+                    "metric":        met,
+                    "level":         lvl,
+                    "n_months":      n,
+                    "avg_return":    round(avg_r, 3),
+                    "baseline_avg":  round(baseline_avg, 3),
+                    "delta":         round(delta, 3),
+                    "pct_positive":  round(pct_pos, 1),
+                    "thresholds":    thresholds,
+                })
+
+        if not results:
+            return JSONResponse({"error": "not enough data to compute surprise"}, status_code=404)
+
+        results.sort(key=lambda x: x["delta"], reverse=True)
+        bull_top = results[:3]
+        bear_top = list(reversed(results))[:3]
+
+        return {
+            "target":       target,
+            "baseline_avg": round(baseline_avg, 3),
+            "n_months":     int(valid.sum()),
+            "bull":         bull_top,
+            "bear":         bear_top,
+        }
+
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return JSONResponse({"error": str(e)}, status_code=500)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -126,6 +472,39 @@ def stock(ticker: str):
             for a in annual_data if a["eps"] is not None
         ]
 
+        # ── Adjusted close prices from yfinance (for P/E computation) ──────────
+        # Raw Bhavcopy prices are unadjusted: bonus/splits show as sudden drops.
+        # Screener.in EPS is already on current-share-count basis (post-bonus).
+        # Using auto_adjust=True gives prices consistent with reported EPS,
+        # so historical P/E values are meaningful rather than inflated.
+        adjclose = None
+        if _YF_OK:
+            try:
+                yf_df = _yf.download(
+                    f"{sym}.NS", period="max",
+                    auto_adjust=True, progress=False, threads=False
+                )
+                if not yf_df.empty:
+                    # Flatten MultiIndex columns if present
+                    if isinstance(yf_df.columns, _pd.MultiIndex):
+                        yf_df.columns = yf_df.columns.get_level_values(0)
+                    close_col = "Close" if "Close" in yf_df.columns else yf_df.columns[3]
+                    adj_map = {}
+                    for dt, val in yf_df[close_col].items():
+                        if not (_pd.isna(val) or val != val):
+                            adj_map[dt.strftime("%Y-%m-%d")] = round(float(val), 2)
+                    # Align with our DB dates; forward-fill gaps so every date
+                    # has an adjusted price rather than falling back to raw close.
+                    raw = [adj_map.get(d) for d in dates]
+                    filled, last = [], None
+                    for v in raw:
+                        if v is not None:
+                            last = v
+                        filled.append(last)   # None only for leading dates before yfinance starts
+                    adjclose = filled
+            except Exception as _e:
+                print(f"[adjclose] yfinance fetch failed for {sym}: {_e}")
+
         result = {
             "success":      True,
             "symbol":       sym,
@@ -137,6 +516,7 @@ def stock(ticker: str):
             "high":         highs,
             "low":          lows,
             "close":        closes,
+            "adjclose":     adjclose,   # split/bonus-adjusted; None if unavailable
             "volume":       volumes,
             "earnings":     earnings,
             "annual_data":  annual_data,

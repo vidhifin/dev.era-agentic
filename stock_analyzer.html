@@ -540,6 +540,31 @@
     /* ERA Intelligence pane */
     #btab-pane-era { padding:0; overflow:hidden; }
 
+    /* Macro Explorer */
+    .mx-chip {
+      padding:5px 11px; font-size:.75rem; font-weight:500;
+      border:1px solid #e1e4e8; border-radius:20px;
+      background:#f5f6f8; color:#6e7891; cursor:pointer;
+      transition:all .15s;
+    }
+    .mx-chip:hover { border-color:#006fcd; color:#006fcd; background:#eff6ff; }
+    .mx-chip.active {
+      background:#006fcd; color:#fff; border-color:#006fcd;
+    }
+    .mx-group-label {
+      font-size:.68rem; font-weight:700; color:#9ca3af;
+      text-transform:uppercase; letter-spacing:.5px;
+      align-self:center; margin-left:4px; margin-right:2px;
+    }
+    .mx-range-btn {
+      padding:4px 10px; font-size:.73rem; font-weight:600;
+      border:1px solid #e1e4e8; border-radius:6px;
+      background:#f5f6f8; color:#6e7891; cursor:pointer;
+      transition:all .15s;
+    }
+    .mx-range-btn:hover { border-color:#006fcd; color:#006fcd; }
+    .mx-range-btn.active { background:#006fcd; color:#fff; border-color:#006fcd; }
+
     /* ERA signal header — always on top once loaded */
     #era-signal-header {
       display:none; align-items:center; gap:10px; flex-wrap:wrap;
@@ -825,6 +850,9 @@
     <button id="btab-era" class="btab-btn" onclick="switchBottomTab('era')">
       🔮 ERA Intelligence
     </button>
+    <button id="btab-macro" class="btab-btn" onclick="switchBottomTab('macro')">
+      📈 Macro Explorer
+    </button>
   </div>
 
   <!-- ── Pane 1: Equity Valuation ─────────────────────────────── -->
@@ -983,6 +1011,142 @@
     </div>
   </div>
 
+  <!-- ── Pane 4: Macro Explorer ───────────────────────────────── -->
+  <div id="btab-pane-macro" class="btab-pane" style="display:none;padding:16px 20px 20px;">
+
+    <!-- Controls row -->
+    <div style="display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+
+      <!-- View toggle: Chart | Scenario -->
+      <div style="display:flex;gap:0;border:1px solid #e1e4e8;border-radius:8px;overflow:hidden;">
+        <button id="mx-view-chart" onclick="macroSetView('chart')"
+          style="padding:5px 14px;font-size:.75rem;font-weight:600;border:none;cursor:pointer;
+                 background:#1a1f36;color:#fff;">📈 Chart</button>
+        <button id="mx-view-scenario" onclick="macroSetView('scenario')"
+          style="padding:5px 14px;font-size:.75rem;font-weight:600;border:none;cursor:pointer;
+                 background:#fff;color:#6e7891;">🔍 Scenario</button>
+      </div>
+
+      <!-- Normalize toggle (chart mode only) -->
+      <button id="mx-norm-btn" onclick="macroToggleNormalize()"
+        title="Index all series to 100 at period start so trends can be compared on one axis"
+        style="padding:5px 12px;font-size:.75rem;font-weight:600;border:1px solid #e1e4e8;
+               border-radius:8px;cursor:pointer;background:#fff;color:#6e7891;">
+        📊 Normalize
+      </button>
+
+      <!-- Date range (chart mode only) -->
+      <div id="mx-range-row" style="display:flex;gap:4px;margin-left:auto;">
+        <span style="font-size:.75rem;color:#6e7891;align-self:center;margin-right:4px;">Range:</span>
+        <button class="mx-range-btn active" data-range="1y"  onclick="macroSetRange('1y')">1Y</button>
+        <button class="mx-range-btn"        data-range="3y"  onclick="macroSetRange('3y')">3Y</button>
+        <button class="mx-range-btn"        data-range="5y"  onclick="macroSetRange('5y')">5Y</button>
+        <button class="mx-range-btn"        data-range="10y" onclick="macroSetRange('10y')">10Y</button>
+        <button class="mx-range-btn"        data-range="max" onclick="macroSetRange('max')">MAX</button>
+      </div>
+    </div>
+
+    <!-- ── CHART VIEW ─────────────────────────────────────────────── -->
+    <!-- Metric chips — grouped -->
+    <div id="mx-chips-wrap" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">
+      <span class="mx-group-label">📈 Market</span>
+      <button class="mx-chip" data-metric="__stock__"  data-unit="₹"        data-axis="left"  onclick="macroToggleChip(this)">Current Stock</button>
+      <button class="mx-chip" data-metric="nifty50"    data-unit="index"     data-axis="left"  onclick="macroToggleChip(this)">NIFTY 50</button>
+      <button class="mx-chip" data-metric="bse_sensex" data-unit="index"     data-axis="left"  onclick="macroToggleChip(this)">SENSEX</button>
+      <button class="mx-chip" data-metric="usd_inr"    data-unit="INR/USD"   data-axis="right" onclick="macroToggleChip(this)">USD/INR</button>
+      <span class="mx-group-label">🛢 Commodities</span>
+      <button class="mx-chip" data-metric="brent_crude_usd" data-unit="USD/bbl" data-axis="right" onclick="macroToggleChip(this)">Brent Crude</button>
+      <button class="mx-chip" data-metric="wti_crude_usd"   data-unit="USD/bbl" data-axis="right" onclick="macroToggleChip(this)">WTI Crude</button>
+      <button class="mx-chip" data-metric="gold_usd"        data-unit="USD/oz"  data-axis="left"  onclick="macroToggleChip(this)">Gold (USD)</button>
+      <button class="mx-chip" data-metric="gold_inr"        data-unit="₹/10g"   data-axis="left"  onclick="macroToggleChip(this)">Gold (INR)</button>
+      <span class="mx-group-label">🇮🇳 India Macro</span>
+      <button class="mx-chip" data-metric="india_cpi_yoy"        data-unit="% YoY"  data-axis="right" onclick="macroToggleChip(this)">CPI Inflation</button>
+      <button class="mx-chip" data-metric="india_gdp_growth_pct" data-unit="% YoY"  data-axis="right" onclick="macroToggleChip(this)">GDP Growth</button>
+      <button class="mx-chip" data-metric="india_gdp_usd_bn"     data-unit="USD bn" data-axis="left"  onclick="macroToggleChip(this)">GDP (USD bn)</button>
+      <button class="mx-chip" data-metric="india_repo_rate_pct"  data-unit="%"      data-axis="right" onclick="macroToggleChip(this)">Repo Rate</button>
+      <button class="mx-chip" data-metric="india_wpi_proxy_pct"  data-unit="% YoY"  data-axis="right" onclick="macroToggleChip(this)">WPI Proxy</button>
+      <span class="mx-group-label">🇺🇸 US / Global</span>
+      <button class="mx-chip" data-metric="us_fed_rate_pct"      data-unit="%"      data-axis="right" onclick="macroToggleChip(this)">Fed Rate</button>
+      <button class="mx-chip" data-metric="us_cpi_yoy"           data-unit="% YoY"  data-axis="right" onclick="macroToggleChip(this)">US CPI</button>
+      <button class="mx-chip" data-metric="us_gdp_growth_pct"    data-unit="% YoY"  data-axis="right" onclick="macroToggleChip(this)">US GDP Growth</button>
+      <button class="mx-chip" data-metric="us_unemployment_pct_m" data-unit="%"     data-axis="right" onclick="macroToggleChip(this)">US Unemployment</button>
+    </div>
+
+    <!-- Stock overlay search -->
+    <div id="mx-stock-row" style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+      <span class="mx-group-label" style="margin-left:0;">📦 Add Stock</span>
+      <div style="position:relative;">
+        <input id="mx-stock-input" type="text" placeholder="Search symbol or name…"
+          autocomplete="off" spellcheck="false"
+          style="width:200px;padding:5px 10px;font-size:.78rem;border:1px solid #e1e4e8;
+                 border-radius:20px;background:#f5f6f8;color:#1a1f36;outline:none;"
+          oninput="mxStockSearch(this.value)" onkeydown="mxStockKeydown(event)" />
+        <div id="mx-stock-dd" style="display:none;position:absolute;top:110%;left:0;z-index:999;
+          background:#fff;border:1px solid #e1e4e8;border-radius:10px;
+          box-shadow:0 4px 16px rgba(0,0,0,.1);min-width:240px;max-height:200px;overflow-y:auto;"></div>
+      </div>
+      <div id="mx-stock-chips" style="display:flex;flex-wrap:wrap;gap:5px;"></div>
+    </div>
+
+    <div id="mx-chart" style="width:100%;height:400px;display:none;"></div>
+    <div id="mx-empty" style="display:flex;height:400px;align-items:center;justify-content:center;color:#9ca3af;font-size:.85rem;">
+      Select metrics above or add a stock to compare
+    </div>
+
+    <!-- ── SCENARIO VIEW ─────────────────────────────────────────── -->
+    <div id="mx-scenario-panel" style="display:none;">
+
+      <!-- Builder -->
+      <div style="background:#f5f6f8;border:1px solid #e1e4e8;border-radius:12px;padding:16px;margin-bottom:14px;">
+        <div style="font-size:.8rem;font-weight:700;color:#1a1f36;margin-bottom:12px;">
+          🔍 When conditions are met, how does the target metric perform?
+        </div>
+
+        <!-- Target -->
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+          <span style="font-size:.78rem;color:#6e7891;">Analyze:</span>
+          <select id="mx-sc-target"
+            style="padding:5px 10px;font-size:.78rem;border:1px solid #e1e4e8;border-radius:8px;
+                   background:#fff;color:#1a1f36;font-weight:600;">
+            <option value="nifty50">NIFTY 50</option>
+            <option value="bse_sensex">SENSEX</option>
+            <option value="usd_inr">USD/INR</option>
+            <option value="gold_inr">Gold (INR)</option>
+            <option value="gold_usd">Gold (USD)</option>
+            <option value="brent_crude_usd">Brent Crude</option>
+            <option value="india_repo_rate_pct">Repo Rate</option>
+            <option value="india_cpi_yoy">India CPI</option>
+          </select>
+          <span style="font-size:.78rem;color:#6e7891;">when…</span>
+        </div>
+
+        <!-- Condition rows -->
+        <div id="mx-sc-conds" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;"></div>
+
+        <!-- Buttons -->
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button onclick="mxScAddCond()"
+            style="padding:6px 14px;font-size:.75rem;border:1px dashed #b0b8c8;border-radius:8px;
+                   background:#fff;color:#6e7891;cursor:pointer;">+ Add Condition</button>
+          <button onclick="mxScAnalyze()"
+            style="padding:6px 18px;font-size:.75rem;font-weight:700;border:none;border-radius:8px;
+                   background:#1a1f36;color:#fff;cursor:pointer;">Analyze →</button>
+          <button id="mx-sc-surprise-btn" onclick="mxScSurprise()"
+            style="padding:6px 16px;font-size:.75rem;font-weight:700;border:none;border-radius:8px;
+                   background:linear-gradient(135deg,#7c3aed,#2563eb);color:#fff;cursor:pointer;">
+            🎲 Surprise Me</button>
+        </div>
+      </div>
+
+      <!-- Results -->
+      <div id="mx-sc-results" style="display:none;">
+        <div id="mx-sc-stats" style="margin-bottom:14px;"></div>
+        <div id="mx-sc-chart" style="width:100%;height:320px;"></div>
+      </div>
+    </div>
+
+  </div>
+
 </div>
 
 <!-- Legacy anchor kept so runEraAnalysis refs don't 404 -->
@@ -997,8 +1161,8 @@ let _deepTabTicker = '';
 let _reportsLoaded = false;
 
 function switchBottomTab(tab) {
-  const tabs  = ['valuation', 'reports', 'era'];
-  const panes = ['btab-pane-valuation', 'btab-pane-reports', 'btab-pane-era'];
+  const tabs  = ['valuation', 'reports', 'era', 'macro'];
+  const panes = ['btab-pane-valuation', 'btab-pane-reports', 'btab-pane-era', 'btab-pane-macro'];
 
   tabs.forEach((t, i) => {
     const btn  = $('btab-' + t);
@@ -1016,6 +1180,570 @@ function switchBottomTab(tab) {
       _reportsLoaded = true;
     }
   }
+
+  // Render macro chart if switching to macro tab
+  if (tab === 'macro') {
+    // Allow DOM to paint before Plotly measures container width
+    requestAnimationFrame(() => {
+      Plotly.Plots && Plotly.Plots.resize && Plotly.Plots.resize('mx-chart');
+      macroRender();
+    });
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+//  MACRO EXPLORER
+// ══════════════════════════════════════════════════════════════════════════
+
+let _macroRange       = '1y';
+let _macroView        = 'chart';       // 'chart' | 'heatmap'
+let _macroHeatmapData = null;          // cached correlation payload
+let _stockPrices      = null;          // {dates, closes} from main chart stock
+let _macroTimer       = null;          // debounce timer handle
+let _macroPending     = false;         // re-render requested while one is in-flight
+let _macroRendering   = false;         // true while async render is executing
+let _mxStocks         = {};            // { SYM: {dates, closes, name} } — added overlays
+let _mxStockAcFocus   = -1;
+
+const _MX_COLOURS = [
+  '#006fcd','#e6194b','#3cb44b','#f58231','#911eb4',
+  '#42d4f4','#c0392b','#16a34a','#9333ea','#0891b2'
+];
+
+// Called when main stock loads
+function macroSetStockData(dates, closes) {
+  _stockPrices = { dates, closes };
+  if ($('btab-macro') && $('btab-macro').classList.contains('active')) macroRender();
+}
+
+// ── View toggle: Chart | Scenario ────────────────────────────
+function macroSetView(v) {
+  _macroView = v;
+  const isChart = v === 'chart';
+
+  // Button styles
+  const cb = $('mx-view-chart'), sb = $('mx-view-scenario');
+  if (cb) { cb.style.background = isChart ? '#1a1f36' : '#fff'; cb.style.color = isChart ? '#fff' : '#6e7891'; }
+  if (sb) { sb.style.background = isChart ? '#fff' : '#1a1f36'; sb.style.color = isChart ? '#6e7891' : '#fff'; }
+
+  // Show/hide panels
+  ['mx-range-row','mx-chips-wrap','mx-stock-row','mx-norm-btn'].forEach(id => {
+    const el = $(id); if (el) el.style.display = isChart ? (id === 'mx-range-row' ? 'flex' : id === 'mx-chips-wrap' ? 'flex' : 'flex') : 'none';
+  });
+  ['mx-chart','mx-empty'].forEach(id => { const el = $(id); if (el && !isChart) el.style.display = 'none'; });
+  const scPanel = $('mx-scenario-panel');
+  if (scPanel) scPanel.style.display = isChart ? 'none' : 'block';
+
+  if (isChart) macroRender();
+}
+
+// ── Normalize toggle ──────────────────────────────────────────
+let _macroNormalize = false;
+function macroToggleNormalize() {
+  _macroNormalize = !_macroNormalize;
+  const btn = $('mx-norm-btn');
+  if (btn) {
+    btn.style.background  = _macroNormalize ? '#1a1f36' : '#fff';
+    btn.style.color       = _macroNormalize ? '#fff'    : '#6e7891';
+    btn.style.borderColor = _macroNormalize ? '#1a1f36' : '#e1e4e8';
+  }
+  macroRender();
+}
+
+// ── Scenario Analysis ─────────────────────────────────────────
+const _SC_METRICS = [
+  {v:'nifty50',              l:'NIFTY 50'},
+  {v:'bse_sensex',           l:'SENSEX'},
+  {v:'usd_inr',              l:'USD/INR'},
+  {v:'brent_crude_usd',      l:'Brent Crude'},
+  {v:'wti_crude_usd',        l:'WTI Crude'},
+  {v:'gold_usd',             l:'Gold (USD)'},
+  {v:'gold_inr',             l:'Gold (INR)'},
+  {v:'india_cpi_yoy',        l:'India CPI'},
+  {v:'india_gdp_growth_pct', l:'India GDP Growth'},
+  {v:'india_gdp_usd_bn',     l:'India GDP (USD bn)'},
+  {v:'india_repo_rate_pct',  l:'Repo Rate'},
+  {v:'india_wpi_proxy_pct',  l:'WPI'},
+  {v:'us_fed_rate_pct',      l:'Fed Rate'},
+  {v:'us_cpi_yoy',           l:'US CPI'},
+  {v:'us_gdp_growth_pct',    l:'US GDP Growth'},
+  {v:'us_unemployment_pct_m',l:'US Unemployment'},
+];
+
+let _scCondCount = 0;
+
+function _scMetricOptions(selected) {
+  return _SC_METRICS.map(m =>
+    `<option value="${m.v}" ${m.v === selected ? 'selected' : ''}>${m.l}</option>`
+  ).join('');
+}
+
+function mxScAddCond(metric, level) {
+  const id  = ++_scCondCount;
+  const met = metric || 'brent_crude_usd';
+  const lv  = level  || 'high';
+  const row = document.createElement('div');
+  row.id    = `mx-sc-cond-${id}`;
+  row.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;';
+  row.innerHTML = `
+    <select style="padding:4px 8px;font-size:.77rem;border:1px solid #e1e4e8;border-radius:7px;background:#fff;color:#1a1f36;">
+      ${_scMetricOptions(met)}
+    </select>
+    <div style="display:flex;gap:0;border:1px solid #e1e4e8;border-radius:7px;overflow:hidden;">
+      ${['high','mid','low'].map(lbl =>
+        `<button onclick="mxScLevelPick(this,'${lbl}')"
+          style="padding:4px 10px;font-size:.73rem;font-weight:600;border:none;cursor:pointer;
+                 background:${lv===lbl?'#006fcd':'#fff'};color:${lv===lbl?'#fff':'#6e7891'};">
+          ${lbl === 'high' ? '▲ High' : lbl === 'low' ? '▼ Low' : '◼ Mid'}
+        </button>`
+      ).join('')}
+    </div>
+    <button onclick="this.parentNode.remove()"
+      style="background:none;border:none;color:#b0b8c8;cursor:pointer;font-size:1rem;padding:0 4px;">×</button>`;
+  $('mx-sc-conds').appendChild(row);
+}
+
+function mxScLevelPick(btn, level) {
+  const btns = btn.parentNode.querySelectorAll('button');
+  btns.forEach(b => { b.style.background = '#fff'; b.style.color = '#6e7891'; });
+  btn.style.background = '#006fcd'; btn.style.color = '#fff';
+}
+
+async function mxScAnalyze() {
+  const target = $('mx-sc-target').value;
+  const rows   = [...$('mx-sc-conds').children];
+  if (!rows.length) { mxScAddCond(); return; }
+
+  const conditions = rows.map(row => {
+    const metric = row.querySelector('select').value;
+    const active = [...row.querySelectorAll('button')].find(b => b.style.background === 'rgb(0, 111, 205)');
+    const level  = active ? active.textContent.trim().replace(/[▲▼◼]\s*/,'').toLowerCase() : 'high';
+    return `${metric}:${level}`;
+  }).join(',');
+
+  const resultsDiv = $('mx-sc-results');
+  const statsDiv   = $('mx-sc-stats');
+  if (statsDiv) statsDiv.innerHTML = '<div style="color:#9ca3af;font-size:.82rem;padding:8px 0;">Analyzing… (computing over 2007–2024)</div>';
+  if (resultsDiv) resultsDiv.style.display = 'block';
+
+  try {
+    const res  = await fetch(`${API}/api/macro/scenario?target=${target}&conditions=${conditions}&from_date=2007-01-01`);
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+
+    const s    = data.stats;
+    const tl   = data.timeline || [];
+    const tName = _SC_METRICS.find(m => m.v === target)?.l || target;
+    const condDescs = (data.conditions || []).map(c => {
+      const lbl = _SC_METRICS.find(m => m.v === c.metric)?.l || c.metric;
+      const thr = c.level === 'high' ? `> ${c.p67}` : c.level === 'low' ? `< ${c.p33}` : `${c.p33}–${c.p67}`;
+      return `<b>${lbl}</b> ${c.level.toUpperCase()} (${thr})`;
+    }).join(' &amp; ');
+
+    const fmtR = v => v == null ? '—' : (v >= 0 ? '+' : '') + v.toFixed(2) + '%';
+    const fmtP = v => v == null ? '—' : v.toFixed(1) + '%';
+
+    statsDiv.innerHTML = `
+      <div style="font-size:.78rem;color:#6e7891;margin-bottom:10px;">${condDescs}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;">
+        ${[
+          ['Matching months', `${s.n_matching} of ${s.n_total}`, `${s.pct_matching}% of history`],
+          ['Avg monthly (scenario)', fmtR(s.avg_return_matching), `vs ${fmtR(s.avg_return_all)} all-time`],
+          ['Annualised (scenario)',  fmtR(s.annualized_matching), `vs ${fmtR(s.annualized_all)} all-time`],
+          ['% positive months',      fmtP(s.pct_positive_matching), `vs ${fmtP(s.pct_positive_all)} all-time`],
+        ].map(([lbl, val, sub]) => `
+          <div style="background:#f5f6f8;border:1px solid #e1e4e8;border-radius:10px;padding:10px 14px;">
+            <div style="font-size:.68rem;color:#9ca3af;margin-bottom:2px;">${lbl}</div>
+            <div style="font-size:1.05rem;font-weight:700;color:#1a1f36;">${val}</div>
+            <div style="font-size:.68rem;color:#9ca3af;">${sub}</div>
+          </div>`).join('')}
+      </div>`;
+
+    // Chart: monthly returns with matching periods highlighted
+    if (tl.length) {
+      const dates    = tl.map(p => p.date);
+      const rets     = tl.map(p => p.return);
+      const matching = tl.map(p => p.matches);
+
+      const barColors = rets.map((r, i) =>
+        matching[i] ? (r >= 0 ? '#27ae60' : '#e74c3c')
+                    : (r >= 0 ? 'rgba(39,174,96,.25)' : 'rgba(231,76,60,.25)')
+      );
+      const scLayout = {
+        margin: { t: 30, b: 50, l: 55, r: 10 },
+        paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: '#fafbfc',
+        showlegend: false,
+        xaxis: { type: 'date', tickfont: { size: 10 } },
+        yaxis: { title: `${tName} monthly %`, zeroline: true, zerolinecolor: '#ccc',
+                 tickfont: { size: 10 }, ticksuffix: '%' },
+        title: { text: `${tName} monthly returns — highlighted = scenario matches`, font: { size: 11, color: '#6e7891' } },
+      };
+      Plotly.purge('mx-sc-chart');
+      Plotly.newPlot('mx-sc-chart',
+        [{ type:'bar', x: dates, y: rets, marker: { color: barColors }, hovertemplate: '%{x|%b %Y}: %{y:.2f}%<extra></extra>' }],
+        scLayout, { responsive: true, displayModeBar: false });
+    }
+  } catch (e) {
+    console.error('Scenario error:', e);
+    if (statsDiv) statsDiv.innerHTML = `<div style="color:#e74c3c;font-size:.82rem;">Error: ${e.message}</div>`;
+  }
+}
+
+async function mxScSurprise() {
+  const target  = $('mx-sc-target').value;
+  const btn     = $('mx-sc-surprise-btn');
+  const tName   = _SC_METRICS.find(m => m.v === target)?.l || target;
+
+  const resultsDiv = $('mx-sc-results');
+  const statsDiv   = $('mx-sc-stats');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Discovering…'; }
+  if (statsDiv) statsDiv.innerHTML = `<div style="color:#9ca3af;font-size:.82rem;padding:8px 0;">
+    Finding conditions that predict ${tName} moves…</div>`;
+  if (resultsDiv) resultsDiv.style.display = 'block';
+
+  try {
+    const res  = await fetch(`${API}/api/macro/surprise?target=${target}&from_date=2007-01-01`);
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+
+    const bull = data.bull || [];
+    const bear = data.bear || [];
+
+    // Show a summary card before auto-populating
+    const fmtR = v => (v >= 0 ? '+' : '') + v.toFixed(2) + '%';
+    const lvlIcon = l => l === 'high' ? '▲' : l === 'low' ? '▼' : '◼';
+    const lvlColor = l => l === 'high' ? '#27ae60' : l === 'low' ? '#e74c3c' : '#f59e0b';
+
+    const makeCards = (items, heading, headColor) => items.map(it => {
+      const lbl = _SC_METRICS.find(m => m.v === it.metric)?.l || it.metric;
+      return `
+        <div style="background:#f5f6f8;border:1px solid #e1e4e8;border-radius:10px;padding:10px 14px;
+                    border-left:3px solid ${headColor};">
+          <div style="font-size:.68rem;color:#9ca3af;margin-bottom:2px;">${lvlIcon(it.level)} ${lbl} ${it.level.toUpperCase()}</div>
+          <div style="font-size:1.05rem;font-weight:700;color:${headColor};">${fmtR(it.avg_return)}/mo</div>
+          <div style="font-size:.68rem;color:#9ca3af;">vs baseline ${fmtR(it.baseline_avg)} · ${it.n_months} months · ${it.pct_positive}% positive</div>
+        </div>`;
+    }).join('');
+
+    statsDiv.innerHTML = `
+      <div style="font-size:.8rem;font-weight:700;color:#1a1f36;margin-bottom:8px;">
+        🎲 Discovered: conditions that move <b>${tName}</b> most
+      </div>
+      <div style="font-size:.75rem;color:#6e7891;margin-bottom:10px;">
+        Baseline avg monthly return: <b>${fmtR(data.baseline_avg)}</b> over ${data.n_months} months
+      </div>
+      <div style="font-size:.73rem;font-weight:600;color:#27ae60;margin-bottom:6px;">🚀 Bull conditions</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:12px;">
+        ${makeCards(bull, '🚀 Bull', '#27ae60')}
+      </div>
+      <div style="font-size:.73rem;font-weight:600;color:#e74c3c;margin-bottom:6px;">🔻 Bear conditions</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:16px;">
+        ${makeCards(bear, '🔻 Bear', '#e74c3c')}
+      </div>
+      <div style="font-size:.72rem;color:#9ca3af;">
+        Auto-loading top bull conditions into builder → running analysis…
+      </div>`;
+
+    // Auto-populate condition rows with top bull conditions and run analysis
+    const condsDiv = $('mx-sc-conds');
+    condsDiv.innerHTML = '';
+    _scCondCount = 0;
+    for (const it of bull.slice(0, 3)) {
+      mxScAddCond(it.metric, it.level);
+    }
+
+    // Small delay so DOM settles, then auto-analyze
+    setTimeout(() => mxScAnalyze(), 250);
+
+  } catch (e) {
+    console.error('Surprise error:', e);
+    if (statsDiv) statsDiv.innerHTML = `<div style="color:#e74c3c;font-size:.82rem;">Error: ${e.message}</div>`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🎲 Surprise Me'; }
+  }
+}
+
+// Pre-load one condition row when scenario view is first opened
+let _scInitialized = false;
+
+function macroSetRange(r) {
+  _macroRange = r;
+  document.querySelectorAll('.mx-range-btn').forEach(b =>
+    b.classList.toggle('active', b.dataset.range === r));
+  macroScheduleRender();
+}
+
+function macroToggleChip(el) {
+  el.classList.toggle('active');
+  macroScheduleRender();
+}
+
+// Debounce rapid chip clicks — renders 150ms after last interaction
+function macroScheduleRender() {
+  clearTimeout(_macroTimer);
+  _macroTimer = setTimeout(() => macroRender(), 150);
+}
+
+function _macroFromDate() {
+  if (_macroRange === 'max') return '1990-01-01';
+  const map = { '1y':1,'3y':3,'5y':5,'10y':10 };
+  const d = new Date();
+  d.setFullYear(d.getFullYear() - (map[_macroRange] || 5));
+  return d.toISOString().slice(0, 10);
+}
+
+// ── Stock search autocomplete ─────────────────────────────────
+function mxStockSearch(q) {
+  const dd = $('mx-stock-dd');
+  if (!q || q.length < 1) { dd.style.display = 'none'; return; }
+  const uq = q.toUpperCase();
+  const matches = (allSymbols || [])
+    .filter(s => s.symbol.startsWith(uq) || s.name.toUpperCase().includes(uq))
+    .slice(0, 12);
+  if (!matches.length) { dd.style.display = 'none'; return; }
+  dd.innerHTML = matches.map((s, i) =>
+    `<div class="ac-item" data-sym="${s.symbol}" data-name="${s.name}"
+          onclick="mxPickStock('${s.symbol}','${s.name.replace(/'/g,'')}')">
+       <span class="ac-sym">${s.symbol}</span>
+       <span class="ac-name">${s.name}</span>
+     </div>`).join('');
+  dd.style.display = 'block';
+  _mxStockAcFocus = -1;
+}
+
+function mxStockKeydown(e) {
+  const items = $('mx-stock-dd').querySelectorAll('.ac-item');
+  if (e.key === 'ArrowDown') {
+    _mxStockAcFocus = Math.min(_mxStockAcFocus + 1, items.length - 1);
+    items.forEach((el, i) => el.classList.toggle('focused', i === _mxStockAcFocus));
+    e.preventDefault();
+  } else if (e.key === 'ArrowUp') {
+    _mxStockAcFocus = Math.max(_mxStockAcFocus - 1, -1);
+    items.forEach((el, i) => el.classList.toggle('focused', i === _mxStockAcFocus));
+    e.preventDefault();
+  } else if (e.key === 'Enter' && _mxStockAcFocus >= 0 && items[_mxStockAcFocus]) {
+    const el = items[_mxStockAcFocus];
+    mxPickStock(el.dataset.sym, el.dataset.name);
+  } else if (e.key === 'Escape') {
+    $('mx-stock-dd').style.display = 'none';
+  }
+}
+
+async function mxPickStock(sym, name) {
+  $('mx-stock-dd').style.display = 'none';
+  $('mx-stock-input').value = '';
+  if (_mxStocks[sym]) return;  // already added
+  if (Object.keys(_mxStocks).length >= 4) {
+    alert('Max 4 stock overlays at once.'); return;
+  }
+  // Fetch price data
+  try {
+    const res  = await fetch(`${API}/api/stock/${sym}`);
+    const data = await res.json();
+    if (!data.success) throw new Error('No data');
+    _mxStocks[sym] = { dates: data.dates, closes: data.close, name: name || sym };
+    mxRenderStockChips();
+    macroRender();
+  } catch (e) {
+    console.warn('mxPickStock error:', sym, e);
+  }
+}
+
+function mxRemoveStock(sym) {
+  delete _mxStocks[sym];
+  mxRenderStockChips();
+  macroRender();
+}
+
+function mxRenderStockChips() {
+  const wrap = $('mx-stock-chips');
+  if (!wrap) return;
+  wrap.innerHTML = Object.entries(_mxStocks).map(([sym]) =>
+    `<span style="display:inline-flex;align-items:center;gap:4px;padding:4px 10px;
+      border-radius:20px;background:#1a1f36;color:#fff;font-size:.73rem;font-weight:600;">
+      ${sym}
+      <button onclick="mxRemoveStock('${sym}')"
+        style="background:none;border:none;color:rgba(255,255,255,.7);cursor:pointer;
+               font-size:.8rem;padding:0;line-height:1;">×</button>
+    </span>`
+  ).join('');
+}
+
+// Close dropdown on outside click
+document.addEventListener('click', e => {
+  if (!e.target.closest('#mx-stock-input') && !e.target.closest('#mx-stock-dd'))
+    if ($('mx-stock-dd')) $('mx-stock-dd').style.display = 'none';
+});
+
+// ── Main render ───────────────────────────────────────────────
+async function macroRender() {
+  // If a render is already in-flight, just flag that another is needed.
+  // The in-flight render will re-trigger on completion.
+  if (_macroRendering) { _macroPending = true; return; }
+  _macroRendering = true;
+  _macroPending   = false;
+
+  try { await _macroRenderInner(); }
+  finally {
+    _macroRendering = false;
+    if (_macroPending) macroRender();   // process queued update
+  }
+}
+
+async function _macroRenderInner() {
+  const activeChips  = [...document.querySelectorAll('.mx-chip.active')];
+  const addedStocks  = Object.keys(_mxStocks);
+  const mainStock    = $('btab-macro') ? (_deepTabTicker || null) : null;
+  const stockChipOn  = activeChips.some(c => c.dataset.metric === '__stock__');
+  const empty        = $('mx-empty');
+  const chartDiv     = $('mx-chart');
+
+  const hasAnything = activeChips.length > 0 || addedStocks.length > 0;
+
+  if (!hasAnything) {
+    if (empty)    empty.style.display = 'flex';
+    if (chartDiv) chartDiv.style.display = 'none';
+    return;
+  }
+  if (empty)    empty.style.display    = 'none';
+  if (chartDiv) chartDiv.style.display = 'block';
+
+  const fromDate = _macroFromDate();
+  const cutoff   = new Date(fromDate);
+  let   traces   = [];
+  let   colIdx   = 0;
+
+  // ── 1. Main loaded stock (Current Stock chip) ─────────────────
+  if (stockChipOn && _stockPrices) {
+    const filtD = [], filtC = [];
+    (_stockPrices.dates || []).forEach((d, i) => {
+      if (new Date(d) >= cutoff) { filtD.push(d); filtC.push(_stockPrices.closes[i]); }
+    });
+    if (filtD.length) {
+      traces.push({
+        x: filtD, y: filtC,
+        name: (mainStock || 'Stock') + ' ₹',
+        type: 'scatter', mode: 'lines',
+        line: { color: _MX_COLOURS[colIdx++ % _MX_COLOURS.length], width: 1.8 },
+        yaxis: 'y',
+      });
+    }
+  }
+
+  // ── 2. Added stock overlays ────────────────────────────────────
+  addedStocks.forEach(sym => {
+    const s = _mxStocks[sym];
+    const filtD = [], filtC = [];
+    (s.dates || []).forEach((d, i) => {
+      if (new Date(d) >= cutoff) { filtD.push(d); filtC.push(s.closes[i]); }
+    });
+    if (!filtD.length) return;
+    const colour = _MX_COLOURS[colIdx++ % _MX_COLOURS.length];
+    traces.push({
+      x: filtD, y: filtC,
+      name: sym + ' ₹',
+      type: 'scatter', mode: 'lines',
+      line: { color: colour, width: 1.8 },
+      yaxis: 'y',
+    });
+  });
+
+  // ── 3. Macro metric traces ─────────────────────────────────────
+  const metrics = activeChips.map(c => c.dataset.metric).filter(m => m !== '__stock__');
+  if (metrics.length) {
+    try {
+      const url  = `${API}/api/macro?metrics=${metrics.join(',')}&from_date=${fromDate}`;
+      const data = (await (await fetch(url)).json());
+      activeChips.forEach(chip => {
+        const m = chip.dataset.metric;
+        if (m === '__stock__') return;
+        const series = data.metrics?.[m];
+        if (!series || !series.length) return;
+        const axis   = chip.dataset.axis === 'right' ? 'y2' : 'y';
+        const colour = _MX_COLOURS[colIdx++ % _MX_COLOURS.length];
+        traces.push({
+          x:    series.map(p => p.date),
+          y:    series.map(p => p.value),
+          name: chip.textContent.trim(),
+          type: 'scatter',
+          mode: series.length < 60 ? 'lines+markers' : 'lines',
+          line:   { color: colour, width: 1.5 },
+          marker: { size: 4, color: colour },
+          yaxis:  axis,
+        });
+      });
+    } catch (e) { console.warn('Macro API:', e); }
+  }
+
+  if (!traces.length) {
+    // Purge any previous Plotly chart first, then show a message
+    try { Plotly.purge('mx-chart'); } catch (_) {}
+    if (chartDiv) chartDiv.innerHTML =
+      `<div class="mx-nodata-msg" style="height:100%;display:flex;align-items:center;
+         justify-content:center;color:#9ca3af;font-size:.85rem;flex-direction:column;gap:8px;">
+         <span style="font-size:1.4rem;">📭</span>
+         <span>No data returned for the selected metrics / date range.</span>
+         <span style="font-size:.75rem;">Try MAX range, or pick different metrics.</span>
+       </div>`;
+    return;
+  }
+  // Remove only our own message node (if present) — never touch Plotly's DOM
+  const _msg = chartDiv && chartDiv.querySelector('.mx-nodata-msg');
+  if (_msg) _msg.remove();
+
+  // ── Normalize: index all series to 100 at period start ──────
+  if (_macroNormalize && traces.length) {
+    traces = traces.map(t => {
+      const first = (t.y || []).find(v => v != null);
+      if (!first || first === 0) return t;
+      return { ...t,
+        y:     t.y.map(v => v != null ? +((v / first - 1) * 100).toFixed(2) : null),
+        yaxis: 'y',   // collapse all to single axis
+        name:  t.name.replace(/ \(%\)$/, '') + ' (%)',
+      };
+    });
+  }
+
+  const hasRight = !_macroNormalize && traces.some(t => t.yaxis === 'y2');
+
+  const layout = {
+    margin:        { t: 10, b: 55, l: 60, r: hasRight ? 65 : 20 },
+    paper_bgcolor: 'rgba(0,0,0,0)',
+    plot_bgcolor:  '#fafbfc',
+    showlegend:    true,
+    legend:        { orientation: 'h', y: -0.22, x: 0, font: { size: 11 } },
+    hovermode:     'x unified',
+    xaxis: {
+      type: 'date', gridcolor: '#e8eaed', linecolor: '#e1e4e8',
+      tickfont: { size: 11, color: '#6e7891' },
+    },
+    yaxis: {
+      gridcolor: '#e8eaed', zeroline: _macroNormalize,
+      zerolinecolor: '#b0b8c8',
+      tickfont: { size: 11, color: '#6e7891' },
+      ticksuffix: _macroNormalize ? '%' : '',
+      title: _macroNormalize ? { text: '% change from period start', font: { size: 10, color: '#9ca3af' } } : undefined,
+    },
+    // yaxis2 must be ABSENT from the object entirely when not needed.
+    // Setting it to undefined still puts the key in the object; Plotly iterates
+    // all layout keys, tries to process yaxis2:undefined as an axis, and
+    // silently aborts the render — leaving a blank chart.
+    ...(hasRight ? {
+      yaxis2: {
+        overlaying: 'y', side: 'right', zeroline: false,
+        gridcolor: 'rgba(0,0,0,0)',
+        tickfont: { size: 11, color: '#6e7891' },
+      }
+    } : {}),
+  };
+
+  const config = { responsive: true, displayModeBar: true,
+    modeBarButtonsToRemove: ['lasso2d','select2d','autoScale2d'],
+    displaylogo: false };
+
+  // Purge then redraw — guarantees a clean update on every selection change
+  Plotly.purge('mx-chart');
+  Plotly.newPlot('mx-chart', traces, layout, config);
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -1831,7 +2559,12 @@ document.addEventListener('click', e => {
 
 
 // ── Compute P/E from annual EPS ────────────────────────────────────────────
-function computePE(dates, closes, annualData) {
+function computePE(dates, closes, annualData, adjcloses) {
+  // Use split/bonus-adjusted prices when available so historical P/E is
+  // consistent with Screener.in EPS (which is on a current-share-count basis).
+  // Falls back to raw unadjusted closes if adjcloses not supplied.
+  const hasAdj = Array.isArray(adjcloses) && adjcloses.some(v => v != null);
+
   // annualData is sorted by year; fy_date = "YYYY-03-31"
   const sorted = annualData
     .filter(a => a.eps != null && a.eps > 0)
@@ -1841,10 +2574,10 @@ function computePE(dates, closes, annualData) {
     const prior = sorted.filter(a => a.fy_date <= d);
     if (!prior.length) return null;
     const eps   = prior.at(-1).eps;
-    const price = closes[i];
+    const price = (hasAdj && adjcloses[i] != null) ? adjcloses[i] : closes[i];
     if (!price || !eps || eps <= 0) return null;
     const pe = price / eps;
-    // Clip absurd outliers (e.g. near-zero EPS)
+    // Clip absurd outliers (e.g. near-zero EPS or pre-data noise)
     return pe > 0 && pe < 500 ? +pe.toFixed(1) : null;
   });
 }
@@ -1986,6 +2719,14 @@ function doPlot(payload, peArr) {
       hovertemplate: 'P/E %{y:.1f}x<extra></extra>',
       connectgaps: false,
       xaxis: 'x', yaxis: 'y2',
+    });
+
+    // ⚠ Disclaimer: prices are unadjusted; P/E before bonus/split events is inflated
+    layout.annotations.push({
+      text: 'P/E uses split/bonus-adjusted prices (yfinance). Price chart remains unadjusted.',
+      xref: 'paper', yref: 'paper',
+      x: 0.5, y: -0.01, xanchor: 'center', yanchor: 'top',
+      font: { size: 9, color: '#9ca3af' }, showarrow: false,
     });
 
     // Median P/E reference — on yaxis2
@@ -2180,10 +2921,13 @@ async function run() {
     if (!payload.success) throw new Error(payload.error);
 
     const annualData = payload.annual_data || [];
-    const peArr      = computePE(payload.dates, payload.close, annualData);
+    const peArr      = computePE(payload.dates, payload.close, annualData, payload.adjclose);
 
     showStats(payload, peArr);
     doPlot(payload, peArr);
+
+    // Feed price data to Macro Explorer
+    macroSetStockData(payload.dates || [], payload.close || []);
     $('periods').classList.add('on');
 
     if (!annualData.some(a => a.eps != null)) {

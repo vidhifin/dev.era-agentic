@@ -51,7 +51,7 @@ for _pkg, _imp in [("flask", "flask"), ("flask-cors", "flask_cors"),
         print(f"Installing {_pkg}…", flush=True)
         _pip(_pkg)
 
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 from flask_cors import CORS
 import duckdb
 
@@ -208,6 +208,74 @@ def symbols():
     cache_set("__symbols__", result, ttl=86400)
     print(f"  /api/symbols  {len(result)} symbols  ({int((time.time()-t0)*1000)}ms)", flush=True)
     return jsonify(result)
+
+
+@app.route("/api/macro")
+def macro_data():
+    """
+    Return macro_data series for charting.
+    Query params:
+      metrics   — comma-separated metric names (required)
+      from_date — YYYY-MM-DD (optional, default 5 years ago)
+      to_date   — YYYY-MM-DD (optional, default today)
+    Response: { metrics: { <metric>: [{date, value}] }, units: { <metric>: str } }
+    """
+    import datetime as _dt
+    metrics_param = request.args.get("metrics", "").strip()
+    if not metrics_param:
+        return jsonify({"error": "metrics param required"}), 400
+
+    requested = [m.strip() for m in metrics_param.split(",") if m.strip()]
+    if len(requested) > 10:
+        return jsonify({"error": "max 10 metrics at once"}), 400
+
+    from_date = request.args.get("from_date") or str((_dt.date.today() - _dt.timedelta(days=5*365)))
+    to_date   = request.args.get("to_date")   or str(_dt.date.today())
+
+    # Check macro_data table exists
+    try:
+        qry("SELECT 1 FROM macro_data LIMIT 1")
+    except Exception:
+        return jsonify({"error": "macro_data table not found — run build_macro_data.py first"}), 404
+
+    result  = {}
+    units   = {}
+    missing = []
+
+    for metric in requested:
+        try:
+            rows = qry(
+                "SELECT date, value, unit FROM macro_data "
+                "WHERE metric = ? AND date >= ? AND date <= ? "
+                "ORDER BY date",
+                [metric, from_date, to_date]
+            )
+            if not rows:
+                missing.append(metric)
+                continue
+            result[metric] = [{"date": str(r[0]), "value": float(r[1])} for r in rows]
+            units[metric]  = rows[0][2]
+        except Exception as e:
+            missing.append(metric)
+            print(f"  /api/macro  error on {metric}: {e}", flush=True)
+
+    return jsonify({"metrics": result, "units": units, "missing": missing})
+
+
+@app.route("/api/macro/available")
+def macro_available():
+    """List all available metrics in macro_data with row counts and date ranges."""
+    try:
+        rows = qry(
+            "SELECT metric, unit, frequency, COUNT(*) as n, MIN(date), MAX(date) "
+            "FROM macro_data GROUP BY metric, unit, frequency ORDER BY frequency, metric"
+        )
+        return jsonify([{
+            "metric":    r[0], "unit": r[1], "frequency": r[2],
+            "rows":      r[3], "from": str(r[4]), "to": str(r[5])
+        } for r in rows])
+    except Exception as e:
+        return jsonify({"error": str(e)}), 404
 
 
 @app.route("/api/stock/<ticker>")

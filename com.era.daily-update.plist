@@ -13,13 +13,13 @@
         <string>/Users/mukulpandit/Desktop/ERA/update_daily.sh</string>
     </array>
 
-    <!-- 9:00 PM IST = 15:30 UTC -->
+    <!-- 5:00 PM IST (launchd uses local time = IST on this Mac) -->
     <key>StartCalendarInterval</key>
     <dict>
         <key>Hour</key>
-        <integer>15</integer>
+        <integer>17</integer>
         <key>Minute</key>
-        <integer>30</integer>
+        <integer>0</integer>
     </dict>
 
     <!-- Run missed jobs if Mac was asleep at scheduled time -->
