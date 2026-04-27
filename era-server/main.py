@@ -30,6 +30,7 @@ from db_routes        import router as db_router
 from zerodha_oauth    import router as zerodha_router
 from chat_route       import router as chat_router
 from valuation_route  import router as valuation_router
+from nse_ingest_route import router as nse_ingest_router
 from db_connection    import db_available, qry, get_sector
 
 # ── Original agents ───────────────────────────────────────────────────────────
@@ -61,6 +62,7 @@ app.include_router(db_router)
 app.include_router(zerodha_router)
 app.include_router(chat_router)
 app.include_router(valuation_router)
+app.include_router(nse_ingest_router)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
