@@ -385,7 +385,7 @@ class ScreenerFetcher:
                 cells = tr.find_all(['td', 'th'])
                 if not cells:
                     continue
-                rname = re.sub(r'[+\-]$', '', cells[0].get_text(strip=True)).strip()
+                rname = re.sub(r'[+\-]$', '', cells[0].get_text(separator=' ', strip=True)).strip()
                 vals  = [self._num(c.get_text(strip=True)) for c in cells[1:]]
                 if rname:
                     rows[rname] = vals
@@ -764,12 +764,33 @@ class FinancialDataExtractor:
 
     def dividend_per_share(self) -> float:
         ep = self.eps()
+
+        # Source 1: P&L section — works for most non-banking companies
         py = self.latest('profit_loss', 'Dividend Payout %') or 0
+
+        # Source 2: Ratios section — fallback for banks whose P&L lacks this row
+        if not py:
+            py = self.latest('ratios', 'Dividend Payout %') or 0
+
+        # Source 3: Derive from Screener top-ratios dividend yield × current price
+        # Reliable for banks (HDFCBANK, ICICIBANK etc.) where payout % is absent
+        if not py and ep > 0:
+            div_yield = self.km.get('dividend_yield', 0) or 0  # e.g. 1.2 (percent)
+            px        = self.km.get('current_price', 0) or 0
+            if div_yield and px:
+                dps_est = div_yield * px / 100   # ₹ per share
+                py      = (dps_est / ep) * 100   # back-compute payout %
+                print(f"[DDM] Payout derived from div yield: {div_yield:.2f}% × ₹{px:.0f} "
+                      f"= ₹{dps_est:.2f} DPS → payout {py:.1f}%")
+
         return ep * py / 100
 
     def dividend_growth(self) -> float:
         eps_s = self.last_n('profit_loss', 'EPS in Rs', 5)
+        # Try P&L first, then ratios section
         pay_s = self.last_n('profit_loss', 'Dividend Payout %', 5)
+        if not pay_s:
+            pay_s = self.last_n('ratios', 'Dividend Payout %', 5)
         ml = min(len(eps_s), len(pay_s))
         dps = [eps_s[i] * pay_s[i] / 100 for i in range(ml)
                if eps_s[i] and pay_s[i]]
@@ -2605,8 +2626,9 @@ def build_ddm_trace(wb, result: ValuationResult, ext: FinancialDataExtractor):
 
     km = ext.km; R = 6; _blank(ws, R-1)
     _step_hdr(ws, R, "  STEP 1 — DIVIDEND PER SHARE", span=3); R += 1
-    eps = ext.eps() or 0
-    payout = ext.latest('profit_loss', 'Dividend Payout %') or 0
+    eps    = ext.eps() or 0
+    dps_resolved = ext.dividend_per_share()  # uses 3-source fallback (P&L → ratios → div yield)
+    payout = (dps_resolved / eps * 100) if eps > 0 else 0
     _inp(ws, R, 1, "EPS (₹)", eps, "₹0.00"); EPS_R = R; R += 1
     _inp(ws, R, 1, "Dividend Payout Ratio (%)", payout/100, "0.0%"); PAY_R = R; R += 1
     _fml(ws, R, 1, "Dividend Per Share (DPS)  [EPS × Payout%]",
