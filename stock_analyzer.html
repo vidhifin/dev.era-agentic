@@ -601,12 +601,14 @@
     #era-analysis-wrap { display:none; }  /* legacy — kept for compatibility */
 
     /* ══ EQUITY VALUATION — sidebar layout ════════════════════════════════ */
-    #btab-pane-valuation { padding:0; }
-    #val-body { display:flex; min-height:560px; }
+    #btab-pane-valuation { padding:0; display:flex; flex-direction:column; }
+    #val-loading, #val-error { flex-shrink:0; }
+    #val-results { flex:1; overflow:hidden; display:flex; flex-direction:column; }
+    #val-body { display:flex; flex:1; overflow:hidden; min-height:0; }
     .val-sidebar {
       width:152px; flex-shrink:0; border-right:1px solid #e1e4e8;
       background:#f8f9fb; padding:12px 0; border-radius:0 0 0 14px;
-      display:flex; flex-direction:column;
+      display:flex; flex-direction:column; overflow-y:auto;
     }
     .val-nav-btn {
       display:block; width:100%; text-align:left;
@@ -617,10 +619,20 @@
     .val-nav-btn:hover { background:#eef4ff; color:#1a1f36; }
     .val-nav-btn.active { color:#006fcd; border-left-color:#006fcd; background:#eef4ff; }
     .val-sidebar-spacer { flex:1; }
-    .val-sidebar-footer { padding:10px 14px; border-top:1px solid #e1e4e8; }
-    .val-content-area { flex:1; min-width:0; padding:20px 22px; overflow-y:auto; max-height:700px; }
+    .val-sidebar-footer { padding:10px 14px; border-top:1px solid #e1e4e8; flex-shrink:0; }
+    /* Content area scrolls internally — page never scrolls for this tab */
+    .val-content-area {
+      flex:1; min-width:0; padding:20px 22px;
+      overflow-y:auto; height:calc(100vh - 200px);
+    }
     .val-tab-pane { display:none; }
     .val-tab-pane.active { display:block; }
+    /* Shareholding bars in overview */
+    .sh-bar-row { display:flex; align-items:center; gap:10px; margin-bottom:7px; font-size:.78rem; }
+    .sh-bar-lbl { width:80px; color:#6e7891; flex-shrink:0; }
+    .sh-bar-track { flex:1; background:#e1e4e8; border-radius:4px; height:8px; overflow:hidden; }
+    .sh-bar-fill { height:100%; border-radius:4px; transition:width .4s; }
+    .sh-bar-val { width:42px; text-align:right; font-weight:600; color:#1a1f36; flex-shrink:0; }
 
     /* ── Financial tables ─────────────────────────────────────── */
     .fin-hd {
@@ -678,6 +690,40 @@
     .sens-flat { background:#fffbeb; color:#92400e; font-weight:600; }
     .sens-curr { outline:2px solid #006fcd; outline-offset:-2px; font-weight:700; }
 
+    /* ── DCF Full-Trace styles ────────────────────────────────── */
+    .dcf-step-hd {
+      font-size:.67rem; text-transform:uppercase; letter-spacing:.8px;
+      color:#fff; font-weight:700; padding:5px 12px;
+      background:#3b5bdb; border-radius:5px; margin:20px 0 10px;
+      display:inline-block;
+    }
+    .dcf-step-hd:first-child { margin-top:0; }
+    .dcf-tbl {
+      border-collapse:collapse; font-size:.81rem; width:100%; max-width:560px;
+      margin-bottom:6px;
+    }
+    .dcf-tbl td {
+      padding:6px 12px; border:1px solid #e1e4e8;
+    }
+    .dcf-tbl td:first-child { color:#374151; min-width:240px; }
+    .dcf-tbl td:nth-child(2) { color:#9ca3af; width:24px; text-align:center; }
+    .dcf-tbl td:last-child   { font-weight:500; color:#1a1f36; }
+    .dcf-tbl tr.dcf-sub-hd td {
+      background:#f0f4ff; color:#1e40af; font-weight:700;
+      font-size:.7rem; text-transform:uppercase; letter-spacing:.5px;
+      border-bottom:1px solid #c7d2fe;
+    }
+    .dcf-tbl tr.dcf-hl td   { background:#eff6ff; font-weight:700; color:#1e3a8a; }
+    .dcf-tbl tr.dcf-star td { background:#1e40af; color:#fff; font-weight:800; }
+    .dcf-tbl tr.dcf-star td:last-child strong { color:#fbbf24; font-size:.95rem; }
+
+    .dcf-proj-tbl { border-collapse:collapse; font-size:.78rem; white-space:nowrap; }
+    .dcf-proj-tbl th, .dcf-proj-tbl td {
+      padding:6px 13px; border:1px solid #e1e4e8; text-align:right;
+    }
+    .dcf-proj-tbl th { background:#f8f9fb; color:#6e7891; font-weight:600; }
+    .dcf-proj-tbl tfoot td { background:#eef4ff; font-weight:700; color:#006fcd; border-top:2px solid #bfdbfe; }
+
     /* ── Forward tab ───────────────────────────────────────────── */
     .fwd-proj-tbl { border-collapse:collapse; font-size:.78rem; margin-top:8px; }
     .fwd-proj-tbl th, .fwd-proj-tbl td { padding:7px 14px; border:1px solid #e1e4e8; text-align:right; }
@@ -695,6 +741,108 @@
       transition:all .15s; white-space:nowrap;
     }
     #learn-btn:hover { background:#e0e7ff; border-color:#a5b4fc; }
+
+    /* ── NOTIFICATION BELL ───────────────────────────────────────────────── */
+    #notif-btn {
+      position:relative; background:none; border:1px solid var(--border);
+      border-radius:20px; padding:5px 12px; font-size:.85rem; cursor:pointer;
+      display:none; align-items:center; gap:5px; color:var(--t2);
+      transition:all .15s;
+    }
+    #notif-btn:hover { border-color:var(--blue); color:var(--blue); }
+    #notif-btn.has-pending { border-color:#fdba74; background:#fff7ed; color:#c2410c; }
+    .notif-badge {
+      background:#dc2626; color:#fff; border-radius:20px;
+      font-size:.65rem; font-weight:700; padding:1px 6px; min-width:18px;
+      text-align:center; display:none;
+    }
+    .notif-badge.show { display:inline-block; }
+
+    /* ── ANALYST FINDING BUTTON & MODAL ──────────────────────────────────── */
+    #finding-btn {
+      display:none; align-items:center; gap:5px;
+      background:#059669; color:#fff; border:none;
+      border-radius:20px; padding:5px 14px; font-size:.82rem; font-weight:600;
+      cursor:pointer; transition:opacity .15s;
+    }
+    #finding-btn:hover { opacity:.88; }
+    .finding-overlay {
+      display:none; position:fixed; inset:0; background:rgba(0,0,0,.45);
+      z-index:2100; align-items:center; justify-content:center;
+    }
+    .finding-overlay.open { display:flex; }
+    .finding-modal {
+      background:#fff; border-radius:14px; padding:28px 30px;
+      max-width:520px; width:calc(100% - 40px);
+      box-shadow:0 20px 60px rgba(0,0,0,.22);
+    }
+    .finding-modal h3 { font-size:1rem; font-weight:700; color:#1a1f36; margin-bottom:3px; }
+    .finding-modal-sub { font-size:.75rem; color:#6e7891; margin-bottom:18px; }
+    .finding-field { display:flex; flex-direction:column; gap:4px; margin-bottom:13px; }
+    .finding-field label { font-size:.67rem; font-weight:700; color:#6e7891; text-transform:uppercase; letter-spacing:.05em; }
+    .finding-field input,
+    .finding-field select,
+    .finding-field textarea {
+      border:1px solid #d1d5db; border-radius:8px; padding:8px 11px;
+      font-size:.84rem; color:#1a1f36; background:#f9fafb; outline:none;
+      font-family:inherit; transition:border-color .15s;
+    }
+    .finding-field input:focus,
+    .finding-field select:focus,
+    .finding-field textarea:focus { border-color:#3b82f6; background:#fff; }
+    .finding-field textarea { min-height:100px; resize:vertical; }
+    .finding-actions { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; }
+    .finding-submit { background:#059669; color:#fff; border:none; border-radius:8px; padding:9px 22px; font-size:.84rem; font-weight:600; cursor:pointer; }
+    .finding-submit:hover { opacity:.9; }
+    .finding-cancel { background:none; border:1px solid #d1d5db; border-radius:8px; padding:9px 16px; font-size:.84rem; color:#6e7891; cursor:pointer; }
+    .finding-char { font-size:.68rem; color:#9ca3af; text-align:right; margin-top:2px; }
+
+    /* ── FEEDBACK DRAWER ─────────────────────────────────────────────────── */
+    .fb-drawer {
+      position:fixed; top:0; right:-500px; width:480px; height:100vh;
+      background:#fff; border-left:1px solid var(--border);
+      box-shadow:-4px 0 24px rgba(0,0,0,.12);
+      display:flex; flex-direction:column; transition:right .25s ease; z-index:950;
+    }
+    .fb-drawer.open { right:0; }
+    .fb-drawer-hdr {
+      padding:16px 20px; border-bottom:1px solid var(--border);
+      display:flex; align-items:center; gap:10px; flex-shrink:0;
+      background:#fff;
+    }
+    .fb-drawer-hdr h2 { font-size:.95rem; font-weight:700; color:var(--t1); flex:1; }
+    .fb-drawer-close { background:none; border:none; font-size:1.1rem; color:var(--t2); cursor:pointer; }
+    .fb-drawer-close:hover { color:var(--t1); }
+    .fb-drawer-body { flex:1; overflow-y:auto; padding:16px 20px; display:flex; flex-direction:column; gap:12px; }
+    .fb-drawer-foot { padding:14px 20px; border-top:1px solid var(--border); flex-shrink:0; display:flex; gap:8px; flex-wrap:wrap; }
+
+    .fb-item { border:1px solid var(--border); border-radius:10px; padding:14px 16px; border-left:4px solid #fdba74; }
+    .fb-item.approved { border-left-color:#86efac; }
+    .fb-item.rejected { border-left-color:#fca5a5; }
+    .fb-item-hdr { display:flex; align-items:flex-start; gap:8px; margin-bottom:8px; }
+    .fb-item-ticker { font-weight:800; font-size:.85rem; color:var(--blue-l); min-width:80px; }
+    .fb-item-meta { flex:1; }
+    .fb-item-model { font-size:.75rem; color:var(--t2); }
+    .fb-item-time { font-size:.7rem; color:var(--t3); margin-top:2px; }
+    .fb-item-note { font-size:.82rem; line-height:1.55; color:var(--t1); background:#f9fafb; border-radius:6px; padding:8px 10px; margin-bottom:10px; }
+    .fb-item-vals { display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
+    .fb-item-val { background:#f3f4f6; border-radius:5px; padding:3px 9px; font-size:.73rem; }
+    .fb-item-val label { color:var(--t2); display:block; font-size:.67rem; }
+    .fb-item-val span { font-weight:600; color:var(--t1); }
+    .fb-item-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    .fb-rn-input { border:1px solid var(--border); border-radius:6px; padding:5px 8px; font-size:.78rem; flex:1; min-width:120px; outline:none; font-family:inherit; }
+    .fb-rn-input:focus { border-color:var(--blue); }
+    .btn-approve { background:#16a34a; color:#fff; border:none; border-radius:6px; padding:5px 14px; font-size:.78rem; font-weight:600; cursor:pointer; }
+    .btn-approve:hover { background:#15803d; }
+    .btn-reject { background:none; border:1px solid #dc2626; color:#dc2626; border-radius:6px; padding:5px 12px; font-size:.78rem; font-weight:600; cursor:pointer; }
+    .btn-reject:hover { background:#fee2e2; }
+    .btn-modify { background:none; border:1px solid var(--blue); color:var(--blue); border-radius:6px; padding:5px 12px; font-size:.78rem; font-weight:600; cursor:pointer; }
+    .btn-modify:hover { background:#eff6ff; }
+
+    .prompt-box { background:#1a1f36; color:#e2e8f0; border-radius:8px; padding:14px; font-size:.74rem; font-family:monospace; white-space:pre-wrap; display:none; max-height:280px; overflow-y:auto; margin-top:10px; }
+    .gen-prompt-btn { background:linear-gradient(135deg,#1f6feb,#7f4ff8); color:#fff; border:none; border-radius:7px; padding:7px 16px; font-size:.8rem; font-weight:600; cursor:pointer; }
+    .gen-prompt-btn:hover { opacity:.9; }
+    .fb-empty { text-align:center; color:var(--t2); padding:40px 0; font-size:.85rem; }
 
     /* Full-screen overlay */
     #learn-overlay {
@@ -875,11 +1023,80 @@
   </div>
   <div class="hdr-actions">
     <button id="learn-btn" onclick="openLearn()">📚 Learn</button>
+    <button id="finding-btn" onclick="openFindingModal()">📝 Submit Finding</button>
+    <button id="notif-btn" onclick="openFeedbackDrawer()">
+      🔔 <span>Feedback</span><span class="notif-badge" id="notif-badge"></span>
+    </button>
     <button id="zerodha-btn" class="disconnected" onclick="zerodhaConnect()">
       🔗 Connect Zerodha
     </button>
   </div>
 </header>
+
+<!-- ── Analyst Finding Submission Modal ───────────────────────────────────── -->
+<div class="finding-overlay" id="finding-overlay" onclick="if(event.target===this)closeFindingModal()">
+  <div class="finding-modal">
+    <h3>📝 Submit Analyst Finding</h3>
+    <div class="finding-modal-sub">Share an observation, data issue, or model flag — the owner will review it.</div>
+
+    <div class="finding-field">
+      <label>Company / Ticker</label>
+      <input id="finding-ticker" type="text" placeholder="e.g. HDFCBANK" readonly
+             style="background:#f3f4f6;color:#6e7891;cursor:default;">
+    </div>
+
+    <div class="finding-field">
+      <label>Finding Type</label>
+      <select id="finding-type">
+        <option value="valuation">Valuation observation</option>
+        <option value="data">Data quality issue</option>
+        <option value="model">Model parameter concern</option>
+        <option value="price">Price / market observation</option>
+        <option value="other">Other</option>
+      </select>
+    </div>
+
+    <div class="finding-field">
+      <label>Field / Parameter (optional)</label>
+      <input id="finding-field-name" type="text"
+             placeholder="e.g. ERR, Terminal Growth, Revenue FY2024…">
+    </div>
+
+    <div class="finding-field">
+      <label>Your Finding</label>
+      <textarea id="finding-note" maxlength="2000"
+                placeholder="Describe your observation clearly. Include what you observed, why it matters, and any suggested correction or follow-up."
+                oninput="document.getElementById('finding-char-count').textContent=this.value.length+'/2000'"></textarea>
+      <div class="finding-char" id="finding-char-count">0 / 2000</div>
+    </div>
+
+    <div class="finding-field">
+      <label>Suggested Value (optional)</label>
+      <input id="finding-suggested" type="text"
+             placeholder="e.g. 38% (instead of 62%), or ₹1,240 Cr">
+    </div>
+
+    <div class="finding-actions">
+      <button class="finding-cancel" onclick="closeFindingModal()">Cancel</button>
+      <button class="finding-submit" id="finding-submit-btn" onclick="submitFinding()">Submit Finding</button>
+    </div>
+  </div>
+</div>
+
+<!-- Feedback review drawer (owner only) -->
+<div class="fb-drawer" id="fb-drawer">
+  <div class="fb-drawer-hdr">
+    <h2>🔔 Analyst Feedback</h2>
+    <button class="fb-drawer-close" onclick="closeFeedbackDrawer()">✕</button>
+  </div>
+  <div class="fb-drawer-body" id="fb-drawer-body">
+    <div class="fb-empty">Loading…</div>
+  </div>
+  <div class="fb-drawer-foot">
+    <button class="gen-prompt-btn" onclick="generateClaudePrompt()">🤖 Generate Claude Prompt</button>
+    <div class="prompt-box" id="fb-prompt-box"></div>
+  </div>
+</div>
 
 <!-- Portfolio panel — visible when Zerodha is connected -->
 <div id="portfolio-panel">
@@ -1063,7 +1280,9 @@
           <button class="val-nav-btn" id="vnav-evrev"    onclick="switchValTab('evrev')"    style="display:none">📊 EV/Revenue</button>
           <button class="val-nav-btn" id="vnav-ddm"      onclick="switchValTab('ddm')"      style="display:none">💰 DDM</button>
           <button class="val-nav-btn" id="vnav-pb"       onclick="switchValTab('pb')"       style="display:none">🏦 P/B</button>
+          <button class="val-nav-btn" id="vnav-bankfcfe" onclick="switchValTab('bankfcfe')" style="display:none">🏛 Bank DCF</button>
           <button class="val-nav-btn"        onclick="switchValTab('forward')">🔮 Forward</button>
+          <button class="val-nav-btn"        onclick="switchValTab('assumptions')">⚙ Assumptions</button>
           <div class="val-sidebar-spacer"></div>
           <div class="val-sidebar-footer">
             <a id="val-excel-link" href="#" target="_blank"
@@ -1099,6 +1318,17 @@
             </table>
             <div id="val-metrics" style="display:flex;flex-wrap:wrap;gap:7px;margin-bottom:14px;"></div>
             <div id="val-plain"></div>
+            <!-- Shareholding -->
+            <div id="val-shareholding" style="margin-top:16px;display:none;">
+              <div class="val-section-hd">Shareholding Pattern</div>
+              <div id="val-sh-bars"></div>
+            </div>
+            <!-- Analyst chat trigger — shown after valuation loads -->
+            <div id="val-chat-trigger" style="display:none;margin-top:14px;">
+              <button onclick="toggleValChat()" style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:8px 16px;font-size:.8rem;font-weight:600;color:#1d4ed8;cursor:pointer;width:100%;">
+                💬 Ask about this valuation
+              </button>
+            </div>
           </div>
 
           <!-- ── Financials pane ────────────────────────── -->
@@ -1122,8 +1352,14 @@
           <!-- ── P/B pane ───────────────────────────────── -->
           <div id="val-tab-pb" class="val-tab-pane"></div>
 
+          <!-- ── Bank FCFE DCF pane ────────────────────── -->
+          <div id="val-tab-bankfcfe" class="val-tab-pane"></div>
+
           <!-- ── Forward view pane ─────────────────────── -->
           <div id="val-tab-forward" class="val-tab-pane"></div>
+
+          <!-- ── Assumptions pane ──────────────────────── -->
+          <div id="val-tab-assumptions" class="val-tab-pane"></div>
 
         </div><!-- /.val-content-area -->
       </div><!-- /#val-body -->
@@ -1337,6 +1573,260 @@
 <script>
 const API = 'http://localhost:5050';
 const $ = id => document.getElementById(id);
+
+// ── Auth: key + role from URL ──────────────────────────────────────────────
+const _ERA_KEY  = new URLSearchParams(location.search).get('key') || '';
+const _ERA_ROLE = _ERA_KEY ? 'pending' : 'public'; // resolved async below
+
+function _adminHeaders() {
+  return _ERA_KEY ? {'X-ERA-Key': _ERA_KEY, 'Content-Type':'application/json'}
+                  : {'Content-Type':'application/json'};
+}
+function _adminKP(first=true) {
+  return _ERA_KEY ? `${first?'?':'&'}key=${encodeURIComponent(_ERA_KEY)}` : '';
+}
+
+// Resolve role by probing the feedback endpoint (admin-only)
+let _resolvedRole = 'public';
+async function _resolveRole() {
+  if (!_ERA_KEY) { _applyRole('public'); return; }
+  try {
+    const r = await fetch(`${API}/api/feedback${_adminKP()}&limit=1`, {headers: _adminHeaders()});
+    _applyRole(r.ok ? 'admin' : 'analyst');
+  } catch { _applyRole('analyst'); }
+}
+
+function _applyRole(role) {
+  _resolvedRole = role;
+  const isAdmin   = role === 'admin';
+  const isAnalyst = role === 'analyst' || role === 'admin';
+
+  // Bell — admin only
+  if (isAdmin) _pollFeedback();
+
+  // Submit Finding button — both analyst and admin
+  if (isAnalyst) {
+    document.getElementById('finding-btn').style.display = 'flex';
+  }
+
+  // Analyst chat panel — both analyst and admin
+  if (isAnalyst) {
+    document.querySelectorAll('.val-chat-btn').forEach(b => b.style.display = '');
+    document.getElementById('val-chat-panel') && (document.getElementById('val-chat-panel').style.display = 'flex');
+  }
+}
+
+// ── Analyst Finding Modal ───────────────────────────────────────────────────
+function openFindingModal() {
+  // Pre-fill ticker from current page state
+  const ticker = (typeof eraCurrentTicker === 'function' ? eraCurrentTicker() : new URLSearchParams(location.search).get('ticker') || '').toUpperCase();
+  document.getElementById('finding-ticker').value     = ticker;
+  document.getElementById('finding-note').value        = '';
+  document.getElementById('finding-field-name').value  = '';
+  document.getElementById('finding-suggested').value   = '';
+  document.getElementById('finding-char-count').textContent = '0 / 2000';
+  document.getElementById('finding-type').selectedIndex = 0;
+  document.getElementById('finding-submit-btn').disabled = false;
+  document.getElementById('finding-submit-btn').textContent = 'Submit Finding';
+  document.getElementById('finding-overlay').classList.add('open');
+  setTimeout(() => document.getElementById('finding-note').focus(), 120);
+}
+
+function closeFindingModal() {
+  document.getElementById('finding-overlay').classList.remove('open');
+}
+
+async function submitFinding() {
+  const ticker    = document.getElementById('finding-ticker').value.trim();
+  const type      = document.getElementById('finding-type').value;
+  const fieldName = document.getElementById('finding-field-name').value.trim();
+  const note      = document.getElementById('finding-note').value.trim();
+  const suggested = document.getElementById('finding-suggested').value.trim();
+  const btn       = document.getElementById('finding-submit-btn');
+
+  if (!note) {
+    document.getElementById('finding-note').focus();
+    document.getElementById('finding-note').style.borderColor = '#dc2626';
+    setTimeout(() => document.getElementById('finding-note').style.borderColor = '', 1800);
+    return;
+  }
+
+  // Build structured note for the feedback API
+  const typeLabels = {
+    valuation: 'Valuation observation',
+    data:      'Data quality issue',
+    model:     'Model parameter concern',
+    price:     'Price / market observation',
+    other:     'Other',
+  };
+  const fullNote = [
+    `[${typeLabels[type] || type}]${ticker ? ' — ' + ticker : ''}`,
+    note,
+    fieldName    ? `\nParameter: ${fieldName}` : '',
+    suggested    ? `Suggested value: ${suggested}` : '',
+  ].filter(Boolean).join('\n');
+
+  btn.disabled = true;
+  btn.textContent = 'Submitting…';
+
+  try {
+    const res = await fetch(`${API}/api/feedback${_adminKP()}`, {
+      method:  'POST',
+      headers: _adminHeaders(),
+      body: JSON.stringify({
+        ticker:         ticker || null,
+        model_name:     typeLabels[type] || type,
+        field_name:     fieldName || null,
+        current_value:  null,
+        suggested_value:suggested || null,
+        note:           fullNote,
+      }),
+    });
+
+    if (res.ok) {
+      closeFindingModal();
+      _vflagToast('✅ Finding submitted — the owner has been notified.');
+    } else {
+      const err = await res.json().catch(() => ({}));
+      btn.disabled = false;
+      btn.textContent = 'Submit Finding';
+      _vflagToast('⚠ Submission failed: ' + (err.detail || res.status));
+    }
+  } catch(e) {
+    btn.disabled = false;
+    btn.textContent = 'Submit Finding';
+    _vflagToast('⚠ Network error — please try again.');
+  }
+}
+
+
+// ── Notification bell ──────────────────────────────────────────────────────
+let _fbItems = [];
+
+async function _pollFeedback() {
+  document.getElementById('notif-btn').style.display = 'flex';
+  try {
+    const res = await fetch(`${API}/api/feedback${_adminKP()}`, {headers: _adminHeaders()});
+    if (!res.ok) return;
+    const data = await res.json();
+    _fbItems = data.items || [];
+    const pending = _fbItems.filter(i => i.status === 'pending').length;
+    const badge   = document.getElementById('notif-badge');
+    const btn     = document.getElementById('notif-btn');
+    if (pending > 0) {
+      badge.textContent = pending;
+      badge.classList.add('show');
+      btn.classList.add('has-pending');
+    } else {
+      badge.classList.remove('show');
+      btn.classList.remove('has-pending');
+    }
+  } catch(_) {}
+}
+
+function openFeedbackDrawer() {
+  document.getElementById('fb-drawer').classList.add('open');
+  renderFeedbackDrawer();
+}
+function closeFeedbackDrawer() {
+  document.getElementById('fb-drawer').classList.remove('open');
+}
+
+function renderFeedbackDrawer() {
+  const body = document.getElementById('fb-drawer-body');
+  if (!_fbItems.length) {
+    body.innerHTML = '<div class="fb-empty">No feedback yet.</div>';
+    return;
+  }
+  body.innerHTML = _fbItems.map(item => `
+    <div class="fb-item ${item.status}" id="fbi-${item.id}">
+      <div class="fb-item-hdr">
+        <div class="fb-item-ticker">${item.ticker}</div>
+        <div class="fb-item-meta">
+          <div style="font-size:.8rem;font-weight:600">${item.company_name||item.ticker}</div>
+          <div class="fb-item-model">${[item.model_name,item.field_name].filter(Boolean).join(' · ')||'General'}</div>
+          <div class="fb-item-time">${_fmtTime(item.submitted_at)}</div>
+        </div>
+        <span style="font-size:.68rem;font-weight:700;padding:2px 8px;border-radius:12px;background:${item.status==='pending'?'#fff7ed':item.status==='approved'?'#dcfce7':'#fee2e2'};color:${item.status==='pending'?'#c2410c':item.status==='approved'?'#15803d':'#991b1b'}">${item.status.toUpperCase()}</span>
+      </div>
+      <div class="fb-item-note">${_esc(item.note)}</div>
+      ${(item.current_value||item.suggested_value)?`
+      <div class="fb-item-vals">
+        ${item.current_value?`<div class="fb-item-val"><label>Model shows</label><span>${_esc(item.current_value)}</span></div>`:''}
+        ${item.suggested_value?`<div class="fb-item-val"><label>Analyst suggests</label><span>${_esc(item.suggested_value)}</span></div>`:''}
+      </div>`:''}
+      ${item.status==='pending'?`
+      <div class="fb-item-actions">
+        <input class="fb-rn-input" id="rn-${item.id}" placeholder="Add a note (optional)…"/>
+        <button class="btn-approve" onclick="_reviewItem(${item.id},'approved')">✓ Approve</button>
+        <button class="btn-reject"  onclick="_reviewItem(${item.id},'rejected')">✕ Reject</button>
+      </div>`:`<div style="font-size:.72rem;color:var(--t3)">Reviewed ${_fmtTime(item.reviewed_at)}</div>`}
+    </div>`).join('');
+}
+
+function _fmtTime(ts) {
+  if (!ts) return '';
+  try {
+    const d = new Date(ts + 'Z');
+    return d.toLocaleDateString('en-IN',{day:'2-digit',month:'short'}) + ' ' +
+           d.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
+  } catch { return ts; }
+}
+function _esc(s) {
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
+}
+
+async function _reviewItem(id, status) {
+  const rn = document.getElementById(`rn-${id}`);
+  const reviewer_note = rn ? rn.value.trim() : '';
+  try {
+    const res = await fetch(`${API}/api/feedback/${id}${_adminKP()}`, {
+      method: 'PATCH',
+      headers: _adminHeaders(),
+      body: JSON.stringify({status, reviewer_note: reviewer_note||null}),
+    });
+    if (!res.ok) throw new Error(`Error ${res.status}`);
+    const item = _fbItems.find(i=>i.id===id);
+    if (item) { item.status = status; item.reviewer_note = reviewer_note; item.reviewed_at = new Date().toISOString(); }
+    renderFeedbackDrawer();
+    _pollFeedback();
+  } catch(e) { alert(`Failed: ${e.message}`); }
+}
+
+async function generateClaudePrompt() {
+  const approved = _fbItems.filter(i => i.status === 'approved');
+  const box = document.getElementById('fb-prompt-box');
+  if (!approved.length) {
+    box.textContent = 'No approved feedback to generate a prompt from.';
+    box.style.display = 'block';
+    return;
+  }
+  const lines = [
+    '=== ERA — Approved Analyst Feedback for Model Improvement ===',
+    `Date: ${new Date().toLocaleString('en-IN')}`,
+    '',
+    'Please review this approved analyst feedback and propose specific changes',
+    'to equity_analyst/equity_analyst.py. Explain each proposed change before editing.',
+    '',
+    '─'.repeat(56),
+  ];
+  approved.forEach((item, i) => {
+    lines.push('');
+    lines.push(`[${i+1}] ${item.ticker} — ${item.model_name||'General'}`);
+    if (item.field_name)      lines.push(`    Field:     ${item.field_name}`);
+    if (item.current_value)   lines.push(`    Current:   ${item.current_value}`);
+    if (item.suggested_value) lines.push(`    Suggested: ${item.suggested_value}`);
+    lines.push(`    Note: ${item.note}`);
+    if (item.reviewer_note)   lines.push(`    Owner note: ${item.reviewer_note}`);
+  });
+  lines.push('', '─'.repeat(56), '', 'Wait for my confirmation before making any code changes.');
+  box.textContent = lines.join('\n');
+  box.style.display = 'block';
+}
+
+// Resolve role on load; poll feedback every 2 min if admin
+_resolveRole();
+setInterval(() => { if (_resolvedRole === 'admin') _pollFeedback(); }, 120_000);
 
 // ── Bottom Analysis Tabs (Valuation / Reports / ERA Intelligence) ──────────
 let _deepTabTicker = '';
@@ -2120,8 +2610,8 @@ async function runInlineValuation(sym) {
   try {
     const ctrl  = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 90000);
-    const res   = await fetch(`${API}/api/valuation`, {
-      method: 'POST', headers: {'Content-Type':'application/json'},
+    const res   = await fetch(`${API}/api/valuation${_adminKP()}`, {
+      method: 'POST', headers: _adminHeaders(),
       body: JSON.stringify({ticker: sym}), signal: ctrl.signal,
     });
     clearTimeout(timer);
@@ -2148,14 +2638,25 @@ async function runInlineValuation(sym) {
 
     const models = d.models || [];
     $('val-model-rows').innerHTML = models.map(m => {
-      const iv = safeNum(m.iv ?? m.intrinsic_value);
-      const up = safeNum(m.upside ?? 0);
-      const vc = vcColor(up);
-      return `<tr style="border-bottom:1px solid #f0f2f5;">
-        <td style="padding:7px 10px;font-weight:500;">${safeStr(m.method||m.name)||'—'}</td>
-        <td style="padding:7px 10px;text-align:right;">₹${iv.toLocaleString('en-IN',{maximumFractionDigits:0})}</td>
-        <td style="padding:7px 10px;text-align:right;color:${vc};font-weight:600;">${up>=0?'+':''}${up.toFixed(1)}%</td>
-        <td style="padding:7px 10px;text-align:right;font-size:.77rem;color:${vc};">${safeStr(m.verdict)||'—'}</td>
+      const iv      = safeNum(m.iv ?? m.intrinsic_value);
+      const up      = safeNum(m.upside ?? 0);
+      const skipped = iv === 0 || !!(m.details && m.details.skipped);
+      const vc      = skipped ? '#9ca3af' : vcColor(up);
+      const ivStr   = skipped
+        ? '<span style="color:#9ca3af;font-style:italic;">N/A</span>'
+        : `₹${iv.toLocaleString('en-IN',{maximumFractionDigits:0})}`;
+      const upStr   = skipped ? '—' : `${up>=0?'+':''}${up.toFixed(1)}%`;
+      const vcStr   = skipped
+        ? '<span style="color:#9ca3af;font-style:italic;">Not applicable</span>'
+        : `<span style="color:${vc};">${safeStr(m.verdict)||'—'}</span>`;
+      const flagBtn = (_resolvedRole==='analyst'||_resolvedRole==='admin')
+        ? `<button onclick='_openValFlag(${JSON.stringify(m.method||'')},${JSON.stringify(ivStr)})' style="background:none;border:1px solid #e1e4e8;border-radius:4px;padding:2px 7px;font-size:.68rem;color:#6e7891;cursor:pointer;margin-left:4px;" title="Flag an issue">📝</button>`
+        : '';
+      return `<tr style="border-bottom:1px solid #f0f2f5;${skipped?'opacity:0.65;':''}">
+        <td style="padding:7px 10px;font-weight:500;">${safeStr(m.method||m.name)||'—'}${flagBtn}</td>
+        <td style="padding:7px 10px;text-align:right;">${ivStr}</td>
+        <td style="padding:7px 10px;text-align:right;font-weight:600;">${upStr}</td>
+        <td style="padding:7px 10px;text-align:right;font-size:.77rem;">${vcStr}</td>
       </tr>`;
     }).join('');
 
@@ -2195,7 +2696,7 @@ async function runInlineValuation(sym) {
     $('val-plain').innerHTML = plainHtml
       + (risksHtml ? `<div style="margin-top:12px;padding:9px 12px;background:#fff7ed;border-radius:6px;border:1px solid #fed7aa;">${risksHtml}</div>` : '');
 
-    $('val-excel-link').href = `${API}/api/valuation/${sym}/excel`;
+    $('val-excel-link').href = `${API}/api/valuation/${sym}/excel${_adminKP()}`;
 
     // ── Show/hide model-specific sidebar buttons ──────────────────────────
     const methodNames = models.map(m => (m.method||'').toLowerCase());
@@ -2209,6 +2710,7 @@ async function runInlineValuation(sym) {
     showNav('vnav-evrev',    'ev/revenue');
     showNav('vnav-ddm',      'ddm');
     showNav('vnav-pb',       'p/b');
+    showNav('vnav-bankfcfe', 'bank fcfe');
 
     // ── Populate all other tabs ───────────────────────────────────────────
     _renderValFinancials(d);
@@ -2217,8 +2719,12 @@ async function runInlineValuation(sym) {
     _renderValEVEBITDA(d);
     _renderValEVRevenue(d);
     _renderValDDM(d);
+    _renderValBankFCFE(d);
     _renderValForward(d);
+    _renderValAssumptions(d);
+    _renderValShareholding(d);
 
+    _initValChat(d, sym);
     results.style.display = 'block';
     switchValTab('overview');
 
@@ -2263,85 +2769,236 @@ function _renderValFinancials(d) {
 function _renderValDCF(d) {
   const dcf = (d.models||[]).find(m => m.method === 'DCF');
   if (!dcf) { $('val-tab-dcf').innerHTML='<p style="color:#6e7891;padding:12px;">DCF not applicable for this company type ('+d.company_type+').</p>'; return; }
-  const det = dcf.details || {};
-  const ass = d.assumptions || {};
+
+  const t  = dcf.dcf_trace || {};   // rich raw trace from backend
+  const det = dcf.details   || {};
   const px  = d.current_price || 0;
 
-  const fcfRaw = det['FCF History (₹ Cr)'];
-  const fcfArr = Array.isArray(fcfRaw) ? fcfRaw : [];
+  // ── Fallback scalars (in case dcf_trace absent) ────────────────────────
+  const wacc = t.wacc  ? t.wacc * 100 : safeNum(det['WACC (%)']);
+  const tg   = t.tg    ? t.tg   * 100 : safeNum(det['Terminal Growth (%)']);
+  const shrs = t.shares || safeNum(det['Shares (Cr)']);
+  const dbt  = t.debt  || safeNum(det['Less: Debt (₹ Cr)']);
+  const csh  = t.cash  || safeNum(det['Add: Cash (₹ Cr)']);
+  const base = t.base_fcf || safeNum(det['Base FCF (₹ Cr)']);
+  const pvFCF = t.pv_fcfs || safeNum(det['PV of FCFs (₹ Cr)']);
+  const pvTV  = t.pv_t    || safeNum(det['PV of Terminal (₹ Cr)']);
 
-  const wacc = safeNum(det['WACC (%)'] || (ass.risk_free_rate+ass.equity_risk_prem)*100);
-  const tg   = safeNum(det['Terminal Growth (%)'] || ass.terminal_growth*100);
-  const beta = safeNum(det['Beta (equity sensitivity)']);
+  // ── Helpers ────────────────────────────────────────────────────────────
+  const pct  = (v, dp=2)  => v != null ? (v*100).toFixed(dp)+'%' : '—';
+  const n0   = v => v != null ? Number(v).toLocaleString('en-IN',{maximumFractionDigits:0}) : '—';
+  const inrN = v => v != null && v !== 0 ? '₹'+n0(v)+' Cr' : '—';
+  const rowHL = (lbl, val, star=false) =>
+    `<tr class="${star?'dcf-star':'dcf-hl'}"><td>${lbl}</td><td>=</td><td><strong>${val}</strong></td></tr>`;
+  const row   = (lbl, val) =>
+    `<tr><td>${lbl}</td><td>=</td><td>${val}</td></tr>`;
+  const subHd = lbl =>
+    `<tr class="dcf-sub-hd"><td colspan="3">${lbl}</td></tr>`;
 
-  // Sensitivity: WACC ±2% × Terminal Growth ±1%
-  const ev   = safeNum(det['Enterprise Value (₹ Cr)'] || det['Target EV (₹ Cr)']);
-  const dbt  = safeNum(det['Less: Debt (₹ Cr)']);
-  const csh  = safeNum(det['Add: Cash (₹ Cr)']);
-  const shrs = safeNum(det['Shares (Cr)']);
-  const baseFCF = safeNum(det['Base FCF (₹ Cr)']);
-  const pvFCF   = safeNum(det['PV of FCFs (₹ Cr)']);
-  const pvTV    = safeNum(det['PV of Terminal (₹ Cr)']);
+  // ── STEP 1 — WACC decomposition ────────────────────────────────────────
+  const s1 = t.rf != null ? `
+    <table class="dcf-tbl">
+      ${subHd('Cost of Equity (Ke) — CAPM')}
+      ${row('Risk-free Rate (Rf)', pct(t.rf,1))}
+      ${row('Beta (β)', t.beta != null ? t.beta.toFixed(2) : safeNum(det['Beta (equity sensitivity)']).toFixed(2))}
+      ${row('Equity Risk Premium (ERP)', pct(t.erp,1))}
+      ${rowHL('★ Ke = Rf + β × ERP', pct(t.ke,2))}
+      ${subHd('Cost of Debt (Kd)')}
+      ${row('Total Debt', inrN(t.debt))}
+      ${row('Interest Expense', inrN(t.interest))}
+      ${row('Pre-tax Kd = Interest / Debt', t.kd_pre != null ? pct(t.kd_pre,2) : '—')}
+      ${row('Corporate Tax Rate', pct(t.tax,0))}
+      ${rowHL('Kd (after-tax) = Kd × (1 − Tax)', t.kd_aft != null ? pct(t.kd_aft,2) : '—')}
+      ${subHd('Capital Structure')}
+      ${row('Market Capitalisation', inrN(t.mkt_cap))}
+      ${row('Equity Weight (Ew)', t.ew != null ? pct(t.ew,1) : '—')}
+      ${row('Debt Weight (Dw)', t.dw != null ? pct(t.dw,1) : '—')}
+      ${rowHL('★ WACC = Ke×Ew + Kd×Dw', wacc.toFixed(2)+'%', true)}
+    </table>` : _kvGrid([
+      ['WACC', wacc.toFixed(2)+'%'],
+      ['Risk-free Rate', ((d.assumptions||{}).risk_free_rate||0)*100+'%'],
+      ['Market Premium', ((d.assumptions||{}).equity_risk_prem||0)*100+'%'],
+      ['Beta', safeNum(det['Beta (equity sensitivity)']).toFixed(2)],
+      ['Terminal Growth', tg.toFixed(1)+'%'],
+    ]);
 
-  // Sensitivity table (WACC vs terminal growth, simplified as IV ± %)
-  const waccVals = [wacc-2, wacc-1, wacc, wacc+1, wacc+2].map(w => w.toFixed(1));
-  const tgVals   = [tg-1, tg, tg+1].map(t => t.toFixed(1));
+  // ── STEP 2 — FCF History & Base FCF ───────────────────────────────────
+  const fcfH = Array.isArray(t.fcf_history) ? t.fcf_history : [];
+  const s2fcfRows = fcfH.length ? `
+    <div class="fin-scroll" style="margin-bottom:10px">
+      <table class="fin-tbl">
+        <thead><tr><th class="lbl">Metric</th>
+          ${fcfH.map((_,i)=>`<th>FY-${fcfH.length-i}</th>`).join('')}
+        </tr></thead>
+        <tbody>
+          <tr><td class="lbl">FCF (₹ Cr)</td>
+            ${fcfH.map(v=>`<td class="${v>=0?'fup':'fdn'}">${_inr(v)}</td>`).join('')}
+          </tr>
+        </tbody>
+      </table>
+    </div>` : '';
+  const s2 = `
+    ${s2fcfRows}
+    ${_kvGrid([
+      ['Revenue 5Y CAGR', t.rev_cagr != null ? (t.rev_cagr>=0?'+':'')+t.rev_cagr.toFixed(1)+'%' : '—'],
+      ['High-Growth Rate (Y1–5)', t.h_grow != null ? t.h_grow.toFixed(1)+'%' : safeStr(det['High-Growth Rate (%)'])],
+      ['Base FCF Method', t.base_method || safeStr(det['Base FCF Method'])],
+      ['★ Normalized Base FCF', inrN(base)],
+    ])}`;
 
+  // ── STEP 3 — 10-Year Projection table ─────────────────────────────────
+  const proj = Array.isArray(dcf.projections) ? dcf.projections : [];
+  const s3 = proj.length ? `
+    <div class="fin-scroll">
+      <table class="dcf-proj-tbl">
+        <thead><tr>
+          <th>Year</th><th>Growth Rate</th><th>Projected FCF (₹ Cr)</th>
+          <th>Discount Factor</th><th>PV of FCF (₹ Cr)</th><th>Cumulative PV (₹ Cr)</th>
+        </tr></thead>
+        <tbody>
+          ${proj.map(r => `<tr>
+            <td style="font-weight:600;text-align:left">Year ${r.year}</td>
+            <td style="color:#6e7891">${r.growth_pct >= 0 ? '+' : ''}${r.growth_pct.toFixed(1)}%</td>
+            <td class="${r.fcf>=0?'fup':'fdn'}">${n0(r.fcf)}</td>
+            <td style="color:#6e7891">${r.discount.toFixed(4)}</td>
+            <td>${n0(r.pv_fcf)}</td>
+            <td style="color:#006fcd;font-weight:500">${n0(r.cum_pv)}</td>
+          </tr>`).join('')}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="4" style="text-align:right;font-weight:700">★ Sum of PV of FCFs</td>
+            <td colspan="2" style="font-weight:700;color:#006fcd">${inrN(pvFCF)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>` : '<p style="color:#6e7891;font-size:.81rem;">Projection data unavailable.</p>';
+
+  // ── STEP 4 — Terminal Value ────────────────────────────────────────────
+  const yr10fcf = proj.length ? proj[proj.length-1].fcf : 0;
+  const termFCF = t.tg != null ? yr10fcf * (1 + t.tg) : 0;
+  const pvDisc10 = t.wacc ? (1 / Math.pow(1 + t.wacc, 10)).toFixed(4) : '—';
+  const s4 = `
+    <table class="dcf-tbl">
+      ${row('Terminal Growth Rate (g)', pct(t.tg, 1))}
+      ${row('Year-10 Projected FCF', inrN(yr10fcf))}
+      ${row('Terminal FCF (Year 11) = FCF × (1+g)', inrN(termFCF))}
+      ${row('Terminal Value = Term. FCF / (WACC − g)', inrN(t.tv))}
+      ${row('PV Discount Factor (Year 10)', pvDisc10)}
+      ${rowHL('★ PV of Terminal Value', inrN(pvTV), true)}
+    </table>`;
+
+  // ── STEP 5 — Enterprise Value ──────────────────────────────────────────
+  const evVal = t.ev || (pvFCF + pvTV);
+  const s5 = `
+    <table class="dcf-tbl">
+      ${row('Sum of PV of FCFs', inrN(pvFCF))}
+      ${row('PV of Terminal Value', inrN(pvTV))}
+      ${rowHL('★ Enterprise Value = PV FCFs + PV Terminal', inrN(evVal), true)}
+    </table>`;
+
+  // ── STEP 6 — Equity Bridge ─────────────────────────────────────────────
+  const eqVal = t.equity_val || (evVal - dbt + csh);
+  const s6 = `
+    <table class="dcf-tbl">
+      ${row('Enterprise Value', inrN(evVal))}
+      <tr style="color:#dc2626"><td>Less: Total Debt</td><td>=</td><td>− ${inrN(dbt)}</td></tr>
+      <tr style="color:#16a34a"><td>Add: Cash & Equivalents</td><td>=</td><td>+ ${inrN(csh)}</td></tr>
+      ${rowHL('★ Equity Value', inrN(eqVal), true)}
+    </table>`;
+
+  // ── STEP 7 — IV/Share ──────────────────────────────────────────────────
+  const ivPs = (shrs > 0) ? (t.iv || eqVal / shrs) : 0;
+  const s7 = `
+    <table class="dcf-tbl">
+      ${row('Equity Value', inrN(eqVal))}
+      ${row('Shares Outstanding (Cr)', shrs > 0 ? shrs.toFixed(2) : '—')}
+      ${rowHL('★★ Intrinsic Value / Share = Equity ÷ Shares',
+              ivPs > 0 ? '₹'+ivPs.toLocaleString('en-IN',{maximumFractionDigits:0}) : '—', true)}
+    </table>`;
+
+  // ── STEP 8 — Verdict ──────────────────────────────────────────────────
+  const upside = px && ivPs ? (ivPs/px - 1)*100 : 0;
+  const vColor = upside > 15 ? '#166534' : upside < -10 ? '#9f1239' : '#92400e';
+  const vBg    = upside > 15 ? '#f0fdf4'  : upside < -10 ? '#fff1f2'  : '#fffbeb';
+  const vLabel = upside > 15 ? 'UNDERVALUED ✓' : upside < -10 ? 'OVERVALUED ✗' : 'FAIRLY VALUED';
+  const s8 = `
+    <table class="dcf-tbl">
+      ${row('Current Market Price (CMP)', px ? '₹'+n0(px) : '—')}
+      ${row('DCF Intrinsic Value / Share', ivPs > 0 ? '₹'+n0(ivPs) : '—')}
+      ${row('Margin of Safety', px && ivPs ? ((1 - px/ivPs)*100).toFixed(1)+'%' : '—')}
+      <tr style="background:${vBg}">
+        <td colspan="2" style="font-weight:700;color:${vColor};font-size:.88rem">★ Verdict</td>
+        <td style="font-weight:800;color:${vColor}">${vLabel} (${upside>=0?'+':''}${upside.toFixed(1)}%)</td>
+      </tr>
+    </table>`;
+
+  // ── Sensitivity — WACC × Terminal Growth ──────────────────────────────
+  const waccVals = [wacc-2, wacc-1, wacc, wacc+1, wacc+2];
+  const tgVals   = [tg-1, tg, tg+1];
   const sensRows = tgVals.map(tgv => {
     const cells = waccVals.map(wv => {
-      if (!shrs || !baseFCF) return {iv:0, up:0};
-      const w = Number(wv)/100, g = Number(tgv)/100;
-      const pvF = baseFCF * ((1-Math.pow((1+0.089)/(1+w), 10))/(w-0.089)) || pvFCF;
-      const tv2 = baseFCF * Math.pow(1.089,10) * (1+g) / (w - g);
+      if (!shrs || !base) return {iv:0, up:0};
+      const w = wv/100, g = tgv/100;
+      if (w <= g) return {iv:0, up:0};
+      const pvFs = proj.length
+        ? proj.reduce((s,r,i) => s + r.fcf / Math.pow(1+w, i+1), 0)
+        : pvFCF;
+      const yr10 = proj.length ? proj[proj.length-1].fcf : base * Math.pow(1 + (t.h_grow||8)/100, 10);
+      const tv2  = yr10 * (1+g) / (w-g);
       const pvT2 = tv2 / Math.pow(1+w, 10);
-      const iv2 = Math.max(0, (pvF + pvT2 - dbt + csh) / shrs);
-      const up2 = px ? (iv2/px - 1)*100 : 0;
-      return {iv: iv2, up: up2};
+      const iv2  = Math.max(0, (pvFs + pvT2 - dbt + csh) / shrs);
+      return {iv: iv2, up: px ? (iv2/px-1)*100 : 0};
     });
-    return {tg: tgv, cells};
+    return {tg: tgv.toFixed(1), cells};
   });
-
-  $('val-tab-dcf').innerHTML = `
-    <div class="val-section-hd">DCF Assumptions</div>
-    ${_kvGrid([
-      ['WACC', wacc.toFixed(2)+'%'],
-      ['Terminal Growth', tg.toFixed(1)+'%'],
-      ['Beta', beta.toFixed(2)],
-      ['Risk-free Rate', ((ass.risk_free_rate||0)*100).toFixed(1)+'%'],
-      ['Market Premium', ((ass.equity_risk_prem||0)*100).toFixed(1)+'%'],
-      ['Base FCF Method', safeStr(det['Base FCF Method'])],
-      ['Base FCF', _inr(baseFCF)],
-      ['Projection Years', safeStr(det['Projection Years'])],
-    ])}
-
-    <div class="val-section-hd">FCF History</div>
-    ${fcfArr.length ? `<div class="fin-scroll">
-      <table class="fin-tbl"><thead><tr><th class="lbl">Year</th>${fcfArr.map((_,i)=>`<th>FY-${fcfArr.length-i}</th>`).join('')}</tr></thead>
-      <tbody><tr><td class="lbl">FCF (₹ Cr)</td>
-        ${fcfArr.map((v,i)=>`<td class="${_finCellCls('fcf',fcfArr,i)}">${_inr(v)}</td>`).join('')}
-      </tr></tbody></table>
-    </div>` : '<p style="color:#6e7891;font-size:.81rem;">No FCF history available.</p>'}
-
-    <div class="val-section-hd">Valuation Bridge</div>
-    ${_evBridge(det)}
-
-    <div class="val-section-hd" style="margin-top:20px;">Sensitivity — IV/Share (WACC × Terminal Growth)</div>
+  const sensHtml = `
     <table class="sens-tbl">
       <thead><tr>
         <th>TG \ WACC</th>
-        ${waccVals.map(w=>`<th ${w==wacc.toFixed(1)?'style="color:#006fcd"':''}>${w}%</th>`).join('')}
+        ${waccVals.map(w=>`<th ${Math.abs(w-wacc)<0.05?'style="color:#006fcd"':''}>${w.toFixed(1)}%</th>`).join('')}
       </tr></thead>
       <tbody>
         ${sensRows.map(row=>`<tr>
           <th ${row.tg==tg.toFixed(1)?'style="color:#006fcd"':''}>${row.tg}%</th>
-          ${row.cells.map(c=>{
-            const isCurr = waccVals[row.cells.indexOf(c)]==wacc.toFixed(1) && row.tg==tg.toFixed(1);
-            const cls = isCurr ? 'sens-curr' : c.up>5?'sens-up':c.up<-5?'sens-dn':'sens-flat';
-            return `<td class="${cls}">₹${c.iv.toLocaleString('en-IN',{maximumFractionDigits:0})}</td>`;
+          ${row.cells.map((c,ci)=>{
+            const isCurr = Math.abs(waccVals[ci]-wacc)<0.05 && row.tg==tg.toFixed(1);
+            const cls = isCurr?'sens-curr':c.up>5?'sens-up':c.up<-5?'sens-dn':'sens-flat';
+            return `<td class="${cls}">₹${c.iv.toLocaleString('en-IN',{maximumFractionDigits:0})}<br><small>${c.up>=0?'+':''}${c.up.toFixed(0)}%</small></td>`;
           }).join('')}
         </tr>`).join('')}
       </tbody>
     </table>`;
+
+  // ── Render ─────────────────────────────────────────────────────────────
+  $('val-tab-dcf').innerHTML = `
+    <div class="dcf-step-hd">STEP 1 — WACC Decomposition</div>
+    ${s1}
+
+    <div class="dcf-step-hd">STEP 2 — FCF History &amp; Base FCF</div>
+    ${s2}
+
+    <div class="dcf-step-hd">STEP 3 — 10-Year FCF Projection</div>
+    ${s3}
+
+    <div class="dcf-step-hd">STEP 4 — Terminal Value</div>
+    ${s4}
+
+    <div class="dcf-step-hd">STEP 5 — Enterprise Value</div>
+    ${s5}
+
+    <div class="dcf-step-hd">STEP 6 — Equity Bridge</div>
+    ${s6}
+
+    <div class="dcf-step-hd">STEP 7 — Intrinsic Value per Share</div>
+    ${s7}
+
+    <div class="dcf-step-hd">STEP 8 — Verdict</div>
+    ${s8}
+
+    <div class="val-section-hd" style="margin-top:24px;">Sensitivity — IV/Share (WACC × Terminal Growth)</div>
+    ${sensHtml}
+  `;
 }
 
 
@@ -2349,46 +3006,78 @@ function _renderValDCF(d) {
 function _renderValPE(d) {
   const peM = (d.models||[]).find(m => m.method === 'P/E Multiple');
   if (!peM) { $('val-tab-pe').innerHTML='<p style="color:#6e7891;padding:12px;">P/E Multiple model not run for this company type.</p>'; return; }
-  const det = peM.details || {};
+  const det = peM.details  || {};
+  const t   = peM.model_trace || {};
   const px  = d.current_price || 0;
-  const baseEPS    = safeNum(det['EPS (₹) — normalized'] || det['Screener EPS (TTM)']);
-  const targetPE   = safeNum(det['Target P/E (x)']);
-  const currentPE  = safeNum(det['Current P/E (x)']);
+
+  const eps      = t.eps       || safeNum(det['EPS (₹) — normalized'] || det['Screener EPS (TTM)']);
+  const targetPE = t.target_pe || safeNum(det['Target P/E (x)']);
+  const curPE    = t.cur_pe    || safeNum(det['Current P/E (x)']);
+  const iv       = t.iv        || safeNum(peM.iv);
 
   // EPS history from P&L
-  const pl = (d.financials||{}).profit_loss || {};
+  const pl      = (d.financials||{}).profit_loss || {};
   const epsVals = (pl.rows||{})['EPS in Rs'] || [];
   const epsHdrs = pl.headers || [];
 
+  const rowHL = (lbl, val, star=false) =>
+    `<tr class="${star?'dcf-star':'dcf-hl'}"><td>${lbl}</td><td>=</td><td><strong>${val}</strong></td></tr>`;
+  const row   = (lbl, val) => `<tr><td>${lbl}</td><td>=</td><td>${val}</td></tr>`;
+
+  const upside = px && iv ? (iv/px - 1)*100 : peM.upside;
+  const vColor = upside > 15 ? '#166534' : upside < -10 ? '#9f1239' : '#92400e';
+  const vBg    = upside > 15 ? '#f0fdf4'  : upside < -10 ? '#fff1f2'  : '#fffbeb';
+  const vLabel = upside > 15 ? 'UNDERVALUED ✓' : upside < -10 ? 'OVERVALUED ✗' : 'FAIRLY VALUED';
   const multiples = [10,15,20,25,30,35,40,50];
 
   $('val-tab-pe').innerHTML = `
-    <div class="val-section-hd">P/E Assumptions</div>
-    ${_kvGrid([
-      ['EPS (Normalized TTM)', baseEPS>0?'₹'+baseEPS.toFixed(2):'—'],
-      ['Current P/E', currentPE>0?currentPE.toFixed(1)+'x':'—'],
-      ['Target P/E', targetPE>0?targetPE.toFixed(1)+'x':'—'],
-      ['Current Price', px?'₹'+px.toLocaleString('en-IN',{maximumFractionDigits:0}):'—'],
-      ['Intrinsic Value', '₹'+safeNum(peM.iv).toLocaleString('en-IN',{maximumFractionDigits:0})],
-      ['Upside', (peM.upside>=0?'+':'')+peM.upside.toFixed(1)+'%'],
-    ])}
-
-    ${epsVals.length ? `
-    <div class="val-section-hd">EPS History</div>
-    <div class="fin-scroll">
-      <table class="fin-tbl"><thead><tr>
-        <th class="lbl">Metric</th>
-        ${epsHdrs.slice(-10).map(h=>`<th>${h}</th>`).join('')}
-      </tr></thead>
-      <tbody><tr>
-        <td class="lbl">EPS in ₹</td>
-        ${epsVals.slice(-10).map((v,i,a)=>`<td class="${_finCellCls('eps',a,i)}">₹${Number(v).toFixed(2)}</td>`).join('')}
-      </tr></tbody></table>
+    <div class="dcf-step-hd">STEP 1 — Earnings Base</div>
+    ${epsVals.length ? `<div class="fin-scroll" style="margin-bottom:10px">
+      <table class="fin-tbl">
+        <thead><tr><th class="lbl">Metric</th>
+          ${epsHdrs.slice(-10).map(h=>`<th>${h}</th>`).join('')}
+        </tr></thead>
+        <tbody><tr><td class="lbl">EPS (₹)</td>
+          ${epsVals.slice(-10).map((v,i,a)=>`<td class="${_finCellCls('eps',a,i)}">₹${Number(v||0).toFixed(2)}</td>`).join('')}
+        </tr></tbody>
+      </table>
     </div>` : ''}
+    <table class="dcf-tbl">
+      ${row('Latest Screener EPS (TTM)', eps > 0 ? '₹'+safeNum(det['Screener EPS (TTM)']).toFixed(2) : '—')}
+      ${rowHL('★ Normalized EPS (3-yr avg, excl. one-offs)', eps > 0 ? '₹'+eps.toFixed(2) : '—')}
+      ${row('Current Market P/E', curPE > 0 ? curPE.toFixed(1)+'x' : '—')}
+    </table>
 
-    <div class="val-section-hd">Sensitivity — IV at Different P/E Multiples</div>
-    <p style="font-size:.77rem;color:#6e7891;margin-bottom:8px;">Base EPS: ₹${baseEPS.toFixed(2)} · CMP: ₹${px.toLocaleString('en-IN',{maximumFractionDigits:0})} · Target P/E highlighted in blue</p>
-    ${baseEPS>0 ? _sensiTable(baseEPS, multiples, targetPE, px, 'P/E') : '<p style="color:#6e7891;">EPS not available for sensitivity.</p>'}`;
+    <div class="dcf-step-hd">STEP 2 — Target P/E Multiple</div>
+    <table class="dcf-tbl">
+      ${row('Sector Benchmark P/E', targetPE > 0 ? targetPE.toFixed(1)+'x' : '—')}
+      ${row('Current Market P/E', curPE > 0 ? curPE.toFixed(1)+'x' : '—')}
+      ${row('Premium / Discount to Sector', curPE && targetPE ? ((curPE/targetPE - 1)*100).toFixed(1)+'%' : '—')}
+      ${rowHL('★ Target P/E (sector benchmark)', targetPE > 0 ? targetPE.toFixed(1)+'x' : '—')}
+    </table>
+
+    <div class="dcf-step-hd">STEP 3 — Intrinsic Value</div>
+    <table class="dcf-tbl">
+      ${row('Normalized EPS', eps > 0 ? '₹'+eps.toFixed(2) : '—')}
+      ${row('Target P/E', targetPE > 0 ? targetPE.toFixed(1)+'x' : '—')}
+      ${rowHL('★★ IV / Share = EPS × Target P/E', iv > 0 ? '₹'+Math.round(iv).toLocaleString('en-IN') : '—', true)}
+    </table>
+
+    <div class="dcf-step-hd">STEP 4 — Verdict</div>
+    <table class="dcf-tbl">
+      ${row('Current Market Price (CMP)', px ? '₹'+px.toLocaleString('en-IN',{maximumFractionDigits:0}) : '—')}
+      ${row('Intrinsic Value / Share', iv > 0 ? '₹'+Math.round(iv).toLocaleString('en-IN') : '—')}
+      ${row('Margin of Safety', px && iv ? ((1 - px/iv)*100).toFixed(1)+'%' : '—')}
+      <tr style="background:${vBg}">
+        <td colspan="2" style="font-weight:700;color:${vColor}">★ Verdict</td>
+        <td style="font-weight:800;color:${vColor}">${vLabel} (${upside>=0?'+':''}${upside.toFixed(1)}%)</td>
+      </tr>
+    </table>
+
+    <div class="val-section-hd" style="margin-top:24px;">Sensitivity — IV at Different P/E Multiples</div>
+    <p style="font-size:.77rem;color:#6e7891;margin-bottom:8px;">Base EPS: ₹${eps.toFixed(2)} · CMP: ₹${px.toLocaleString('en-IN',{maximumFractionDigits:0})} · Target highlighted in blue</p>
+    ${eps > 0 ? _sensiTable(eps, multiples, targetPE, px, 'P/E') : '<p style="color:#6e7891;">EPS unavailable.</p>'}
+  `;
 }
 
 
@@ -2396,72 +3085,103 @@ function _renderValPE(d) {
 function _renderValEVEBITDA(d) {
   const evm = (d.models||[]).find(m => m.method === 'EV/EBITDA');
   if (!evm) { $('val-tab-evebitda').innerHTML='<p style="color:#6e7891;padding:12px;">EV/EBITDA model not run for this company type.</p>'; return; }
-  const det = evm.details || {};
+  const det = evm.details    || {};
+  const t   = evm.model_trace || {};
   const px  = d.current_price || 0;
-  const ebitda      = safeNum(det['EBITDA (₹ Cr)']);
-  const targetMult  = safeNum(det['Target EV/EBITDA (x)']);
-  const currentMult = safeNum(det['Current EV/EBITDA (x)']);
-  const dbt = safeNum(det['Less: Debt (₹ Cr)']);
-  const csh = safeNum(det['Add: Cash (₹ Cr)']);
 
-  // EBITDA ≈ Operating Profit from P&L
-  const pl = (d.financials||{}).profit_loss || {};
+  const ebitda  = t.ebitda   || safeNum(det['EBITDA (₹ Cr)']);
+  const tgtMult = t.mult     || safeNum(det['Target EV/EBITDA (x)']);
+  const curMult = t.cur_mult || safeNum(det['Current EV/EBITDA (x)']);
+  const tgtEV   = t.tgt_ev   || safeNum(det['Target EV (₹ Cr)']);
+  const curEV   = t.cur_ev   || 0;
+  const mkt     = t.mkt      || 0;
+  const dbt     = t.debt     || safeNum(det['Less: Debt (₹ Cr)']);
+  const csh     = t.cash     || safeNum(det['Add: Cash (₹ Cr)']);
+  const shrs    = t.sh       || safeNum(det['Shares (Cr)']) || safeNum(((d.models||[]).find(m=>m.method==='DCF')||{details:{}}).details['Shares (Cr)']);
+  const eqCr    = t.eq_cr    || safeNum(det['Equity Value (₹ Cr)']);
+  const iv      = t.iv       || safeNum(evm.iv);
+
+  const pl     = (d.financials||{}).profit_loss || {};
   const opVals = (pl.rows||{})['Operating Profit'] || [];
   const opHdrs = pl.headers || [];
 
-  // Shares from DCF or estimate
-  const dcfM = (d.models||[]).find(m=>m.method==='DCF');
-  const shrs = dcfM ? safeNum((dcfM.details||{})['Shares (Cr)']) : 0;
+  const rowHL = (lbl, val, star=false) =>
+    `<tr class="${star?'dcf-star':'dcf-hl'}"><td>${lbl}</td><td>=</td><td><strong>${val}</strong></td></tr>`;
+  const row = (lbl, val) => `<tr><td>${lbl}</td><td>=</td><td>${val}</td></tr>`;
 
+  const upside = px && iv ? (iv/px - 1)*100 : evm.upside;
+  const vColor = upside > 15 ? '#166534' : upside < -10 ? '#9f1239' : '#92400e';
+  const vBg    = upside > 15 ? '#f0fdf4'  : upside < -10 ? '#fff1f2'  : '#fffbeb';
+  const vLabel = upside > 15 ? 'UNDERVALUED ✓' : upside < -10 ? 'OVERVALUED ✗' : 'FAIRLY VALUED';
   const multiples = [6,8,10,12,15,18,20,25];
+  const n0 = v => v != null ? Number(v).toLocaleString('en-IN',{maximumFractionDigits:0}) : '—';
 
   $('val-tab-evebitda').innerHTML = `
-    <div class="val-section-hd">EV/EBITDA Assumptions</div>
-    ${_kvGrid([
-      ['EBITDA', _inr(ebitda)],
-      ['Current EV/EBITDA', currentMult>0?currentMult.toFixed(1)+'x':'—'],
-      ['Target EV/EBITDA', targetMult>0?targetMult.toFixed(1)+'x':'—'],
-      ['Debt', _inr(dbt)],
-      ['Cash', _inr(csh)],
-      ['Intrinsic Value', '₹'+safeNum(evm.iv).toLocaleString('en-IN',{maximumFractionDigits:0})],
-      ['Upside', (evm.upside>=0?'+':'')+evm.upside.toFixed(1)+'%'],
-    ])}
-
-    ${opVals.length ? `
-    <div class="val-section-hd">EBITDA (Operating Profit) History</div>
-    <div class="fin-scroll">
-      <table class="fin-tbl"><thead><tr>
-        <th class="lbl">Metric</th>
+    <div class="dcf-step-hd">STEP 1 — EBITDA (Operating Profit)</div>
+    ${opVals.length ? `<div class="fin-scroll" style="margin-bottom:10px">
+      <table class="fin-tbl"><thead><tr><th class="lbl">Metric</th>
         ${opHdrs.slice(-10).map(h=>`<th>${h}</th>`).join('')}
       </tr></thead>
-      <tbody>
-        <tr><td class="lbl">EBITDA (₹ Cr)</td>
-          ${opVals.slice(-10).map((v,i,a)=>`<td class="${_finCellCls('op',a,i)}">${_inr(v)}</td>`).join('')}
-        </tr>
-      </tbody></table>
+      <tbody><tr><td class="lbl">EBITDA (₹ Cr)</td>
+        ${opVals.slice(-10).map((v,i,a)=>`<td class="${_finCellCls('op',a,i)}">${_inr(v)}</td>`).join('')}
+      </tr></tbody></table>
     </div>` : ''}
+    <table class="dcf-tbl">
+      ${rowHL('★ Current EBITDA (₹ Cr)', ebitda > 0 ? '₹'+n0(ebitda)+' Cr' : '—')}
+    </table>
 
-    <div class="val-section-hd">Valuation Bridge</div>
-    ${_evBridge(det)}
+    <div class="dcf-step-hd">STEP 2 — Current Enterprise Value</div>
+    <table class="dcf-tbl">
+      ${row('Market Capitalisation', mkt > 0 ? '₹'+n0(mkt)+' Cr' : '—')}
+      <tr style="color:#dc2626"><td>Add: Total Debt</td><td>=</td><td>+ ₹${n0(dbt)} Cr</td></tr>
+      <tr style="color:#16a34a"><td>Less: Cash &amp; Equivalents</td><td>=</td><td>− ₹${n0(csh)} Cr</td></tr>
+      ${rowHL('★ Current EV = Mkt Cap + Debt − Cash', curEV > 0 ? '₹'+n0(curEV)+' Cr' : '—')}
+      ${row('Current EV / EBITDA', curMult > 0 ? curMult.toFixed(1)+'x' : '—')}
+    </table>
 
-    <div class="val-section-hd" style="margin-top:20px;">Sensitivity — IV at Different EV/EBITDA Multiples</div>
+    <div class="dcf-step-hd">STEP 3 — Target EV (Sector Multiple)</div>
+    <table class="dcf-tbl">
+      ${row('EBITDA', ebitda > 0 ? '₹'+n0(ebitda)+' Cr' : '—')}
+      ${row('Sector Benchmark EV/EBITDA', tgtMult > 0 ? tgtMult.toFixed(1)+'x' : '—')}
+      ${rowHL('★ Target EV = EBITDA × Sector Multiple', tgtEV > 0 ? '₹'+n0(tgtEV)+' Cr' : '—')}
+    </table>
+
+    <div class="dcf-step-hd">STEP 4 — Equity Bridge &amp; IV/Share</div>
+    <table class="dcf-tbl">
+      ${row('Target EV', tgtEV > 0 ? '₹'+n0(tgtEV)+' Cr' : '—')}
+      <tr style="color:#dc2626"><td>Less: Total Debt</td><td>=</td><td>− ₹${n0(dbt)} Cr</td></tr>
+      <tr style="color:#16a34a"><td>Add: Cash &amp; Equivalents</td><td>=</td><td>+ ₹${n0(csh)} Cr</td></tr>
+      ${rowHL('Equity Value = EV − Debt + Cash', eqCr > 0 ? '₹'+n0(eqCr)+' Cr' : '—')}
+      ${row('Shares Outstanding (Cr)', shrs > 0 ? shrs.toFixed(2) : '—')}
+      ${rowHL('★★ IV / Share = Equity Value ÷ Shares', iv > 0 ? '₹'+Math.round(iv).toLocaleString('en-IN') : '—', true)}
+    </table>
+
+    <div class="dcf-step-hd">STEP 5 — Verdict</div>
+    <table class="dcf-tbl">
+      ${row('Current Market Price (CMP)', px ? '₹'+n0(px) : '—')}
+      ${row('Intrinsic Value / Share', iv > 0 ? '₹'+Math.round(iv).toLocaleString('en-IN') : '—')}
+      ${row('Margin of Safety', px && iv ? ((1 - px/iv)*100).toFixed(1)+'%' : '—')}
+      <tr style="background:${vBg}">
+        <td colspan="2" style="font-weight:700;color:${vColor}">★ Verdict</td>
+        <td style="font-weight:800;color:${vColor}">${vLabel} (${upside>=0?'+':''}${upside.toFixed(1)}%)</td>
+      </tr>
+    </table>
+
+    <div class="val-section-hd" style="margin-top:24px;">Sensitivity — IV at Different EV/EBITDA Multiples</div>
     <p style="font-size:.77rem;color:#6e7891;margin-bottom:8px;">EBITDA: ${_inr(ebitda)} · Debt: ${_inr(dbt)} · Cash: ${_inr(csh)}</p>
-    ${ebitda>0 && shrs>0 ? (() => {
-      const base = ebitda / shrs;  // EBITDA per share in Cr
-      // IV = (EBITDA × mult - Debt + Cash) / Shares
-      return `<table class="sens-tbl">
-        <thead><tr><th>EV/EBITDA</th>${multiples.map(m=>`<th>${m}x</th>`).join('')}</tr></thead>
-        <tbody><tr><td>IV/Share</td>
-          ${multiples.map(m => {
-            const iv = Math.max(0, (ebitda*m - dbt + csh) / shrs);
-            const up = px ? (iv/px-1)*100 : 0;
-            const isCurr = Math.abs(m-targetMult)<1;
-            const cls = isCurr?'sens-curr':up>5?'sens-up':up<-5?'sens-dn':'sens-flat';
-            return `<td class="${cls}">₹${iv.toLocaleString('en-IN',{maximumFractionDigits:0})}<br><small>${up>=0?'+':''}${up.toFixed(0)}%</small></td>`;
-          }).join('')}
-        </tr></tbody>
-      </table>`;
-    })() : '<p style="color:#6e7891;font-size:.81rem;">Insufficient data for sensitivity.</p>'}`;
+    ${ebitda > 0 && shrs > 0 ? `<table class="sens-tbl">
+      <thead><tr><th>EV/EBITDA</th>${multiples.map(m=>`<th>${m}x</th>`).join('')}</tr></thead>
+      <tbody><tr><td>IV/Share</td>
+        ${multiples.map(m => {
+          const iv2 = Math.max(0, (ebitda*m - dbt + csh) / shrs);
+          const up2 = px ? (iv2/px-1)*100 : 0;
+          const isCurr = Math.abs(m - tgtMult) < 1;
+          const cls = isCurr?'sens-curr':up2>5?'sens-up':up2<-5?'sens-dn':'sens-flat';
+          return `<td class="${cls}">₹${iv2.toLocaleString('en-IN',{maximumFractionDigits:0})}<br><small>${up2>=0?'+':''}${up2.toFixed(0)}%</small></td>`;
+        }).join('')}
+      </tr></tbody>
+    </table>` : '<p style="color:#6e7891;font-size:.81rem;">Insufficient data for sensitivity.</p>'}
+  `;
 }
 
 
@@ -2469,41 +3189,102 @@ function _renderValEVEBITDA(d) {
 function _renderValEVRevenue(d) {
   const evrM = (d.models||[]).find(m => m.method === 'EV/Revenue');
   if (!evrM) { $('val-tab-evrev').innerHTML='<p style="color:#6e7891;padding:12px;">EV/Revenue model not run.</p>'; return; }
-  const det = evrM.details || {};
+  const det = evrM.details    || {};
+  const t   = evrM.model_trace || {};
   const px  = d.current_price || 0;
-  const rev  = safeNum(det['Revenue (₹ Cr)']);
-  const tgtM = safeNum(det['Target EV/Revenue (x)']);
-  const curM = safeNum(det['Current EV/Revenue (x)']);
-  const dbt  = safeNum(det['Less: Debt (₹ Cr)']);
-  const csh  = safeNum(det['Add: Cash (₹ Cr)']);
-  const dcfM = (d.models||[]).find(m=>m.method==='DCF');
-  const shrs = dcfM ? safeNum((dcfM.details||{})['Shares (Cr)']) : 0;
+
+  const rev    = t.rev      || safeNum(det['Revenue (₹ Cr)']);
+  const tgtM   = t.mult     || safeNum(det['Target EV/Revenue (x)']);
+  const curM   = t.cur_mult || safeNum(det['Current EV/Revenue (x)']);
+  const tgtEV  = t.tgt_ev   || safeNum(det['Target EV (₹ Cr)']);
+  const curEV  = t.cur_ev   || 0;
+  const mkt    = t.mkt      || 0;
+  const dbt    = t.debt     || safeNum(det['Less: Debt (₹ Cr)']);
+  const csh    = t.cash     || safeNum(det['Add: Cash (₹ Cr)']);
+  const shrs   = t.sh       || safeNum(det['Shares (Cr)']) || safeNum(((d.models||[]).find(m=>m.method==='DCF')||{details:{}}).details['Shares (Cr)']);
+  const eqCr   = t.eq_cr    || safeNum(det['Equity Value (₹ Cr)']);
+  const iv     = t.iv       || safeNum(evrM.iv);
+
+  const pl     = (d.financials||{}).profit_loss || {};
+  const revVals = (pl.rows||{})['Sales'] || (pl.rows||{})['Revenue'] || [];
+  const revHdrs = pl.headers || [];
+
+  const rowHL = (lbl, val, star=false) =>
+    `<tr class="${star?'dcf-star':'dcf-hl'}"><td>${lbl}</td><td>=</td><td><strong>${val}</strong></td></tr>`;
+  const row = (lbl, val) => `<tr><td>${lbl}</td><td>=</td><td>${val}</td></tr>`;
+
+  const upside = px && iv ? (iv/px - 1)*100 : evrM.upside;
+  const vColor = upside > 15 ? '#166534' : upside < -10 ? '#9f1239' : '#92400e';
+  const vBg    = upside > 15 ? '#f0fdf4'  : upside < -10 ? '#fff1f2'  : '#fffbeb';
+  const vLabel = upside > 15 ? 'UNDERVALUED ✓' : upside < -10 ? 'OVERVALUED ✗' : 'FAIRLY VALUED';
   const multiples = [2,3,4,5,6,8,10,12];
+  const n0 = v => v != null ? Number(v).toLocaleString('en-IN',{maximumFractionDigits:0}) : '—';
 
   $('val-tab-evrev').innerHTML = `
-    <div class="val-section-hd">EV/Revenue Assumptions</div>
-    ${_kvGrid([
-      ['Revenue', _inr(rev)],
-      ['Current EV/Revenue', curM>0?curM.toFixed(1)+'x':'—'],
-      ['Target EV/Revenue', tgtM>0?tgtM.toFixed(1)+'x':'—'],
-      ['Intrinsic Value', '₹'+safeNum(evrM.iv).toLocaleString('en-IN',{maximumFractionDigits:0})],
-      ['Upside', (evrM.upside>=0?'+':'')+evrM.upside.toFixed(1)+'%'],
-    ])}
-    <div class="val-section-hd">Valuation Bridge</div>
-    ${_evBridge(det)}
-    <div class="val-section-hd" style="margin-top:20px;">Sensitivity — IV at Different EV/Revenue Multiples</div>
-    ${rev>0 && shrs>0 ? `<table class="sens-tbl">
+    <div class="dcf-step-hd">STEP 1 — Revenue</div>
+    ${revVals.length ? `<div class="fin-scroll" style="margin-bottom:10px">
+      <table class="fin-tbl"><thead><tr><th class="lbl">Metric</th>
+        ${revHdrs.slice(-10).map(h=>`<th>${h}</th>`).join('')}
+      </tr></thead>
+      <tbody><tr><td class="lbl">Revenue (₹ Cr)</td>
+        ${revVals.slice(-10).map((v,i,a)=>`<td class="${_finCellCls('rev',a,i)}">${_inr(v)}</td>`).join('')}
+      </tr></tbody></table>
+    </div>` : ''}
+    <table class="dcf-tbl">
+      ${rowHL('★ Current Revenue (₹ Cr)', rev > 0 ? '₹'+n0(rev)+' Cr' : '—')}
+    </table>
+
+    <div class="dcf-step-hd">STEP 2 — Current Enterprise Value</div>
+    <table class="dcf-tbl">
+      ${row('Market Capitalisation', mkt > 0 ? '₹'+n0(mkt)+' Cr' : '—')}
+      <tr style="color:#dc2626"><td>Add: Total Debt</td><td>=</td><td>+ ₹${n0(dbt)} Cr</td></tr>
+      <tr style="color:#16a34a"><td>Less: Cash &amp; Equivalents</td><td>=</td><td>− ₹${n0(csh)} Cr</td></tr>
+      ${rowHL('★ Current EV = Mkt Cap + Debt − Cash', curEV > 0 ? '₹'+n0(curEV)+' Cr' : '—')}
+      ${row('Current EV / Revenue', curM > 0 ? curM.toFixed(1)+'x' : '—')}
+    </table>
+
+    <div class="dcf-step-hd">STEP 3 — Target EV (Sector Multiple)</div>
+    <table class="dcf-tbl">
+      ${row('Revenue', rev > 0 ? '₹'+n0(rev)+' Cr' : '—')}
+      ${row('Sector Benchmark EV/Revenue', tgtM > 0 ? tgtM.toFixed(1)+'x' : '—')}
+      ${rowHL('★ Target EV = Revenue × Sector Multiple', tgtEV > 0 ? '₹'+n0(tgtEV)+' Cr' : '—')}
+    </table>
+
+    <div class="dcf-step-hd">STEP 4 — Equity Bridge &amp; IV/Share</div>
+    <table class="dcf-tbl">
+      ${row('Target EV', tgtEV > 0 ? '₹'+n0(tgtEV)+' Cr' : '—')}
+      <tr style="color:#dc2626"><td>Less: Total Debt</td><td>=</td><td>− ₹${n0(dbt)} Cr</td></tr>
+      <tr style="color:#16a34a"><td>Add: Cash &amp; Equivalents</td><td>=</td><td>+ ₹${n0(csh)} Cr</td></tr>
+      ${rowHL('Equity Value = EV − Debt + Cash', eqCr > 0 ? '₹'+n0(eqCr)+' Cr' : '—')}
+      ${row('Shares Outstanding (Cr)', shrs > 0 ? shrs.toFixed(2) : '—')}
+      ${rowHL('★★ IV / Share = Equity Value ÷ Shares', iv > 0 ? '₹'+Math.round(iv).toLocaleString('en-IN') : '—', true)}
+    </table>
+
+    <div class="dcf-step-hd">STEP 5 — Verdict</div>
+    <table class="dcf-tbl">
+      ${row('Current Market Price (CMP)', px ? '₹'+n0(px) : '—')}
+      ${row('Intrinsic Value / Share', iv > 0 ? '₹'+Math.round(iv).toLocaleString('en-IN') : '—')}
+      ${row('Margin of Safety', px && iv ? ((1 - px/iv)*100).toFixed(1)+'%' : '—')}
+      <tr style="background:${vBg}">
+        <td colspan="2" style="font-weight:700;color:${vColor}">★ Verdict</td>
+        <td style="font-weight:800;color:${vColor}">${vLabel} (${upside>=0?'+':''}${upside.toFixed(1)}%)</td>
+      </tr>
+    </table>
+
+    <div class="val-section-hd" style="margin-top:24px;">Sensitivity — IV at Different EV/Revenue Multiples</div>
+    ${rev > 0 && shrs > 0 ? `<table class="sens-tbl">
       <thead><tr><th>EV/Rev</th>${multiples.map(m=>`<th>${m}x</th>`).join('')}</tr></thead>
       <tbody><tr><td>IV/Share</td>
         ${multiples.map(m => {
-          const iv = Math.max(0,(rev*m - dbt + csh)/shrs);
-          const up = px?(iv/px-1)*100:0;
-          const isCurr = Math.abs(m-tgtM)<0.5;
-          const cls = isCurr?'sens-curr':up>5?'sens-up':up<-5?'sens-dn':'sens-flat';
-          return `<td class="${cls}">₹${iv.toLocaleString('en-IN',{maximumFractionDigits:0})}<br><small>${up>=0?'+':''}${up.toFixed(0)}%</small></td>`;
+          const iv2 = Math.max(0, (rev*m - dbt + csh) / shrs);
+          const up2 = px ? (iv2/px-1)*100 : 0;
+          const isCurr = Math.abs(m - tgtM) < 0.5;
+          const cls = isCurr?'sens-curr':up2>5?'sens-up':up2<-5?'sens-dn':'sens-flat';
+          return `<td class="${cls}">₹${iv2.toLocaleString('en-IN',{maximumFractionDigits:0})}<br><small>${up2>=0?'+':''}${up2.toFixed(0)}%</small></td>`;
         }).join('')}
       </tr></tbody>
-    </table>` : '<p style="color:#6e7891;">Insufficient data.</p>'}`;
+    </table>` : '<p style="color:#6e7891;">Insufficient data.</p>'}
+  `;
 }
 
 
@@ -2511,20 +3292,304 @@ function _renderValEVRevenue(d) {
 function _renderValDDM(d) {
   const ddm = (d.models||[]).find(m => m.method === 'DDM');
   const pb  = (d.models||[]).find(m => m.method === 'P/B + Excess Return');
-  if (!ddm && !pb) { $('val-tab-ddm').innerHTML='<p style="color:#6e7891;padding:12px;">DDM / P/B model not run.</p>'; return; }
-  let html = '';
+  const px  = d.current_price || 0;
+
+  const rowHL = (lbl, val, star=false) =>
+    `<tr class="${star?'dcf-star':'dcf-hl'}"><td>${lbl}</td><td>=</td><td><strong>${val}</strong></td></tr>`;
+  const row = (lbl, val, note='') =>
+    `<tr><td>${lbl}${note?`<span style="font-size:.68rem;color:#9ca3af;margin-left:6px;">${note}</span>`:''}</td><td>=</td><td>${val}</td></tr>`;
+  const n0 = v => v != null ? Number(v).toLocaleString('en-IN',{maximumFractionDigits:0}) : '—';
+
+  // ── DDM pane ────────────────────────────────────────────────────────────
   if (ddm) {
-    const det = ddm.details || {};
-    html += `<div class="val-section-hd">DDM (Dividend Discount Model)</div>
-    ${_kvGrid(Object.entries(det).filter(([k])=>!k.startsWith('_')).map(([k,v])=>[k,safeStr(v)]))}`;
+    const det  = ddm.details    || {};
+    const t    = ddm.model_trace || {};
+    const note = det['Note'] || '';
+    const skipped = note.includes('not run') || note.includes('DDM not');
+
+    if (skipped) {
+      $('val-tab-ddm').innerHTML = `
+        <div style="background:#fef9c3;border:1px solid #fde047;border-radius:8px;padding:14px 18px;margin-bottom:14px;">
+          <strong style="color:#854d0e;">⚠ DDM not applicable</strong>
+          <div style="color:#713f12;font-size:.82rem;margin-top:6px;line-height:1.6;">${note}</div>
+        </div>
+        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:14px 18px;font-size:.81rem;color:#166534;line-height:1.7;">
+          Use <strong>P/B + Excess Return</strong> (the adjacent tab) as the primary bank valuation — it anchors to book value and ROE, which are the correct metrics for banks. DDM requires a stable dividend history and Ke&nbsp;>&nbsp;g.
+        </div>`;
+    } else {
+      const ke  = t.ke  || safeNum(det['Cost of Equity (Ke)']) / 100;
+      const dps = t.dps || safeNum(det['DPS (₹)']);
+      const d1  = t.d1  || safeNum(det['D1 – Expected DPS (₹)']);
+      const g   = t.g   || safeNum(det['Dividend Growth (g)']) / 100;
+      const iv  = t.iv  || safeNum(ddm.iv);
+      const rf  = t.rf  || 0;
+      const erp = t.erp || 0;
+      const upside = px && iv ? (iv/px - 1)*100 : ddm.upside;
+      const vColor = upside > 15 ? '#166534' : upside < -10 ? '#9f1239' : '#92400e';
+      const vBg    = upside > 15 ? '#f0fdf4'  : upside < -10 ? '#fff1f2'  : '#fffbeb';
+      const vLabel = upside > 15 ? 'UNDERVALUED ✓' : upside < -10 ? 'OVERVALUED ✗' : 'FAIRLY VALUED';
+
+      $('val-tab-ddm').innerHTML = `
+        <div class="dcf-step-hd">STEP 1 — Dividend Per Share</div>
+        <table class="dcf-tbl">
+          ${row('DPS Source', safeStr(det['DPS Source']))}
+          ${row('Latest DPS (₹)', dps > 0 ? '₹'+dps.toFixed(2) : '—')}
+        </table>
+
+        <div class="dcf-step-hd">STEP 2 — Cost of Equity &amp; Growth</div>
+        <table class="dcf-tbl">
+          ${row('Risk-free Rate (Rf)', rf ? (rf*100).toFixed(1)+'%' : safeStr(det['Cost of Equity (Ke)']))}
+          ${row('Equity Risk Premium (ERP)', erp ? (erp*100).toFixed(1)+'%' : '—')}
+          ${rowHL('★ Cost of Equity (Ke) = Rf + β × ERP', ke ? (ke*100).toFixed(1)+'%' : safeStr(det['Cost of Equity (Ke)']))}
+          ${row('Growth Method', safeStr(det['Growth Rate (g) Method']))}
+          ${row('Dividend Growth Rate (g)', g ? (g*100).toFixed(1)+'%' : safeStr(det['Dividend Growth (g)']))}
+          ${row('Ke − g spread', safeStr(det['Ke − g']))}
+        </table>
+
+        <div class="dcf-step-hd">STEP 3 — Gordon Growth Model (GGM)</div>
+        <table class="dcf-tbl">
+          ${row('DPS (current year)', dps > 0 ? '₹'+dps.toFixed(2) : '—')}
+          ${row('Dividend Growth Rate (g)', g ? (g*100).toFixed(1)+'%' : '—')}
+          ${rowHL('D1 = DPS × (1 + g)  [next year dividend]', d1 > 0 ? '₹'+d1.toFixed(2) : '—')}
+          ${row('Ke − g', ke && g ? ((ke-g)*100).toFixed(1)+'%' : safeStr(det['Ke − g']))}
+          ${rowHL('★★ IV = D1 ÷ (Ke − g)', iv > 0 ? '₹'+n0(iv) : '—', true)}
+        </table>
+
+        <div class="dcf-step-hd">STEP 4 — Verdict</div>
+        <table class="dcf-tbl">
+          ${row('Current Market Price (CMP)', px ? '₹'+n0(px) : '—')}
+          ${row('Intrinsic Value / Share', iv > 0 ? '₹'+n0(iv) : '—')}
+          ${row('Margin of Safety', px && iv ? ((1 - px/iv)*100).toFixed(1)+'%' : '—')}
+          <tr style="background:${vBg}">
+            <td colspan="2" style="font-weight:700;color:${vColor}">★ Verdict</td>
+            <td style="font-weight:800;color:${vColor}">${vLabel} (${upside>=0?'+':''}${upside.toFixed(1)}%)</td>
+          </tr>
+        </table>`;
+    }
+  } else {
+    $('val-tab-ddm').innerHTML = '<p style="color:#6e7891;padding:12px;">DDM not run for this company type.</p>';
   }
+
+  // ── P/B + Excess Return pane ─────────────────────────────────────────────
   if (pb) {
-    const det = pb.details || {};
-    html += `<div class="val-section-hd">P/B + Excess Return</div>
-    ${_kvGrid(Object.entries(det).filter(([k])=>!k.startsWith('_')).map(([k,v])=>[k,safeStr(v)]))}`;
+    const det = pb.details    || {};
+    const t   = pb.model_trace || {};
+    const bvps  = t.bvps   || safeNum(det['Book Value/Share (₹)']);
+    const roe   = t.roe    || safeNum(det['ROE (%)']) / 100;
+    const ke    = t.ke     || safeNum(det['Cost of Equity (%)']) / 100;
+    const g     = t.g      || safeNum(det['Sustainable Growth (%)']) / 100;
+    const jpb   = t.jpb    || safeNum(det['Justified P/B (x)']);
+    const curPB = t.cur_pb || safeNum(det['Current P/B (x)']);
+    const iv    = t.iv     || safeNum(pb.iv);
+    const rf    = t.rf     || 0;
+    const erp   = t.erp    || 0;
+    const beta  = t.beta   || 1.0;
+
+    const upside = px && iv ? (iv/px - 1)*100 : pb.upside;
+    const vColor = upside > 15 ? '#166534' : upside < -10 ? '#9f1239' : '#92400e';
+    const vBg    = upside > 15 ? '#f0fdf4'  : upside < -10 ? '#fff1f2'  : '#fffbeb';
+    const vLabel = upside > 15 ? 'UNDERVALUED ✓' : upside < -10 ? 'OVERVALUED ✗' : 'FAIRLY VALUED';
+
+    $('val-tab-pb').innerHTML = `
+      <div style="background:#f0f4ff;border:1px solid #c7d2fe;border-radius:8px;padding:12px 16px;margin-bottom:14px;font-size:.8rem;color:#4338ca;line-height:1.6;">
+        For banks and NBFCs: the Justified P/B anchors to <strong>ROE vs cost of equity</strong>. When ROE &gt; Ke, the bank creates value and deserves P/B &gt; 1x. IV = Justified P/B × Book Value per Share.
+      </div>
+
+      <div class="dcf-step-hd">STEP 1 — Cost of Equity (Ke)</div>
+      <table class="dcf-tbl">
+        ${row('Risk-free Rate (10-yr G-Sec Rf)', rf ? (rf*100).toFixed(1)+'%' : '—')}
+        ${row('Beta (β)', beta.toFixed(2), 'banks ≈ 1.0')}
+        ${row('Equity Risk Premium (ERP)', erp ? (erp*100).toFixed(1)+'%' : '—')}
+        ${rowHL('★ Ke = Rf + β × ERP', ke ? (ke*100).toFixed(1)+'%' : safeStr(det['Cost of Equity (%)']))}
+      </table>
+
+      <div class="dcf-step-hd">STEP 2 — Justified P/B Ratio</div>
+      <table class="dcf-tbl">
+        ${row('Return on Equity (ROE)', roe ? (roe*100).toFixed(1)+'%' : safeStr(det['ROE (%)']))}
+        ${row('Sustainable Growth Rate (g)', g ? (g*100).toFixed(1)+'%' : safeStr(det['Sustainable Growth (%)']))}
+        ${row('ROE − g', roe && g ? ((roe-g)*100).toFixed(1)+'%' : '—')}
+        ${row('Ke − g', ke && g ? ((ke-g)*100).toFixed(1)+'%' : '—')}
+        ${rowHL('★ Justified P/B = (ROE − g) ÷ (Ke − g)', jpb ? jpb.toFixed(2)+'x' : safeStr(det['Justified P/B (x)']))}
+        ${row('Current Market P/B', curPB ? curPB.toFixed(2)+'x' : safeStr(det['Current P/B (x)']))}
+      </table>
+
+      <div class="dcf-step-hd">STEP 3 — Intrinsic Value / Share</div>
+      <table class="dcf-tbl">
+        ${row('Book Value per Share (₹)', bvps ? '₹'+bvps.toFixed(0) : safeStr(det['Book Value/Share (₹)']))}
+        ${row('Justified P/B', jpb ? jpb.toFixed(2)+'x' : '—')}
+        ${rowHL('★★ IV / Share = Justified P/B × Book Value', iv > 0 ? '₹'+n0(iv) : '—', true)}
+      </table>
+
+      <div class="dcf-step-hd">STEP 4 — Verdict</div>
+      <table class="dcf-tbl">
+        ${row('Current Market Price (CMP)', px ? '₹'+n0(px) : '—')}
+        ${row('Intrinsic Value / Share', iv > 0 ? '₹'+n0(iv) : '—')}
+        ${row('Current Market P/B', curPB ? curPB.toFixed(2)+'x' : '—')}
+        ${row('Justified P/B', jpb ? jpb.toFixed(2)+'x vs '+curPB.toFixed(2)+'x market' : '—')}
+        ${row('Margin of Safety', px && iv ? ((1 - px/iv)*100).toFixed(1)+'%' : '—')}
+        <tr style="background:${vBg}">
+          <td colspan="2" style="font-weight:700;color:${vColor}">★ Verdict</td>
+          <td style="font-weight:800;color:${vColor}">${vLabel} (${upside>=0?'+':''}${upside.toFixed(1)}%)</td>
+        </tr>
+      </table>`;
+  } else {
+    $('val-tab-pb').innerHTML = '<p style="color:#6e7891;padding:12px;">P/B model not run for this company type.</p>';
   }
-  $('val-tab-ddm').innerHTML = html;
-  $('val-tab-pb').innerHTML  = html;
+}
+
+
+// ── Bank FCFE DCF tab ──────────────────────────────────────────────────────
+function _renderValBankFCFE(d) {
+  const m  = (d.models||[]).find(m => m.method === 'Bank FCFE DCF');
+  const el = $('val-tab-bankfcfe');
+  if (!m) { if(el) el.innerHTML=''; return; }
+
+  const det = m.details    || {};
+  const t   = m.model_trace || {};
+  const px  = d.current_price || 0;
+  const skipped = det['Note'] && det['Note'].includes('NOT run');
+
+  if (skipped) {
+    const note    = det['Note'] || '';
+    const reasons = note.split('\n').filter(l => l.trim().startsWith('•'));
+    el.innerHTML = `
+      <div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:16px 18px;margin-bottom:14px;">
+        <div style="font-weight:700;color:#c2410c;margin-bottom:8px;">⚠ Bank FCFE DCF not run — conditions not met</div>
+        ${reasons.map(r => `<div style="color:#92400e;font-size:.82rem;margin-bottom:5px;">${r.trim()}</div>`).join('')}
+      </div>
+      <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:14px 18px;font-size:.82rem;color:#166534;line-height:1.7;">
+        ✅ <strong>P/B + Excess Return</strong> — best primary model for banks (book value × ROE spread)<br>
+        ✅ <strong>DDM</strong> — valid when the bank consistently pays dividends
+      </div>`;
+    return;
+  }
+
+  const rowHL = (lbl, val, star=false) =>
+    `<tr class="${star?'dcf-star':'dcf-hl'}"><td>${lbl}</td><td>=</td><td><strong>${val}</strong></td></tr>`;
+  const row = (lbl, val, note='') =>
+    `<tr><td>${lbl}${note?`<span style="font-size:.68rem;color:#9ca3af;margin-left:6px;">${note}</span>`:''}</td><td>=</td><td>${val}</td></tr>`;
+  const n0 = v => v != null ? Number(v).toLocaleString('en-IN',{maximumFractionDigits:0}) : '—';
+
+  const ke       = t.ke       || safeNum(det['Cost of Equity (Ke)']) / 100;
+  const err      = t.err      || safeNum(det['Equity Reinvestment Rate (ERR)']) / 100;
+  const roe      = t.roe      || safeNum(det['ROE (used for growth)']) / 100;
+  const gExp     = t.g_explicit || safeNum(det['Explicit Growth Rate (g)']) / 100;
+  const tg       = t.tg       || safeNum(det['Terminal Growth Rate']) / 100;
+  const baseNI   = t.base_ni  || safeNum(det['Base Net Income (₹ Cr)']);
+  const baseFCFE = t.base_fcfe || safeNum(det['Base FCFE (₹ Cr)']);
+  const pvFCFs   = t.pv_fcfs  || safeNum(det['PV of FCFEs (₹ Cr)']);
+  const tv       = t.tv       || safeNum(det['Terminal Value (₹ Cr)']);
+  const pvT      = t.pv_t     || safeNum(det['PV of Terminal Value (₹ Cr)']);
+  const eqVal    = t.equity_val || safeNum(det['Total Equity Value (₹ Cr)']);
+  const shrs     = t.shares   || safeNum(det['Shares (Cr)']);
+  const iv       = t.iv       || m.iv || 0;
+  const rf       = t.rf       || 0;
+  const erp      = t.erp      || 0;
+  const beta     = t.beta     || 0.9;
+
+  const proj = Array.isArray(m.bank_fcfe_projections) ? m.bank_fcfe_projections : [];
+
+  const upside = px && iv ? (iv/px - 1)*100 : m.upside;
+  const vColor = upside > 15 ? '#166534' : upside < -10 ? '#9f1239' : '#92400e';
+  const vBg    = upside > 15 ? '#f0fdf4'  : upside < -10 ? '#fff1f2'  : '#fffbeb';
+  const vLabel = upside > 15 ? 'UNDERVALUED ✓' : upside < -10 ? 'OVERVALUED ✗' : 'FAIRLY VALUED';
+
+  el.innerHTML = `
+    <div style="background:#f0f4ff;border:1px solid #c7d2fe;border-radius:8px;padding:12px 16px;margin-bottom:14px;font-size:.8rem;color:#4338ca;line-height:1.6;">
+      Banks can't use standard WACC-based DCF (deposits are raw material, not financing debt). FCFE discounts
+      cash flows available to <em>equity shareholders</em> at Cost of Equity — bypassing the leverage problem entirely.
+    </div>
+
+    <div class="dcf-step-hd">STEP 1 — Cost of Equity (Ke)</div>
+    <table class="dcf-tbl">
+      ${row('Risk-free Rate (10-yr G-Sec Rf)', rf ? (rf*100).toFixed(1)+'%' : '—')}
+      ${row('Equity Risk Premium (ERP)', erp ? (erp*100).toFixed(1)+'%' : '—')}
+      ${row('Beta (β)', beta.toFixed(2), 'Damodaran calibrated for Indian banks')}
+      ${rowHL('★ Ke = Rf + β × ERP', ke ? (ke*100).toFixed(2)+'%' : safeStr(det['Cost of Equity (Ke)']))}
+    </table>
+
+    <div class="dcf-step-hd">STEP 2 — Equity Reinvestment Rate (ERR)</div>
+    <table class="dcf-tbl">
+      ${row('ERR Source', safeStr(det['ERR Source']))}
+      ${rowHL('★ ERR = 1 − Dividend Payout%', err ? (err*100).toFixed(1)+'%' : safeStr(det['Equity Reinvestment Rate (ERR)']))}
+      <tr><td colspan="3" style="font-size:.72rem;color:#6e7891;font-style:italic;padding-top:4px;">
+        ERR = fraction of net income retained to grow the bank's equity base. Payout% = 1 − ERR.
+      </td></tr>
+    </table>
+
+    <div class="dcf-step-hd">STEP 3 — Growth Rate</div>
+    <table class="dcf-tbl">
+      ${row('Return on Equity (ROE)', roe ? (roe*100).toFixed(1)+'%' : safeStr(det['ROE (used for growth)']))}
+      ${row('Equity Reinvestment Rate (ERR)', err ? (err*100).toFixed(1)+'%' : '—')}
+      ${rowHL('Explicit Growth = ROE × ERR  (capped 20%)', gExp ? (gExp*100).toFixed(1)+'%' : safeStr(det['Explicit Growth Rate (g)']))}
+      ${row('Terminal Growth Rate (g_stable)', tg ? (tg*100).toFixed(1)+'%' : safeStr(det['Terminal Growth Rate']), 'India long-run GDP growth')}
+    </table>
+
+    <div class="dcf-step-hd">STEP 4 — Base FCFE</div>
+    <table class="dcf-tbl">
+      ${row('Base Net Income (₹ Cr)', baseNI > 0 ? '₹'+n0(baseNI)+' Cr' : '—', 'Median of last 5 years')}
+      ${row('ERR', err ? (err*100).toFixed(1)+'%' : '—')}
+      ${rowHL('★ Base FCFE = Net Income × (1 − ERR)', baseFCFE > 0 ? '₹'+n0(baseFCFE)+' Cr' : safeStr(det['Base FCFE (₹ Cr)']))}
+    </table>
+
+    <div class="dcf-step-hd">STEP 5 — 10-Year Projected FCFE</div>
+    ${proj.length ? `<div class="fin-scroll">
+      <table class="dcf-proj-tbl">
+        <thead><tr>
+          <th>Year</th><th>Growth Rate</th><th>FCFE (₹ Cr)</th>
+          <th>Discount Factor</th><th>PV of FCFE (₹ Cr)</th><th>Cumulative PV (₹ Cr)</th>
+        </tr></thead>
+        <tbody>
+          ${proj.map(r => `<tr>
+            <td style="font-weight:600;text-align:left">Year ${r.year}</td>
+            <td style="color:#6e7891">${r.growth_pct >= 0 ? '+' : ''}${r.growth_pct.toFixed(1)}%</td>
+            <td class="${r.fcfe>=0?'fup':'fdn'}">${n0(r.fcfe)}</td>
+            <td style="color:#6e7891">${r.discount.toFixed(4)}</td>
+            <td>${n0(r.pv_fcfe)}</td>
+            <td style="color:#006fcd;font-weight:500">${n0(r.cum_pv)}</td>
+          </tr>`).join('')}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="4" style="text-align:right;font-weight:700">★ Sum of PV of FCFEs</td>
+            <td colspan="2" style="font-weight:700;color:#006fcd">₹${n0(pvFCFs)} Cr</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>` : `<table class="dcf-tbl">
+      ${rowHL('★ Sum of PV of Projected FCFEs', pvFCFs > 0 ? '₹'+n0(pvFCFs)+' Cr' : safeStr(det['PV of FCFEs (₹ Cr)']))}
+    </table>`}
+
+    <div class="dcf-step-hd">STEP 6 — Terminal Value &amp; Intrinsic Value</div>
+    <table class="dcf-tbl">
+      ${row('Year-10 FCFE', proj.length ? '₹'+n0(proj[proj.length-1].fcfe)+' Cr' : '—')}
+      ${row('Terminal Growth Rate (g_stable)', tg ? (tg*100).toFixed(1)+'%' : '—')}
+      ${row('TV = FCFE₁₀ × (1+g) ÷ (Ke − g)', tv > 0 ? '₹'+n0(tv)+' Cr' : safeStr(det['Terminal Value (₹ Cr)']))}
+      ${row('PV Discount Factor (Year 10)', ke ? (1/Math.pow(1+ke,10)).toFixed(4) : '—')}
+      ${rowHL('★ PV of Terminal Value', pvT > 0 ? '₹'+n0(pvT)+' Cr' : safeStr(det['PV of Terminal Value (₹ Cr)']))}
+      <tr style="border-top:2px solid #e1e4e8"></tr>
+      ${row('Sum of PV of FCFEs', pvFCFs > 0 ? '₹'+n0(pvFCFs)+' Cr' : '—')}
+      ${row('PV of Terminal Value', pvT > 0 ? '₹'+n0(pvT)+' Cr' : '—')}
+      ${rowHL('★ Total Equity Value = PV FCFEs + PV Terminal', eqVal > 0 ? '₹'+n0(eqVal)+' Cr' : safeStr(det['Total Equity Value (₹ Cr)']))}
+      ${row('Shares Outstanding (Cr)', shrs > 0 ? shrs.toFixed(2) : safeStr(det['Shares (Cr)']))}
+      ${rowHL('★★ IV / Share = Equity Value ÷ Shares', iv > 0 ? '₹'+n0(iv) : '—', true)}
+    </table>
+
+    <div class="dcf-step-hd">STEP 7 — Verdict</div>
+    <table class="dcf-tbl">
+      ${row('Current Market Price (CMP)', px ? '₹'+n0(px) : '—')}
+      ${row('FCFE DCF Intrinsic Value / Share', iv > 0 ? '₹'+n0(iv) : '—')}
+      ${row('Margin of Safety', px && iv ? ((1 - px/iv)*100).toFixed(1)+'%' : '—')}
+      <tr style="background:${vBg}">
+        <td colspan="2" style="font-weight:700;color:${vColor}">★ Verdict</td>
+        <td style="font-weight:800;color:${vColor}">${vLabel} (${upside>=0?'+':''}${upside.toFixed(1)}%)</td>
+      </tr>
+    </table>
+    <div style="margin-top:12px;font-size:.74rem;color:#9ca3af;padding:0 4px;line-height:1.6;">
+      Note: FCFE DCF anchors to current earnings capacity. Quality banks like large-cap private banks typically
+      trade above this value — the market prices in future franchise value and deposit franchise that DCF underweights.
+      Use alongside P/B + Excess Return for a balanced view.
+    </div>`;
 }
 
 
@@ -2613,6 +3678,76 @@ function _renderValForward(d) {
     <p style="margin-top:14px;font-size:.72rem;color:#b0b8c8;line-height:1.5;">
       ⚠ Projections are simple extrapolations of historical CAGR — not analyst consensus estimates. Treat as indicative only.
     </p>`;
+}
+
+// ── Assumptions pane ──────────────────────────────────────────────────────
+function _renderValAssumptions(d) {
+  const a   = d.assumptions || {};
+  const ctype = d.company_type || '—';
+  const mult  = a.sector_multiples || {};
+  const methods = (a.valuation_methods || []).join(', ') || '—';
+
+  const pct  = v => v != null ? (v*100).toFixed(1)+'%' : '—';
+  const xfmt = v => v != null ? v+'x' : '—';
+  const pfmt = v => v != null ? (v*100).toFixed(0)+'%' : '—';
+
+  const multRows = Object.entries({
+    'P/E Multiple':   mult.pe   != null ? mult.pe+'x'   : null,
+    'EV/EBITDA':      mult.ev_ebitda != null ? mult.ev_ebitda+'x' : null,
+    'EV/Revenue':     mult.ev_rev != null ? mult.ev_rev+'x' : null,
+    'P/B Ratio':      mult.pb   != null ? mult.pb+'x'   : null,
+  }).filter(([,v]) => v).map(([k,v]) => `
+    <div class="val-kv"><div class="val-kv-lbl">${k}</div><div class="val-kv-val">${v}</div></div>`).join('');
+
+  $('val-tab-assumptions').innerHTML = `
+    <div class="val-section-hd">Company Classification</div>
+    <div class="val-kv-grid">
+      <div class="val-kv"><div class="val-kv-lbl">Type</div><div class="val-kv-val">${ctype}</div></div>
+      <div class="val-kv"><div class="val-kv-lbl">Models Run</div><div class="val-kv-val" style="font-size:.78rem;font-weight:500;">${methods}</div></div>
+    </div>
+
+    <div class="val-section-hd">Macro Assumptions</div>
+    <div class="val-kv-grid">
+      <div class="val-kv"><div class="val-kv-lbl">Risk-Free Rate (Rf)</div><div class="val-kv-val">${pct(a.risk_free_rate)}</div></div>
+      <div class="val-kv"><div class="val-kv-lbl">Equity Risk Premium</div><div class="val-kv-val">${pct(a.equity_risk_prem)}</div></div>
+      <div class="val-kv"><div class="val-kv-lbl">Beta (β)</div><div class="val-kv-val">${a.beta != null ? a.beta.toFixed(2) : '—'}</div></div>
+      <div class="val-kv"><div class="val-kv-lbl">Cost of Equity (Ke)</div><div class="val-kv-val">${a.ke != null ? (a.ke*100).toFixed(1)+'%' : '—'}</div></div>
+      <div class="val-kv"><div class="val-kv-lbl">Terminal Growth (g)</div><div class="val-kv-val">${pct(a.terminal_growth)}</div></div>
+      <div class="val-kv"><div class="val-kv-lbl">Corporate Tax Rate</div><div class="val-kv-val">${pfmt(a.corporate_tax)}</div></div>
+    </div>
+
+    ${multRows ? `<div class="val-section-hd">Sector Benchmark Multiples <span style="font-weight:400;font-size:.68rem;color:#9ca3af;">(${ctype})</span></div>
+    <div class="val-kv-grid">${multRows}</div>` : ''}
+
+    <div style="margin-top:18px;padding:10px 14px;background:#f8faff;border:1px solid #e0e9ff;border-radius:8px;font-size:.75rem;color:#4b5563;line-height:1.7;">
+      <b>How these are used:</b><br>
+      Ke = Rf + β × ERP = ${pct(a.risk_free_rate)} + ${a.beta!=null?a.beta.toFixed(2):'—'} × ${pct(a.equity_risk_prem)} = <b>${a.ke!=null?(a.ke*100).toFixed(1)+'%':'—'}</b><br>
+      Terminal Value in DCF uses g = ${pct(a.terminal_growth)} (India long-run nominal GDP)<br>
+      Sector multiples are peer-group medians used in relative valuation models.
+    </div>`;
+}
+
+// ── Shareholding bars in Overview ─────────────────────────────────────────
+function _renderValShareholding(d) {
+  const sh = d.shareholding || {};
+  const entries = [
+    { label: 'Promoters', key: 'Promoters', color: '#3b82f6' },
+    { label: 'FIIs',      key: 'FIIs',      color: '#10b981' },
+    { label: 'DIIs',      key: 'DIIs',       color: '#8b5cf6' },
+    { label: 'Public',    key: 'Public',     color: '#f59e0b' },
+  ].filter(e => sh[e.key] != null);
+
+  if (!entries.length) { $('val-shareholding').style.display='none'; return; }
+
+  $('val-sh-bars').innerHTML = entries.map(e => {
+    const v = Number(sh[e.key]);
+    return `<div class="sh-bar-row">
+      <div class="sh-bar-lbl">${e.label}</div>
+      <div class="sh-bar-track"><div class="sh-bar-fill" style="width:${Math.min(v,100)}%;background:${e.color};"></div></div>
+      <div class="sh-bar-val">${v.toFixed(1)}%</div>
+    </div>`;
+  }).join('');
+  $('val-shareholding').style.display = 'block';
 }
 
 // ── Server health check (retries every 5s until connected) ────────────────
@@ -2768,7 +3903,8 @@ function computePE(dates, closes, annualData, adjcloses) {
 // ── Unified chart: Price + P/E (dual-axis) | EPS strip at bottom ───────────
 function doPlot(payload, peArr) {
   const { dates, close: closes, high: highs, low: lows,
-          annual_data: annualData, symbol } = payload;
+          annual_data: annualData, symbol,
+          splits: splitEvents = [] } = payload;
 
   const CG = '#e8eaed', CL = '#d1d5db';
   const TF = { size: 10, color: '#6b7280' };
@@ -2776,8 +3912,16 @@ function doPlot(payload, peArr) {
   // EPS bar data (one bar per fiscal year)
   const epsYears = annualData.filter(a => a.eps != null).map(a => a.fy_date);
   const epsVals  = annualData.filter(a => a.eps != null).map(a => a.eps);
-  const hasEPS   = epsVals.length > 0;
-  const hasPE    = peArr.some(v => v != null);
+  const hasEPS    = epsVals.length > 0;
+  const hasPE     = peArr.some(v => v != null);
+  const hasSplits = splitEvents.length > 0;
+
+  // Compute adjusted price data up front (needed by both label and price trace)
+  const adjcloses = payload.adjclose || null;
+  const hasAdj    = hasSplits && Array.isArray(adjcloses) && adjcloses.some(v => v != null);
+  const priceData = hasAdj
+    ? adjcloses.map((v, i) => (v != null ? v : closes[i]))
+    : closes;
 
   // ── Layout ────────────────────────────────────────────────────────────────
   // Main panel (Price + P/E overlay): 78% of height
@@ -2849,11 +3993,37 @@ function doPlot(payload, peArr) {
 
   // Panel labels
   layout.annotations.push({
-    text: 'PRICE (unadjusted — splits show as drops)',
+    text: hasAdj
+      ? 'PRICE (split/bonus adjusted — continuous history)'
+      : hasSplits
+        ? 'PRICE (unadjusted raw — split/bonus events marked ✂)'
+        : 'PRICE (unadjusted)',
     xref: 'paper', yref: 'y domain',
     x: 0.01, y: 1.0, xanchor: 'left', yanchor: 'top',
     font: { size: 10, color: '#6b7280' }, showarrow: false,
   });
+
+  // ── Split / bonus event markers on price chart ──────────────────────────
+  // Vertical dashed line + label for each event so the "sudden drop" is
+  // immediately explained rather than looking like a crash.
+  if (hasSplits) {
+    for (const sp of splitEvents) {
+      // Only mark splits within the chart's date range
+      if (sp.date < dates[0] || sp.date > dates.at(-1)) continue;
+      layout.shapes.push({
+        type: 'line', xref: 'x', yref: 'y domain',
+        x0: sp.date, x1: sp.date, y0: 0, y1: 1,
+        line: { color: 'rgba(245,158,11,0.45)', width: 1, dash: 'dot' },
+      });
+      layout.annotations.push({
+        x: sp.date, y: 1, xref: 'x', yref: 'y domain',
+        xanchor: 'center', yanchor: 'bottom',
+        text: '✂', showarrow: false,
+        font: { size: 11, color: 'rgba(180,120,0,0.85)' },
+        hovertext: sp.remarks || `Split ×${sp.ratio}`,
+      });
+    }
+  }
   if (hasEPS) {
     layout.annotations.push({
       text: 'EPS — Annual',
@@ -2879,7 +4049,7 @@ function doPlot(payload, peArr) {
 
   // ── 2. Price line (WebGL, left axis) ──────────────────────────────────────
   traces.push({
-    x: dates, y: closes,
+    x: dates, y: priceData,
     type: 'scattergl', mode: 'lines',
     name: symbol,
     line: { color: '#0d6efd', width: 1.6 },
@@ -2903,13 +4073,17 @@ function doPlot(payload, peArr) {
       xaxis: 'x', yaxis: 'y2',
     });
 
-    // ⚠ Disclaimer: prices are unadjusted; P/E before bonus/split events is inflated
-    layout.annotations.push({
-      text: 'P/E uses split/bonus-adjusted prices (yfinance). Price chart remains unadjusted.',
-      xref: 'paper', yref: 'paper',
-      x: 0.5, y: -0.01, xanchor: 'center', yanchor: 'top',
-      font: { size: 9, color: '#9ca3af' }, showarrow: false,
-    });
+    // Disclaimer: only shown when splits exist
+    if (hasSplits) {
+      layout.annotations.push({
+        text: hasAdj
+          ? 'Price and P/E both on back-adjusted basis (yfinance). ✂ markers show original split/bonus dates.'
+          : 'P/E computed on back-adjusted prices. Price chart is raw (yfinance data unavailable for adjustment).',
+        xref: 'paper', yref: 'paper',
+        x: 0.5, y: -0.01, xanchor: 'center', yanchor: 'top',
+        font: { size: 9, color: '#9ca3af' }, showarrow: false,
+      });
+    }
 
     // Median P/E reference — on yaxis2
     if (medPE) {
@@ -3050,7 +4224,10 @@ function setMsg(txt, type) {
   b.className = `status-box${txt ? ' ' + type : ''}`;
 }
 function busy(on) { $('loader').classList.toggle('on', on); $('go-btn').disabled = on; }
-function ql(t)    { window.location.href = `/?ticker=${encodeURIComponent(t)}`; }
+function _tickerUrl(sym) {
+  return `/?ticker=${encodeURIComponent(sym)}${_ERA_KEY ? '&key=' + encodeURIComponent(_ERA_KEY) : ''}`;
+}
+function ql(t)    { window.location.href = _tickerUrl(t); }
 
 
 // ── Main fetch + render ────────────────────────────────────────────────────
@@ -3061,8 +4238,9 @@ async function run() {
   const sym = raw.toUpperCase().replace(/\.(NS|BO)$/i, '');
 
   // Reload the page with the ticker as a URL param — guarantees fresh state
-  if (window.location.search !== `?ticker=${sym}`) {
-    window.location.href = `/?ticker=${encodeURIComponent(sym)}`;
+  const _expectedSearch = `?ticker=${sym}${_ERA_KEY ? '&key=' + encodeURIComponent(_ERA_KEY) : ''}`;
+  if (!window.location.search.includes(`ticker=${sym}`)) {
+    window.location.href = _tickerUrl(sym);
     return;
   }
   setMsg('', '');
@@ -3823,6 +5001,42 @@ function colValuation(d) {
   #era-send:hover    { background:#0b5ed7; }
   #era-send:disabled { background:#d1d5db; cursor:not-allowed; }
   #era-send svg { width:16px; height:16px; fill:#fff; }
+
+  /* ── Analyst chat panel (valuation) ─────────────────────────── */
+  #val-chat-panel{display:none;flex-direction:column;border:1px solid var(--border);border-radius:10px;margin-top:12px;background:#fff;overflow:hidden;max-height:420px;}
+  #val-chat-panel.open{display:flex;}
+  .vchat-msgs{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;min-height:120px;}
+  .vchat-msg{font-size:.8rem;line-height:1.55;padding:8px 11px;border-radius:9px;max-width:90%;}
+  .vchat-msg.user{background:#eff6ff;color:#1e3a5f;align-self:flex-end;border-bottom-right-radius:2px;}
+  .vchat-msg.assistant{background:#f3f4f6;color:#1a1f36;align-self:flex-start;border-bottom-left-radius:2px;}
+  .vchat-msg.thinking{color:#9ca3af;font-style:italic;background:none;padding:4px 0;}
+  .vchat-starters{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;border-top:1px solid var(--border);}
+  .vchat-starter{background:#f0f4ff;border:1px solid #c7d7f9;border-radius:14px;padding:4px 10px;font-size:.72rem;color:#006fcd;cursor:pointer;}
+  .vchat-starter:hover{background:#e0ecff;}
+  .vchat-footer{padding:10px 12px;border-top:1px solid var(--border);display:flex;gap:8px;align-items:flex-end;}
+  .vchat-upload{font-size:.7rem;color:var(--t2);border:1px dashed var(--border);border-radius:6px;padding:4px 8px;cursor:pointer;background:none;white-space:nowrap;flex-shrink:0;}
+  .vchat-upload:hover{border-color:var(--blue);color:var(--blue);}
+  .vchat-in{flex:1;border:1px solid var(--border);border-radius:7px;padding:7px 9px;font-size:.8rem;font-family:inherit;outline:none;resize:none;min-height:34px;max-height:80px;}
+  .vchat-in:focus{border-color:var(--blue);}
+  .vchat-send{background:var(--blue);color:#fff;border:none;border-radius:7px;padding:7px 12px;font-size:.8rem;font-weight:600;cursor:pointer;flex-shrink:0;}
+  .vchat-send:disabled{background:#d1d5db;cursor:not-allowed;}
+
+  /* ── Flag / Feedback modal ───────────────────────────────────── */
+  #val-flag-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1100;align-items:center;justify-content:center;}
+  #val-flag-overlay.open{display:flex;}
+  .vflag-modal{background:#fff;border-radius:13px;padding:24px 28px;max-width:500px;width:100%;box-shadow:0 16px 48px rgba(0,0,0,.18);position:relative;}
+  .vflag-modal h3{font-size:.95rem;font-weight:700;color:#1a1f36;margin-bottom:4px;}
+  .vflag-sub{font-size:.75rem;color:#6e7891;margin-bottom:16px;}
+  .vflag-field{display:flex;flex-direction:column;gap:3px;margin-bottom:12px;}
+  .vflag-field label{font-size:.68rem;font-weight:600;color:#6e7891;text-transform:uppercase;letter-spacing:.04em;}
+  .vflag-field input,.vflag-field textarea{border:1px solid var(--border);border-radius:7px;padding:7px 10px;font-size:.82rem;color:#1a1f36;background:#f9fafb;outline:none;font-family:inherit;resize:vertical;}
+  .vflag-field input:focus,.vflag-field textarea:focus{border-color:var(--blue);background:#fff;}
+  .vflag-field textarea{min-height:80px;}
+  .vflag-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;}
+  .vflag-submit{background:var(--blue);color:#fff;border:none;border-radius:7px;padding:7px 20px;font-size:.82rem;font-weight:600;cursor:pointer;}
+  .vflag-cancel{background:none;border:1px solid var(--border);border-radius:7px;padding:7px 14px;font-size:.82rem;color:#6e7891;cursor:pointer;}
+  .vflag-toast{display:none;position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1a1f36;color:#fff;border-radius:8px;padding:9px 20px;font-size:.82rem;z-index:2000;box-shadow:0 4px 14px rgba(0,0,0,.2);}
+  .vflag-toast.show{display:block;}
 </style>
 
 <!-- ERA floating button — opens full-screen chat -->
@@ -4531,7 +5745,214 @@ function showLearnArticle(slug) {
 // Close on Escape key
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && _learnOpen) closeLearn();
+  if (e.key === 'Escape') document.getElementById('val-flag-overlay').classList.remove('open');
 });
+</script>
+
+<!-- ── Valuation chat panel (injected into overview tab after load) ── -->
+<div id="val-chat-panel">
+  <div class="vchat-msgs" id="vchat-msgs"></div>
+  <div class="vchat-starters" id="vchat-starters">
+    <span class="vchat-starter" onclick="_vchatStarter(this)">Why is Ke this value?</span>
+    <span class="vchat-starter" onclick="_vchatStarter(this)">How does this model work?</span>
+    <span class="vchat-starter" onclick="_vchatStarter(this)">What drives intrinsic value here?</span>
+    <span class="vchat-starter" onclick="_vchatStarter(this)">Explain the terminal growth assumption</span>
+    <span class="vchat-starter" onclick="_vchatStarter(this)">Why is ERR calculated this way?</span>
+  </div>
+  <div class="vchat-footer">
+    <button class="vchat-upload" onclick="document.getElementById('vchat-file-in').click()" title="Attach a model or note">📎</button>
+    <input type="file" id="vchat-file-in" style="display:none" accept=".xlsx,.pdf,.csv,.txt,.docx" onchange="_vchatFileAttach(this)"/>
+    <textarea class="vchat-in" id="vchat-in" placeholder="Ask anything about this valuation…" rows="1"
+      onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();_vchatSend();}"></textarea>
+    <button class="vchat-send" id="vchat-send-btn" onclick="_vchatSend()">Send</button>
+  </div>
+</div>
+
+<!-- ── Flag / Feedback modal ── -->
+<div id="val-flag-overlay" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="vflag-modal">
+    <h3>📝 Flag an Issue</h3>
+    <div class="vflag-sub" id="vflag-sub"></div>
+    <div class="vflag-field">
+      <label>Your observation (required)</label>
+      <textarea id="vflag-note" placeholder="e.g. ERR of 62% seems too high due to merger accounting — realistically closer to 38%."></textarea>
+    </div>
+    <div class="vflag-field">
+      <label>Specific field (optional)</label>
+      <input id="vflag-field-name" placeholder="e.g. ERR, Terminal Growth, Ke…"/>
+    </div>
+    <div class="vflag-field">
+      <label>Current model value</label>
+      <input id="vflag-current" readonly style="color:#6e7891;"/>
+    </div>
+    <div class="vflag-field">
+      <label>Your suggested value (optional)</label>
+      <input id="vflag-suggested" placeholder="e.g. 38%"/>
+    </div>
+    <div class="vflag-actions">
+      <button class="vflag-cancel" onclick="document.getElementById('val-flag-overlay').classList.remove('open')">Cancel</button>
+      <button class="vflag-submit" onclick="_vflagSubmit()">Submit Feedback</button>
+    </div>
+  </div>
+</div>
+<div class="vflag-toast" id="vflag-toast"></div>
+
+<script>
+// ── Valuation chat state ──────────────────────────────────────────────────
+let _vchatHistory = [];
+let _vchatFile    = null;
+let _vchatData    = null;   // last valuation result
+let _vchatTicker  = '';
+
+function toggleValChat() {
+  const panel = document.getElementById('val-chat-panel');
+  const isOpen = panel.classList.contains('open');
+  panel.classList.toggle('open');
+  if (!isOpen) {
+    document.getElementById('vchat-in').focus();
+    // Move panel inside the overview tab so it flows naturally
+    const trigger = document.getElementById('val-chat-trigger');
+    if (trigger && !trigger.contains(panel)) {
+      trigger.parentNode.insertBefore(panel, trigger.nextSibling);
+    }
+  }
+}
+
+function _vchatStarter(el) {
+  document.getElementById('vchat-in').value = el.textContent;
+  document.getElementById('vchat-starters').style.display = 'none';
+  _vchatSend();
+}
+
+function _vchatFileAttach(input) {
+  _vchatFile = input.files[0] || null;
+}
+
+function _vchatAppend(role, text) {
+  const msgs = document.getElementById('vchat-msgs');
+  const div = document.createElement('div');
+  div.className = 'vchat-msg ' + role;
+  div.innerHTML = String(text).replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>').replace(/\n/g,'<br>');
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+  return div;
+}
+
+async function _vchatSend() {
+  const input = document.getElementById('vchat-in');
+  const msg   = input.value.trim();
+  if (!msg) return;
+  if (!_vchatData) { _vchatAppend('assistant','⚠ Run a valuation first.'); return; }
+
+  input.value = '';
+  document.getElementById('vchat-starters').style.display = 'none';
+  document.getElementById('vchat-send-btn').disabled = true;
+  _vchatAppend('user', msg);
+  const thinking = _vchatAppend('thinking', 'Thinking…');
+
+  const d = _vchatData;
+  const ctx = `Valuation context — ${d.company_name} (${d.ticker}), ${d.company_type}, ${d.sector}.
+CMP ₹${d.current_price} | Avg IV ₹${d.iv_avg} | Upside ${d.upside}% | ${d.overall_verdict}
+Models: ${(d.models||[]).map(m=>`${m.method} → ₹${m.iv} (${m.upside>=0?'+':''}${(m.upside||0).toFixed(1)}%)`).join(' | ')}
+Assumptions: Rf=${((d.assumptions?.risk_free_rate||0.07)*100).toFixed(1)}%, ERP=${((d.assumptions?.equity_risk_prem||0.065)*100).toFixed(1)}%, TG=${((d.assumptions?.terminal_growth||0.05)*100).toFixed(1)}%
+${_vchatFile ? `\nAnalyst attached: ${_vchatFile.name}` : ''}`;
+
+  const fullMsg = _vchatFile ? `${msg}\n[Attached: ${_vchatFile.name}]` : msg;
+  _vchatHistory.push({role:'user', content: fullMsg});
+
+  try {
+    const res = await fetch(`${API}/api/era/chat${_adminKP()}`, {
+      method: 'POST', headers: _adminHeaders(),
+      body: JSON.stringify({
+        ticker: d.ticker, message: fullMsg,
+        history: _vchatHistory.slice(-10),
+        valuation_context: ctx,
+      }),
+    });
+    const data = await res.json();
+    thinking.remove();
+    const reply = Array.isArray(data.messages) ? data.messages.join('\n\n') : (data.response || 'No response.');
+    _vchatHistory.push({role:'assistant', content: reply});
+    _vchatAppend('assistant', reply);
+    if (_vchatFile) {
+      // Auto-log file as feedback
+      _vflagAutoSubmit(`[File attached: ${_vchatFile.name}]\n${msg}`, '', '');
+      _vchatFile = null;
+      document.getElementById('vchat-file-in').value = '';
+    }
+  } catch(e) {
+    thinking.remove();
+    _vchatAppend('assistant', `❌ ${e.message}`);
+  } finally {
+    document.getElementById('vchat-send-btn').disabled = false;
+    input.focus();
+  }
+}
+
+// Called after valuation loads to wire up the chat panel
+function _initValChat(data, ticker) {
+  _vchatData    = data;
+  _vchatTicker  = ticker;
+  _vchatHistory = [];
+
+  // Show the chat trigger button for analyst/admin
+  if (_resolvedRole === 'analyst' || _resolvedRole === 'admin') {
+    document.getElementById('val-chat-trigger').style.display = 'block';
+    document.getElementById('vchat-starters').style.display = 'flex';
+    // Reset messages
+    document.getElementById('vchat-msgs').innerHTML = '';
+    document.getElementById('val-chat-panel').classList.remove('open');
+  }
+}
+
+// ── Flag modal ────────────────────────────────────────────────────────────
+let _vflagModel = '', _vflagCurrent = '';
+
+function _openValFlag(modelName, currentVal) {
+  _vflagModel   = modelName;
+  _vflagCurrent = currentVal;
+  document.getElementById('vflag-sub').textContent = `${_vchatTicker} · ${modelName}`;
+  document.getElementById('vflag-note').value      = '';
+  document.getElementById('vflag-field-name').value= '';
+  document.getElementById('vflag-suggested').value = '';
+  document.getElementById('vflag-current').value   = currentVal || '';
+  document.getElementById('val-flag-overlay').classList.add('open');
+  setTimeout(() => document.getElementById('vflag-note').focus(), 80);
+}
+
+function _vflagToast(msg, ms=3200) {
+  const t = document.getElementById('vflag-toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), ms);
+}
+
+async function _vflagSubmit() {
+  const note = document.getElementById('vflag-note').value.trim();
+  if (!note) { document.getElementById('vflag-note').focus(); return; }
+  await _vflagAutoSubmit(note,
+    document.getElementById('vflag-field-name').value.trim(),
+    document.getElementById('vflag-suggested').value.trim());
+  document.getElementById('val-flag-overlay').classList.remove('open');
+  _vflagToast('✅ Feedback submitted!');
+}
+
+async function _vflagAutoSubmit(note, fieldName, suggested) {
+  if (!_ERA_KEY) return;
+  try {
+    await fetch(`${API}/api/feedback${_adminKP()}`, {
+      method: 'POST', headers: _adminHeaders(),
+      body: JSON.stringify({
+        ticker:          _vchatTicker,
+        company_name:    _vchatData?.company_name || _vchatTicker,
+        model_name:      _vflagModel || 'General',
+        field_name:      fieldName || null,
+        current_value:   _vflagCurrent || null,
+        suggested_value: suggested || null,
+        note,
+      }),
+    });
+  } catch(_) {}
+}
 </script>
 </body>
 </html>

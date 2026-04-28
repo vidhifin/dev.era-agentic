@@ -15,16 +15,24 @@ A local Indian stock market analytics platform. Data is stored in a DuckDB datab
 ## Running the Stack
 
 ```bash
-# Build / refresh the database
-python3 india_market.py --status           # check current state
-python3 india_market.py --financials       # re-scrape financials (2-4 hrs)
-python3 india_market.py --fill-gap         # fill recent price gap via yfinance
+# Check current data state
+python3 era-agentic/check_db_status.py    # completeness report (works from ERA/ dir)
+python3 india_market.py --status          # raw DB stats
+
+# Periodic maintenance (run in order, stop stock_server.py first)
+python3 india_market.py --fill-gap        # fill recent price gap via yfinance (~5-10 min)
+python3 india_market.py --enrich-gaps     # targeted gap-fill: re-scrape + yfinance for
+                                          # companies missing D&A/PBT/cash in latest year (~60 min)
+python3 india_market.py --fix-cash        # yfinance fallback for still-null cash rows (~25 min)
+python3 india_market.py --benchmarks      # recompute sector benchmarks (fast, always last)
+
+# Full re-scrape (slow, use only when major Screener.in data has changed)
+python3 india_market.py --financials      # re-scrape all financials (2-4 hrs)
 python3 india_market.py --fill-gap --gap-from 2024-07-06
-python3 india_market.py --enrich           # valuation enrichment (2-4 hrs)
-python3 india_market.py --benchmarks       # recompute sector benchmarks (fast)
+python3 india_market.py --enrich          # full valuation enrichment (2-4 hrs)
 
 # Start the dashboard server
-python3 stock_server.py                    # opens at http://localhost:5050
+python3 stock_server.py                   # opens at http://localhost:5050
 ```
 
 ## Database Schema (`india_market.duckdb`)
@@ -109,9 +117,50 @@ Price data: Bhavcopy (NSE archives) covers up to ~Jul 2024. Gap from Jul 2024 �
 
 ## Known Gaps & Next Steps
 
-- **EPS null rate ~31%** — ~1,069 companies have null EPS since FY2015. These are genuinely missing from Screener.in (micro-caps, delisted, unusual formats). Not fixable without a paid data source.
-- **cash_from_financing ~53% null** — run `python3 rescrape_nulls.py --all` (~45 min) to populate for all companies. Only companies in the null-EPS rescrape run have it populated so far.
-- **Corporate actions** — NSE API requires session cookies; only 14 records scraped. Splits/bonuses are not reflected in historical price adjustments.
+### Data state as of April 2026 (post rescrape_nulls --all + --dividends run)
+
+| Field | Null % (FY2015+) | Note |
+|---|---|---|
+| eps | 1.9% | 394 records, 156 companies — micro-caps not on Screener.in |
+| revenue | 0.5% | Same root cause as EPS |
+| operating_cash_flow | 1.7% | |
+| cash_from_financing | 2.9% | |
+| cash_equivalents | 60.9% (FY2015-20 + FY2025) | FY2021-24 only 5-7% null; see below |
+| shares_outstanding | 2.6% | Computed from EPS/net_profit; null when EPS is null |
+
+### cash_equivalents gap — root causes and fix
+
+`cash_equivalents` appears 60.9% null but this is misleading:
+- **FY2015-2020**: 100% null — these years were scraped before the `cash_equivalents` column existed. Pre-FY2021 cash data is not worth recovering (ancient BS).
+- **FY2021-2024**: ~5-7% null — acceptable; Screener.in BS row not found for those companies.
+- **FY2025**: 98% null — two root causes:
+  1. The Screener.in BS scrape ran before most FY2025 results were published.
+  2. A **year-mapping bug** in `build_cash_from_yfinance()` mapped March 2025 dates to `year=2024` instead of `year=2025`, so `--fix-cash` never updated FY2025 rows. **Fixed April 2026.**
+
+**To fix FY2025 cash_equivalents** (stop stock_server.py first):
+```bash
+python3 india_market.py --enrich-gaps   # Step 1: re-scrape Screener.in for ~2140 companies (~60 min)
+python3 india_market.py --fix-cash      # Step 2: yfinance fallback for still-null rows (~25 min)
+python3 india_market.py --benchmarks    # Step 3: recompute sector benchmarks (fast)
+```
+
+### Price gap
+
+Bhavcopy data covers to ~Jul 2024; yfinance gap-fill brings it to present. Run periodically:
+```bash
+python3 india_market.py --fill-gap      # fill gap from 2024-07-06 to today (~5-10 min)
+```
+
+### Dividends / corporate actions
+
+- 22,423 dividend records for 1,649/2,365 companies (from `--dividends` flag run).
+- ~716 companies have no dividend history — they are genuinely non-dividend-paying stocks.
+- Bonus issues / stock splits: still ~0 reliable records. NSE API requires session cookies.
+  Price adjustments for splits/bonuses must be done manually or via a paid data source.
+
+### Other permanent limitations
+
+- **Pre-FY2015 financials** — Screener.in provides ~10 years of history only. Price data goes to 1996 but fundamentals start at ~FY2015. No free alternative.
+- **111 stale companies** (latest financial year < FY2024) — these are micro-caps / delisted / shell companies genuinely absent from Screener.in. Re-scraping won't help.
+- **TATAMOTORS** — reorganised / delisted; has price data but no annual financials in DB.
 - **Screener.in rate limiting** — `SCRAPE_DELAY = 1.2s` between requests; reduce carefully.
-- **Pre-FY2015 financials** — Screener.in only provides 10 years of history. Price data goes to 1996 but P&L/BS/CF can only go back to ~FY2015. No free source for older fundamentals.
-- **TATAMOTORS** — reorganised/delisted; has price data but no annual financials in DB.

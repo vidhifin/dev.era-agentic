@@ -17,9 +17,9 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from typing import Optional
 
@@ -31,6 +31,7 @@ from zerodha_oauth    import router as zerodha_router
 from chat_route       import router as chat_router
 from valuation_route  import router as valuation_router
 from nse_ingest_route import router as nse_ingest_router
+from feedback_route   import router as feedback_router
 from db_connection    import db_available, qry, get_sector
 
 # ── Original agents ───────────────────────────────────────────────────────────
@@ -63,14 +64,26 @@ app.include_router(zerodha_router)
 app.include_router(chat_router)
 app.include_router(valuation_router)
 app.include_router(nse_ingest_router)
+app.include_router(feedback_router)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  HTML VIEWS
 # ══════════════════════════════════════════════════════════════════════════════
+@app.get("/login")
+def login_page():
+    """Serve the ERA login / role-selection page."""
+    p = _html("login.html")
+    if p.exists():
+        return FileResponse(str(p))
+    return JSONResponse({"error": "login.html not found in project root"}, status_code=404)
+
+
 @app.get("/")
-def index():
-    """Serve the Plotly stock analyzer dashboard."""
+def index(request: Request, key: str = None):
+    """Serve the Plotly stock analyzer dashboard, or redirect to login if no key."""
+    if not key:
+        return RedirectResponse("/login")
     p = _html("stock_analyzer.html")
     if p.exists():
         return FileResponse(str(p))

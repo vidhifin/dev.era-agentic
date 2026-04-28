@@ -161,6 +161,7 @@ class LocalDBFetcher:
         key_metrics  = self._key_metrics(con, sym)
         fin_tables   = self._financial_tables(con, sym)
         shareholding = self._shareholding(con, sym)
+        dividends    = self._dividends(con, sym)
 
         return {
             "ticker":       sym,
@@ -173,6 +174,7 @@ class LocalDBFetcher:
             "cash_flow":    fin_tables["cash_flow"],
             "ratios":       fin_tables["ratios"],
             "shareholding": shareholding,
+            "dividends":    dividends,   # { fiscal_year: declared_dps } from corporate_actions
         }
 
     def _company_info(self, con, sym: str) -> dict:
@@ -213,14 +215,14 @@ class LocalDBFetcher:
         # ── Latest annual financials ──────────────────────────────────────────
         fin = con.execute("""
             SELECT year, eps, net_profit, debt, equity, assets,
-                   shares_outstanding, cash_equivalents
+                   shares_outstanding, cash_equivalents, dividend_payout_pct
             FROM financials
             WHERE symbol = ? AND period = 'annual' AND eps IS NOT NULL
             ORDER BY year DESC LIMIT 1
         """, [sym]).fetchone()
 
         if fin:
-            yr, eps, pat, debt, eq, assets, shares, cash = fin
+            yr, eps, pat, debt, eq, assets, shares, cash, div_payout = fin
             price = metrics.get("current_price")
 
             if eps:
@@ -244,6 +246,13 @@ class LocalDBFetcher:
             # ROE proxy: net_profit / equity
             if pat and eq and eq > 0:
                 metrics["roe"] = _sf(pat / eq * 100, nd=1)
+
+            # Dividend payout % → derive dividend_yield for DDM / Bank FCFE
+            if div_payout and div_payout > 0 and eps and eps > 0:
+                dps = eps * div_payout / 100          # ₹ per share
+                metrics["dividend_payout_pct"] = _sf(div_payout, nd=2)
+                if price and price > 0:
+                    metrics["dividend_yield"] = _sf(dps / price * 100, nd=2)
 
         # ── ROCE from sector_benchmarks (median for sector) ──────────────────
         sb = con.execute("""
@@ -269,7 +278,8 @@ class LocalDBFetcher:
                    cash_equivalents, profit_before_tax, tax_expense,
                    cash_from_financing,
                    interest_expense, other_income, fixed_assets, investments_bs,
-                   investing_cf, net_cash_flow, free_cash_flow
+                   investing_cf, net_cash_flow, free_cash_flow,
+                   dividend_payout_pct
             FROM financials
             WHERE symbol = ? AND period = 'annual'
             ORDER BY year ASC
@@ -308,6 +318,7 @@ class LocalDBFetcher:
         investing_cf= col(21)   # signed investing CF from Screener
         ncf_db      = col(22)   # net_cash_flow from Screener
         fcf_db      = col(23)   # free_cash_flow from Screener
+        div_payout  = col(24)   # dividend payout %
 
         # Derived series (with None safety)
         def safe_div(a, b, scale=1.0):
@@ -368,6 +379,7 @@ class LocalDBFetcher:
                 "Tax %":             tax_pct,
                 "Net Profit":        pat,
                 "EPS in Rs":         eps,
+                "Dividend Payout %": div_payout,
             }
         }
 
@@ -414,6 +426,41 @@ class LocalDBFetcher:
             "cash_flow":     cash_flow,
             "ratios":        ratios,
         }
+
+    def _dividends(self, con, sym: str) -> dict:
+        """
+        Return annual dividend-per-share history from actual exchange declarations.
+
+        Source: corporate_actions table populated by `python3 india_market.py --dividends`
+        (yfinance declared amounts, ₹/share).
+
+        Returns dict keyed by fiscal year (int, Apr–Mar convention):
+            { 2022: 15.5, 2023: 19.0, 2024: 19.5, 2025: 22.0 }
+
+        Returns {} if no dividend records exist for this symbol.
+        """
+        rows = con.execute("""
+            SELECT date, value
+            FROM corporate_actions
+            WHERE symbol = ? AND action_type = 'dividend' AND value > 0
+            ORDER BY date ASC
+        """, [sym]).fetchall()
+
+        if not rows:
+            return {}
+
+        annual: dict = {}
+        for date, amount in rows:
+            # Fiscal year: Apr 1 YYYY → Mar 31 YYYY+1 is labelled YYYY+1
+            if hasattr(date, 'month'):
+                month, year = date.month, date.year
+            else:
+                parts = str(date).split("-")
+                year, month = int(parts[0]), int(parts[1])
+            fy = year + 1 if month >= 4 else year
+            annual[fy] = round(annual.get(fy, 0.0) + float(amount), 4)
+
+        return annual   # { fiscal_year: total_dps_that_year }
 
     def _shareholding(self, con, sym: str) -> dict:
         row = con.execute("""

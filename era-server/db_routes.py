@@ -505,6 +505,32 @@ def stock(ticker: str):
             except Exception as _e:
                 print(f"[adjclose] yfinance fetch failed for {sym}: {_e}")
 
+        # ── Splits / bonus issues from DB (for chart markers) ─────────────────
+        split_rows = qry("""
+            SELECT CAST(date AS TEXT), value, remarks
+            FROM   corporate_actions
+            WHERE  symbol      = ?
+              AND  action_type = 'split'
+              AND  value       > 0
+            ORDER  BY date
+        """, [sym])
+        splits = [
+            {"date": r[0], "ratio": r[1], "remarks": r[2]}
+            for r in split_rows
+        ]
+
+        # If yfinance adjclose failed, fall back to DB-split back-adjustment
+        if adjclose is None and splits:
+            adjclose = closes[:]
+            factor = 1.0
+            si = len(splits) - 1
+            for i in range(len(dates) - 1, -1, -1):
+                while si >= 0 and splits[si]["date"] > dates[i]:
+                    factor *= splits[si]["ratio"]
+                    si -= 1
+                if factor != 1.0 and closes[i] is not None:
+                    adjclose[i] = round(closes[i] / factor, 2)
+
         result = {
             "success":      True,
             "symbol":       sym,
@@ -517,6 +543,7 @@ def stock(ticker: str):
             "low":          lows,
             "close":        closes,
             "adjclose":     adjclose,   # split/bonus-adjusted; None if unavailable
+            "splits":       splits,     # [{date, ratio, remarks}] for chart markers
             "volume":       volumes,
             "earnings":     earnings,
             "annual_data":  annual_data,

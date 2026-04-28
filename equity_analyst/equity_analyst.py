@@ -136,8 +136,8 @@ SECTOR_KEYWORDS = {
 
 VALUATION_METHODS = {
     'Manufacturing':     ['DCF', 'EV/EBITDA', 'P/E Multiple'],
-    'Banks':             ['P/B + Excess Return', 'DDM'],
-    'SaaS':              ['EV/Revenue', 'EV/EBITDA', 'P/E Multiple'],
+    'Banks':             ['P/B + Excess Return', 'DDM', 'Bank FCFE DCF'],
+    'SaaS':              ['DCF', 'EV/Revenue', 'EV/EBITDA', 'P/E Multiple'],
     'Real Estate':       ['NAV', 'EV/EBITDA'],
     'Commodities':       ['EV/EBITDA', 'P/E Multiple'],
     'Infrastructure':    ['DCF', 'EV/EBITDA'],
@@ -675,11 +675,18 @@ class FinancialDataExtractor:
         sc = self.latest('balance_sheet', 'Share Capital')
         fv = self.km.get('face_value', 10) or 10
         if sc and fv:
-            return (sc * 1e7) / fv / 1e7   # Result = crore shares
+            computed = sc / fv   # (sc × 1e7) / fv / 1e7 simplifies to sc / fv
+            # Sanity check: no Indian listed company has more than 5,000 Cr shares
+            # (50 billion shares). Values above this indicate corrupted DB data
+            # (e.g. HDFCBANK post-merger where Screener stores wrong value in Share Capital).
+            if 1 <= computed <= 5000:
+                return computed
+            print(f"[shares_cr] Ignoring Share Capital derived value {computed:.0f} Cr "
+                  f"(unrealistic — likely DB data error). Falling back to market cap method.")
         mkt = self.km.get('market_cap_cr')
         px  = self.km.get('current_price')
         if mkt and px:
-            return (mkt * 1e7) / px / 1e7
+            return mkt / px   # market_cap_cr ÷ price = shares in Crores
         return 100.0
 
     def fcf_series(self, n: int = 5) -> List[float]:
@@ -762,40 +769,133 @@ class FinancialDataExtractor:
         dw = d / total if total else 0.3
         return max(ke * ew + kd * dw, 0.08)
 
+    def _actual_dps_history(self) -> dict:
+        """
+        Return { fiscal_year: declared_dps } from corporate_actions (yfinance source).
+        Empty dict if --dividends has not been run yet.
+        """
+        return self.raw.get('dividends', {})
+
     def dividend_per_share(self) -> float:
+        """
+        Return the most recent annual DPS (₹/share).
+
+        Priority:
+          1. Actual declared dividends from corporate_actions  ← most accurate
+          2. Dividend yield × current price from key metrics   ← reasonable proxy
+          3. EPS × payout%                                     ← last resort (distorted
+             by post-merger share-count restatements for banks like HDFCBANK)
+        """
+        # Source 1: actual declared DPS from corporate_actions (populated by --dividends)
+        hist = self._actual_dps_history()
+        if hist:
+            latest_fy  = max(hist.keys())
+            latest_dps = hist[latest_fy]
+            print(f"[DDM] DPS from corporate_actions FY{latest_fy}: ₹{latest_dps:.2f}/share")
+            return latest_dps
+
+        # Source 2: dividend yield × current price (Screener key-metrics)
+        div_yield = self.km.get('dividend_yield', 0) or 0
+        px        = self.km.get('current_price', 0) or 0
+        if div_yield and px:
+            dps_est = div_yield * px / 100
+            print(f"[DDM] DPS from div yield: {div_yield:.2f}% × ₹{px:.0f} = ₹{dps_est:.2f}/share")
+            return dps_est
+
+        # Source 3: EPS × payout% (fallback — distorted for merger-restated EPS)
         ep = self.eps()
-
-        # Source 1: P&L section — works for most non-banking companies
         py = self.latest('profit_loss', 'Dividend Payout %') or 0
-
-        # Source 2: Ratios section — fallback for banks whose P&L lacks this row
         if not py:
             py = self.latest('ratios', 'Dividend Payout %') or 0
+        if ep and py:
+            dps_est = ep * py / 100
+            print(f"[DDM] DPS from EPS×payout (fallback): ₹{ep:.2f} × {py:.1f}% = ₹{dps_est:.2f}/share")
+            return dps_est
 
-        # Source 3: Derive from Screener top-ratios dividend yield × current price
-        # Reliable for banks (HDFCBANK, ICICIBANK etc.) where payout % is absent
-        if not py and ep > 0:
-            div_yield = self.km.get('dividend_yield', 0) or 0  # e.g. 1.2 (percent)
-            px        = self.km.get('current_price', 0) or 0
-            if div_yield and px:
-                dps_est = div_yield * px / 100   # ₹ per share
-                py      = (dps_est / ep) * 100   # back-compute payout %
-                print(f"[DDM] Payout derived from div yield: {div_yield:.2f}% × ₹{px:.0f} "
-                      f"= ₹{dps_est:.2f} DPS → payout {py:.1f}%")
+        return 0.0
 
-        return ep * py / 100
+    def _is_bank_or_nbfc(self) -> bool:
+        """True if the company is a bank, NBFC, or financial services firm."""
+        sector_text = (
+            self.km.get('sector',   '') + ' ' +
+            self.km.get('industry', '')
+        ).lower()
+        fin_keywords = ('bank', 'nbfc', 'financial services', 'housing finance',
+                        'insurance', 'microfinance', 'lending')
+        return any(kw in sector_text for kw in fin_keywords)
 
     def dividend_growth(self) -> float:
-        eps_s = self.last_n('profit_loss', 'EPS in Rs', 5)
-        # Try P&L first, then ratios section
-        pay_s = self.last_n('profit_loss', 'Dividend Payout %', 5)
+        """
+        Compute the long-run sustainable dividend growth rate for DDM.
+
+        For BANKS / NBFCs — use the Gordon sustainable growth formula:
+            g = ROE × Retention Ratio  =  ROE × (1 − Payout%)
+
+          Rationale: banks cannot grow dividends faster than they grow earnings,
+          and earnings growth is bounded by ROE × the fraction of profit retained.
+          This is immune to Covid-rebound base distortions and merger share-count
+          restatements that plague historical DPS CAGR for HDFCBANK etc.
+
+        For NON-BANKS — use historical DPS CAGR from actual declared dividends
+          (corporate_actions, populated by --dividends), capped at 20%.
+          Fallback to EPS × payout% derived series if history unavailable.
+
+        Floor: 3%  (India long-run nominal growth floor)
+        Ceiling: min(Ke − 0.5%, 20%)  so DDM denominator never collapses
+        """
+        ke    = INDIA_RISK_FREE_RATE + INDIA_MARKET_PREMIUM
+        FLOOR = 0.03
+        CAP   = min(ke - 0.005, 0.20)   # must stay below Ke for GGM to be valid
+
+        # ── Banks / NBFCs: fundamental sustainable growth ─────────────────
+        # GGM requires a *perpetual* g — no bank grows at ROE×retention forever.
+        # We use INDIA_TERMINAL_GROWTH (long-run nominal GDP) as the perpetual cap,
+        # and ROE × retention as the near-term growth indicator (shown in trace).
+        if self._is_bank_or_nbfc():
+            roe = (self.km.get('roe') or 0) / 100
+            if roe > 0:
+                payout = self.latest('profit_loss', 'Dividend Payout %') or 0
+                if not payout:
+                    payout = self.latest('ratios', 'Dividend Payout %') or 0
+                payout = max(0.0, min(payout, 100.0))
+                retention     = 1.0 - payout / 100.0
+                g_near_term   = roe * retention          # near-term capacity
+                g_terminal    = INDIA_TERMINAL_GROWTH    # perpetual ceiling = long-run nominal GDP
+                g = max(FLOOR, min(g_terminal, CAP))     # GGM uses terminal rate
+                print(f"[DDM] Bank: near-term g = ROE({roe*100:.1f}%) × Retention({retention*100:.1f}%) "
+                      f"= {g_near_term*100:.1f}%  |  GGM perpetual g = {g*100:.1f}% "
+                      f"(capped at India long-run GDP {INDIA_TERMINAL_GROWTH*100:.1f}%)")
+                return g
+
+        # ── Non-banks: historical DPS CAGR from actual declared dividends ─
+        hist = self._actual_dps_history()
+        if len(hist) >= 3:
+            sorted_fys = sorted(hist.keys())
+            dps_vals   = [hist[fy] for fy in sorted_fys[-6:]]
+            g_hist = self.cagr(dps_vals)
+            if g_hist is not None:
+                g = max(FLOOR, min(g_hist, CAP))
+                if g_hist > CAP:
+                    print(f"[DDM] Actual DPS CAGR {g_hist*100:.1f}% capped to {g*100:.1f}%")
+                else:
+                    print(f"[DDM] g from actual DPS CAGR: {g*100:.1f}%")
+                return g
+
+        # ── Fallback: EPS × payout% derived series ────────────────────────
+        eps_s = self.last_n('profit_loss', 'EPS in Rs', 6)
+        pay_s = self.last_n('profit_loss', 'Dividend Payout %', 6)
         if not pay_s:
-            pay_s = self.last_n('ratios', 'Dividend Payout %', 5)
-        ml = min(len(eps_s), len(pay_s))
-        dps = [eps_s[i] * pay_s[i] / 100 for i in range(ml)
-               if eps_s[i] and pay_s[i]]
-        g = self.cagr(dps)
-        return g if g is not None else 0.05
+            pay_s = self.last_n('ratios', 'Dividend Payout %', 6)
+        ml  = min(len(eps_s), len(pay_s))
+        dps = [eps_s[i] * pay_s[i] / 100 for i in range(ml) if eps_s[i] and pay_s[i]]
+        g_hist = self.cagr(dps)
+        if g_hist is not None:
+            g = max(FLOOR, min(g_hist, CAP))
+            print(f"[DDM] g from EPS×payout% CAGR (fallback): {g*100:.1f}%")
+            return g
+
+        print(f"[DDM] g defaulting to floor {FLOOR*100:.1f}%")
+        return FLOOR
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -892,8 +992,22 @@ class DCFModel:
         pv_f = [f / (1 + wacc) ** (i + 1) for i, f in enumerate(proj_fcf)]
         pv_t = tv / (1 + wacc) ** yrs
 
-        ev         = sum(pv_f) + pv_t
-        eq_cr      = ev - ext.debt() + ext.cash()
+        # ── WACC decomposition (for dashboard full-trace view) ──────────────
+        _ke       = INDIA_RISK_FREE_RATE + beta * INDIA_MARKET_PREMIUM
+        _interest = ext.latest('profit_loss', 'Interest') or 0
+        _d_cr     = ext.debt()
+        _cash_cr  = ext.cash()
+        _kd_pre   = (_interest / _d_cr) if _d_cr > 0 else 0.08
+        _kd_aft   = _kd_pre * (1 - INDIA_CORPORATE_TAX)
+        _mkt_cap  = ext.km.get('market_cap_cr', 0) or 0
+        _total_c  = _mkt_cap + _d_cr
+        _ew       = _mkt_cap / _total_c if _total_c else 0.7
+        _dw       = _d_cr   / _total_c if _total_c else 0.3
+        _rev_cagr = ext.cagr(rev_h) or 0.0
+        _pv_fcf_sum = sum(pv_f)
+
+        ev         = _pv_fcf_sum + pv_t
+        eq_cr      = ev - _d_cr + _cash_cr
         sh         = ext.shares_cr()
         iv_ps      = eq_cr / sh if sh else 0
         px         = ext.km.get('current_price', 0)
@@ -907,19 +1021,46 @@ class DCFModel:
             'Base FCF Method':        fcf_method,
             'Base FCF (₹ Cr)':        f"₹{base:,.0f}",
             'High-Growth Rate (%)':   f"{h_grow*100:.1f}%",
-            'PV of FCFs (₹ Cr)':      f"₹{sum(pv_f):,.0f}",
+            'PV of FCFs (₹ Cr)':      f"₹{_pv_fcf_sum:,.0f}",
             'Terminal Value (₹ Cr)':  f"₹{tv:,.0f}",
             'PV of Terminal (₹ Cr)':  f"₹{pv_t:,.0f}",
             'Enterprise Value (₹ Cr)':f"₹{ev:,.0f}",
-            'Less: Debt (₹ Cr)':      f"₹{ext.debt():,.0f}",
-            'Add: Cash (₹ Cr)':       f"₹{ext.cash():,.0f}",
+            'Less: Debt (₹ Cr)':      f"₹{_d_cr:,.0f}",
+            'Add: Cash (₹ Cr)':       f"₹{_cash_cr:,.0f}",
             'Equity Value (₹ Cr)':    f"₹{eq_cr:,.0f}",
             'Shares (Cr)':            f"{sh:.2f}",
             'Intrinsic Value/Share':  f"₹{iv_ps:,.0f}",
-            '_proj_fcf':              proj_fcf,
-            '_gr':                    gr,
-            '_pv_f':                  pv_f,
-            '_yrs':                   yrs,
+            # ── raw scalars for full-trace dashboard (stripped from display) ─
+            '_proj_fcf':    proj_fcf,
+            '_gr':          gr,
+            '_pv_f':        pv_f,
+            '_yrs':         yrs,
+            '_wacc':        wacc,
+            '_beta':        beta,
+            '_rf':          INDIA_RISK_FREE_RATE,
+            '_erp':         INDIA_MARKET_PREMIUM,
+            '_tax':         INDIA_CORPORATE_TAX,
+            '_tg':          tg,
+            '_ke':          _ke,
+            '_interest':    _interest,
+            '_d_cr':        _d_cr,
+            '_cash_cr':     _cash_cr,
+            '_kd_pre':      _kd_pre,
+            '_kd_aft':      _kd_aft,
+            '_mkt_cap':     _mkt_cap,
+            '_ew':          _ew,
+            '_dw':          _dw,
+            '_fcf_h':       list(fcf_h),
+            '_rev_h':       list(rev_h),
+            '_base':        base,
+            '_h_grow':      h_grow,
+            '_rev_cagr':    _rev_cagr,
+            '_pv_fcf_sum':  _pv_fcf_sum,
+            '_tv':          tv,
+            '_pv_t':        pv_t,
+            '_ev':          ev,
+            '_eq_cr':       eq_cr,
+            '_sh':          sh,
         }
         return ValuationResult('DCF', iv_ps, px, details)
 
@@ -951,6 +1092,17 @@ class EVEBITDAModel:
             'Add: Cash (₹ Cr)':       f"₹{cash:,.0f}",
             'Equity Value (₹ Cr)':    f"₹{eq_cr:,.0f}",
             'Intrinsic Value/Share':   f"₹{iv_ps:,.0f}",
+            '_ebitda':   ebitda,
+            '_mult':     mult,
+            '_cur_mult': cur_m,
+            '_tgt_ev':   tgt_ev,
+            '_cur_ev':   cur_ev,
+            '_debt':     debt,
+            '_cash':     cash,
+            '_mkt':      mkt,
+            '_sh':       sh,
+            '_eq_cr':    eq_cr,
+            '_iv':       iv_ps,
         }
         return ValuationResult('EV/EBITDA', iv_ps, px, details)
 
@@ -967,12 +1119,19 @@ class PEModel:
         mult  = self.o.get('pe', SECTOR_BENCHMARKS[self.ctype]['pe'])
         iv_ps = eps * mult
         px    = ext.km.get('current_price', 0)
+        cur_pe = ext.km.get('pe_ratio', 0)
+        sh     = ext.shares_cr()
         details = {
             'EPS (₹) — normalized':  f"₹{eps:.2f}",
             'Target P/E (x)':        f"{mult:.1f}x",
-            'Current P/E (x)':       f"{ext.km.get('pe_ratio', 0):.1f}x",
+            'Current P/E (x)':       f"{cur_pe:.1f}x",
             'Screener EPS (TTM)':    f"₹{ext.eps():.2f}",
             'Intrinsic Value/Share':  f"₹{iv_ps:,.0f}",
+            '_eps':       eps,
+            '_target_pe': mult,
+            '_cur_pe':    cur_pe,
+            '_sh':        sh,
+            '_iv':        iv_ps,
         }
         return ValuationResult('P/E Multiple', iv_ps, px, details)
 
@@ -1002,6 +1161,16 @@ class PBExcessReturnModel:
             'Justified P/B (x)':      f"{jPB:.2f}x",
             'Current P/B (x)':        f"{cur_pb:.2f}x",
             'Intrinsic Value/Share':   f"₹{iv_ps:,.0f}",
+            '_rf':    INDIA_RISK_FREE_RATE,
+            '_erp':   INDIA_MARKET_PREMIUM,
+            '_beta':  1.0,
+            '_ke':    ke,
+            '_roe':   roe,
+            '_g':     g,
+            '_jpb':   jPB,
+            '_bvps':  bvps,
+            '_cur_pb':cur_pb,
+            '_iv':    iv_ps,
         }
         return ValuationResult('P/B + Excess Return', iv_ps, px, details)
 
@@ -1013,23 +1182,270 @@ class DDMModel:
     def run(self) -> ValuationResult:
         ext  = self.ext
         dps  = ext.dividend_per_share()
-        g    = self.o.get('div_growth', ext.dividend_growth())
         ke   = INDIA_RISK_FREE_RATE + INDIA_MARKET_PREMIUM
         px   = ext.km.get('current_price', 0)
-        if ke <= g or dps <= 0:
-            bv = ext.km.get('book_value', px)
-            return ValuationResult('DDM', bv, px,
-                {'Note': 'DDM not applicable (Ke≤g or no dividends). Using Book Value as proxy.'})
+
+        if dps <= 0:
+            reason = ('No dividend data available — corporate_actions empty and '
+                      'dividend yield not in key metrics. '
+                      'Run: python3 india_market.py --dividends  to populate. '
+                      'Use P/B + Excess Return as the primary bank valuation.')
+            print(f"[DDM] Skipped: {reason}")
+            return ValuationResult('DDM', 0, px,
+                {'Note': f'DDM not run — {reason}',
+                 '_skipped': True, '_skip_reasons': [reason]})
+
+        g = self.o.get('div_growth', ext.dividend_growth())
+
+        # Determine g derivation label for the trace
+        is_bank = ext._is_bank_or_nbfc()
+        roe     = (ext.km.get('roe') or 0)
+        payout  = ext.latest('profit_loss', 'Dividend Payout %') or \
+                  ext.latest('ratios', 'Dividend Payout %') or 0
+        if is_bank and roe > 0:
+            retention_pct = 100 - payout
+            g_near = roe * (retention_pct / 100)
+            g_method = (f"India long-run nominal GDP growth ({INDIA_TERMINAL_GROWTH*100:.1f}%)  "
+                        f"[near-term capacity: ROE {roe:.1f}% × Retention {retention_pct:.1f}% "
+                        f"= {g_near*100:.1f}% — capped at perpetual GDP rate for GGM]")
+        else:
+            g_method = "Historical DPS CAGR (actual declared dividends)"
+
+        # DPS source label
+        hist = ext._actual_dps_history()
+        if hist:
+            latest_fy = max(hist.keys())
+            dps_source = f"Actual declared — FY{latest_fy} (corporate_actions / yfinance)"
+        else:
+            dps_source = "Estimated (dividend yield × price or EPS × payout%)"
+
+        if ke <= g:
+            reason = (f'Ke ({ke*100:.1f}%) ≤ g ({g*100:.1f}%) even after sustainable-growth '
+                      f'formula — DDM denominator collapses. Check ROE and payout inputs.')
+            print(f"[DDM] Skipped: {reason}")
+            return ValuationResult('DDM', 0, px,
+                {'Note': f'DDM not run — {reason}',
+                 '_skipped': True, '_skip_reasons': [reason]})
+
         d1    = dps * (1 + g)
         iv_ps = d1 / (ke - g)
         details = {
-            'DPS (₹)':                f"₹{dps:.2f}",
-            'D1 – Expected DPS (₹)':  f"₹{d1:.2f}",
-            'Dividend Growth (%)':    f"{g*100:.1f}%",
-            'Cost of Equity (%)':     f"{ke*100:.1f}%",
-            'Intrinsic Value/Share':   f"₹{iv_ps:,.0f}",
+            'DPS Source':             dps_source,
+            'DPS (₹)':               f"₹{dps:.2f}",
+            'D1 – Expected DPS (₹)': f"₹{d1:.2f}",
+            'Growth Rate (g) Method': g_method,
+            'Dividend Growth (g)':    f"{g*100:.1f}%",
+            'Cost of Equity (Ke)':    f"{ke*100:.1f}%",
+            'Ke − g':                 f"{(ke-g)*100:.1f}%",
+            'Intrinsic Value/Share':  f"₹{iv_ps:,.0f}",
+            '_rf':    INDIA_RISK_FREE_RATE,
+            '_erp':   INDIA_MARKET_PREMIUM,
+            '_ke':    ke,
+            '_dps':   dps,
+            '_d1':    d1,
+            '_g':     g,
+            '_iv':    iv_ps,
         }
         return ValuationResult('DDM', iv_ps, px, details)
+
+
+class BankFCFEModel:
+    """
+    Free Cash Flow to Equity (FCFE) DCF — specifically designed for banks & NBFCs.
+
+    Why not standard DCF for banks?
+    ─────────────────────────────────
+    Banks don't have a meaningful WACC because debt (deposits) is an input to
+    their business, not a financing choice.  FCFE discounts cash flows available
+    to equity holders at the cost of equity (Ke), bypassing the debt issue.
+
+    Formula:
+        FCFE  = Net Income × (1 − Equity Reinvestment Rate)
+        ERR   = ΔBook Equity / Net Income   (how much of profit is retained to grow)
+        Growth (explicit) = ROE × Retention Ratio  (= ROE × ERR)
+        Terminal Value    = FCFE_n × (1 + g_stable) / (Ke − g_stable)
+        IV per Share      = [PV of FCFEs + PV of TV] / Shares
+
+    Conditions checked before running:
+        ✅ Positive average Net Income (≥ 2 years)
+        ✅ Positive Book Equity
+        ✅ At least 3 years of profit_loss data
+        ✅ Ke > g_stable  (otherwise TV is infinite — model collapses)
+        ✅ Ke > g_explicit (same; caught per-year)
+    """
+
+    def __init__(self, ext: FinancialDataExtractor, overrides: Dict = None):
+        self.ext = ext
+        self.o   = overrides or {}
+
+    def run(self) -> ValuationResult:
+        ext = self.ext
+        km  = ext.km
+        px  = km.get('current_price', 0)
+
+        # ── 1. Data availability checks ─────────────────────────────────────
+        np_series  = ext.last_n('profit_loss', 'Net Profit', 5)
+        eq_series  = [
+            (ext.latest('balance_sheet', 'Share Capital') or 0) +
+            (ext.latest('balance_sheet', 'Reserves') or 0)
+        ]  # we only need current equity for book-value check
+        bv_series  = ext.last_n('balance_sheet', 'Reserves', 5)  # proxy for equity trend
+
+        reasons_skipped = []
+
+        if len(np_series) < 3:
+            reasons_skipped.append(
+                f"Insufficient net profit history: only {len(np_series)} year(s) found "
+                f"(need ≥ 3). Cannot estimate stable reinvestment rate."
+            )
+
+        avg_np = (sum(np_series) / len(np_series)) if np_series else 0
+        if avg_np <= 0:
+            reasons_skipped.append(
+                f"Average net profit is ₹{avg_np:,.0f} Cr — negative or zero. "
+                f"FCFE model requires consistently positive earnings."
+            )
+
+        bvps = km.get('book_value', 0) or 0
+        if bvps <= 0:
+            reasons_skipped.append(
+                "Book value per share is zero or unavailable. "
+                "Cannot compute equity reinvestment rate or growth."
+            )
+
+        ke = self.o.get('ke', INDIA_RISK_FREE_RATE + INDIA_MARKET_PREMIUM * SECTOR_BETAS.get('Banks', 0.90))
+        tg = self.o.get('terminal_growth', INDIA_TERMINAL_GROWTH)
+        if ke <= tg:
+            reasons_skipped.append(
+                f"Cost of equity (Ke = {ke*100:.1f}%) ≤ terminal growth rate "
+                f"(g = {tg*100:.1f}%). Terminal value formula collapses — "
+                f"model cannot run."
+            )
+
+        if reasons_skipped:
+            note = ("Bank FCFE DCF was NOT run for the following reason(s):\n"
+                    + "\n".join(f"  • {r}" for r in reasons_skipped))
+            print(f"\n[BankFCFE] ⚠  Model skipped:\n" +
+                  "\n".join(f"   • {r}" for r in reasons_skipped))
+            return ValuationResult(
+                'Bank FCFE DCF', 0, px,
+                {'Note': note, '_skipped': True, '_skip_reasons': reasons_skipped}
+            )
+
+        # ── 2. Equity Reinvestment Rate (ERR) ───────────────────────────────
+        # Best source: 1 − dividend payout ratio (most stable, unaffected by mergers).
+        # Fallback: ΔBook Equity / Net Income — but this is distorted by mergers,
+        # capital raises, or goodwill writedowns, so we cap it conservatively.
+        err_source = 'default'
+
+        payout_pct = ext.latest('profit_loss', 'Dividend Payout %') or 0
+        if not payout_pct:
+            payout_pct = ext.latest('ratios', 'Dividend Payout %') or 0
+
+        if payout_pct and 0 < payout_pct <= 100:
+            # Primary: use retained earnings ratio from dividend payout
+            err = max(0.20, min(1 - payout_pct / 100, 0.80))
+            err_source = f"1 − payout ({payout_pct:.1f}%)"
+        else:
+            # Fallback: ΔBook Equity / Net Income (cap tightly to avoid merger distortion)
+            sc_series  = ext.last_n('balance_sheet', 'Share Capital', 5)
+            res_series = ext.last_n('balance_sheet', 'Reserves',      5)
+            if len(sc_series) >= 2 and len(res_series) >= 2:
+                ml = min(len(sc_series), len(res_series))
+                eq_vals = [sc_series[i] + res_series[i] for i in range(ml)]
+                deltas  = [eq_vals[i] - eq_vals[i - 1] for i in range(1, len(eq_vals))]
+                np_for_err = np_series[-(len(deltas)):]
+                errs = []
+                for delta, n in zip(deltas, np_for_err):
+                    if n and n > 0:
+                        # Cap each year's ERR at 0.80 — values above this usually
+                        # signal merger accounting inflating ΔEquity, not real reinvestment
+                        errs.append(max(0.0, min(delta / n, 0.80)))
+                err = sum(errs) / len(errs) if errs else 0.40
+                err_source = "ΔBook Equity / Net Income"
+            else:
+                err = 0.40
+                err_source = "default (40%)"
+
+        # ── 3. Growth rate (explicit phase) ─────────────────────────────────
+        roe = (km.get('roe') or 0) / 100
+        if roe <= 0:
+            # Fallback: derive from net profit CAGR
+            roe = ext.cagr(np_series) or 0.12
+
+        g_explicit = min(roe * err, 0.20)   # cap at 20% — prevents runaway projections
+
+        # Guard: if explicit growth ≥ Ke, the explicit-phase projections still work
+        # (year-by-year discounting), but we need to make sure stable growth < Ke.
+        # Ke > tg is already checked above. If g_explicit >= Ke, the bank is in a
+        # supernormal phase; we run but note this.
+        if g_explicit >= ke:
+            print(f"[BankFCFE] Note: g_explicit ({g_explicit*100:.1f}%) ≥ Ke ({ke*100:.1f}%). "
+                  f"Supernormal phase — explicit DCF runs, terminal uses g_stable={tg*100:.1f}%.")
+
+        yrs = self.o.get('projection_years', 10)
+
+        # ── 4. Base FCFE ─────────────────────────────────────────────────────
+        base_ni    = _stats.median(np_series) if len(np_series) >= 3 else avg_np
+        base_fcfe  = base_ni * (1 - err)
+
+        # ── 5. Project FCFE ──────────────────────────────────────────────────
+        gr = []
+        for i in range(yrs):
+            if i < 5:
+                gr.append(g_explicit)
+            else:
+                fade = (i - 4) / (yrs - 4)
+                gr.append(g_explicit + (tg - g_explicit) * fade)
+
+        proj_fcfe, fcfe = [], base_fcfe
+        for g in gr:
+            fcfe *= (1 + g)
+            proj_fcfe.append(fcfe)
+
+        # ── 6. Discount ──────────────────────────────────────────────────────
+        pv_f = [f / (1 + ke) ** (i + 1) for i, f in enumerate(proj_fcfe)]
+        tv   = proj_fcfe[-1] * (1 + tg) / (ke - tg)
+        pv_t = tv / (1 + ke) ** yrs
+
+        equity_value_cr = sum(pv_f) + pv_t
+        sh = ext.shares_cr()
+        iv_ps = equity_value_cr / sh if sh else 0
+
+        details = {
+            'Equity Reinvestment Rate (ERR)': f"{err*100:.1f}%",
+            'ERR Source':                      err_source,
+            'ROE (used for growth)':           f"{roe*100:.1f}%",
+            'Explicit Growth Rate (g)':        f"{g_explicit*100:.1f}%",
+            'Terminal Growth Rate':            f"{tg*100:.1f}%",
+            'Cost of Equity (Ke)':             f"{ke*100:.1f}%",
+            'Projection Years':                yrs,
+            'Base Net Income (₹ Cr)':          f"₹{base_ni:,.0f}",
+            'Base FCFE (₹ Cr)':                f"₹{base_fcfe:,.0f}",
+            'PV of FCFEs (₹ Cr)':              f"₹{sum(pv_f):,.0f}",
+            'Terminal Value (₹ Cr)':           f"₹{tv:,.0f}",
+            'PV of Terminal Value (₹ Cr)':     f"₹{pv_t:,.0f}",
+            'Total Equity Value (₹ Cr)':       f"₹{equity_value_cr:,.0f}",
+            'Shares (Cr)':                     f"{sh:.2f}",
+            'Intrinsic Value/Share':           f"₹{iv_ps:,.0f}",
+            '_proj_fcfe':                      proj_fcfe,
+            '_pv_f':                           pv_f,
+            '_gr':                             gr,
+            '_yrs':                            yrs,
+            '_err':                            err,
+            '_ke':                             ke,
+            '_tg':                             tg,
+            '_base_ni':                        base_ni,
+            '_roe_used':                       roe,
+            '_g_explicit':                     g_explicit,
+            '_sh_raw':                         sh,
+        }
+
+        print(f"[BankFCFE] ERR={err*100:.1f}% ({err_source}) | ROE={roe*100:.1f}% | "
+              f"g={g_explicit*100:.1f}% | Ke={ke*100:.1f}% | "
+              f"Base FCFE=₹{base_fcfe:,.0f} Cr | IV=₹{iv_ps:,.0f}")
+
+        return ValuationResult('Bank FCFE DCF', iv_ps, px, details)
 
 
 class EVRevenueModel:
@@ -1059,6 +1475,17 @@ class EVRevenueModel:
             'Add: Cash (₹ Cr)':        f"₹{cash:,.0f}",
             'Equity Value (₹ Cr)':     f"₹{eq_cr:,.0f}",
             'Intrinsic Value/Share':    f"₹{iv_ps:,.0f}",
+            '_rev':      rev,
+            '_mult':     mult,
+            '_cur_mult': cur_m,
+            '_tgt_ev':   tgt_ev,
+            '_cur_ev':   cur_ev,
+            '_debt':     debt,
+            '_cash':     cash,
+            '_mkt':      mkt,
+            '_sh':       sh,
+            '_eq_cr':    eq_cr,
+            '_iv':       iv_ps,
         }
         return ValuationResult('EV/Revenue', iv_ps, px, details)
 
@@ -1161,6 +1588,7 @@ def run_all_models(ext: FinancialDataExtractor, ctype: str,
         'P/E Multiple':      lambda: PEModel(ext, ctype, overrides=o).run(),
         'P/B + Excess Return': lambda: PBExcessReturnModel(ext, overrides=o).run(),
         'DDM':               lambda: DDMModel(ext, overrides=o).run(),
+        'Bank FCFE DCF':     lambda: BankFCFEModel(ext, overrides=o).run(),
         'EV/Revenue':        lambda: EVRevenueModel(ext, ctype, overrides=o).run(),
         'NAV':               lambda: NAVModel(ext, overrides=o).run(),
         'SOTP':              lambda: SOTPModel(ext, overrides=o).run(),
@@ -1171,8 +1599,15 @@ def run_all_models(ext: FinancialDataExtractor, ctype: str,
         try:
             r = dispatch[m]()
             results.append(r)
-            upd = f"{'↑' if r.upside >= 0 else '↓'}{abs(r.upside):.1f}%"
-            print(f"   ✅ {m:25s}  ₹{r.iv:>9,.0f}  {upd:>8}  [{r.verdict}]")
+            if r.details.get('_skipped'):
+                # Model ran but determined it cannot produce a valid IV
+                reasons = r.details.get('_skip_reasons', [])
+                print(f"   ⚠  {m:25s}  SKIPPED — conditions not met:")
+                for reason in reasons:
+                    print(f"         → {reason}")
+            else:
+                upd = f"{'↑' if r.upside >= 0 else '↓'}{abs(r.upside):.1f}%"
+                print(f"   ✅ {m:25s}  ₹{r.iv:>9,.0f}  {upd:>8}  [{r.verdict}]")
         except Exception as e:
             print(f"   ⚠  {m}: {e}")
     return results
@@ -1204,6 +1639,13 @@ METHOD_PLAIN = {
                           "We valued the stock like a rental property — based solely on the "
                           "dividends it pays out. If you buy this share, you get a stream of "
                           "dividends. What is that income stream worth today?"),
+    'Bank FCFE DCF':     ("Bank Cash Flow Method",
+                          "Banks can't use a standard DCF because their debt (deposits) is raw "
+                          "material, not financing. Instead, we project the actual free cash "
+                          "available to shareholders after the bank has retained enough equity "
+                          "to keep growing — then discount those flows at the required return "
+                          "on equity. Think of it as asking: what is this bank's future dividend "
+                          "capacity (including retained growth) worth today?"),
     'EV/Revenue':        ("Revenue Multiple Method",
                           "For tech/SaaS companies that invest heavily in growth (sometimes at "
                           "the expense of current profits), we compare the company's total value "
@@ -2625,6 +3067,45 @@ def build_ddm_trace(wb, result: ValuationResult, ext: FinancialDataExtractor):
                  result)
 
     km = ext.km; R = 6; _blank(ws, R-1)
+
+    # ── If DDM was skipped, show explanation instead of formula steps ─────────
+    if result.details.get('_skipped'):
+        _step_hdr(ws, R, "  ⚠  DDM NOT RUN — CONDITIONS NOT MET", span=3); R += 1
+        reasons = result.details.get('_skip_reasons', [result.details.get('Note', '')])
+        for reason in reasons:
+            cell = ws.cell(row=R, column=1, value=f"Reason: {reason}")
+            cell.font      = Font(name='Arial', size=10, color='CC0000')
+            cell.alignment = _align('left', 'center', wrap=True)
+            ws.merge_cells(start_row=R, start_column=1, end_row=R, end_column=3)
+            ws.row_dimensions[R].height = 55
+            R += 1
+        R += 1
+        _step_hdr(ws, R, "  WHEN IS DDM APPLICABLE?", span=3); R += 1
+        for line in [
+            "✅  Bank consistently pays dividends (payout % > 0)",
+            "✅  Dividend growth rate (g) < Cost of Equity (Ke)",
+            "✅  Dividend payout % available in data source",
+            "      Ke ≈ Risk-Free Rate (7.0%) + Equity Risk Premium (5.5%) ≈ 12.5%",
+            "      If dividend yield is missing from local DB, run with live Screener.in data.",
+        ]:
+            cell = ws.cell(row=R, column=1, value=line)
+            cell.font      = Font(name='Arial', size=10, color='1a1f36')
+            cell.alignment = _align('left', 'center', wrap=True)
+            ws.merge_cells(start_row=R, start_column=1, end_row=R, end_column=3)
+            R += 1
+        R += 1
+        _step_hdr(ws, R, "  RECOMMENDED MODELS FOR THIS COMPANY", span=3); R += 1
+        for line in [
+            "• P/B + Excess Return  — primary valuation for banks (book value × ROE spread)",
+            "• Bank FCFE DCF        — free cash flow to equity (see separate trace sheet)",
+        ]:
+            cell = ws.cell(row=R, column=1, value=line)
+            cell.font      = Font(name='Arial', size=10, color='4338ca', italic=True)
+            cell.alignment = _align('left', 'center', wrap=True)
+            ws.merge_cells(start_row=R, start_column=1, end_row=R, end_column=3)
+            R += 1
+        ws.column_dimensions['A'].width = 70
+        return
     _step_hdr(ws, R, "  STEP 1 — DIVIDEND PER SHARE", span=3); R += 1
     eps    = ext.eps() or 0
     dps_resolved = ext.dividend_per_share()  # uses 3-source fallback (P&L → ratios → div yield)
@@ -2665,6 +3146,229 @@ def build_ddm_trace(wb, result: ValuationResult, ext: FinancialDataExtractor):
          f'IF((B{IV_R}-B{PX_R})/B{PX_R}<-0.2,"🔴 OVERVALUED","🟡 FAIRLY PRICED")),'
          '"DDM not applicable")',
          bold=True, highlight=True)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# BANK FCFE DCF — FORMULA TRACE
+# ─────────────────────────────────────────────────────────────────────────────
+
+def build_bank_fcfe_trace(wb, result: ValuationResult, ext: FinancialDataExtractor):
+    """
+    Excel formula-trace sheet for the Bank FCFE DCF model.
+    If the model was skipped (conditions not met), shows a clear explanation sheet
+    instead of a valuation so the user knows exactly why it didn't run.
+    """
+    ws = wb.create_sheet("Bank FCFE DCF — Trace")
+    _sheet_title(ws, "BANK FCFE DCF — FORMULA TRACE",
+                 "Free Cash Flow to Equity | For Banks & NBFCs",
+                 result)
+
+    km = ext.km
+    R  = 6
+    _blank(ws, R - 1)
+
+    # ── Case A: Model was skipped — explain why ──────────────────────────────
+    if result.details.get('_skipped'):
+        _step_hdr(ws, R, "  ⚠  MODEL NOT RUN — CONDITIONS NOT MET", span=3); R += 1
+        reasons = result.details.get('_skip_reasons', [result.details.get('Note', 'Unknown')])
+        for i, reason in enumerate(reasons, 1):
+            # Write reason as a wrapped text cell
+            cell = ws.cell(row=R, column=1, value=f"Reason {i}: {reason}")
+            cell.font      = Font(name='Arial', size=10, color='CC0000')
+            cell.alignment = _align('left', 'center', wrap=True)
+            ws.merge_cells(start_row=R, start_column=1, end_row=R, end_column=3)
+            ws.row_dimensions[R].height = 50
+            R += 1
+
+        R += 1
+        _step_hdr(ws, R, "  WHEN IS BANK FCFE DCF APPLICABLE?", span=3); R += 1
+        conditions = [
+            "✅  Positive average net income (≥ 2 profitable years)",
+            "✅  Positive book equity (assets > liabilities)",
+            "✅  At least 3 years of profit & loss history available",
+            "✅  Cost of equity (Ke) > terminal growth rate (g)",
+            "      Ke ≈ Risk-Free Rate + Beta × Equity Risk Premium",
+            "      Typical Ke for Indian banks: 11–13%",
+            "      Terminal growth: 5–6% (India nominal GDP growth)",
+        ]
+        for cond in conditions:
+            cell = ws.cell(row=R, column=1, value=cond)
+            cell.font      = Font(name='Arial', size=10, color='1a1f36')
+            cell.alignment = _align('left', 'center', wrap=True)
+            ws.merge_cells(start_row=R, start_column=1, end_row=R, end_column=3)
+            R += 1
+
+        R += 1
+        _step_hdr(ws, R, "  ALTERNATIVE MODELS FOR THIS COMPANY", span=3); R += 1
+        alts = [
+            "• P/B + Excess Return — best primary model for banks (uses book value + ROE)",
+            "• DDM (Dividend Discount Model) — valid when bank consistently pays dividends",
+            "• These are available in separate trace sheets in this workbook.",
+        ]
+        for alt in alts:
+            cell = ws.cell(row=R, column=1, value=alt)
+            cell.font      = Font(name='Arial', size=10, color='4338ca', italic=True)
+            cell.alignment = _align('left', 'center', wrap=True)
+            ws.merge_cells(start_row=R, start_column=1, end_row=R, end_column=3)
+            R += 1
+        return
+
+    # ── Case B: Model ran — full formula-linked trace ────────────────────────
+    d         = result.details
+    ke        = d.get('_ke', INDIA_RISK_FREE_RATE + INDIA_MARKET_PREMIUM * SECTOR_BETAS.get('Banks', 0.90))
+    tg        = d.get('_tg', INDIA_TERMINAL_GROWTH)
+    err       = d.get('_err', 0.40)
+    base_ni   = d.get('_base_ni', ext.net_profit())
+    yrs       = d.get('_yrs', 10)
+    beta_bank = SECTOR_BETAS.get('Banks', 0.90)
+    roe       = (km.get('roe') or 0) / 100
+    sh        = ext.shares_cr()
+    px        = km.get('current_price', 0)
+
+    # ── STEP 1 — COST OF EQUITY ──────────────────────────────────────────────
+    _step_hdr(ws, R, "  STEP 1 — COST OF EQUITY (Ke)", span=3); R += 1
+    _inp(ws, R, 1, "Risk-Free Rate (10-yr G-Sec)", INDIA_RISK_FREE_RATE, "0.0%",
+         note="RBI 10-yr G-Sec yield"); RF_R = R; R += 1
+    _inp(ws, R, 1, "Equity Risk Premium (India)",  INDIA_MARKET_PREMIUM,  "0.0%",
+         note="Additional return equity investors require above risk-free rate"); ERP_R = R; R += 1
+    _inp(ws, R, 1, "Beta (Banks sector)",          beta_bank, "0.00",
+         note="Damodaran calibrated beta for Indian banking sector"); BETA_R = R; R += 1
+    _fml(ws, R, 1, "★ Cost of Equity (Ke)  [Rf + β × ERP]",
+         f"=B{RF_R}+B{BETA_R}*B{ERP_R}", "0.0%",
+         note="Banks use Ke (not WACC) — deposits are raw material, not financing debt"); KE_R = R; R += 1
+
+    # ── STEP 2 — EQUITY REINVESTMENT RATE ───────────────────────────────────
+    R += 1
+    _step_hdr(ws, R, "  STEP 2 — EQUITY REINVESTMENT RATE (ERR)", span=3); R += 1
+    _inp(ws, R, 1, "Equity Reinvestment Rate (ERR)", err, "0.0%",
+         note=f"Source: {d.get('ERR Source','ΔBook Equity/NI')}. "
+              "ERR = fraction of net income retained to grow the equity base. "
+              "Payout Ratio = 1 − ERR."); ERR_R = R; R += 1
+
+    # ── STEP 3 — GROWTH RATE ────────────────────────────────────────────────
+    R += 1
+    _step_hdr(ws, R, "  STEP 3 — GROWTH RATE", span=3); R += 1
+    _inp(ws, R, 1, "Return on Equity (ROE)", roe, "0.0%",
+         note="From Screener.in Key Metrics"); ROE_R = R; R += 1
+    _fml(ws, R, 1, "Explicit Growth Rate  [ROE × ERR]  — capped 20%",
+         f"=MIN(B{ROE_R}*B{ERR_R},0.20)", "0.0%",
+         note="Sustainable growth = profitability × retention. "
+              "Capped at 20% to prevent runaway projections."); G_EXP_R = R; R += 1
+    _inp(ws, R, 1, "Terminal Growth Rate (g_stable)", tg, "0.0%",
+         note="Long-run India nominal GDP growth. "
+              "Growth fades from Explicit → g_stable linearly over years 6–10."); TG_R = R; R += 1
+
+    # ── STEP 4 — BASE FCFE ──────────────────────────────────────────────────
+    R += 1
+    _step_hdr(ws, R, "  STEP 4 — BASE FCFE", span=3); R += 1
+    _inp(ws, R, 1, "Base Net Income (₹ Cr)  [median of last 5 yrs]", base_ni, "#,##0",
+         note="Median is used (not mean) to neutralise exceptional one-off years"); NI_R = R; R += 1
+    _fml(ws, R, 1, "★ Base FCFE  [Net Income × (1 − ERR)]",
+         f"=B{NI_R}*(1-B{ERR_R})", "#,##0",
+         note="FCFE = free cash available to equity shareholders "
+              "after retaining enough capital to fund the bank's growth"); FCFE_R = R; R += 1
+
+    # ── STEP 5 — PROJECTED FCFE (formula table) ─────────────────────────────
+    R += 1
+    _step_hdr(ws, R, "  STEP 5 — PROJECTED FCFE (10-Year, all cells are formulas)", span=4); R += 1
+
+    # Table header
+    for ci, h in enumerate(['Year', 'Growth Rate', 'FCFE (₹ Cr)', 'PV of FCFE (₹ Cr)'], 1):
+        c = ws.cell(row=R, column=ci, value=h)
+        c.font      = Font(name='Arial', bold=True, size=10, color=WHITE)
+        c.fill      = _fill(HDR_DARK)
+        c.alignment = _align('center', 'center')
+    ws.row_dimensions[R].height = 18
+    R += 1
+
+    first_proj_row = R
+    for i in range(yrs):
+        year_num = i + 1
+
+        # Growth rate: explicit for years 1-5, fading to g_stable for years 6-10
+        if i < 5:
+            gr_fml = f"=MIN(B{G_EXP_R},0.20)"
+        else:
+            fade_n = i - 4        # 1, 2, 3, 4, 5
+            fade_d = yrs - 4      # 6
+            gr_fml = (f"=B{G_EXP_R}+(B{TG_R}-B{G_EXP_R})*{fade_n}/{fade_d}")
+
+        # FCFE: Year1 = Base FCFE × (1 + g); subsequent years = prior row × (1 + g)
+        fcfe_fml = (f"=B{FCFE_R}*(1+B{R})"   if i == 0
+                    else f"=C{R-1}*(1+B{R})")
+
+        # PV of FCFE: FCFE / (1+Ke)^year
+        pv_fml = f"=C{R}/(1+B{KE_R})^{year_num}"
+
+        ws.cell(row=R, column=1, value=f"Year {year_num}").font = Font(name='Arial', size=10)
+        for ci, (fml, fmt) in enumerate(
+            [(gr_fml, "0.0%"), (fcfe_fml, "#,##0"), (pv_fml, "#,##0")], start=2
+        ):
+            c = ws.cell(row=R, column=ci, value=fml)
+            c.number_format = fmt
+            c.font          = Font(name='Arial', size=10, color='1a1f36')
+            c.alignment     = _align('center', 'center')
+            c.border        = _border()
+        ws.cell(row=R, column=1).alignment = _align('center', 'center')
+        ws.cell(row=R, column=1).border    = _border()
+        R += 1
+
+    last_proj_row = R - 1   # last data row of projection table
+
+    # ── STEP 6 — TERMINAL VALUE & INTRINSIC VALUE (all formulas) ────────────
+    R += 1
+    _step_hdr(ws, R, "  STEP 6 — TERMINAL VALUE & INTRINSIC VALUE", span=4); R += 1
+
+    # PV of FCFEs = SUM of column D in the projection table
+    _fml(ws, R, 1,
+         "Sum of PV of Projected FCFEs (₹ Cr)  [=SUM of column D above]",
+         f"=SUM(D{first_proj_row}:D{last_proj_row})", "#,##0",
+         note="Sum of discounted FCFE cash flows for all 10 projection years"); PV_FCFE_R = R; R += 1
+
+    # Terminal Value = last year FCFE × (1+g_stable) / (Ke − g_stable)
+    _fml(ws, R, 1,
+         "Terminal Value (₹ Cr)  [FCFE_yr10 × (1+g) ÷ (Ke − g)]",
+         f"=C{last_proj_row}*(1+B{TG_R})/(B{KE_R}-B{TG_R})", "#,##0",
+         note="Gordon Growth terminal value — assumes bank grows at g_stable forever after year 10"); TV_R = R; R += 1
+
+    # PV of Terminal Value
+    _fml(ws, R, 1,
+         f"PV of Terminal Value (₹ Cr)  [TV ÷ (1+Ke)^{yrs}]",
+         f"=B{TV_R}/(1+B{KE_R})^{yrs}", "#,##0",
+         note=f"Discounted back {yrs} years at Cost of Equity"); PV_TV_R = R; R += 1
+
+    # Total Equity Value
+    _fml(ws, R, 1,
+         "★ Total Equity Value (₹ Cr)  [PV FCFEs + PV Terminal Value]",
+         f"=B{PV_FCFE_R}+B{PV_TV_R}", "#,##0",
+         bold=True, highlight=True); EQV_R = R; R += 1
+
+    # Shares — editable input so user can override if DB data is wrong
+    _inp(ws, R, 1, "Shares Outstanding (Crores)", round(sh, 2), "#,##0.00",
+         note="Derived from Market Cap ÷ Current Price. "
+              "Edit this cell if the DB value looks wrong (e.g. post-merger data corruption)."); SH_R = R; R += 1
+
+    # Intrinsic Value per Share
+    _fml(ws, R, 1,
+         "★★ Intrinsic Value per Share  [Total Equity Value ÷ Shares]",
+         f"=B{EQV_R}/B{SH_R}", "₹#,##0",
+         bold=True, highlight=True); IV_R = R; R += 1
+
+    # ── VERDICT ─────────────────────────────────────────────────────────────
+    R += 1
+    _step_hdr(ws, R, "  VERDICT", span=3); R += 1
+    _inp(ws, R, 1, "Current Market Price (₹)", px, "₹#,##0"); PX_R = R; R += 1
+    _fml(ws, R, 1, "Upside / (Downside)",
+         f"=(B{IV_R}-B{PX_R})/B{PX_R}", "0.0%"); R += 1
+    _fml(ws, R, 1, "★  VERDICT",
+         f'=IF((B{IV_R}-B{PX_R})/B{PX_R}>0.2,"🟢 UNDERVALUED",'
+         f'IF((B{IV_R}-B{PX_R})/B{PX_R}<-0.2,"🔴 OVERVALUED","🟡 FAIRLY PRICED"))',
+         bold=True, highlight=True)
+
+    ws.column_dimensions['A'].width = 50
+    ws.column_dimensions['B'].width = 18
+    ws.column_dimensions['C'].width = 18
+    ws.column_dimensions['D'].width = 20
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -2875,6 +3579,8 @@ def build_formula_trace(wb, result: ValuationResult,
         build_pb_trace(wb, result, ext)
     elif m == 'DDM':
         build_ddm_trace(wb, result, ext)
+    elif m == 'Bank FCFE DCF':
+        build_bank_fcfe_trace(wb, result, ext)
     elif m == 'EV/Revenue':
         build_ev_revenue_trace(wb, result, ext, ctype)
     elif m == 'NAV':

@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ERA — Sign In</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #f5f7fa;
+    color: #1a2035;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+
+  /* ── Top bar ── */
+  .topbar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: 52px;
+    background: #fff;
+    border-bottom: 1px solid #e4e8f0;
+    display: flex;
+    align-items: center;
+    padding: 0 28px;
+    gap: 10px;
+    z-index: 10;
+  }
+
+  .topbar-logo {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  .topbar-badge {
+    width: 28px;
+    height: 28px;
+    background: #1a56db;
+    border-radius: 7px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: .72rem;
+    font-weight: 800;
+    color: #fff;
+    letter-spacing: -0.5px;
+  }
+
+  .topbar-name {
+    font-size: .88rem;
+    font-weight: 700;
+    color: #1a2035;
+    letter-spacing: -.2px;
+  }
+
+  .topbar-sep {
+    width: 1px;
+    height: 18px;
+    background: #dde1ea;
+    margin: 0 6px;
+  }
+
+  .topbar-sub {
+    font-size: .75rem;
+    color: #6b7280;
+  }
+
+  /* ── Main content ── */
+  .wrap {
+    width: 100%;
+    max-width: 760px;
+    margin-top: 52px;
+    padding-top: 56px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .hero {
+    text-align: center;
+    margin-bottom: 40px;
+  }
+
+  .hero-title {
+    font-size: 1.7rem;
+    font-weight: 700;
+    color: #111827;
+    letter-spacing: -.5px;
+    margin-bottom: 6px;
+  }
+
+  .hero-sub {
+    font-size: .875rem;
+    color: #6b7280;
+  }
+
+  /* ── Cards ── */
+  .cards {
+    display: flex;
+    gap: 18px;
+    width: 100%;
+  }
+
+  @media (max-width: 560px) {
+    .cards { flex-direction: column; }
+  }
+
+  .card {
+    flex: 1;
+    background: #fff;
+    border: 1px solid #e4e8f0;
+    border-radius: 14px;
+    padding: 28px 24px 24px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.04);
+    transition: border-color .18s, box-shadow .18s;
+  }
+
+  .card:hover {
+    border-color: #93c5fd;
+    box-shadow: 0 4px 20px rgba(59,130,246,.08);
+  }
+
+  .card-icon {
+    font-size: 1.6rem;
+    margin-bottom: 8px;
+    display: block;
+  }
+
+  .role-tag {
+    display: inline-block;
+    font-size: .63rem;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 20px;
+    margin-bottom: 11px;
+    letter-spacing: .6px;
+    text-transform: uppercase;
+  }
+
+  .tag-admin   { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+  .tag-analyst { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; }
+
+  .card-title {
+    font-size: 1rem;
+    font-weight: 700;
+    color: #111827;
+    margin-bottom: 5px;
+  }
+
+  .card-desc {
+    font-size: .775rem;
+    color: #6b7280;
+    line-height: 1.6;
+    margin-bottom: 20px;
+  }
+
+  /* ── Input ── */
+  .input-wrap {
+    position: relative;
+    margin-bottom: 11px;
+  }
+
+  .key-input {
+    width: 100%;
+    background: #f9fafb;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    padding: 9px 36px 9px 12px;
+    font-size: .85rem;
+    color: #111827;
+    outline: none;
+    font-family: 'SFMono-Regular', 'Fira Code', monospace;
+    letter-spacing: .3px;
+    transition: border-color .15s, box-shadow .15s;
+  }
+
+  .key-input:focus {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgba(59,130,246,.12);
+    background: #fff;
+  }
+
+  .key-input::placeholder {
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    letter-spacing: 0;
+    color: #9ca3af;
+    font-size: .8rem;
+  }
+
+  .eye-btn {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: #9ca3af;
+    font-size: .85rem;
+    padding: 2px;
+    line-height: 1;
+  }
+
+  .eye-btn:hover { color: #6b7280; }
+
+  /* ── Buttons ── */
+  .btn {
+    width: 100%;
+    padding: 10px;
+    border: none;
+    border-radius: 8px;
+    font-size: .85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity .15s, box-shadow .15s;
+    letter-spacing: .1px;
+  }
+
+  .btn:hover   { opacity: .92; }
+  .btn:active  { opacity: .85; }
+
+  .btn-admin {
+    background: #1a56db;
+    color: #fff;
+    box-shadow: 0 1px 3px rgba(26,86,219,.25);
+  }
+
+  .btn-analyst {
+    background: #059669;
+    color: #fff;
+    box-shadow: 0 1px 3px rgba(5,150,105,.25);
+  }
+
+  .err {
+    font-size: .73rem;
+    color: #dc2626;
+    margin-top: 7px;
+    min-height: 14px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* ── Divider ── */
+  .divider-wrap {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    gap: 14px;
+    margin: 0 9px;
+    color: #d1d5db;
+    font-size: .72rem;
+    flex: 0 0 auto;
+    align-self: center;
+  }
+
+  /* ── Footer ── */
+  .footer {
+    margin-top: 28px;
+    font-size: .72rem;
+    color: #9ca3af;
+    text-align: center;
+  }
+
+  /* loading spinner */
+  .spinner {
+    display: none;
+    width: 13px; height: 13px;
+    border: 2px solid rgba(255,255,255,.4);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin .6s linear infinite;
+    margin: 0 auto;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<!-- Top bar -->
+<div class="topbar">
+  <div class="topbar-logo">
+    <div class="topbar-badge">ER</div>
+    <span class="topbar-name">ERA</span>
+  </div>
+  <div class="topbar-sep"></div>
+  <span class="topbar-sub">Equity Research Assistant</span>
+</div>
+
+<div class="wrap">
+
+  <div class="hero">
+    <div class="hero-title">Sign in to ERA</div>
+    <div class="hero-sub">Indian Market Analytics Platform · Internal use only</div>
+  </div>
+
+  <div class="cards">
+
+    <!-- Admin card -->
+    <div class="card">
+      <span class="card-icon">🛡</span>
+      <span class="role-tag tag-admin">Admin</span>
+      <div class="card-title">Owner Access</div>
+      <div class="card-desc">Full dashboard with valuation models, notification bell for analyst feedback, and model improvement workflow.</div>
+      <div class="input-wrap">
+        <input class="key-input" id="admin-key" type="password" placeholder="Admin123" autocomplete="off">
+        <button class="eye-btn" tabindex="-1" onclick="toggleEye('admin-key', this)">👁</button>
+      </div>
+      <button class="btn btn-admin" id="admin-btn" onclick="login('admin')">
+        <span id="admin-label">Sign in as Admin</span>
+        <div class="spinner" id="admin-spin"></div>
+      </button>
+      <div class="err" id="admin-err"></div>
+    </div>
+
+    <!-- Analyst card -->
+    <div class="card">
+      <span class="card-icon">📊</span>
+      <span class="role-tag tag-analyst">Analyst</span>
+      <div class="card-title">Analyst Access</div>
+      <div class="card-desc">Full ERA dashboard with valuation models, chat to query model reasoning, and tools to flag observations or upload alternative models.</div>
+      <div class="input-wrap">
+        <input class="key-input" id="analyst-key" type="password" placeholder="Analyst123" autocomplete="off">
+        <button class="eye-btn" tabindex="-1" onclick="toggleEye('analyst-key', this)">👁</button>
+      </div>
+      <button class="btn btn-analyst" id="analyst-btn" onclick="login('analyst')">
+        <span id="analyst-label">Sign in as Analyst</span>
+        <div class="spinner" id="analyst-spin"></div>
+      </button>
+      <div class="err" id="analyst-err"></div>
+    </div>
+
+  </div>
+
+  <div class="footer">
+    Powered by Anthropic Claude &nbsp;·&nbsp; ERA v3
+  </div>
+
+</div>
+
+<script>
+const API = window.location.origin;
+
+function toggleEye(inputId, btn) {
+  const inp = document.getElementById(inputId);
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+  btn.textContent = inp.type === 'password' ? '👁' : '🙈';
+}
+
+function setLoading(role, on) {
+  const btn   = document.getElementById(role + '-btn');
+  const label = document.getElementById(role + '-label');
+  const spin  = document.getElementById(role + '-spin');
+  btn.disabled     = on;
+  label.style.display = on ? 'none' : 'inline';
+  spin.style.display  = on ? 'block' : 'none';
+}
+
+async function login(role) {
+  const inputId = role + '-key';
+  const errId   = role + '-err';
+  const key = document.getElementById(inputId).value.trim();
+
+  document.getElementById(errId).textContent = '';
+
+  if (!key) {
+    document.getElementById(errId).textContent = '⚠ Please enter your access key.';
+    document.getElementById(inputId).focus();
+    return;
+  }
+
+  setLoading(role, true);
+
+  try {
+    // Probe /api/feedback — admin-only endpoint:
+    //   200 → admin key   (valid)
+    //   403 → analyst key (valid, just no admin access)
+    //   401 → invalid key
+    const res = await fetch(`${API}/api/feedback?limit=1`, {
+      headers: { 'X-ERA-Key': key }
+    });
+
+    if (res.status === 401) {
+      document.getElementById(errId).textContent = '⚠ Invalid key. Please try again.';
+      setLoading(role, false);
+      return;
+    }
+
+    // 200 or 403 — key is valid, proceed
+    window.location.href = `/?key=${encodeURIComponent(key)}`;
+
+  } catch (e) {
+    // Network issue — attempt redirect anyway; dashboard will surface errors
+    window.location.href = `/?key=${encodeURIComponent(key)}`;
+  }
+}
+
+// Enter key support
+['admin', 'analyst'].forEach(role => {
+  document.getElementById(role + '-key').addEventListener('keydown', e => {
+    if (e.key === 'Enter') login(role);
+  });
+});
+</script>
+
+</body>
+</html>

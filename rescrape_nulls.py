@@ -118,6 +118,7 @@ def main():
         ("investing_cf",        "DOUBLE"),
         ("net_cash_flow",       "DOUBLE"),
         ("free_cash_flow",      "DOUBLE"),
+        ("dividend_payout_pct", "DOUBLE"),
     ]:
         add_column_if_missing(con, _col, _typ)
     con.commit()

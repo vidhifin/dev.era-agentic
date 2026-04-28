@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>ERA — Admin · Feedback Review</title>
+<style>
+:root{
+  --bg:#f5f6f8;--card:#fff;--border:#e1e4e8;
+  --t1:#1a1f36;--t2:#6e7891;--t3:#9ca3af;
+  --blue:#006fcd;--blue-l:#0078d4;
+  --green:#16a34a;--green-l:#dcfce7;--green-t:#15803d;
+  --red:#dc2626;--red-l:#fee2e2;--red-t:#991b1b;
+  --yellow:#ca8a04;--yellow-l:#fef9c3;--yellow-t:#713f12;
+  --orange:#ea580c;--orange-l:#fff7ed;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:var(--bg);color:var(--t1);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
+.hdr{background:var(--card);border-bottom:1px solid var(--border);padding:12px 24px;display:flex;align-items:center;gap:12px;}
+.hdr-logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#1f6feb,#7f4ff8);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;color:#fff;flex-shrink:0;}
+.hdr-title{font-size:1rem;font-weight:700;color:var(--blue-l);}
+.hdr-sub{font-size:.75rem;color:var(--t2);margin-top:1px;}
+.hdr-right{margin-left:auto;display:flex;gap:8px;align-items:center;}
+.back-btn{font-size:.75rem;color:var(--t2);background:none;border:1px solid var(--border);border-radius:6px;padding:5px 12px;cursor:pointer;text-decoration:none;}
+.back-btn:hover{color:var(--t1);border-color:var(--blue);}
+.export-btn{font-size:.75rem;color:#fff;background:var(--green);border:none;border-radius:6px;padding:5px 12px;cursor:pointer;text-decoration:none;}
+.export-btn:hover{background:var(--green-t);}
+
+.page{max-width:1280px;margin:0 auto;padding:24px 20px;}
+
+/* Stats bar */
+.stats{display:flex;gap:14px;margin-bottom:20px;flex-wrap:wrap;}
+.stat-pill{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 18px;display:flex;flex-direction:column;gap:2px;min-width:110px;}
+.stat-pill .s-val{font-size:1.4rem;font-weight:800;color:var(--t1);}
+.stat-pill .s-lbl{font-size:.72rem;color:var(--t2);}
+.stat-pill.pending .s-val{color:var(--orange);}
+.stat-pill.approved .s-val{color:var(--green);}
+.stat-pill.rejected .s-val{color:var(--red);}
+
+/* Filters */
+.filters{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;align-items:center;}
+.filters select,.filters input{border:1px solid var(--border);border-radius:7px;padding:6px 10px;font-size:.82rem;color:var(--t1);background:var(--card);outline:none;}
+.filters select:focus,.filters input:focus{border-color:var(--blue);}
+.refresh-btn{background:var(--blue);color:#fff;border:none;border-radius:7px;padding:7px 16px;font-size:.82rem;font-weight:600;cursor:pointer;}
+.refresh-btn:hover{background:#0070c9;}
+
+/* Feedback cards */
+.fb-list{display:flex;flex-direction:column;gap:12px;}
+.fb-card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px 20px;}
+.fb-card.pending{border-left:4px solid var(--orange);}
+.fb-card.approved{border-left:4px solid var(--green);}
+.fb-card.rejected{border-left:4px solid var(--red);}
+.fb-card-hdr{display:flex;align-items:flex-start;gap:12px;margin-bottom:10px;}
+.fb-ticker{font-size:.9rem;font-weight:800;color:var(--blue-l);min-width:80px;}
+.fb-meta{flex:1;}
+.fb-company{font-size:.85rem;font-weight:600;color:var(--t1);}
+.fb-model{font-size:.75rem;color:var(--t2);margin-top:2px;}
+.fb-time{font-size:.72rem;color:var(--t3);margin-top:2px;}
+.status-badge{font-size:.7rem;font-weight:700;padding:3px 9px;border-radius:20px;white-space:nowrap;}
+.status-badge.pending{background:var(--orange-l);color:var(--orange);}
+.status-badge.approved{background:var(--green-l);color:var(--green-t);}
+.status-badge.rejected{background:var(--red-l);color:var(--red-t);}
+.fb-note{font-size:.85rem;color:var(--t1);line-height:1.6;background:#f9fafb;border-radius:7px;padding:10px 13px;margin-bottom:10px;}
+.fb-values{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px;}
+.fb-val-box{background:#f3f4f6;border-radius:6px;padding:5px 11px;font-size:.75rem;}
+.fb-val-box span{font-weight:600;color:var(--t1);}
+.fb-val-box label{color:var(--t2);display:block;margin-bottom:2px;}
+.fb-reviewer{font-size:.78rem;color:var(--t2);margin-bottom:10px;font-style:italic;}
+.fb-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.approve-btn{background:var(--green);color:#fff;border:none;border-radius:6px;padding:6px 16px;font-size:.8rem;font-weight:600;cursor:pointer;}
+.approve-btn:hover{background:var(--green-t);}
+.reject-btn{background:none;border:1px solid var(--red);color:var(--red);border-radius:6px;padding:6px 14px;font-size:.8rem;font-weight:600;cursor:pointer;}
+.reject-btn:hover{background:var(--red-l);}
+.reviewer-note-in{border:1px solid var(--border);border-radius:6px;padding:5px 9px;font-size:.8rem;flex:1;min-width:160px;outline:none;font-family:inherit;}
+.reviewer-note-in:focus{border-color:var(--blue);}
+.empty{text-align:center;color:var(--t2);padding:40px 0;font-size:.9rem;}
+.loading-state{text-align:center;color:var(--t2);padding:40px 0;}
+
+/* Approved section for pushing to Claude */
+.push-section{background:linear-gradient(135deg,#eff6ff,#f0fdf4);border:1px solid #bfdbfe;border-radius:12px;padding:18px 22px;margin-top:24px;}
+.push-section h3{font-size:.95rem;font-weight:700;color:var(--t1);margin-bottom:6px;}
+.push-section p{font-size:.82rem;color:var(--t2);margin-bottom:14px;line-height:1.5;}
+.push-btn{background:linear-gradient(135deg,#1f6feb,#7f4ff8);color:#fff;border:none;border-radius:8px;padding:9px 22px;font-size:.85rem;font-weight:600;cursor:pointer;}
+.push-btn:hover{opacity:.9;}
+.push-output{margin-top:14px;background:#1a1f36;color:#e2e8f0;border-radius:8px;padding:14px;font-size:.78rem;font-family:monospace;white-space:pre-wrap;display:none;max-height:320px;overflow-y:auto;}
+</style>
+</head>
+<body>
+
+<div class="hdr">
+  <div class="hdr-logo">ERA</div>
+  <div>
+    <div class="hdr-title">Admin — Feedback Review</div>
+    <div class="hdr-sub">Review analyst feedback · approve for model improvement</div>
+  </div>
+  <div class="hdr-right">
+    <a id="valuation-link" href="/valuation" class="back-btn">← Valuation</a>
+    <a id="export-link" href="#" class="export-btn" download>⬇ Export CSV</a>
+  </div>
+</div>
+
+<div class="page">
+
+  <!-- Stats pills -->
+  <div class="stats" id="stats-bar">
+    <div class="stat-pill pending"><div class="s-val" id="s-pending">—</div><div class="s-lbl">Pending</div></div>
+    <div class="stat-pill approved"><div class="s-val" id="s-approved">—</div><div class="s-lbl">Approved</div></div>
+    <div class="stat-pill rejected"><div class="s-val" id="s-rejected">—</div><div class="s-lbl">Rejected</div></div>
+    <div class="stat-pill"><div class="s-val" id="s-total">—</div><div class="s-lbl">Total</div></div>
+  </div>
+
+  <!-- Filters -->
+  <div class="filters">
+    <select id="filter-status" onchange="loadFeedback()">
+      <option value="">All statuses</option>
+      <option value="pending" selected>Pending</option>
+      <option value="approved">Approved</option>
+      <option value="rejected">Rejected</option>
+    </select>
+    <input id="filter-ticker" placeholder="Filter by ticker…" oninput="loadFeedback()"/>
+    <button class="refresh-btn" onclick="loadFeedback()">↺ Refresh</button>
+  </div>
+
+  <!-- Feedback list -->
+  <div class="fb-list" id="fb-list">
+    <div class="loading-state">Loading…</div>
+  </div>
+
+  <!-- Push approved feedback to Claude -->
+  <div class="push-section" id="push-section" style="display:none">
+    <h3>🤖 Push Approved Feedback to Claude</h3>
+    <p>This generates a formatted prompt with all approved-but-not-yet-acted-on feedback, ready to paste into Cowork for Claude to review and propose code changes to <code>equity_analyst.py</code>.</p>
+    <button class="push-btn" onclick="generatePrompt()">Generate Claude Prompt</button>
+    <pre class="push-output" id="push-output"></pre>
+  </div>
+
+</div>
+
+<script>
+const API = 'http://localhost:5050';
+const _params = new URLSearchParams(location.search);
+const API_KEY  = _params.get('key') || '';
+
+function _kp() { return API_KEY ? `?key=${encodeURIComponent(API_KEY)}` : ''; }
+function _kpAnd() { return API_KEY ? `&key=${encodeURIComponent(API_KEY)}` : ''; }
+function _headers() {
+  return API_KEY ? {'X-ERA-Key': API_KEY, 'Content-Type':'application/json'}
+                 : {'Content-Type':'application/json'};
+}
+
+// Wire up links
+document.getElementById('valuation-link').href = `/valuation${_kp()}`;
+document.getElementById('export-link').href     = `${API}/api/feedback/export/csv${_kp()}`;
+
+// ── Load & render feedback ─────────────────────────────────────────────────
+async function loadFeedback() {
+  const status = document.getElementById('filter-status').value;
+  const ticker = document.getElementById('filter-ticker').value.trim().toUpperCase();
+  let url = `${API}/api/feedback${_kp()}`;
+  const qs = [];
+  if (status) qs.push(`status=${status}`);
+  if (ticker) qs.push(`ticker=${ticker}`);
+  if (qs.length) url += (API_KEY ? '&' : '?') + qs.join('&');
+
+  document.getElementById('fb-list').innerHTML = '<div class="loading-state">Loading…</div>';
+
+  try {
+    const res = await fetch(url, {headers: _headers()});
+    if (res.status === 401 || res.status === 403) {
+      document.getElementById('fb-list').innerHTML =
+        '<div class="empty">⛔ Access denied — check your admin key in the URL (?key=...).</div>';
+      return;
+    }
+    const data = await res.json();
+    renderList(data.items || []);
+    loadStats();
+  } catch(e) {
+    document.getElementById('fb-list').innerHTML =
+      `<div class="empty">Error: ${e.message}</div>`;
+  }
+}
+
+async function loadStats() {
+  try {
+    const all = await fetch(`${API}/api/feedback${_kp()}${API_KEY?'&':'?'}limit=500`, {headers:_headers()}).then(r=>r.json());
+    const items = all.items || [];
+    document.getElementById('s-total').textContent    = all.total ?? items.length;
+    document.getElementById('s-pending').textContent  = items.filter(i=>i.status==='pending').length;
+    document.getElementById('s-approved').textContent = items.filter(i=>i.status==='approved').length;
+    document.getElementById('s-rejected').textContent = items.filter(i=>i.status==='rejected').length;
+    const hasApproved = items.some(i=>i.status==='approved');
+    document.getElementById('push-section').style.display = hasApproved ? 'block' : 'none';
+  } catch(_) {}
+}
+
+function formatTime(ts) {
+  if (!ts) return '';
+  try {
+    const d = new Date(ts + 'Z');
+    return d.toLocaleDateString('en-IN', {day:'2-digit',month:'short',year:'numeric'}) +
+           ' ' + d.toLocaleTimeString('en-IN', {hour:'2-digit',minute:'2-digit'});
+  } catch { return ts; }
+}
+
+function renderList(items) {
+  if (!items.length) {
+    document.getElementById('fb-list').innerHTML =
+      '<div class="empty">No feedback items found.</div>';
+    return;
+  }
+
+  document.getElementById('fb-list').innerHTML = items.map(item => `
+    <div class="fb-card ${item.status}" id="card-${item.id}">
+      <div class="fb-card-hdr">
+        <div class="fb-ticker">${item.ticker}</div>
+        <div class="fb-meta">
+          <div class="fb-company">${item.company_name || item.ticker}</div>
+          <div class="fb-model">${[item.model_name, item.field_name].filter(Boolean).join(' · ') || 'General'}</div>
+          <div class="fb-time">${formatTime(item.submitted_at)}</div>
+        </div>
+        <span class="status-badge ${item.status}">${item.status.toUpperCase()}</span>
+      </div>
+
+      <div class="fb-note">${escHtml(item.note)}</div>
+
+      ${(item.current_value || item.suggested_value) ? `
+      <div class="fb-values">
+        ${item.current_value ? `<div class="fb-val-box"><label>Model shows</label><span>${escHtml(item.current_value)}</span></div>` : ''}
+        ${item.suggested_value ? `<div class="fb-val-box"><label>Analyst suggests</label><span>${escHtml(item.suggested_value)}</span></div>` : ''}
+      </div>` : ''}
+
+      ${item.reviewer_note ? `<div class="fb-reviewer">Reviewer note: ${escHtml(item.reviewer_note)}</div>` : ''}
+
+      ${item.status === 'pending' ? `
+      <div class="fb-actions">
+        <input class="reviewer-note-in" id="rn-${item.id}" placeholder="Add a reviewer note (optional)…"/>
+        <button class="approve-btn" onclick="reviewItem(${item.id},'approved')">✓ Approve</button>
+        <button class="reject-btn"  onclick="reviewItem(${item.id},'rejected')">✕ Reject</button>
+      </div>` : `
+      <div class="fb-actions" style="color:var(--t3);font-size:.78rem">
+        Reviewed ${formatTime(item.reviewed_at)}
+      </div>`}
+    </div>
+  `).join('');
+}
+
+function escHtml(s) {
+  if (!s) return '';
+  return String(s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/\n/g,'<br>');
+}
+
+// ── Approve / Reject ───────────────────────────────────────────────────────
+async function reviewItem(id, status) {
+  const rnInput = document.getElementById(`rn-${id}`);
+  const reviewer_note = rnInput ? rnInput.value.trim() : '';
+
+  try {
+    const res = await fetch(`${API}/api/feedback/${id}${_kp()}`, {
+      method:  'PATCH',
+      headers: _headers(),
+      body:    JSON.stringify({status, reviewer_note: reviewer_note || null}),
+    });
+    if (!res.ok) throw new Error(`Error ${res.status}`);
+    // Update card in place
+    const card = document.getElementById(`card-${id}`);
+    if (card) {
+      card.className = `fb-card ${status}`;
+      const badge = card.querySelector('.status-badge');
+      if (badge) { badge.className = `status-badge ${status}`; badge.textContent = status.toUpperCase(); }
+      const actions = card.querySelector('.fb-actions');
+      if (actions) actions.innerHTML = `<span style="color:var(--t3);font-size:.78rem">Reviewed just now</span>`;
+    }
+    loadStats();
+  } catch(e) {
+    alert(`Failed: ${e.message}`);
+  }
+}
+
+// ── Generate Claude prompt from approved feedback ──────────────────────────
+async function generatePrompt() {
+  const btn = document.querySelector('.push-btn');
+  btn.textContent = 'Generating…';
+  btn.disabled = true;
+
+  try {
+    const all = await fetch(`${API}/api/feedback${_kp()}${API_KEY?'&':'?'}status=approved&limit=200`,
+      {headers:_headers()}).then(r=>r.json());
+    const items = (all.items||[]);
+
+    if (!items.length) {
+      document.getElementById('push-output').textContent = 'No approved feedback found.';
+      document.getElementById('push-output').style.display = 'block';
+      return;
+    }
+
+    const lines = [
+      '=== ERA Equity Analyst — Approved Analyst Feedback ===',
+      `Generated: ${new Date().toLocaleString('en-IN')}`,
+      `Items: ${items.length}`,
+      '',
+      'Please review the following approved feedback from our equity research analyst',
+      'and propose changes to equity_analyst/equity_analyst.py accordingly.',
+      'For each item, explain what you would change and why before making any edits.',
+      '',
+      '─'.repeat(60),
+    ];
+
+    items.forEach((item, i) => {
+      lines.push('');
+      lines.push(`[${i+1}] ${item.ticker} — ${item.model_name || 'General'}`);
+      if (item.field_name)      lines.push(`    Field:     ${item.field_name}`);
+      if (item.current_value)   lines.push(`    Current:   ${item.current_value}`);
+      if (item.suggested_value) lines.push(`    Suggested: ${item.suggested_value}`);
+      lines.push(`    Note: ${item.note}`);
+      if (item.reviewer_note)   lines.push(`    Owner note: ${item.reviewer_note}`);
+      lines.push(`    Submitted: ${item.submitted_at}`);
+    });
+
+    lines.push('');
+    lines.push('─'.repeat(60));
+    lines.push('');
+    lines.push('After proposing changes, wait for my confirmation before editing any files.');
+
+    const out = document.getElementById('push-output');
+    out.textContent = lines.join('\n');
+    out.style.display = 'block';
+  } catch(e) {
+    document.getElementById('push-output').textContent = `Error: ${e.message}`;
+    document.getElementById('push-output').style.display = 'block';
+  } finally {
+    btn.textContent = 'Generate Claude Prompt';
+    btn.disabled = false;
+  }
+}
+
+// ── Init ───────────────────────────────────────────────────────────────────
+loadFeedback();
+</script>
+</body>
+</html>
