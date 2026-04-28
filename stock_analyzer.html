@@ -684,6 +684,185 @@
     .fwd-proj-tbl th { background:#f8f9fb; color:#6e7891; font-weight:600; }
     .fwd-proj-tbl td:first-child { text-align:left; font-weight:500; }
     .fwd-proj-tbl .proj-col { color:#006fcd; }
+
+    /* ── LEARN MODULE ─────────────────────────────────────────────────────── */
+    .hdr-actions { margin-left:auto; display:flex; align-items:center; gap:8px; }
+    .hdr-actions #zerodha-btn { margin-left:0; }
+
+    #learn-btn {
+      padding:5px 14px; border-radius:20px; font-size:.73rem; font-weight:600;
+      border:1px solid #c7d2fe; cursor:pointer; background:#eef2ff; color:#4338ca;
+      transition:all .15s; white-space:nowrap;
+    }
+    #learn-btn:hover { background:#e0e7ff; border-color:#a5b4fc; }
+
+    /* Full-screen overlay */
+    #learn-overlay {
+      position:fixed; inset:0; z-index:9000;
+      background:#f5f6f8; display:flex; flex-direction:column;
+      transform:translateX(100%); transition:transform .28s cubic-bezier(.4,0,.2,1);
+      overflow:hidden;
+    }
+    #learn-overlay.open { transform:translateX(0); }
+
+    /* Overlay header bar */
+    #learn-overlay .lo-header {
+      background:#fff; border-bottom:1px solid var(--border);
+      padding:12px 28px; display:flex; align-items:center; gap:14px;
+      box-shadow:var(--shadow); flex-shrink:0;
+    }
+    #learn-overlay .lo-title {
+      font-size:1rem; font-weight:700; color:var(--blue-l);
+    }
+    #learn-overlay .lo-subtitle {
+      font-size:.73rem; color:var(--t2); margin-top:1px;
+    }
+    #learn-overlay .lo-close {
+      margin-left:auto; padding:5px 14px; border-radius:20px; font-size:.73rem;
+      font-weight:600; border:1px solid var(--border); cursor:pointer;
+      background:var(--bg); color:var(--t2); transition:all .15s;
+    }
+    #learn-overlay .lo-close:hover { background:#fee2e2; border-color:#fca5a5; color:#dc2626; }
+
+    /* Scrollable content */
+    #learn-overlay .lo-body {
+      flex:1; overflow-y:auto; padding:28px;
+    }
+
+    /* Category filter pills */
+    .lo-cats { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:24px; }
+    .lo-cat-btn {
+      padding:5px 14px; border-radius:20px; font-size:.72rem; font-weight:600;
+      border:1px solid var(--border); cursor:pointer; background:#fff;
+      color:var(--t2); transition:all .15s;
+    }
+    .lo-cat-btn.active { background:#1a1f36; color:#fff; border-color:#1a1f36; }
+    .lo-cat-btn:hover:not(.active) { border-color:#a5b4fc; color:#4338ca; }
+
+    /* Article cards grid */
+    .lo-grid {
+      display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr));
+      gap:16px;
+    }
+    .lo-card {
+      background:#fff; border:1px solid var(--border); border-radius:12px;
+      padding:20px; cursor:pointer; transition:all .18s;
+      display:flex; flex-direction:column;
+    }
+    .lo-card:hover { box-shadow:0 4px 16px rgba(0,0,0,.10); border-color:#a5b4fc; transform:translateY(-1px); }
+
+    .lo-card-top { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; }
+    .lo-badge {
+      display:inline-flex; align-items:center; gap:5px;
+      font-size:.68rem; font-weight:700; padding:3px 10px;
+      border-radius:20px; border:1px solid;
+    }
+    .lo-badge-dot { width:6px; height:6px; border-radius:50%; }
+    .lo-readtime { font-size:.68rem; color:var(--t2); display:flex; align-items:center; gap:3px; }
+
+    /* Category colour tokens */
+    .lo-cat-fs   { background:#eef2ff; color:#4338ca; border-color:#c7d2fe; }
+    .lo-cat-fs   .lo-badge-dot { background:#6366f1; }
+    .lo-cat-val  { background:#f5f3ff; color:#6d28d9; border-color:#ddd6fe; }
+    .lo-cat-val  .lo-badge-dot { background:#8b5cf6; }
+    .lo-cat-ip   { background:#f0fdf4; color:#166534; border-color:#bbf7d0; }
+    .lo-cat-ip   .lo-badge-dot { background:#22c55e; }
+    .lo-cat-er   { background:#fff7ed; color:#9a3412; border-color:#fed7aa; }
+    .lo-cat-er   .lo-badge-dot { background:#f97316; }
+    .lo-cat-mc   { background:#f3f4f6; color:#374151; border-color:#d1d5db; }
+    .lo-cat-mc   .lo-badge-dot { background:#9ca3af; }
+
+    .lo-card h3 { font-size:.88rem; font-weight:700; color:var(--t1); line-height:1.35; margin-bottom:6px; }
+    .lo-card .lo-sub { font-size:.73rem; color:var(--t2); font-style:italic; margin-bottom:10px; line-height:1.4; }
+    .lo-card .lo-excerpt { font-size:.78rem; color:#4b5563; line-height:1.65; flex:1; }
+    .lo-card .lo-quote-teaser {
+      margin-top:12px; padding:8px 12px; background:#f8f8ff;
+      border-left:2px solid #a5b4fc; border-radius:0 6px 6px 0;
+    }
+    .lo-card .lo-quote-teaser p { font-size:.7rem; color:#6366f1; font-style:italic; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .lo-card .lo-quote-teaser span { font-size:.65rem; color:var(--t2); display:block; margin-top:2px; }
+    .lo-card-footer { margin-top:14px; padding-top:12px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; }
+    .lo-tags { display:flex; gap:5px; }
+    .lo-tag { font-size:.65rem; color:var(--t2); background:#f3f4f6; padding:2px 8px; border-radius:20px; border:1px solid var(--border); }
+    .lo-read-link { font-size:.72rem; font-weight:700; color:#4338ca; display:flex; align-items:center; gap:3px; }
+
+    /* Article reader */
+    #lo-article-view { display:none; }
+    #lo-grid-view    { display:block; }
+
+    .lo-back-btn {
+      display:inline-flex; align-items:center; gap:6px; font-size:.78rem;
+      color:var(--t2); cursor:pointer; background:none; border:none;
+      padding:0 0 18px 0; transition:color .15s;
+    }
+    .lo-back-btn:hover { color:#4338ca; }
+
+    .lo-art-header {
+      background:#fff; border:1px solid var(--border); border-radius:12px;
+      padding:28px 32px 24px; margin-bottom:16px;
+    }
+    .lo-art-meta { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:16px; }
+    .lo-art-header h1 { font-size:1.4rem; font-weight:800; color:var(--t1); line-height:1.3; margin-bottom:8px; }
+    .lo-art-header .lo-art-sub { font-size:.88rem; color:var(--t2); line-height:1.5; }
+
+    .lo-quote-box {
+      background:#eef2ff; border:1px solid #c7d2fe; border-radius:12px;
+      padding:20px 24px; margin-bottom:16px; display:flex; gap:14px; align-items:flex-start;
+    }
+    .lo-quote-mark { font-size:2rem; color:#a5b4fc; line-height:1; flex-shrink:0; margin-top:-4px; }
+    .lo-quote-text { font-size:.9rem; color:#3730a3; font-style:italic; line-height:1.7; font-weight:500; margin-bottom:6px; }
+    .lo-quote-author { font-size:.78rem; font-weight:700; color:#4338ca; }
+    .lo-quote-source { font-size:.68rem; color:#818cf8; margin-top:2px; }
+
+    .lo-art-body {
+      background:#fff; border:1px solid var(--border); border-radius:12px;
+      padding:32px; margin-bottom:16px;
+    }
+
+    /* Article prose */
+    .lo-prose h2 { font-size:1.05rem; font-weight:700; color:var(--t1); margin-top:1.75rem; margin-bottom:.6rem; padding-bottom:.3rem; border-bottom:1px solid #f0f1f5; }
+    .lo-prose h2:first-child { margin-top:0; }
+    .lo-prose h3 { font-size:.9rem; font-weight:700; color:var(--t1); margin-top:1.3rem; margin-bottom:.4rem; }
+    .lo-prose p { font-size:.875rem; color:#374151; line-height:1.8; margin-bottom:.875rem; }
+    .lo-prose ul { list-style:none; padding:0; margin-bottom:.875rem; }
+    .lo-prose ul li { font-size:.875rem; color:#374151; line-height:1.8; margin-bottom:.5rem; padding-left:1.2rem; position:relative; }
+    .lo-prose ul li::before { content:'→'; position:absolute; left:0; color:#6366f1; font-size:.7rem; top:.45rem; }
+    .lo-prose blockquote { border-left:3px solid #6366f1; padding:.75rem 1rem; background:#f5f6ff; margin:1.25rem 0; border-radius:0 6px 6px 0; }
+    .lo-prose blockquote p { color:#4338ca; font-style:italic; margin-bottom:0; font-size:.83rem; }
+    .lo-prose strong { font-weight:700; color:var(--t1); }
+    .lo-prose em { font-style:italic; color:#4b5563; }
+    .lo-prose [style*="text-align:center"] { text-align:center; }
+
+    /* Formula highlight boxes */
+    .lo-prose p[style*="text-align:center"] {
+      background:#f0f4ff; border-radius:8px; padding:.625rem 1rem; margin:1rem 0;
+      font-size:.85rem !important;
+    }
+
+    .lo-share-bar {
+      background:#fff; border:1px solid var(--border); border-radius:12px;
+      padding:16px 20px; margin-bottom:24px; display:flex; align-items:center; justify-content:space-between; gap:12px;
+    }
+    .lo-share-bar p { font-size:.8rem; font-weight:600; color:var(--t1); }
+    .lo-share-bar span { font-size:.73rem; color:var(--t2); margin-top:2px; }
+    .lo-share-btn {
+      flex-shrink:0; background:#0077b5; color:#fff; border:none;
+      font-size:.75rem; font-weight:700; padding:7px 16px; border-radius:8px;
+      cursor:pointer; transition:background .15s; display:flex; align-items:center; gap:6px;
+    }
+    .lo-share-btn:hover { background:#005e94; }
+
+    .lo-related { margin-bottom:24px; }
+    .lo-related-title { font-size:.7rem; font-weight:700; color:var(--t2); text-transform:uppercase; letter-spacing:.06em; margin-bottom:10px; }
+    .lo-related-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:12px; }
+    .lo-related-card {
+      background:#fff; border:1px solid var(--border); border-radius:10px;
+      padding:14px 16px; cursor:pointer; transition:all .15s;
+    }
+    .lo-related-card:hover { border-color:#a5b4fc; box-shadow:0 2px 8px rgba(0,0,0,.08); }
+    .lo-related-card h4 { font-size:.8rem; font-weight:700; color:var(--t1); margin-bottom:4px; line-height:1.3; }
+    .lo-related-card p  { font-size:.72rem; color:var(--t2); line-height:1.5; }
+    .lo-empty { text-align:center; padding:60px 20px; color:var(--t2); font-size:.88rem; }
   </style>
 </head>
 <body>
@@ -694,9 +873,12 @@
     <h1>India Market Dashboard</h1>
     <p>30-Year Price History &nbsp;·&nbsp; Annual EPS &nbsp;·&nbsp; P/E Ratio &nbsp;·&nbsp; 2,364 NSE Stocks</p>
   </div>
-  <button id="zerodha-btn" class="disconnected" onclick="zerodhaConnect()">
-    🔗 Connect Zerodha
-  </button>
+  <div class="hdr-actions">
+    <button id="learn-btn" onclick="openLearn()">📚 Learn</button>
+    <button id="zerodha-btn" class="disconnected" onclick="zerodhaConnect()">
+      🔗 Connect Zerodha
+    </button>
+  </div>
 </header>
 
 <!-- Portfolio panel — visible when Zerodha is connected -->
@@ -3932,6 +4114,424 @@ function showNudges(nudges) {
   const portfolioPanel = document.getElementById('portfolio-panel');
   portfolioPanel.after(bar);
 }
+</script>
+
+<!-- ══════════════════════════════════════════════════════════
+     LEARN OVERLAY PANEL
+     Full-screen slide-in from right. No external dependencies.
+     ══════════════════════════════════════════════════════════ -->
+<div id="learn-overlay">
+  <div class="lo-header">
+    <span style="font-size:1.3rem;">📚</span>
+    <div>
+      <div class="lo-title">ERA Learning Hub</div>
+      <div class="lo-subtitle">Equity research · Financial statements · Investment principles</div>
+    </div>
+    <button class="lo-close" onclick="closeLearn()">✕ Close</button>
+  </div>
+  <div class="lo-body">
+
+    <!-- Grid view -->
+    <div id="lo-grid-view">
+      <div class="lo-cats" id="lo-cats"></div>
+      <div class="lo-grid" id="lo-grid"></div>
+    </div>
+
+    <!-- Article view -->
+    <div id="lo-article-view">
+      <button class="lo-back-btn" onclick="backToLearnGrid()">← Back to all articles</button>
+      <div id="lo-art-content"></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// ── Learn Module ─────────────────────────────────────────────
+// Article data is embedded here — no network calls needed.
+// To add articles: run the daily workflow and paste new entries.
+
+const LEARN_CAT = {
+  'financial-statements': { label:'Financial Statements', cls:'lo-cat-fs' },
+  'valuation':            { label:'Valuation',            cls:'lo-cat-val' },
+  'investment-philosophy':{ label:'Investment Philosophy', cls:'lo-cat-ip' },
+  'equity-research':      { label:'Equity Research',      cls:'lo-cat-er' },
+  'market-concepts':      { label:'Market Concepts',      cls:'lo-cat-mc' },
+};
+
+const LEARN_ARTICLES = [
+  {
+    slug:'reading-a-pl-statement',
+    title:'Reading a P&L Statement: What Every Investor Must Know',
+    subtitle:'The income statement tells you whether a business is making money — but the real story is in the margins',
+    category:'financial-statements', readTime:6,
+    excerpt:'The Profit & Loss statement is the most-read document in equity research. Yet most investors only look at one number — the bottom line. Here is how to read the whole story, from Revenue down to Net Profit, and what each layer reveals.',
+    quote:"The investor's chief problem — and even his worst enemy — is likely to be himself.",
+    quoteAuthor:'Benjamin Graham',
+    quoteSource:'The Intelligent Investor, Chapter 8 (1973 revised edition)',
+    tags:['P&L','Income Statement','EBITDA','PAT','Margins'],
+    content:`<h2>What is a Profit &amp; Loss Statement?</h2>
+<p>A Profit &amp; Loss statement — also called an Income Statement — is a financial snapshot of a company's performance over a period, typically a quarter or full financial year. It answers one question: <strong>Did the company make money?</strong></p>
+<p>For Indian listed companies, the P&amp;L is published every quarter in BSE/NSE filings and annually in the Annual Report. It is the first document every equity analyst opens when results are declared.</p>
+<h2>The Structure: A Waterfall of Numbers</h2>
+<p>Think of the P&amp;L as a waterfall. Revenue flows in at the top, and costs are subtracted one layer at a time until you reach the profit at the bottom. Each subtraction tells you something specific about the business.</p>
+<h3>1. Revenue — The Top Line</h3>
+<p>Revenue is the total money a company earns from its core business. For Reliance Industries, this includes fuel, retail, and telecom revenues. For TCS, it is software services billed to global clients.</p>
+<p>Investors track revenue growth rate quarter-on-quarter (QoQ) and year-on-year (YoY). Slowing revenue growth is often the earliest warning sign worth investigating.</p>
+<h3>2. EBITDA — The Core Operating Engine</h3>
+<p>EBITDA stands for Earnings Before Interest, Tax, Depreciation and Amortisation. It strips away four items to reveal the operating profitability of the core business.</p>
+<p>The <strong>EBITDA margin</strong> — EBITDA ÷ Revenue — is one of the most-watched metrics in equity research. A 30% EBITDA margin means the business retains ₹30 for every ₹100 of revenue. Context matters: 10% is excellent in retail but worrying in IT services.</p>
+<h3>3. Depreciation &amp; Amortisation — The Non-Cash Cost</h3>
+<p>Depreciation is a <strong>non-cash charge</strong>. A company can show low net profit due to high depreciation, yet still be generating strong operating cash flows. This is why analysts always read the cash flow statement alongside the P&amp;L.</p>
+<h3>4. EBIT — Operating Profit</h3>
+<p>Subtract depreciation from EBITDA and you get EBIT: Earnings Before Interest and Tax. This represents the true operating profit after accounting for the wear-and-tear on assets.</p>
+<h3>5. Interest Expense — The Cost of Debt</h3>
+<p>High interest expense means a large chunk of operating profit flows to lenders rather than shareholders. The <strong>Interest Coverage Ratio</strong> — EBIT ÷ Interest Expense — tells you how safely the company can service its debt. Below 2× warrants scrutiny; above 5× is comfortable.</p>
+<h3>6. Profit Before Tax (PBT)</h3>
+<p>After subtracting interest from EBIT, you arrive at PBT — the profit base on which corporate income tax is levied.</p>
+<h3>7. Tax Expense &amp; Effective Tax Rate</h3>
+<p>India's standard corporate tax rate is 22% (2019 regime). Track the <strong>effective tax rate</strong> — Tax ÷ PBT. A company consistently paying far below the statutory rate may be using a temporary shelter that will eventually expire.</p>
+<h3>8. Net Profit (PAT) — The Bottom Line</h3>
+<p>Net profit divided by shares outstanding gives EPS, which drives P/E valuations. The <strong>PAT margin</strong> — Net Profit ÷ Revenue — is a useful cross-company comparison metric.</p>
+<h2>What to Look For as an Investor</h2>
+<ul>
+<li><strong>Revenue growth trend:</strong> Is the business growing? Is growth accelerating or decelerating?</li>
+<li><strong>Margin trajectory:</strong> Are EBITDA and PAT margins expanding, stable, or compressing? Sustained margin compression is often the first sign of competitive pressure.</li>
+<li><strong>Below-the-line distortions:</strong> Strip out one-time gains — asset sales, tax reversals — to identify the core recurring earnings power of the business.</li>
+<li><strong>EPS quality:</strong> Profit growth should translate into EPS growth. If it doesn't, the company may be issuing new shares and diluting existing shareholders.</li>
+</ul>
+<h2>Summary</h2>
+<p>The P&amp;L tells a sequential story: <strong>Revenue → EBITDA → EBIT → PBT → PAT</strong>. Each step reveals how efficiently a company converts sales into profit. The margins at each stage — and how they move over time — are where the real insight lives.</p>`
+  },
+  {
+    slug:'balance-sheet-decoded',
+    title:"The Balance Sheet: A Company's Financial DNA",
+    subtitle:'Assets, liabilities, and equity — and what the relationship between them reveals about financial health',
+    category:'financial-statements', readTime:7,
+    excerpt:'The balance sheet is a snapshot of everything a company owns and owes at a specific point in time. Understanding it lets you assess financial strength, debt sustainability, and how efficiently a business deploys capital.',
+    quote:null, quoteAuthor:null, quoteSource:null,
+    tags:['Balance Sheet','Assets','Liabilities','Equity','ROE','Working Capital'],
+    content:`<h2>What is a Balance Sheet?</h2>
+<p>While the P&amp;L shows performance over a period, the balance sheet is a snapshot — a photograph of a company's financial position on a specific date, typically the last day of a quarter or financial year.</p>
+<p style="text-align:center; font-weight:700;">Assets = Liabilities + Shareholders' Equity</p>
+<p>This equation is not just an accounting convention — it states where a company's capital came from and how it has been deployed.</p>
+<h2>Part 1: Assets — What the Company Owns</h2>
+<h3>Non-Current Assets (Long-Term)</h3>
+<p><strong>Fixed Assets / PP&amp;E:</strong> Land, buildings, machinery, vehicles. Recorded at cost less accumulated depreciation. For a steel company, this is the blast furnace; for a hospital chain, the medical equipment and real estate.</p>
+<p><strong>Intangible Assets:</strong> Patents, trademarks, goodwill. Goodwill typically arises when a company acquires another at a premium. Impairment of goodwill is a significant red flag.</p>
+<h3>Current Assets (Short-Term)</h3>
+<ul>
+<li><strong>Inventories:</strong> Rising inventories that outpace revenue growth can signal slowing demand.</li>
+<li><strong>Trade Receivables:</strong> Growing receivables that outpace revenue growth is a classic early warning sign — customers may be delaying payment.</li>
+<li><strong>Cash &amp; Equivalents:</strong> <strong>Net cash</strong> — cash minus total debt — is the truest measure of balance sheet strength.</li>
+</ul>
+<h2>Part 2: Liabilities — What the Company Owes</h2>
+<p><strong>Long-Term Debt:</strong> The primary lever of financial risk. A highly leveraged company is vulnerable to interest rate increases and revenue downturns.</p>
+<p><strong>Trade Payables:</strong> Higher payables can be a sign of strength — a company with bargaining power delays payments to suppliers, accessing interest-free financing.</p>
+<h2>Part 3: Shareholders' Equity — The Owners' Stake</h2>
+<p>Equity is what remains after all liabilities are subtracted from assets. The most important component is <strong>Reserves &amp; Surplus</strong> — accumulated retained earnings that compound over time and reflect the cumulative wealth created by management.</p>
+<h2>Key Ratios</h2>
+<ul>
+<li><strong>Debt-to-Equity (D/E):</strong> Total Debt ÷ Shareholders' Equity. Above 2× in a cyclical business is concerning.</li>
+<li><strong>Return on Equity (ROE):</strong> Net Profit ÷ Shareholders' Equity. A consistent ROE above 15% is a hallmark of quality. The DuPont framework decomposes ROE into profitability, asset turnover, and leverage.</li>
+<li><strong>Working Capital:</strong> Current Assets minus Current Liabilities. Negative working capital in retail is a structural cash flow advantage — customers pay before suppliers are paid.</li>
+<li><strong>Current Ratio:</strong> Current Assets ÷ Current Liabilities. Below 1× raises short-term liquidity concerns.</li>
+</ul>
+<h2>What the Balance Sheet Cannot Tell You</h2>
+<p>Assets are recorded at historical cost, not market value. A company that bought Mumbai land in 1985 carries it at the original cost — even if it's now worth 50× more. The balance sheet captures the accountant's view of value. The analyst's job is to bridge the gap to economic reality.</p>
+<h2>Summary</h2>
+<p>Strong balance sheets — low net debt, growing retained earnings, efficient working capital — are the foundations of durable businesses. Always ask: <em>Who owns the assets, who owes the liabilities, and is equity growing year after year?</em></p>`
+  },
+  {
+    slug:'what-is-eps',
+    title:'EPS Explained: Earnings Per Share and Why It Moves Markets',
+    subtitle:'The single number that connects company performance to stock price — and why it rewards careful interpretation',
+    category:'financial-statements', readTime:5,
+    excerpt:'Earnings Per Share is the most referenced metric in equity markets. Every earnings announcement revolves around it. Yet EPS is also one of the most easily manipulated numbers in finance.',
+    quote:'Know what you own, and know why you own it.',
+    quoteAuthor:'Peter Lynch',
+    quoteSource:'One Up on Wall Street (1989)',
+    tags:['EPS','Earnings Per Share','Dilution','P/E Ratio','Share Buybacks'],
+    content:`<h2>What is EPS?</h2>
+<p style="text-align:center; font-weight:700;">EPS = Net Profit ÷ Weighted Average Shares Outstanding</p>
+<p>It answers a direct question: <strong>For every share I hold, how much profit did the company earn on my behalf?</strong></p>
+<p>If Infosys earns ₹26,248 crore in net profit with ~415 crore shares outstanding, its EPS is ~₹63 per share.</p>
+<h2>Why EPS is So Important</h2>
+<p>EPS is the denominator of the P/E ratio — the most widely used valuation multiple in equity markets. Every quarterly results announcement revolves around one question: <em>Did EPS beat or miss the street's consensus estimate?</em> A significant EPS surprise routinely moves a stock 5–15% in a single session.</p>
+<p>Over the long term, EPS growth is the primary driver of stock price appreciation.</p>
+<h2>Basic EPS vs. Diluted EPS</h2>
+<ul>
+<li><strong>Basic EPS</strong> uses the actual shares currently outstanding.</li>
+<li><strong>Diluted EPS</strong> accounts for all potential shares from stock options, convertible bonds, warrants, and ESOPs. It is always ≤ Basic EPS.</li>
+</ul>
+<p><strong>Always use Diluted EPS for valuation.</strong> A company with a large ESOP pool may show attractive Basic EPS but significantly lower Diluted EPS — the difference represents potential dilution that will materialise as options are exercised.</p>
+<h2>Where EPS Can Be Misleading</h2>
+<h3>One-Time Items</h3>
+<p>Asset sales, tax reversals, insurance claims — these boost reported EPS but are non-recurring. Always compute "adjusted EPS" that strips out such items to reveal sustainable earnings power.</p>
+<h3>Share Buybacks</h3>
+<p>If a company repurchases its own shares, the denominator shrinks, mechanically increasing EPS even if net profit is flat. EPS growth driven purely by buybacks is not the same as organic earnings growth.</p>
+<h3>Capitalisation of Expenses</h3>
+<p>Treating an expense as an asset (capitalisation) boosts current-period profit. Over-capitalisation flatters short-term EPS at the cost of understating the true cost structure.</p>
+<h2>Standalone vs. Consolidated EPS</h2>
+<p><strong>Always prefer consolidated EPS.</strong> It captures earnings from subsidiaries and associates. A company may show strong standalone EPS while hiding material losses in subsidiaries that consolidated financials reveal.</p>
+<h2>Summary</h2>
+<p>EPS is the bridge between profitability and stock valuation. Use diluted EPS, adjust for one-time items, and interrogate whether growth is organic or the product of financial engineering. Know what you own, and know why you own it.</p>`
+  },
+  {
+    slug:'understanding-pe-ratio',
+    title:'The P/E Ratio: Most Useful and Most Misused Metric in Investing',
+    subtitle:'What price-to-earnings actually measures, why it varies across sectors, and when a low P/E is a value trap',
+    category:'valuation', readTime:6,
+    excerpt:"The P/E ratio is the first number most investors look at when assessing a stock. It is also the number most often misread. Understanding what P/E truly measures is foundational to sensible equity valuation.",
+    quote:'Be fearful when others are greedy and greedy when others are fearful.',
+    quoteAuthor:'Warren Buffett',
+    quoteSource:'Berkshire Hathaway Annual Letter to Shareholders, 2004',
+    tags:['P/E Ratio','Valuation','Multiple','Growth','PEG','Cyclicals'],
+    content:`<h2>What is the P/E Ratio?</h2>
+<p style="text-align:center; font-weight:700;">P/E = Share Price ÷ Earnings Per Share (EPS)</p>
+<p>A stock at ₹500 with EPS of ₹25 has a P/E of 20×. Investors are paying ₹20 for every ₹1 of current annual earnings.</p>
+<h2>What the P/E Really Measures</h2>
+<p>The P/E ratio is fundamentally a measure of investor <em>expectations</em>. A high P/E signals expected strong future growth. A low P/E signals modest growth expectations — or, sometimes, genuine undervaluation.</p>
+<ul>
+<li><strong>Company A:</strong> P/E 35×, EPS growing 30% annually</li>
+<li><strong>Company B:</strong> P/E 12×, EPS growing 3% annually</li>
+</ul>
+<p>Company B looks cheaper by the multiple — but Company A may be the better investment if its growth sustains. The P/E ratio alone is never sufficient for a valuation judgment.</p>
+<h2>The PEG Ratio — Adding Growth Context</h2>
+<p style="text-align:center; font-weight:700;">PEG = P/E ÷ Earnings Growth Rate (%)</p>
+<p>A PEG below 1.0 suggests a stock may be undervalued relative to its growth; above 2.0 suggests meaningful optimism is already priced in.</p>
+<h2>Why P/E Varies Dramatically Across Sectors</h2>
+<ul>
+<li><strong>IT Services (TCS, Infosys):</strong> 20–30×. High ROE, low capital intensity, long-duration earnings visibility.</li>
+<li><strong>Banking:</strong> 10–20×. Cyclical credit risk and regulatory constraints moderate multiples.</li>
+<li><strong>FMCG (HUL, Nestle):</strong> 50–80×. Premium for consistent earnings and strong pricing power.</li>
+<li><strong>Commodity &amp; Cyclicals:</strong> 5–10× at earnings peak — precisely when you should be most cautious.</li>
+</ul>
+<h2>The Cyclical P/E Trap</h2>
+<p>This is one of the most dangerous errors in equity investing. Steel, chemical, and real estate companies generate peak earnings during economic expansions. Their P/E ratios look low — 6×, 8× — at the exact moment profits are peaking and about to mean-revert.</p>
+<p>For cyclicals, analysts use <strong>normalised earnings</strong> — an estimate of mid-cycle average earnings — rather than current peak earnings, to arrive at an honest valuation basis.</p>
+<h2>Trailing P/E vs. Forward P/E</h2>
+<ul>
+<li><strong>Trailing P/E:</strong> Uses actual last 12 months' EPS. Factual but backward-looking.</li>
+<li><strong>Forward P/E:</strong> Uses analyst estimates for next 12 months. More decision-relevant but carries forecast uncertainty.</li>
+</ul>
+<h2>What P/E Cannot Tell You</h2>
+<ul>
+<li>It ignores <strong>balance sheet risk</strong>. Two companies with identical P/Es but radically different net debt are very different propositions.</li>
+<li>It ignores <strong>cash flow quality</strong>. High EPS with poor cash conversion is a red flag the P/E ratio will not surface.</li>
+<li>It is <strong>meaningless for loss-making companies</strong> and periods of temporary earnings disruption.</li>
+</ul>
+<h2>Summary</h2>
+<p>The P/E ratio is the start of a valuation conversation, not the conclusion. Supplement it with earnings growth context (PEG), sector norms, balance sheet quality, and cash flow analysis. A low P/E is only a bargain if the earnings behind it are real and sustainable.</p>`
+  },
+  {
+    slug:'free-cash-flow-explained',
+    title:'Free Cash Flow: The Number That Actually Matters',
+    subtitle:"Why cash generation — not accounting profit — is the true measure of a business's economic value",
+    category:'valuation', readTime:7,
+    excerpt:"Accounting profit can be managed. Cash cannot be faked. Free Cash Flow is the ultimate measure of a business's ability to generate real economic value — and the foundation of every rigorous valuation methodology.",
+    quote:null, quoteAuthor:null, quoteSource:null,
+    tags:['Free Cash Flow','FCF','Valuation','DCF','Owner Earnings','Capex'],
+    content:`<h2>Why Profit is Not the Same as Cash</h2>
+<p>A company can report strong net profit and simultaneously be running out of cash. Revenue is recognised when earned, not when received. Non-cash charges like depreciation reduce reported profit without touching cash balances. Growing receivables inflate revenue without bringing in real money.</p>
+<p>Free Cash Flow (FCF) cuts through all of this. It answers the fundamental question every investor should ask: <strong>How much real money is this business generating for its owners?</strong></p>
+<h2>How FCF is Calculated</h2>
+<p style="text-align:center; font-weight:700;">FCF = Operating Cash Flow − Capital Expenditure</p>
+<ul>
+<li><strong>Operating Cash Flow (OCF):</strong> From the Cash Flow Statement. Begins with net profit, adds back non-cash charges (depreciation), and adjusts for working capital movements.</li>
+<li><strong>Capital Expenditure (Capex):</strong> Cash spent on purchasing or upgrading fixed assets. Found in the investing activities section of the Cash Flow Statement.</li>
+</ul>
+<h2>Owner Earnings — Buffett's Framework</h2>
+<p>In his 1986 Berkshire Hathaway Annual Letter, Warren Buffett introduced "owner earnings" — his preferred measure of a business's true economic earning power. It begins with net profit, adds back depreciation and amortisation, and subtracts the capex required to maintain the business's competitive position and unit volume.</p>
+<p>This surfaces something important: not all capex is alike. <strong>Maintenance capex</strong> (replacing worn equipment) is unavoidable. <strong>Growth capex</strong> (building new capacity) is discretionary and should be evaluated on the returns it generates.</p>
+<h2>FCF Margin — The Honest Profitability Measure</h2>
+<p>FCF margin — FCF ÷ Revenue — cannot be boosted by accounting choices. It is a more honest measure of business quality than PAT margin.</p>
+<ul>
+<li><strong>IT Services (TCS, Infosys):</strong> 18–25%. Capital-light with strong cash conversion.</li>
+<li><strong>FMCG (HUL, Nestle):</strong> 12–20%. Brand-driven pricing with modest, predictable capex.</li>
+<li><strong>Telecom (Bharti Airtel):</strong> Thin or negative during heavy investment phases. Spectrum and network absorb enormous cash.</li>
+<li><strong>Commodity Manufacturers:</strong> Highly variable — capital-intensive with cyclical earnings.</li>
+</ul>
+<h2>Warning Signs in FCF Analysis</h2>
+<ul>
+<li><strong>Net profit consistently higher than operating cash flow:</strong> If profit routinely exceeds cash from operations over multiple years, the company may be recognising revenue it hasn't actually collected.</li>
+<li><strong>Negative FCF in a mature business:</strong> A serious red flag. A mature company with stable revenues should be generating positive FCF. Persistent negative FCF usually reflects structural deterioration.</li>
+<li><strong>Capex understated:</strong> Cross-check the capex figure in investing activities against the fixed asset schedule in the balance sheet notes.</li>
+</ul>
+<h2>FCF Yield — A Practical Valuation Screen</h2>
+<p style="text-align:center; font-weight:700;">FCF Yield = FCF ÷ Market Capitalisation × 100</p>
+<p>A 5% FCF yield means ₹5 of real cash generated per ₹100 of market cap. Compare this directly to the risk-free rate (India 10-year G-Sec: ~6.8–7.0%). When FCF yields approach bond yields on a growing business, equities offer compelling value.</p>
+<h2>Summary</h2>
+<p>FCF is the metric most resistant to accounting manipulation. High, growing, and consistent free cash flow is the defining characteristic of a quality compounding business.</p>
+<p><em>Revenue is a fact. Profit is an opinion. Cash flow is reality.</em></p>`
+  }
+];
+
+let _learnActiveCat = 'all';
+let _learnOpen = false;
+
+// ── Open / Close ─────────────────────────────────────────────
+function openLearn() {
+  document.getElementById('learn-overlay').classList.add('open');
+  _learnOpen = true;
+  showLearnGrid();
+}
+
+function closeLearn() {
+  document.getElementById('learn-overlay').classList.remove('open');
+  _learnOpen = false;
+}
+
+// ── Grid view ────────────────────────────────────────────────
+function showLearnGrid() {
+  document.getElementById('lo-grid-view').style.display = 'block';
+  document.getElementById('lo-article-view').style.display = 'none';
+  renderLearnCats();
+  renderLearnGrid();
+}
+
+function backToLearnGrid() {
+  showLearnGrid();
+}
+
+function renderLearnCats() {
+  const cats = ['all', ...Object.keys(LEARN_CAT)];
+  const inUse = new Set(LEARN_ARTICLES.map(a => a.category));
+  const avail = cats.filter(c => c === 'all' || inUse.has(c));
+
+  document.getElementById('lo-cats').innerHTML = avail.map(c => {
+    const label = c === 'all' ? 'All Articles' : LEARN_CAT[c].label;
+    const active = _learnActiveCat === c ? 'active' : '';
+    return `<button class="lo-cat-btn ${active}" onclick="setLearnCat('${c}')">${label}</button>`;
+  }).join('');
+}
+
+function setLearnCat(cat) {
+  _learnActiveCat = cat;
+  renderLearnCats();
+  renderLearnGrid();
+}
+
+function renderLearnGrid() {
+  const articles = _learnActiveCat === 'all'
+    ? LEARN_ARTICLES
+    : LEARN_ARTICLES.filter(a => a.category === _learnActiveCat);
+
+  if (!articles.length) {
+    document.getElementById('lo-grid').innerHTML =
+      '<div class="lo-empty">No articles in this category yet. Check back soon.</div>';
+    return;
+  }
+
+  document.getElementById('lo-grid').innerHTML = articles.map(a => {
+    const cat = LEARN_CAT[a.category] || { label: a.category, cls: 'lo-cat-mc' };
+    const quoteTease = a.quote
+      ? `<div class="lo-quote-teaser">
+           <p>"${a.quote}"</p>
+           <span>— ${a.quoteAuthor}</span>
+         </div>`
+      : '';
+    const tags = a.tags.slice(0, 2).map(t =>
+      `<span class="lo-tag">${t}</span>`).join('');
+
+    return `
+      <div class="lo-card" onclick="showLearnArticle('${a.slug}')">
+        <div class="lo-card-top">
+          <span class="lo-badge ${cat.cls}">
+            <span class="lo-badge-dot"></span>${cat.label}
+          </span>
+          <span class="lo-readtime">⏱ ${a.readTime} min</span>
+        </div>
+        <h3>${a.title}</h3>
+        ${a.subtitle ? `<p class="lo-sub">${a.subtitle}</p>` : ''}
+        <p class="lo-excerpt">${a.excerpt}</p>
+        ${quoteTease}
+        <div class="lo-card-footer">
+          <div class="lo-tags">${tags}</div>
+          <span class="lo-read-link">Read →</span>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+// ── Article view ─────────────────────────────────────────────
+function showLearnArticle(slug) {
+  const a = LEARN_ARTICLES.find(x => x.slug === slug);
+  if (!a) return;
+
+  document.getElementById('lo-grid-view').style.display = 'none';
+  document.getElementById('lo-article-view').style.display = 'block';
+
+  const cat = LEARN_CAT[a.category] || { label: a.category, cls: 'lo-cat-mc' };
+
+  const quoteBlock = a.quote ? `
+    <div class="lo-quote-box">
+      <div class="lo-quote-mark">"</div>
+      <div>
+        <div class="lo-quote-text">${a.quote}</div>
+        <div class="lo-quote-author">— ${a.quoteAuthor}</div>
+        ${a.quoteSource ? `<div class="lo-quote-source">${a.quoteSource}</div>` : ''}
+      </div>
+    </div>` : '';
+
+  // Related articles (same category, excluding current)
+  const related = LEARN_ARTICLES
+    .filter(x => x.category === a.category && x.slug !== slug)
+    .slice(0, 2);
+
+  const relatedHtml = related.length ? `
+    <div class="lo-related">
+      <div class="lo-related-title">More in ${cat.label}</div>
+      <div class="lo-related-grid">
+        ${related.map(r => `
+          <div class="lo-related-card" onclick="showLearnArticle('${r.slug}')">
+            <h4>${r.title}</h4>
+            <p>${r.excerpt.slice(0, 100)}…</p>
+          </div>`).join('')}
+      </div>
+    </div>` : '';
+
+  const linkedInUrl = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent('https://finrptanalyser.com/learn/' + a.slug)}`;
+
+  document.getElementById('lo-art-content').innerHTML = `
+    <div class="lo-art-header">
+      <div class="lo-art-meta">
+        <span class="lo-badge ${cat.cls}">
+          <span class="lo-badge-dot"></span>${cat.label}
+        </span>
+        <span class="lo-readtime">⏱ ${a.readTime} min read</span>
+      </div>
+      <h1>${a.title}</h1>
+      ${a.subtitle ? `<p class="lo-art-sub">${a.subtitle}</p>` : ''}
+    </div>
+
+    ${quoteBlock}
+
+    <div class="lo-art-body">
+      <div class="lo-prose">${a.content}</div>
+    </div>
+
+    <div class="lo-share-bar">
+      <div>
+        <p>Found this useful?</p>
+        <span>Share it with your LinkedIn network</span>
+      </div>
+      <button class="lo-share-btn" onclick="window.open('${linkedInUrl}','_blank')">
+        🔗 Share on LinkedIn
+      </button>
+    </div>
+
+    ${relatedHtml}
+  `;
+
+  // Scroll to top of article
+  document.querySelector('#learn-overlay .lo-body').scrollTop = 0;
+}
+
+// Close on Escape key
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && _learnOpen) closeLearn();
+});
 </script>
 </body>
 </html>
