@@ -2626,9 +2626,10 @@ def build_ddm_trace(wb, result: ValuationResult, ext: FinancialDataExtractor):
     _fml(ws, R, 1, "D1 — Next Year Expected Dividend  [DPS × (1+g)]",
          f"=B{DPS_R}*(1+B{G_R})", "₹0.00"); D1_R = R; R += 1
     _fml(ws, R, 1, "★★  Intrinsic Value  [D1 ÷ (Ke − g)]",
-         f"=IF(B{KE_R}>B{G_R},B{D1_R}/(B{KE_R}-B{G_R}),\"N/A — Ke≤g\")",
+         f'=IF(B{PAY_R}=0,"N/A — No Dividends Paid",'
+         f'IF(B{KE_R}>B{G_R},B{D1_R}/(B{KE_R}-B{G_R}),"N/A — Ke≤g"))',
          "₹#,##0", bold=True, highlight=True,
-         note="Only valid when Ke > g. If company pays no dividend, DDM is inapplicable.")
+         note="Only valid when Ke > g and company pays dividends. For non-dividend payers (e.g. most Indian banks post-merger), DDM is inapplicable — use DCF or P-B Excess Return instead.")
     IV_R = R; R += 1
 
     R += 1
