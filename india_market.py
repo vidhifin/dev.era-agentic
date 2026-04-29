@@ -1924,6 +1924,11 @@ def main():
     parser.add_argument("--fix-cash",    action="store_true",
                         help="Fill NULL cash_equivalents from yfinance balance sheet. ~25 min. "
                              "Safe to re-run — only updates NULL rows.")
+    parser.add_argument("--enrich-gaps", action="store_true",
+                        help="Targeted gap-fill: re-scrape Screener.in only for companies whose "
+                             "latest annual year is missing operating_cash_flow, cash_equivalents, "
+                             "depreciation_amortisation, or profit_before_tax. Then runs yfinance "
+                             "cash fallback for still-null rows. ~60 min. Safe to re-run.")
     parser.add_argument("--test",        nargs="*",           help="Test specific tickers")
     parser.add_argument("--years",       type=int, default=PRICE_YEARS, help=f"Years of history (default {PRICE_YEARS})")
     args = parser.parse_args()
@@ -1979,6 +1984,53 @@ def main():
         symbols = load_companies()
         build_cash_from_yfinance(symbols)
         populate_sector_benchmarks()   # recompute now that cash is available
+        print_stats()
+        return
+
+    if getattr(args, "enrich_gaps", False):
+        print("🔍  Enrich-gaps mode — targeted re-scrape for missing valuation fields\n", flush=True)
+        con = get_db()
+        # Find the latest annual year for each company, then filter to those
+        # missing any of the key valuation fields in that year.
+        gap_rows = con.execute("""
+            WITH latest AS (
+                SELECT symbol, MAX(year) AS yr
+                FROM   financials
+                WHERE  period = 'annual' AND quarter = 0
+                GROUP  BY symbol
+            )
+            SELECT f.symbol
+            FROM   financials f
+            JOIN   latest l ON l.symbol = f.symbol AND l.yr = f.year
+            WHERE  f.period  = 'annual'
+              AND  f.quarter = 0
+              AND  (
+                    f.operating_cash_flow       IS NULL
+                 OR f.cash_equivalents          IS NULL
+                 OR f.depreciation_amortisation IS NULL
+                 OR f.profit_before_tax         IS NULL
+              )
+            ORDER  BY f.symbol
+        """).fetchall()
+        con.close()
+
+        gap_syms = [r[0] for r in gap_rows]
+        print(f"   Found {len(gap_syms):,} companies with gaps in latest-year valuation fields.", flush=True)
+
+        if gap_syms:
+            print(f"\n   Step 1/3 — Re-scraping {len(gap_syms):,} companies from Screener.in…", flush=True)
+            print(f"   (Estimated time: {len(gap_syms) * SCRAPE_DELAY / 3600:.1f}–"
+                  f"{len(gap_syms) * SCRAPE_DELAY * 2 / 3600:.1f} hrs)\n", flush=True)
+            build_financials(gap_syms, force=True)
+
+            print("\n   Step 2/3 — yfinance cash fallback for still-null rows…", flush=True)
+            build_cash_from_yfinance(gap_syms)
+
+            print("\n   Step 3/3 — Recomputing sector benchmarks…", flush=True)
+            populate_sector_benchmarks()
+        else:
+            print("   ✅  No gaps found — all companies have complete latest-year valuation data!", flush=True)
+
         print_stats()
         return
 
