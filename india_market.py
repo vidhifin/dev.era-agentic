@@ -208,6 +208,7 @@ def migrate_financials_schema():
         ("cash_equivalents",          "DOUBLE"),
         ("profit_before_tax",         "DOUBLE"),
         ("tax_expense",               "DOUBLE"),
+        ("book_value_per_share",      "DOUBLE"),
     ]
     added = []
     for col, dtype in new_cols:
@@ -746,6 +747,10 @@ def _classify_table(row_data: dict) -> str:
                                   "cash from financing", "net cash flow",
                                   "cash generated from operations")):
         return "cf"
+    # Screener.in "Ratios" table — has per-share historical data (Book Value, EPS, Dividend %)
+    # Not classifiable as P&L/BS/CF, but identified by "book value" row label.
+    if "book value" in labels:
+        return "ratios"
     return "unknown"
 
 
@@ -836,6 +841,7 @@ def _blank_annual_rec(symbol: str, yr: int) -> dict:
         "cash_equivalents":          None,
         "profit_before_tax":         None,
         "tax_expense":               None,
+        "book_value_per_share":      None,
     }
 
 
@@ -1005,6 +1011,20 @@ def _scrape_financials(symbol: str) -> dict:
                                 # Screener.in shows outflows as negative; CapEx is positive cost
                                 rec["capital_expenditure"] = _sf(abs(investing_cf))
 
+                    # ── Screener.in Ratios table (Book Value, EPS per share, etc.) ──
+                    elif len(annual_hdrs) >= 3 and ttype == "ratios" \
+                            and non_mar_count < 2:
+                        for i, hdr in enumerate(headers):
+                            yr = _parse_year_from_header(hdr)
+                            if yr is None or yr not in annual_by_year:
+                                continue
+                            rec = annual_by_year[yr]
+                            bv = _extract_value(row_data,
+                                ["book value", "book value per share", "bvps",
+                                 "bookvalue"], i)
+                            if bv is not None:
+                                rec["book_value_per_share"] = bv
+
                     # ── Quarterly P&L — requires ≥2 non-March months ─────────
                     elif len(quarter_hdrs) >= 3 and ttype == "pl_or_quarterly" \
                             and non_mar_count >= 2:
@@ -1036,7 +1056,7 @@ def _scrape_financials(symbol: str) -> dict:
                                 "operating_cash_flow": None, "capital_expenditure": None,
                                 "depreciation_amortisation": None, "shares_outstanding": None,
                                 "cash_equivalents": None, "profit_before_tax": None,
-                                "tax_expense": None,
+                                "tax_expense": None, "book_value_per_share": None,
                             }
                             if any(v is not None for v in
                                    [rec_q["revenue"], rec_q["net_profit"], rec_q["eps"]]):
@@ -1056,6 +1076,15 @@ def _scrape_financials(symbol: str) -> dict:
                     eps = rec.get("eps")
                     if pat is not None and eps is not None and eps != 0:
                         rec["shares_outstanding"] = _sf(pat * 1e7 / eps, nd=0)
+
+                    # book_value_per_share fallback: if not scraped from Ratios table,
+                    # compute from equity (₹ Cr) and shares_outstanding (count)
+                    # equity × 1e7 converts Crores → ₹; divide by shares → ₹ per share
+                    if rec.get("book_value_per_share") is None:
+                        eq = rec.get("equity")
+                        sh = rec.get("shares_outstanding")
+                        if eq is not None and sh is not None and sh > 0:
+                            rec["book_value_per_share"] = _sf(eq * 1e7 / sh)
 
                 if result["annual"] or result["quarterly"]:
                     return result
@@ -1085,8 +1114,9 @@ def save_financials(symbol: str, data: dict):
         (symbol, period, year, quarter, revenue, net_profit, ebitda, eps,
          assets, liabilities, equity, debt,
          operating_cash_flow, capital_expenditure, depreciation_amortisation,
-         shares_outstanding, cash_equivalents, profit_before_tax, tax_expense)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+         shares_outstanding, cash_equivalents, profit_before_tax, tax_expense,
+         book_value_per_share)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT (symbol, period, year, quarter) DO UPDATE SET
             revenue      = COALESCE(EXCLUDED.revenue,      financials.revenue),
             net_profit   = COALESCE(EXCLUDED.net_profit,   financials.net_profit),
@@ -1102,14 +1132,15 @@ def save_financials(symbol: str, data: dict):
             shares_outstanding        = COALESCE(EXCLUDED.shares_outstanding,        financials.shares_outstanding),
             cash_equivalents          = COALESCE(EXCLUDED.cash_equivalents,          financials.cash_equivalents),
             profit_before_tax         = COALESCE(EXCLUDED.profit_before_tax,         financials.profit_before_tax),
-            tax_expense               = COALESCE(EXCLUDED.tax_expense,               financials.tax_expense)
+            tax_expense               = COALESCE(EXCLUDED.tax_expense,               financials.tax_expense),
+            book_value_per_share      = COALESCE(EXCLUDED.book_value_per_share,      financials.book_value_per_share)
     """, [(r["symbol"], r["period"], r["year"], r["quarter"],
            r["revenue"], r["net_profit"], r["ebitda"], r["eps"],
            r["assets"], r["liabilities"], r["equity"], r["debt"],
            r.get("operating_cash_flow"), r.get("capital_expenditure"),
            r.get("depreciation_amortisation"), r.get("shares_outstanding"),
            r.get("cash_equivalents"), r.get("profit_before_tax"),
-           r.get("tax_expense"))
+           r.get("tax_expense"), r.get("book_value_per_share"))
           for r in all_records])
     con.close()
     return len(all_records)

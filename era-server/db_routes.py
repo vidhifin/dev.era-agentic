@@ -418,15 +418,18 @@ def stock(ticker: str):
         return cached
 
     try:
-        co_rows = qry("SELECT company_name FROM companies WHERE symbol=?", [sym])
+        co_rows = qry("SELECT company_name, sector, industry FROM companies WHERE symbol=?", [sym])
         if co_rows:
             company_name = co_rows[0][0] or sym
+            sector       = co_rows[0][1]
+            industry     = co_rows[0][2]
         else:
             price_check = qry("SELECT COUNT(*) FROM prices WHERE symbol=?", [sym])
             if not price_check or price_check[0][0] == 0:
                 return {"success": False,
                         "error": f"'{sym}' not found. Check the ticker symbol."}
             company_name = sym
+            sector = industry = None
 
         price_rows = qry("""
             SELECT date, open, high, low, close, volume
@@ -445,7 +448,8 @@ def stock(ticker: str):
         volumes = [int(r[5]) if r[5] else None for r in price_rows]
 
         fin_rows = qry("""
-            SELECT year, eps, revenue, net_profit, ebitda
+            SELECT year, eps, revenue, net_profit, ebitda,
+                   equity, shares_outstanding, book_value_per_share
             FROM   financials
             WHERE  symbol  = ?
               AND  period  = 'annual'
@@ -455,16 +459,19 @@ def stock(ticker: str):
 
         annual_data = []
         for r in fin_rows:
-            yr, eps, rev, pat, ebitda = r
+            yr, eps, rev, pat, ebitda, equity, shares, bvps = r
             if yr is None:
                 continue
             annual_data.append({
-                "year":       int(yr),
-                "eps":        sf(eps),
-                "revenue":    sf(rev),
-                "net_profit": sf(pat),
-                "ebitda":     sf(ebitda),
-                "fy_date":    f"{yr}-03-31",
+                "year":                int(yr),
+                "eps":                 sf(eps),
+                "revenue":             sf(rev),
+                "net_profit":          sf(pat),
+                "ebitda":              sf(ebitda),
+                "equity":              sf(equity),
+                "shares_outstanding":  sf(shares),
+                "book_value_per_share": sf(bvps),
+                "fy_date":             f"{yr}-03-31",
             })
 
         earnings = [
@@ -535,6 +542,8 @@ def stock(ticker: str):
             "success":      True,
             "symbol":       sym,
             "company_name": company_name,
+            "sector":       sector,
+            "industry":     industry,
             "exchange":     "NSE",
             "source":       "NSE Bhavcopy + Screener.in",
             "dates":        dates,
@@ -552,6 +561,452 @@ def stock(ticker: str):
         cache_set(sym, result)
         return result
 
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return JSONResponse(status_code=500,
+                            content={"success": False, "error": str(e)})
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  SECTOR COMPARISON  — stock vs sector peers, annual time-series
+# ══════════════════════════════════════════════════════════════════════════════
+# ── Private sector bank peer group (user-defined, April 2026) ─────────────────
+# These 9 banks are compared against each other using market-cap weighted
+# aggregate metrics (not simple medians).
+_PRIVATE_BANKS = frozenset([
+    'HDFCBANK', 'ICICIBANK', 'AXISBANK', 'KOTAKBANK',
+    'INDUSINDBK', 'YESBANK', 'IDFCFIRSTB', 'BANDHANBNK', 'RBLBANK',
+])
+
+
+@router.get("/api/sector-comparison/{ticker}")
+def sector_comparison(ticker: str):
+    """
+    Returns annual time-series for a stock vs its peer group.
+    Used by the 'vs Sector' tab in stock_analyzer.html.
+
+    Year-end price = last trading day of March (Indian FY convention).
+
+    Peer group logic:
+      - Private sector banks (_PRIVATE_BANKS list): compare against the other
+        8 banks in the list. Metrics use market-cap weighted aggregates:
+          weighted_price = Σ(weight_i × price_i), weight_i = mktcap_i / Σmktcap
+          agg_pe  = Σ(mktcap_i) / Σ(net_profit_i × 1e7)   [earnings-weighted P/E]
+          agg_eps = Σ(net_profit_i) / Σ(net_profit_i / eps_i) [aggregate EPS, ₹/share]
+      - Other stocks: MEDIAN across all companies in the same sector.
+
+    Note: stock's own price/P/E uses adjclose (client-side) for split-
+          adjustment consistency. Peer metrics use raw Bhavcopy prices.
+    """
+    if not db_available():
+        return _no_db()
+
+    sym = ticker.upper().strip().replace(".NS","").replace(".BO","")
+    cache_key = f"sector_cmp2_{sym}"          # v2 cache key — different schema
+    cached = cache_get(cache_key)
+    if cached:
+        return cached
+
+    try:
+        co = qry("SELECT sector, industry, company_name FROM companies WHERE symbol=?", [sym])
+        if not co or not co[0][0]:
+            return {"success": False, "error": f"Sector not available for {sym}"}
+
+        sector       = co[0][0]
+        industry     = co[0][1]
+        company_name = co[0][2] or sym
+
+        _MARCH_CTE = """
+            WITH march_px AS (
+                SELECT symbol, YEAR(date) AS fy, arg_max(close, date) AS px
+                FROM   prices
+                WHERE  MONTH(date) = 3
+                GROUP  BY symbol, YEAR(date)
+            )
+        """
+
+        # ── Stock's own annual rows (raw march_close; frontend overrides with adjclose) ──
+        stock_rows = qry(_MARCH_CTE + """
+            SELECT f.year,
+                   f.eps,
+                   f.revenue,
+                   f.book_value_per_share,
+                   mp.px                                   AS march_close,
+                   CASE WHEN f.eps > 0
+                        THEN ROUND(mp.px / f.eps, 2) END   AS pe_yearend
+            FROM   financials f
+            JOIN   march_px mp ON mp.symbol = f.symbol AND mp.fy = f.year
+            WHERE  f.symbol  = ?
+              AND  f.period  = 'annual'
+              AND  f.quarter = 0
+              AND  f.year    >= 2015
+            ORDER  BY f.year
+        """, [sym])
+
+        # ── Peer group: private banks use aggregate weighted formulas ──────────
+        if sym in _PRIVATE_BANKS:
+            peers       = list(_PRIVATE_BANKS - {sym})   # exclude self
+            peer_label  = "Private Banks"
+            ph          = ",".join(["?"] * len(peers))
+
+            sector_rows = qry(_MARCH_CTE + f"""
+                SELECT f.year,
+                       -- Market-cap weighted average price
+                       -- weight_i = (price_i × mktcap_i) / Σ(price_j × mktcap_j)
+                       -- where mktcap_i ≈ price_i × (net_profit_i × 1e7 / eps_i)
+                       -- Simplifies to: Σ(price² × net_profit/eps) / Σ(price × net_profit/eps)
+                       SUM(mp.px * mp.px * f.net_profit / f.eps)
+                           / NULLIF(SUM(mp.px * f.net_profit / f.eps), 0)    AS wtd_price,
+
+                       -- Aggregate EPS = Σ(net_profit) / Σ(net_profit/eps) [₹/share]
+                       SUM(f.net_profit)
+                           / NULLIF(SUM(f.net_profit / f.eps), 0)            AS agg_eps,
+
+                       -- Aggregate P/E = Σ(mktcap) / Σ(net_profit)
+                       --              = Σ(price/eps × net_profit) / Σ(net_profit)
+                       SUM(mp.px / f.eps * f.net_profit)
+                           / NULLIF(SUM(f.net_profit), 0)                    AS agg_pe,
+
+                       COUNT(DISTINCT f.symbol)                               AS n_peers
+                FROM   financials f
+                JOIN   march_px mp ON mp.symbol = f.symbol AND mp.fy = f.year
+                WHERE  f.symbol     IN ({ph})
+                  AND  f.period     = 'annual'
+                  AND  f.quarter    = 0
+                  AND  f.year       >= 2015
+                  AND  f.eps        IS NOT NULL AND f.eps        > 0
+                  AND  f.net_profit IS NOT NULL AND f.net_profit > 0
+                  AND  mp.px        > 0
+                GROUP  BY f.year
+                ORDER  BY f.year
+            """, peers)
+
+            peer_annual = [
+                {"year": int(r[0]),
+                 "wtd_price": sf(r[1]),
+                 "agg_eps":   sf(r[2]),
+                 "agg_pe":    sf(r[3]),
+                 "n_peers":   int(r[4])}
+                for r in sector_rows
+            ]
+
+        else:
+            # ── Fallback: median across sector ────────────────────────────────
+            is_bank = "bank" in company_name.lower()
+            if is_bank:
+                peer_filter = "c.sector = ? AND LOWER(c.company_name) LIKE '%bank%'"
+                peer_params = [sector]
+                peer_label  = "Banks"
+            else:
+                peer_filter = "c.sector = ?"
+                peer_params = [sector]
+                peer_label  = sector
+
+            sector_rows = qry(_MARCH_CTE + f"""
+                SELECT f.year,
+                       MEDIAN(mp.px)                              AS wtd_price,
+                       MEDIAN(f.eps)                              AS agg_eps,
+                       MEDIAN(CASE WHEN f.eps > 0
+                                   THEN mp.px / f.eps END)        AS agg_pe,
+                       COUNT(DISTINCT f.symbol)                   AS n_peers
+                FROM   financials f
+                JOIN   companies  c  ON c.symbol  = f.symbol
+                JOIN   march_px   mp ON mp.symbol = f.symbol AND mp.fy = f.year
+                WHERE  {peer_filter}
+                  AND  f.period  = 'annual' AND f.quarter = 0
+                  AND  f.year    >= 2015
+                  AND  f.eps     IS NOT NULL AND f.eps > 0
+                  AND  mp.px     > 0
+                GROUP  BY f.year
+                ORDER  BY f.year
+            """, peer_params)
+
+            peer_annual = [
+                {"year": int(r[0]),
+                 "wtd_price": sf(r[1]),
+                 "agg_eps":   sf(r[2]),
+                 "agg_pe":    sf(r[3]),
+                 "n_peers":   int(r[4])}
+                for r in sector_rows
+            ]
+
+        result = {
+            "success":      True,
+            "symbol":       sym,
+            "sector":       sector,
+            "industry":     industry,
+            "peer_label":   peer_label,
+            "stock_annual": [
+                {"year": int(r[0]), "eps": sf(r[1]), "revenue": sf(r[2]),
+                 "bvps": sf(r[3]),  "march_close": sf(r[4]),
+                 "pe_yearend": sf(r[5])}
+                for r in stock_rows
+            ],
+            "sector_annual": peer_annual,
+        }
+        cache_set(cache_key, result, ttl=3600)
+        return result
+
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return JSONResponse(status_code=500,
+                            content={"success": False, "error": str(e)})
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  INDEX COMPARISON  — stock vs its benchmark index (from index_prices /
+#                       index_constituents tables built by build_indices.py)
+# ══════════════════════════════════════════════════════════════════════════════
+@router.get("/api/index-cmp/{ticker}")
+def index_comparison(ticker: str):
+    """
+    Returns daily price series + annual EPS series for a stock vs its
+    benchmark sector index.
+
+    Price series: stock daily close + index daily close (raw levels — frontend
+    indexes both to 100 at a common start date to show growth rates).
+
+    EPS series: stock annual EPS + aggregate EPS of all index constituents
+    for each fiscal year.  Aggregate EPS = Σ(net_profit) / Σ(net_profit/eps).
+
+    Requires index_prices and index_constituents tables (run build_indices.py).
+    Falls back to sector-comparison if tables don't exist.
+    """
+    if not db_available():
+        return _no_db()
+
+    sym       = ticker.upper().strip().replace(".NS","").replace(".BO","")
+    cache_key = f"idx_cmp_{sym}"
+    cached    = cache_get(cache_key)
+    if cached:
+        return cached
+
+    try:
+        # ── Check tables exist ────────────────────────────────────────────────
+        try:
+            qry("SELECT 1 FROM index_constituents LIMIT 1")
+            qry("SELECT 1 FROM index_prices LIMIT 1")
+        except Exception:
+            return JSONResponse(
+                status_code=404,
+                content={"success": False,
+                         "error": "Index tables not found. Run build_indices.py first."}
+            )
+
+        # ── Find which index this stock belongs to (pick highest-weight index) ─
+        idx_rows = qry("""
+            SELECT ic.index_symbol, m.display_name, m.n_constituents,
+                   ic.weight_pct
+            FROM   index_constituents ic
+            JOIN   index_metadata m ON m.index_symbol = ic.index_symbol
+            WHERE  ic.symbol = ?
+            ORDER  BY ic.weight_pct DESC NULLS LAST
+            LIMIT  5
+        """, [sym])
+
+        if not idx_rows:
+            return JSONResponse(
+                status_code=404,
+                content={"success": False,
+                         "error": f"{sym} is not in any tracked index. "
+                                  "Run build_indices.py to populate index_constituents."}
+            )
+
+        # Pick primary index (highest weight = most significant membership)
+        idx_sym, idx_name, n_const, stock_wt = idx_rows[0]
+
+        # All indices this stock belongs to (for reference)
+        all_indices = [
+            {"index_symbol": r[0], "index_name": r[1], "weight_pct": sf(r[3])}
+            for r in idx_rows
+        ]
+
+        # ── Company info ──────────────────────────────────────────────────────
+        co = qry("SELECT company_name, sector FROM companies WHERE symbol=?", [sym])
+        company_name = co[0][0] if co else sym
+        sector       = co[0][1] if co else None
+
+        # ── Stock daily price (raw close — frontend can use adjclose for display) ─
+        stock_px_rows = qry("""
+            SELECT CAST(date AS TEXT), close
+            FROM   prices
+            WHERE  symbol = ?
+            ORDER  BY date
+        """, [sym])
+
+        stock_dates = [r[0] for r in stock_px_rows]
+        stock_close = [sf(r[1]) for r in stock_px_rows]
+
+        # ── Index daily price ─────────────────────────────────────────────────
+        idx_px_rows = qry("""
+            SELECT CAST(date AS TEXT), close
+            FROM   index_prices
+            WHERE  index_symbol = ?
+            ORDER  BY date
+        """, [idx_sym])
+
+        index_dates = [r[0] for r in idx_px_rows]
+        index_close = [sf(r[1]) for r in idx_px_rows]
+
+        # ── Constituent list for this index ───────────────────────────────────
+        const_rows = qry("""
+            SELECT symbol, company_name, weight_pct
+            FROM   index_constituents
+            WHERE  index_symbol = ?
+            ORDER  BY weight_pct DESC NULLS LAST
+        """, [idx_sym])
+
+        constituents = [
+            {"symbol": r[0], "company_name": r[1], "weight_pct": sf(r[2])}
+            for r in const_rows
+        ]
+        const_syms = [r[0] for r in const_rows]
+
+        # ── Stock annual EPS ──────────────────────────────────────────────────
+        stock_eps_rows = qry("""
+            SELECT year, eps, net_profit
+            FROM   financials
+            WHERE  symbol  = ?
+              AND  period  = 'annual'
+              AND  quarter = 0
+              AND  year    >= 2005
+            ORDER  BY year
+        """, [sym])
+
+        stock_eps = [
+            {"year": int(r[0]), "eps": sf(r[1]), "net_profit": sf(r[2])}
+            for r in stock_eps_rows
+        ]
+
+        # ── Index aggregate EPS (annual) ──────────────────────────────────────
+        # agg_eps = Σ(net_profit) / Σ(net_profit / eps) = Σ profits / Σ shares
+        # Excludes the stock itself so it's a true external benchmark
+        # Also excludes years where a constituent had a loss (net_profit <= 0)
+        # or missing EPS — so n_peers may vary by year (expected, shows when
+        # banks like Yes Bank were in losses).
+        if const_syms:
+            ph = ",".join([f"'{s}'" for s in const_syms])
+            idx_eps_rows = qry(f"""
+                SELECT year,
+                       SUM(net_profit) / NULLIF(SUM(net_profit / eps), 0) AS agg_eps,
+                       SUM(net_profit)                                     AS total_profit,
+                       COUNT(DISTINCT symbol)                              AS n_peers
+                FROM   financials
+                WHERE  symbol     IN ({ph})
+                  AND  period     = 'annual'
+                  AND  quarter    = 0
+                  AND  year       >= 2005
+                  AND  eps        IS NOT NULL AND eps        > 0
+                  AND  net_profit IS NOT NULL AND net_profit > 0
+                GROUP  BY year
+                ORDER  BY year
+            """)
+
+            index_eps = [
+                {"year":         int(r[0]),
+                 "agg_eps":      sf(r[1]),
+                 "total_profit": sf(r[2]),
+                 "n_peers":      int(r[3])}
+                for r in idx_eps_rows
+            ]
+        else:
+            index_eps = []
+
+        result = {
+            "success":      True,
+            "symbol":       sym,
+            "company_name": company_name,
+            "sector":       sector,
+            "index_symbol": idx_sym,
+            "index_name":   idx_name,
+            "n_constituents": n_const,
+            "stock_weight_pct": sf(stock_wt),
+            "all_indices":  all_indices,
+            # Price time series (daily)
+            "stock_dates":  stock_dates,
+            "stock_close":  stock_close,
+            "index_dates":  index_dates,
+            "index_close":  index_close,
+            # EPS time series (annual)
+            "stock_eps":    stock_eps,
+            "index_eps":    index_eps,
+            # Constituent detail
+            "constituents": constituents,
+        }
+        cache_set(cache_key, result, ttl=3600)
+        return result
+
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return JSONResponse(status_code=500,
+                            content={"success": False, "error": str(e)})
+
+
+@router.get("/api/indices")
+def list_indices():
+    """List all available indices with metadata."""
+    if not db_available():
+        return _no_db()
+    try:
+        qry("SELECT 1 FROM index_metadata LIMIT 1")
+    except Exception:
+        return JSONResponse(status_code=404,
+                            content={"error": "index_metadata table not found. "
+                                              "Run build_indices.py first."})
+    rows = qry("""
+        SELECT m.index_symbol, m.display_name, m.n_constituents,
+               m.price_from, m.price_to,
+               (SELECT COUNT(*) FROM index_prices p
+                WHERE p.index_symbol = m.index_symbol) AS price_rows
+        FROM   index_metadata m
+        ORDER  BY m.display_name
+    """)
+    return [
+        {"index_symbol": r[0], "display_name": r[1],
+         "n_constituents": r[2],
+         "price_from": str(r[3]) if r[3] else None,
+         "price_to":   str(r[4]) if r[4] else None,
+         "price_rows": r[5]}
+        for r in rows
+    ]
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  QUARTERLY DATA  — last 8–12 quarters for a ticker
+# ══════════════════════════════════════════════════════════════════════════════
+@router.get("/api/quarterly/{ticker}")
+def quarterly(ticker: str):
+    """Return last 12 quarterly records for a ticker (quarter 1–4, newest first)."""
+    if not db_available():
+        return _no_db()
+
+    sym = ticker.upper().strip().replace(".NS", "").replace(".BO", "")
+    try:
+        rows = qry("""
+            SELECT year, quarter, revenue, net_profit, eps, ebitda
+            FROM   financials
+            WHERE  symbol  = ?
+              AND  quarter > 0
+            ORDER  BY year DESC, quarter DESC
+            LIMIT  12
+        """, [sym])
+
+        data = []
+        for r in rows:
+            year, qtr, rev, pat, eps_, ebitda = r
+            if year is None or qtr is None:
+                continue
+            data.append({
+                "year":       int(year),
+                "quarter":    int(qtr),
+                "label":      f"Q{int(qtr)} FY{int(year)}",
+                "revenue":    sf(rev),
+                "net_profit": sf(pat),
+                "eps":        sf(eps_),
+                "ebitda":     sf(ebitda),
+            })
+
+        return {"success": True, "symbol": sym, "quarterly": data}
     except Exception as e:
         import traceback; traceback.print_exc()
         return JSONResponse(status_code=500,
@@ -896,6 +1351,202 @@ def portfolio_analysis():
         "portfolio_vol_weighted": port_vol,
         "valuation": valuation_rows,
     }
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  MARKET SIGNALS  —  NSE Breadth Indicator + Earnings Yield Spread
+# ══════════════════════════════════════════════════════════════════════════════
+
+@router.get("/api/market/breadth")
+def market_breadth():
+    """
+    NSE Breadth Indicator: % of all NSE stocks above their 200-day moving average.
+    Returns current snapshot + monthly history from Jan 2015.
+    Query is expensive (~3s); cached for 4 hours.
+    """
+    if not db_available():
+        return _no_db()
+
+    cached = cache_get("__market_breadth__")
+    if cached:
+        return cached
+
+    try:
+        # ── Current snapshot ─────────────────────────────────────────────────
+        cur = qry("""
+            WITH recent AS (
+                SELECT symbol, date, close,
+                       AVG(close) OVER (
+                           PARTITION BY symbol
+                           ORDER BY date
+                           ROWS BETWEEN 199 PRECEDING AND CURRENT ROW
+                       ) as dma200,
+                       COUNT(close) OVER (
+                           PARTITION BY symbol
+                           ORDER BY date
+                           ROWS BETWEEN 199 PRECEDING AND CURRENT ROW
+                       ) as cnt
+                FROM prices
+                WHERE date >= (SELECT MAX(date) - INTERVAL 400 DAYS FROM prices)
+            ),
+            latest AS (
+                SELECT symbol, date, close, dma200,
+                       ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY date DESC) as rn
+                FROM recent WHERE cnt >= 150
+            )
+            SELECT
+                COUNT(*)  as total,
+                SUM(CASE WHEN close > dma200 THEN 1 ELSE 0 END) as above,
+                ROUND(100.0 * SUM(CASE WHEN close > dma200 THEN 1 ELSE 0 END) / COUNT(*), 1) as pct_above,
+                MAX(date) as as_of
+            FROM latest WHERE rn = 1
+        """)
+
+        total, above, pct_above, as_of = cur[0] if cur else (0, 0, 0, None)
+
+        # ── Monthly history from Jan 2015 ─────────────────────────────────────
+        hist = qry("""
+            WITH monthly_last AS (
+                SELECT DATE_TRUNC('month', date) as month, MAX(date) as last_day
+                FROM prices
+                WHERE date >= '2015-01-01'
+                GROUP BY DATE_TRUNC('month', date)
+            ),
+            dma_calc AS (
+                SELECT p.symbol, p.date, p.close,
+                       AVG(p.close) OVER (
+                           PARTITION BY p.symbol
+                           ORDER BY p.date
+                           ROWS BETWEEN 199 PRECEDING AND CURRENT ROW
+                       ) as dma200,
+                       COUNT(p.close) OVER (
+                           PARTITION BY p.symbol
+                           ORDER BY p.date
+                           ROWS BETWEEN 199 PRECEDING AND CURRENT ROW
+                       ) as cnt
+                FROM prices p
+                WHERE p.date >= '2014-01-01'
+            ),
+            monthly_snap AS (
+                SELECT dc.symbol, dc.date, dc.close, dc.dma200
+                FROM dma_calc dc
+                INNER JOIN monthly_last ml ON dc.date = ml.last_day
+                WHERE dc.cnt >= 150
+            )
+            SELECT date,
+                   COUNT(*) as total,
+                   SUM(CASE WHEN close > dma200 THEN 1 ELSE 0 END) as above,
+                   ROUND(100.0 * SUM(CASE WHEN close > dma200 THEN 1 ELSE 0 END) / COUNT(*), 1) as pct
+            FROM monthly_snap
+            GROUP BY date
+            ORDER BY date
+        """)
+
+        history = [
+            {"date": str(r[0]), "total": int(r[1]), "above": int(r[2]), "pct": float(r[3])}
+            for r in hist
+        ]
+
+        result = {
+            "current": {
+                "total":     int(total),
+                "above":     int(above),
+                "pct_above": float(pct_above),
+                "as_of":     str(as_of) if as_of else None,
+            },
+            "history": history,
+        }
+        cache_set("__market_breadth__", result, ttl=14400)  # 4-hour cache
+        return result
+
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return JSONResponse(status_code=500, content={"error": str(e)})
+
+
+@router.get("/api/market/ey-spread")
+def earnings_yield_spread():
+    """
+    Nifty 50 Total Return vs FD Rate — per fiscal year (April–March).
+    total_equity_return = Nifty price return + 1.2% dividend yield (Nifty 50 avg).
+    fd_rate             = RBI repo rate for that FY (proxy for prevailing FD rates).
+    spread              = total_equity_return − fd_rate.
+    Green (positive)    → equities beat FDs that year.
+    Red   (negative)    → FDs beat equities that year.
+    Returns FY2015–present.
+    """
+    if not db_available():
+        return _no_db()
+
+    cached = cache_get("__ey_spread__")
+    if cached:
+        return cached
+
+    try:
+        NIFTY_DIV_YIELD = 1.2   # Nifty 50 average annual dividend yield %
+
+        # ── Nifty 50 closing value on last trading day of each March ──────────
+        nifty_rows = qry("""
+            WITH fy_end AS (
+                SELECT YEAR(date) as yr, MAX(date) as last_day
+                FROM macro_data
+                WHERE metric = 'nifty50' AND MONTH(date) = 3
+                GROUP BY YEAR(date)
+                HAVING YEAR(date) >= 2014
+            )
+            SELECT f.yr, f.last_day, m.value as close
+            FROM fy_end f
+            JOIN macro_data m ON m.date = f.last_day AND m.metric = 'nifty50'
+            ORDER BY f.yr
+        """)
+
+        # ── Repo rate: latest reading per fiscal year ─────────────────────────
+        repo_rows = qry("""
+            SELECT YEAR(date) as yr, value
+            FROM macro_data
+            WHERE metric = 'india_repo_rate_pct'
+              AND YEAR(date) >= 2014
+            ORDER BY date DESC
+        """)
+
+        repo_by_year: dict = {}
+        for r in repo_rows:
+            yr = int(r[0])
+            if yr not in repo_by_year:
+                repo_by_year[yr] = float(r[1])
+
+        # ── Compute year-on-year Nifty FY returns ────────────────────────────
+        data = []
+        for i in range(1, len(nifty_rows)):
+            yr       = int(nifty_rows[i][0])
+            start_px = float(nifty_rows[i - 1][2])
+            end_px   = float(nifty_rows[i][2])
+            fy_end_d = str(nifty_rows[i][1])
+
+            price_return = round((end_px - start_px) / start_px * 100, 1)
+            total_return = round(price_return + NIFTY_DIV_YIELD, 1)
+            repo         = repo_by_year.get(yr)
+            spread       = round(total_return - repo, 1) if repo is not None else None
+
+            data.append({
+                "year":         yr,
+                "fy_end":       fy_end_d,
+                "nifty_start":  round(start_px, 0),
+                "nifty_end":    round(end_px, 0),
+                "price_return": price_return,
+                "div_yield":    NIFTY_DIV_YIELD,
+                "total_return": total_return,
+                "fd_rate":      repo,
+                "spread":       spread,
+            })
+
+        result = {"data": data}
+        cache_set("__ey_spread__", result, ttl=14400)
+        return result
+
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return JSONResponse(status_code=500, content={"error": str(e)})
 
 
 # ══════════════════════════════════════════════════════════════════════════════

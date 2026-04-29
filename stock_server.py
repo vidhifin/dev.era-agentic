@@ -291,9 +291,11 @@ def stock(ticker):
 
     try:
         # Company — fall back gracefully for delisted/reorganised symbols
-        co_rows = qry("SELECT company_name FROM companies WHERE symbol=?", [sym])
+        co_rows = qry("SELECT company_name, sector, industry FROM companies WHERE symbol=?", [sym])
         if co_rows:
             company_name = co_rows[0][0] or sym
+            sector       = co_rows[0][1]
+            industry     = co_rows[0][2]
         else:
             # Symbol not in companies table (e.g. post-demerger old ticker)
             # Still serve price data if it exists
@@ -302,6 +304,7 @@ def stock(ticker):
                 return jsonify({"success": False,
                                 "error": f"'{sym}' not found. Check the ticker symbol."})
             company_name = sym  # use symbol as name for delisted tickers
+            sector = industry = None
 
         # Prices
         price_rows = qry("""
@@ -323,7 +326,8 @@ def stock(ticker):
 
         # Annual financials
         fin_rows = qry("""
-            SELECT year, eps, revenue, net_profit, ebitda
+            SELECT year, eps, revenue, net_profit, ebitda,
+                   equity, shares_outstanding, book_value_per_share
             FROM   financials
             WHERE  symbol  = ?
               AND  period  = 'annual'
@@ -333,16 +337,19 @@ def stock(ticker):
 
         annual_data = []
         for r in fin_rows:
-            yr, eps, rev, pat, ebitda = r
+            yr, eps, rev, pat, ebitda, equity, shares, bvps = r
             if yr is None:
                 continue
             annual_data.append({
-                "year":       int(yr),
-                "eps":        sf(eps),
-                "revenue":    sf(rev),
-                "net_profit": sf(pat),
-                "ebitda":     sf(ebitda),
-                "fy_date":    f"{yr}-03-31",
+                "year":                int(yr),
+                "eps":                 sf(eps),
+                "revenue":             sf(rev),
+                "net_profit":          sf(pat),
+                "ebitda":              sf(ebitda),
+                "equity":              sf(equity),
+                "shares_outstanding":  sf(shares),
+                "book_value_per_share": sf(bvps),
+                "fy_date":             f"{yr}-03-31",
             })
 
         earnings = [
@@ -354,6 +361,8 @@ def stock(ticker):
             "success":      True,
             "symbol":       sym,
             "company_name": company_name,
+            "sector":       sector,
+            "industry":     industry,
             "exchange":     "NSE",
             "source":       "NSE Bhavcopy + Screener.in",
             "dates":        dates,
@@ -434,6 +443,115 @@ def _update_env_key(key: str, value: str):
         raise
 
     os.environ[key] = value   # update live process immediately
+
+
+@app.route("/api/sector-comparison/<ticker>")
+def sector_comparison(ticker):
+    """
+    Returns annual time-series for stock vs sector peers.
+    Used by the 'vs Sector' tab in the dashboard.
+
+    Each year row uses the last trading day of March as year-end price
+    (matches Indian FY convention: FY2024 = April 2023 – March 2024).
+    Medians are over all sector peers that have both EPS and a March price
+    for that year — typically 20–60 companies per sector.
+    """
+    sym = ticker.upper().strip().replace(".NS","").replace(".BO","")
+    cache_key = f"sector_cmp_{sym}"
+    cached = cache_get(cache_key)
+    if cached:
+        return jsonify(cached)
+
+    try:
+        co = qry("SELECT sector, industry FROM companies WHERE symbol=?", [sym])
+        if not co or not co[0][0]:
+            return jsonify({"success": False,
+                            "error": f"Sector not available for {sym}"})
+        sector   = co[0][0]
+        industry = co[0][1]
+
+        # ── CTE: last trading day of March per symbol per year ────────────────
+        _MARCH_CTE = """
+            WITH march_px AS (
+                SELECT symbol, YEAR(date) AS fy, arg_max(close, date) AS px
+                FROM   prices
+                WHERE  MONTH(date) = 3
+                GROUP  BY symbol, YEAR(date)
+            )
+        """
+
+        # ── Stock's own annual row ────────────────────────────────────────────
+        stock_rows = qry(_MARCH_CTE + """
+            SELECT f.year,
+                   f.eps,
+                   f.revenue,
+                   f.book_value_per_share,
+                   mp.px                                                 AS march_close,
+                   CASE WHEN f.eps  > 0 THEN ROUND(mp.px / f.eps,  2) END AS pe_yearend,
+                   CASE WHEN f.book_value_per_share > 0 AND f.book_value_per_share <= 10000
+                        THEN ROUND(mp.px / f.book_value_per_share, 2) END  AS pb_yearend
+            FROM   financials f
+            JOIN   march_px mp ON mp.symbol = f.symbol AND mp.fy = f.year
+            WHERE  f.symbol  = ?
+              AND  f.period  = 'annual'
+              AND  f.quarter = 0
+              AND  f.year    >= 2015
+            ORDER  BY f.year
+        """, [sym])
+
+        # ── Sector medians per year ───────────────────────────────────────────
+        sector_rows = qry(_MARCH_CTE + """
+            SELECT f.year,
+                   MEDIAN(mp.px)                                              AS price_median,
+                   MEDIAN(f.eps)                                              AS eps_median,
+                   MEDIAN(f.revenue)                                          AS rev_median,
+                   MEDIAN(CASE WHEN f.eps > 0 THEN mp.px / f.eps END)        AS pe_median,
+                   MEDIAN(CASE WHEN f.book_value_per_share > 0
+                                AND f.book_value_per_share <= 10000
+                               THEN mp.px / f.book_value_per_share END)       AS pb_median,
+                   COUNT(DISTINCT f.symbol)                                   AS n_companies
+            FROM   financials f
+            JOIN   companies  c  ON c.symbol  = f.symbol
+            JOIN   march_px   mp ON mp.symbol = f.symbol AND mp.fy = f.year
+            WHERE  c.sector    = ?
+              AND  f.period    = 'annual'
+              AND  f.quarter   = 0
+              AND  f.year      >= 2015
+              AND  f.eps       IS NOT NULL
+              AND  f.eps       > 0
+              AND  mp.px       > 0
+            GROUP  BY f.year
+            ORDER  BY f.year
+        """, [sector])
+
+        result = {
+            "success":      True,
+            "symbol":       sym,
+            "sector":       sector,
+            "industry":     industry,
+            "stock_annual": [
+                {"year": int(r[0]), "eps": sf(r[1]), "revenue": sf(r[2]),
+                 "bvps": sf(r[3]),  "march_close": sf(r[4]),
+                 "pe_yearend": sf(r[5]), "pb_yearend": sf(r[6])}
+                for r in stock_rows
+            ],
+            "sector_annual": [
+                {"year": int(r[0]), "price_median": sf(r[1]), "eps_median": sf(r[2]),
+                 "rev_median": sf(r[3]), "pe_median": sf(r[4]), "pb_median": sf(r[5]),
+                 "n_companies": int(r[6])}
+                for r in sector_rows
+            ],
+        }
+        cache_set(cache_key, result, ttl=3600)
+        ms = int((time.time() - 0) * 0)   # just for log
+        print(f"  /api/sector-comparison/{sym}  sector={sector}  "
+              f"stock={len(result['stock_annual'])}yr  sector={len(result['sector_annual'])}yr",
+              flush=True)
+        return jsonify(result)
+
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return jsonify({"success": False, "error": str(e)}), 500
 
 
 @app.route("/zerodha/login")

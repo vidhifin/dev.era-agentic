@@ -3,41 +3,55 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>India Market Dashboard — Price · EPS · P/E</title>
+  <title>ERA — Indian Stock Analytics</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
   <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
   <style>
     :root {
-      --bg:     #f5f6f8;
-      --card:   #ffffff;
-      --border: #e1e4e8;
-      --t1:     #1a1f36;
-      --t2:     #6e7891;
-      --blue:   #006fcd;
-      --blue-l: #0078d4;
-      --green:  #148a3e;
-      --green-l:#16a34a;
-      --orange: #d95f02;
-      --red:    #d32f2f;
-      --yellow: #b45309;
-      --purple: #6f42c1;
-      --shadow: 0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.06);
+      --bg:      #f0f2f5;
+      --card:    #ffffff;
+      --border:  #e2e5eb;
+      --t1:      #111827;
+      --t2:      #6b7280;
+      --t3:      #9ca3af;
+      --blue:    #1d4ed8;
+      --blue-l:  #2563eb;
+      --blue-xl: #eff6ff;
+      --green:   #15803d;
+      --green-l: #16a34a;
+      --orange:  #c2410c;
+      --red:     #dc2626;
+      --yellow:  #b45309;
+      --purple:  #7c3aed;
+      --shadow-sm: 0 1px 2px rgba(0,0,0,.06);
+      --shadow:    0 1px 3px rgba(0,0,0,.08), 0 4px 12px rgba(0,0,0,.05);
+      --shadow-md: 0 4px 16px rgba(0,0,0,.10), 0 1px 3px rgba(0,0,0,.06);
+      --radius:  10px;
     }
     *, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
     body {
       background:var(--bg); color:var(--t1);
-      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+      font-family:'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+      font-feature-settings:'cv11','ss01';
       min-height:100vh;
+      -webkit-font-smoothing:antialiased;
     }
 
     /* ── HEADER ───────────────────────────────────────────────────────────── */
     header {
       background:var(--card); border-bottom:1px solid var(--border);
-      padding:12px 28px; display:flex; align-items:center; gap:14px;
-      box-shadow:var(--shadow);
+      padding:0 28px; display:flex; align-items:center; gap:16px; height:56px;
+      box-shadow:var(--shadow-sm); position:sticky; top:0; z-index:200;
     }
-    header .logo { font-size:1.4rem; }
-    .hdr-text h1 { font-size:1rem; font-weight:700; color:var(--blue-l); }
-    .hdr-text p  { font-size:.73rem; color:var(--t2); margin-top:1px; }
+    header .logo {
+      font-size:1.35rem; width:36px; height:36px; background:linear-gradient(135deg,var(--blue-l),#4f46e5);
+      border-radius:9px; display:flex; align-items:center; justify-content:center;
+      flex-shrink:0; box-shadow:0 2px 8px rgba(37,99,235,.3);
+    }
+    .hdr-text h1 { font-size:.92rem; font-weight:700; color:var(--t1); letter-spacing:-.02em; }
+    .hdr-text p  { font-size:.7rem; color:var(--t2); margin-top:1px; font-weight:400; }
     /* ── ZERODHA CONNECT BUTTON ──────────────────────────────────────────── */
     #zerodha-btn {
       margin-left:auto; padding:5px 14px; border-radius:20px; font-size:.73rem;
@@ -105,14 +119,15 @@
     }
     .autocomplete-wrap { flex:1; position:relative; }
     .autocomplete-wrap input {
-      width:100%; background:var(--card); border:1px solid var(--border);
-      color:var(--t1); padding:11px 16px; border-radius:8px;
+      width:100%; background:var(--card); border:1.5px solid var(--border);
+      color:var(--t1); padding:11px 16px; border-radius:var(--radius);
       font-size:1rem; font-weight:600; letter-spacing:.5px;
       text-transform:uppercase; outline:none;
       transition:border-color .2s, box-shadow .2s;
+      font-family:inherit;
     }
     .autocomplete-wrap input:focus {
-      border-color:var(--blue); box-shadow:0 0 0 3px rgba(0,111,205,.14);
+      border-color:var(--blue-l); box-shadow:0 0 0 3px rgba(37,99,235,.12);
     }
     .autocomplete-wrap input::placeholder { text-transform:none; font-weight:400; color:var(--t2); }
     .ac-dropdown {
@@ -129,14 +144,15 @@
     .ac-sym  { font-weight:700; color:var(--blue-l); min-width:100px; }
     .ac-name { color:var(--t2); font-size:.8rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .search-wrap button {
-      background:var(--blue); color:#fff; border:none;
-      padding:11px 26px; border-radius:8px; font-size:1rem;
+      background:linear-gradient(135deg,var(--blue-l),#4f46e5); color:#fff; border:none;
+      padding:11px 26px; border-radius:var(--radius); font-size:.95rem;
       font-weight:600; cursor:pointer; white-space:nowrap;
-      transition:background .2s, transform .1s;
+      transition:opacity .2s, transform .1s, box-shadow .2s;
+      box-shadow:0 2px 8px rgba(37,99,235,.3); font-family:inherit;
     }
-    .search-wrap button:hover   { background:#0062b3; }
+    .search-wrap button:hover   { opacity:.9; box-shadow:0 4px 14px rgba(37,99,235,.4); }
     .search-wrap button:active  { transform:scale(.97); }
-    .search-wrap button:disabled { background:#d1d5db; cursor:not-allowed; }
+    .search-wrap button:disabled { background:#d1d5db; cursor:not-allowed; box-shadow:none; }
 
     /* ── QUICK CHIPS ──────────────────────────────────────────────────────── */
     .quick-row {
@@ -144,12 +160,12 @@
       padding:4px 28px 16px;
     }
     .quick-chip {
-      background:var(--card); border:1px solid var(--border); color:var(--blue-l);
-      padding:4px 12px; border-radius:20px; font-size:.78rem; font-weight:600;
+      background:var(--card); border:1px solid var(--border); color:var(--t1);
+      padding:5px 13px; border-radius:20px; font-size:.77rem; font-weight:500;
       cursor:pointer; transition:all .18s; user-select:none;
-      box-shadow:var(--shadow);
+      box-shadow:var(--shadow-sm);
     }
-    .quick-chip:hover { border-color:var(--blue); background:#eef4ff; }
+    .quick-chip:hover { border-color:var(--blue-l); color:var(--blue-l); background:var(--blue-xl); box-shadow:var(--shadow); }
 
     /* ── STATUS ───────────────────────────────────────────────────────────── */
     .status-box { margin:0 28px 8px; padding:9px 16px; border-radius:8px; font-size:.84rem; display:none; }
@@ -180,10 +196,15 @@
       gap:9px; padding:10px 28px 10px; max-width:1400px; margin:0 auto;
     }
     .stats-row.on { display:grid; }
-    .stat-card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px 14px; text-align:center; box-shadow:var(--shadow); }
-    .stat-lbl  { font-size:.68rem; color:var(--t2); text-transform:uppercase; letter-spacing:.5px; margin-bottom:4px; }
-    .stat-val  { font-size:1.18rem; font-weight:700; }
-    .stat-sub  { font-size:.7rem; color:var(--t2); margin-top:3px; }
+    .stat-card {
+      background:var(--card); border:1px solid var(--border); border-radius:var(--radius);
+      padding:14px 16px; text-align:center; box-shadow:var(--shadow-sm);
+      transition:box-shadow .18s, transform .18s;
+    }
+    .stat-card:hover { box-shadow:var(--shadow); transform:translateY(-1px); }
+    .stat-lbl  { font-size:.65rem; color:var(--t2); text-transform:uppercase; letter-spacing:.7px; margin-bottom:5px; font-weight:600; }
+    .stat-val  { font-size:1.2rem; font-weight:700; letter-spacing:-.02em; }
+    .stat-sub  { font-size:.68rem; color:var(--t2); margin-top:3px; }
     .c-price  { color:var(--t1); }  .c-eps   { color:var(--orange); }
     .c-pe     { color:var(--blue-l); } .c-hi { color:var(--green-l); }
     .c-lo     { color:var(--red); }    .c-rev{ color:var(--purple); }
@@ -194,21 +215,24 @@
     .period-lbl  { font-size:.75rem; color:var(--t2); margin-right:4px; }
     .period-btn {
       background:var(--card); border:1px solid var(--border); color:var(--t2);
-      padding:4px 12px; border-radius:6px; font-size:.79rem; cursor:pointer; transition:all .18s;
+      padding:5px 14px; border-radius:20px; font-size:.76rem; font-weight:500; cursor:pointer; transition:all .18s;
+      font-family:inherit;
     }
     .period-btn:hover  { border-color:var(--blue-l); color:var(--blue-l); }
-    .period-btn.active { background:var(--blue); border-color:var(--blue); color:#fff; }
+    .period-btn.active { background:var(--blue-l); border-color:var(--blue-l); color:#fff; box-shadow:0 2px 6px rgba(37,99,235,.25); }
+    #log-scale-btn { color:var(--t2); font-size:.72rem; }
+    #log-scale-btn.active { background:#1d4ed8; border-color:#1d4ed8; color:#fff; }
 
     /* ── CHART ────────────────────────────────────────────────────────────── */
     .chart-wrap { padding:0 28px 24px; max-width:1400px; margin:0 auto; }
     #chart {
       background:var(--card); border:1px solid var(--border);
-      border-radius:12px; overflow:hidden; min-height:180px;
+      border-radius:var(--radius); overflow:hidden; min-height:180px;
       box-shadow:var(--shadow);
     }
-    .welcome { text-align:center; padding:64px 20px; color:var(--t2); }
-    .welcome h2 { font-size:1.1rem; color:var(--t1); margin-bottom:6px; }
-    .welcome p  { font-size:.85rem; }
+    .welcome { text-align:center; padding:72px 20px; color:var(--t2); }
+    .welcome h2 { font-size:1.1rem; color:var(--t1); margin-bottom:8px; font-weight:700; letter-spacing:-.02em; }
+    .welcome p  { font-size:.84rem; line-height:1.6; }
 
     /* ══════════════════════════════════════════════════════════════════════
        PORTFOLIO ANALYTICS — floating modal overlay
@@ -515,23 +539,26 @@
       max-width:1400px; margin:0 auto 48px; padding:0 20px;
     }
     .btab-bar {
-      display:flex; border-bottom:2px solid #e1e4e8; gap:2px;
+      display:flex; border-bottom:1px solid var(--border); gap:0;
+      overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none;
+      padding:0 4px; background:var(--card);
     }
+    .btab-bar::-webkit-scrollbar { display:none; }
     .btab-btn {
-      padding:11px 24px; font-size:.84rem; font-weight:600;
+      padding:13px 22px; font-size:.8rem; font-weight:600;
       border:none; background:none; cursor:pointer;
-      color:#6e7891; border-bottom:3px solid transparent;
-      margin-bottom:-2px; border-radius:6px 6px 0 0;
-      transition:color .15s, background .15s;
+      color:var(--t2); border-bottom:2px solid transparent;
+      margin-bottom:-1px; white-space:nowrap;
+      transition:color .15s; letter-spacing:.01em; font-family:inherit;
     }
-    .btab-btn:hover { background:#f5f6f8; color:#1a1f36; }
+    .btab-btn:hover { color:var(--t1); }
     .btab-btn.active {
-      color:#006fcd; border-bottom-color:#006fcd; background:#fff;
+      color:var(--blue-l); border-bottom-color:var(--blue-l);
     }
     .btab-pane {
-      background:#fff; border:1px solid #e1e4e8; border-top:none;
-      border-radius:0 0 14px 14px;
-      box-shadow:0 2px 8px rgba(0,0,0,.06);
+      background:var(--card); border:1px solid var(--border); border-top:none;
+      border-radius:0 0 var(--radius) var(--radius);
+      box-shadow:var(--shadow);
     }
 
     /* Valuation pane inner */
@@ -542,52 +569,52 @@
 
     /* Macro Explorer */
     .mx-chip {
-      padding:5px 11px; font-size:.75rem; font-weight:500;
-      border:1px solid #e1e4e8; border-radius:20px;
-      background:#f5f6f8; color:#6e7891; cursor:pointer;
-      transition:all .15s;
+      padding:5px 13px; font-size:.74rem; font-weight:500;
+      border:1px solid var(--border); border-radius:20px;
+      background:var(--bg); color:var(--t2); cursor:pointer;
+      transition:all .15s; font-family:inherit;
     }
-    .mx-chip:hover { border-color:#006fcd; color:#006fcd; background:#eff6ff; }
+    .mx-chip:hover { border-color:var(--blue-l); color:var(--blue-l); background:var(--blue-xl); }
     .mx-chip.active {
-      background:#006fcd; color:#fff; border-color:#006fcd;
+      background:var(--blue-l); color:#fff; border-color:var(--blue-l);
     }
     .mx-group-label {
-      font-size:.68rem; font-weight:700; color:#9ca3af;
-      text-transform:uppercase; letter-spacing:.5px;
+      font-size:.65rem; font-weight:700; color:var(--t3);
+      text-transform:uppercase; letter-spacing:.6px;
       align-self:center; margin-left:4px; margin-right:2px;
     }
     .mx-range-btn {
-      padding:4px 10px; font-size:.73rem; font-weight:600;
-      border:1px solid #e1e4e8; border-radius:6px;
-      background:#f5f6f8; color:#6e7891; cursor:pointer;
-      transition:all .15s;
+      padding:5px 12px; font-size:.72rem; font-weight:600;
+      border:1px solid var(--border); border-radius:20px;
+      background:var(--bg); color:var(--t2); cursor:pointer;
+      transition:all .15s; font-family:inherit;
     }
-    .mx-range-btn:hover { border-color:#006fcd; color:#006fcd; }
-    .mx-range-btn.active { background:#006fcd; color:#fff; border-color:#006fcd; }
+    .mx-range-btn:hover { border-color:var(--blue-l); color:var(--blue-l); }
+    .mx-range-btn.active { background:var(--blue-l); color:#fff; border-color:var(--blue-l); box-shadow:0 2px 6px rgba(37,99,235,.25); }
 
     /* ERA signal header — always on top once loaded */
     #era-signal-header {
       display:none; align-items:center; gap:10px; flex-wrap:wrap;
-      padding:12px 20px; border-bottom:1px solid #e1e4e8;
-      background:#f8fafc;
+      padding:12px 20px; border-bottom:1px solid var(--border);
+      background:var(--bg);
     }
     #era-signal-header .sig-ticker {
-      font-size:.72rem; font-weight:700; color:#6e7891;
-      text-transform:uppercase; letter-spacing:.5px;
+      font-size:.7rem; font-weight:700; color:var(--t2);
+      text-transform:uppercase; letter-spacing:.6px;
     }
     #era-signal-header .sig-macro {
-      font-size:.72rem; color:#6e7891; margin-left:auto;
+      font-size:.7rem; color:var(--t2); margin-left:auto;
     }
 
     /* Compact pulse+mood context strip */
     .era-strip {
       display:flex; gap:16px; align-items:flex-start;
       margin:0; border-radius:0; border-left:none; border-right:none;
-      border-top:none; padding:12px 20px; background:#fafbfc;
-      border-bottom:1px solid #e8eaed;
+      border-top:none; padding:12px 20px; background:var(--bg);
+      border-bottom:1px solid var(--border);
     }
     .era-strip-divider {
-      width:1px; background:#e1e4e8; align-self:stretch; flex-shrink:0;
+      width:1px; background:var(--border); align-self:stretch; flex-shrink:0;
     }
     .era-strip-pulse { flex:1; min-width:0; }
     .era-strip-mood  { flex:0 0 auto; }
@@ -736,11 +763,11 @@
     .hdr-actions #zerodha-btn { margin-left:0; }
 
     #learn-btn {
-      padding:5px 14px; border-radius:20px; font-size:.73rem; font-weight:600;
-      border:1px solid #c7d2fe; cursor:pointer; background:#eef2ff; color:#4338ca;
-      transition:all .15s; white-space:nowrap;
+      padding:5px 16px; border-radius:20px; font-size:.73rem; font-weight:600;
+      border:1px solid var(--border); cursor:pointer; background:var(--card); color:var(--t1);
+      transition:all .15s; white-space:nowrap; font-family:inherit;
     }
-    #learn-btn:hover { background:#e0e7ff; border-color:#a5b4fc; }
+    #learn-btn:hover { background:var(--blue-xl); border-color:var(--blue-l); color:var(--blue-l); }
 
     /* ── NOTIFICATION BELL ───────────────────────────────────────────────── */
     #notif-btn {
@@ -847,7 +874,7 @@
     /* Full-screen overlay */
     #learn-overlay {
       position:fixed; inset:0; z-index:9000;
-      background:#f5f6f8; display:flex; flex-direction:column;
+      background:var(--bg); display:flex; flex-direction:column;
       transform:translateX(100%); transition:transform .28s cubic-bezier(.4,0,.2,1);
       overflow:hidden;
     }
@@ -855,20 +882,20 @@
 
     /* Overlay header bar */
     #learn-overlay .lo-header {
-      background:#fff; border-bottom:1px solid var(--border);
-      padding:12px 28px; display:flex; align-items:center; gap:14px;
-      box-shadow:var(--shadow); flex-shrink:0;
+      background:var(--card); border-bottom:1px solid var(--border);
+      padding:0 28px; display:flex; align-items:center; gap:14px; height:56px;
+      box-shadow:var(--shadow-sm); flex-shrink:0;
     }
     #learn-overlay .lo-title {
-      font-size:1rem; font-weight:700; color:var(--blue-l);
+      font-size:.95rem; font-weight:700; color:var(--t1); letter-spacing:-.02em;
     }
     #learn-overlay .lo-subtitle {
-      font-size:.73rem; color:var(--t2); margin-top:1px;
+      font-size:.7rem; color:var(--t2); margin-top:1px;
     }
     #learn-overlay .lo-close {
       margin-left:auto; padding:5px 14px; border-radius:20px; font-size:.73rem;
       font-weight:600; border:1px solid var(--border); cursor:pointer;
-      background:var(--bg); color:var(--t2); transition:all .15s;
+      background:var(--bg); color:var(--t2); transition:all .15s; font-family:inherit;
     }
     #learn-overlay .lo-close:hover { background:#fee2e2; border-color:#fca5a5; color:#dc2626; }
 
@@ -881,32 +908,32 @@
     .lo-cats { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:24px; }
     .lo-cat-btn {
       padding:5px 14px; border-radius:20px; font-size:.72rem; font-weight:600;
-      border:1px solid var(--border); cursor:pointer; background:#fff;
-      color:var(--t2); transition:all .15s;
+      border:1px solid var(--border); cursor:pointer; background:var(--card);
+      color:var(--t2); transition:all .15s; font-family:inherit;
     }
-    .lo-cat-btn.active { background:#1a1f36; color:#fff; border-color:#1a1f36; }
-    .lo-cat-btn:hover:not(.active) { border-color:#a5b4fc; color:#4338ca; }
+    .lo-cat-btn.active { background:var(--t1); color:#fff; border-color:var(--t1); }
+    .lo-cat-btn:hover:not(.active) { border-color:var(--blue-l); color:var(--blue-l); }
 
     /* Article cards grid */
     .lo-grid {
-      display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr));
-      gap:16px;
+      display:grid; grid-template-columns:repeat(auto-fill,minmax(290px,1fr));
+      gap:18px;
     }
     .lo-card {
-      background:#fff; border:1px solid var(--border); border-radius:12px;
-      padding:20px; cursor:pointer; transition:all .18s;
+      background:var(--card); border:1px solid var(--border); border-radius:14px;
+      padding:22px; cursor:pointer; transition:all .2s;
       display:flex; flex-direction:column;
     }
-    .lo-card:hover { box-shadow:0 4px 16px rgba(0,0,0,.10); border-color:#a5b4fc; transform:translateY(-1px); }
+    .lo-card:hover { box-shadow:var(--shadow-md); border-color:var(--blue-l); transform:translateY(-2px); }
 
     .lo-card-top { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; }
     .lo-badge {
       display:inline-flex; align-items:center; gap:5px;
-      font-size:.68rem; font-weight:700; padding:3px 10px;
-      border-radius:20px; border:1px solid;
+      font-size:.65rem; font-weight:700; padding:3px 10px;
+      border-radius:20px; border:1px solid; letter-spacing:.02em;
     }
     .lo-badge-dot { width:6px; height:6px; border-radius:50%; }
-    .lo-readtime { font-size:.68rem; color:var(--t2); display:flex; align-items:center; gap:3px; }
+    .lo-readtime { font-size:.67rem; color:var(--t2); display:flex; align-items:center; gap:3px; }
 
     /* Category colour tokens */
     .lo-cat-fs   { background:#eef2ff; color:#4338ca; border-color:#c7d2fe; }
@@ -920,19 +947,19 @@
     .lo-cat-mc   { background:#f3f4f6; color:#374151; border-color:#d1d5db; }
     .lo-cat-mc   .lo-badge-dot { background:#9ca3af; }
 
-    .lo-card h3 { font-size:.88rem; font-weight:700; color:var(--t1); line-height:1.35; margin-bottom:6px; }
-    .lo-card .lo-sub { font-size:.73rem; color:var(--t2); font-style:italic; margin-bottom:10px; line-height:1.4; }
-    .lo-card .lo-excerpt { font-size:.78rem; color:#4b5563; line-height:1.65; flex:1; }
+    .lo-card h3 { font-size:.9rem; font-weight:700; color:var(--t1); line-height:1.4; margin-bottom:6px; letter-spacing:-.01em; }
+    .lo-card .lo-sub { font-size:.73rem; color:var(--t2); font-style:italic; margin-bottom:10px; line-height:1.45; }
+    .lo-card .lo-excerpt { font-size:.78rem; color:#4b5563; line-height:1.7; flex:1; }
     .lo-card .lo-quote-teaser {
-      margin-top:12px; padding:8px 12px; background:#f8f8ff;
-      border-left:2px solid #a5b4fc; border-radius:0 6px 6px 0;
+      margin-top:12px; padding:9px 13px; background:#f8f8ff;
+      border-left:3px solid #a5b4fc; border-radius:0 8px 8px 0;
     }
     .lo-card .lo-quote-teaser p { font-size:.7rem; color:#6366f1; font-style:italic; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .lo-card .lo-quote-teaser span { font-size:.65rem; color:var(--t2); display:block; margin-top:2px; }
     .lo-card-footer { margin-top:14px; padding-top:12px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; }
-    .lo-tags { display:flex; gap:5px; }
-    .lo-tag { font-size:.65rem; color:var(--t2); background:#f3f4f6; padding:2px 8px; border-radius:20px; border:1px solid var(--border); }
-    .lo-read-link { font-size:.72rem; font-weight:700; color:#4338ca; display:flex; align-items:center; gap:3px; }
+    .lo-tags { display:flex; gap:5px; flex-wrap:wrap; }
+    .lo-tag { font-size:.63rem; color:var(--t2); background:#f3f4f6; padding:2px 8px; border-radius:20px; border:1px solid var(--border); }
+    .lo-read-link { font-size:.72rem; font-weight:700; color:var(--blue-l); display:flex; align-items:center; gap:3px; }
 
     /* Article reader */
     #lo-article-view { display:none; }
@@ -941,13 +968,13 @@
     .lo-back-btn {
       display:inline-flex; align-items:center; gap:6px; font-size:.78rem;
       color:var(--t2); cursor:pointer; background:none; border:none;
-      padding:0 0 18px 0; transition:color .15s;
+      padding:0 0 18px 0; transition:color .15s; font-family:inherit; font-weight:500;
     }
-    .lo-back-btn:hover { color:#4338ca; }
+    .lo-back-btn:hover { color:var(--blue-l); }
 
     .lo-art-header {
-      background:#fff; border:1px solid var(--border); border-radius:12px;
-      padding:28px 32px 24px; margin-bottom:16px;
+      background:var(--card); border:1px solid var(--border); border-radius:var(--radius);
+      padding:28px 32px 24px; margin-bottom:16px; box-shadow:var(--shadow-sm);
     }
     .lo-art-meta { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:16px; }
     .lo-art-header h1 { font-size:1.4rem; font-weight:800; color:var(--t1); line-height:1.3; margin-bottom:8px; }
@@ -963,8 +990,8 @@
     .lo-quote-source { font-size:.68rem; color:#818cf8; margin-top:2px; }
 
     .lo-art-body {
-      background:#fff; border:1px solid var(--border); border-radius:12px;
-      padding:32px; margin-bottom:16px;
+      background:var(--card); border:1px solid var(--border); border-radius:var(--radius);
+      padding:32px; margin-bottom:16px; box-shadow:var(--shadow-sm);
     }
 
     /* Article prose */
@@ -1011,15 +1038,86 @@
     .lo-related-card h4 { font-size:.8rem; font-weight:700; color:var(--t1); margin-bottom:4px; line-height:1.3; }
     .lo-related-card p  { font-size:.72rem; color:var(--t2); line-height:1.5; }
     .lo-empty { text-align:center; padding:60px 20px; color:var(--t2); font-size:.88rem; }
+
+    /* ══════════════════════════════════════════════════════════════════════
+       MOBILE RESPONSIVE — 600px and below
+       ══════════════════════════════════════════════════════════════════ */
+    @media (max-width: 640px) {
+      /* Header */
+      header { padding:10px 14px; gap:8px; }
+      .hdr-text h1 { font-size:.88rem; }
+      .hdr-text p  { display:none; }
+      #zerodha-btn, #learn-btn, #notif-btn, #finding-btn { display:none !important; }
+
+      /* Search */
+      .search-wrap { padding:14px 14px 6px; gap:7px; }
+      .search-wrap button { padding:10px 16px; font-size:.88rem; }
+      .autocomplete-wrap input { font-size:.9rem; padding:10px 12px; }
+
+      /* Quick chips */
+      .quick-row { padding:4px 14px 12px; gap:5px; }
+
+      /* Stats grid — 2 cols on mobile */
+      .stats-row { padding:8px 14px 8px; gap:7px;
+        grid-template-columns:repeat(2,1fr) !important; }
+
+      /* Quarterly strip */
+      #quarterly-strip { padding:0 14px 6px; }
+      #quarterly-chips { gap:5px; }
+
+      /* Period buttons */
+      .period-row { padding:0 14px 8px; gap:4px; flex-wrap:wrap; }
+      .period-btn { padding:4px 10px; font-size:.74rem; }
+
+      /* Chart */
+      .chart-wrap { padding:0 14px 16px; }
+
+      /* Bottom tabs */
+      #bottom-tabs-wrap { padding:0 10px; margin-bottom:32px; }
+      .btab-btn { padding:9px 14px; font-size:.78rem; }
+
+      /* Valuation sidebar → top horizontal nav on mobile */
+      #val-body { flex-direction:column; }
+      .val-sidebar {
+        width:100%; flex-direction:row; flex-wrap:wrap;
+        border-right:none; border-bottom:1px solid #e1e4e8;
+        border-radius:0; padding:8px 10px; gap:4px;
+      }
+      .val-nav-btn {
+        border-left:none; border-bottom:3px solid transparent;
+        padding:6px 10px; font-size:.72rem; white-space:nowrap;
+      }
+      .val-nav-btn.active { border-bottom-color:#006fcd; border-left:none; background:#eef4ff; }
+      .val-content-area { padding:14px 14px; height:auto; overflow-y:visible; }
+
+      /* Quality grid — single col on very small screens */
+      #val-quality { grid-template-columns:1fr; }
+
+      /* Modal overlays */
+      #pa { width:98vw; max-height:92vh; }
+      .pa-cols { grid-template-columns:1fr; }
+      .pa-col { border-right:none; border-bottom:1px solid var(--border); }
+      .pa-col:last-child { border-bottom:none; }
+
+      /* ERA content */
+      .era-strip { flex-direction:column; gap:8px; }
+      .era-strip-divider { display:none; }
+
+      /* Server banner */
+      .srv-banner { padding:6px 14px; font-size:.74rem; }
+
+      /* Company header */
+      .co-header { padding:4px 14px 0; }
+    }
   </style>
 </head>
 <body>
 
 <header>
-  <span class="logo">📈</span>
+  <span class="logo">📊</span>
   <div class="hdr-text">
-    <h1>India Market Dashboard</h1>
-    <p>30-Year Price History &nbsp;·&nbsp; Annual EPS &nbsp;·&nbsp; P/E Ratio &nbsp;·&nbsp; 2,364 NSE Stocks</p>
+    <h1>ERA · Indian Stock Analytics</h1>
+    <p>Price History &nbsp;·&nbsp; EPS &nbsp;·&nbsp; P/E &nbsp;·&nbsp; Valuation &nbsp;·&nbsp; 2,364 NSE Stocks</p>
   </div>
   <div class="hdr-actions">
     <button id="learn-btn" onclick="openLearn()">📚 Learn</button>
@@ -1214,14 +1312,24 @@
 
 <div class="stats-row" id="stats"></div>
 
+<!-- ── Quarterly Results Strip ──────────────────────────────────────────── -->
+<div id="quarterly-strip" style="display:none;padding:0 28px 8px;max-width:1400px;margin:0 auto;">
+  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+    <span style="font-size:.65rem;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--t2);">Latest Quarter</span>
+    <div id="quarterly-chips" style="display:flex;gap:7px;flex-wrap:wrap;"></div>
+  </div>
+</div>
+
 <div class="period-row" id="periods">
   <span class="period-lbl">Period:</span>
   <button class="period-btn"        onclick="setPeriod(this,'1y')">1Y</button>
   <button class="period-btn"        onclick="setPeriod(this,'3y')">3Y</button>
   <button class="period-btn"        onclick="setPeriod(this,'5y')">5Y</button>
-  <button class="period-btn"        onclick="setPeriod(this,'10y')">10Y</button>
+  <button class="period-btn active" onclick="setPeriod(this,'10y')">10Y</button>
   <button class="period-btn"        onclick="setPeriod(this,'20y')">20Y</button>
-  <button class="period-btn active" onclick="setPeriod(this,'max')">MAX</button>
+  <button class="period-btn"        onclick="setPeriod(this,'max')">MAX</button>
+  <span style="width:1px;background:var(--border);align-self:stretch;margin:4px 6px;"></span>
+  <button class="period-btn" id="log-scale-btn" onclick="toggleLogScale(this)" title="Log scale shows % moves equally — essential for charts spanning many years">Log Scale</button>
 </div>
 
 <div class="chart-wrap">
@@ -1251,6 +1359,9 @@
     </button>
     <button id="btab-macro" class="btab-btn" onclick="switchBottomTab('macro')">
       📈 Macro Explorer
+    </button>
+    <button id="btab-signals" class="btab-btn" onclick="switchBottomTab('signals')">
+      📡 Market Signals
     </button>
   </div>
 
@@ -1282,6 +1393,7 @@
           <button class="val-nav-btn" id="vnav-pb"       onclick="switchValTab('pb')"       style="display:none">🏦 P/B</button>
           <button class="val-nav-btn" id="vnav-bankfcfe" onclick="switchValTab('bankfcfe')" style="display:none">🏛 Bank DCF</button>
           <button class="val-nav-btn"        onclick="switchValTab('forward')">🔮 Forward</button>
+          <button class="val-nav-btn" id="vnav-sector" onclick="switchValTab('sector')">🏭 vs Sector</button>
           <button class="val-nav-btn"        onclick="switchValTab('assumptions')">⚙ Assumptions</button>
           <div class="val-sidebar-spacer"></div>
           <div class="val-sidebar-footer">
@@ -1297,13 +1409,45 @@
 
           <!-- ── Overview pane ──────────────────────────── -->
           <div id="val-tab-overview" class="val-tab-pane active">
-            <div id="val-verdict" style="border-radius:10px;padding:14px 18px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
-              <div>
-                <div id="val-verdict-label" style="font-size:1.3rem;font-weight:800;"></div>
-                <div id="val-verdict-iv"    style="font-size:.82rem;margin-top:3px;opacity:.85;"></div>
+
+            <!-- ── Margin of Safety Panel ──────────────────────────────── -->
+            <div id="val-mos" style="margin-bottom:16px;">
+
+              <!-- 1. Position bar + context -->
+              <div style="background:#f8f9fb;border:1px solid #e1e4e8;border-radius:10px;padding:16px 18px 12px;margin-bottom:8px;">
+                <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+                  <div>
+                    <span id="val-mos-label"  style="font-size:1.05rem;font-weight:800;"></span>
+                    <span id="val-mos-upside" style="font-size:.86rem;font-weight:700;margin-left:8px;"></span>
+                  </div>
+                  <span id="val-mos-cmp" style="font-size:.76rem;color:#6e7891;white-space:nowrap;"></span>
+                </div>
+                <!-- Track -->
+                <div style="position:relative;height:38px;margin-bottom:4px;">
+                  <div style="position:absolute;top:12px;left:0;right:0;height:14px;background:#e5e7eb;border-radius:6px;"></div>
+                  <div id="val-bar-zone" style="position:absolute;top:12px;height:14px;background:#bbf7d0;border:1px solid #4ade80;border-radius:6px;"></div>
+                  <div id="val-bar-cmp"  style="position:absolute;top:4px;width:4px;height:30px;background:#1a1f36;border-radius:3px;transform:translateX(-50%);"></div>
+                </div>
+                <!-- Labels row -->
+                <div style="position:relative;height:28px;margin-bottom:4px;">
+                  <span id="val-bar-iv-l"  style="position:absolute;font-size:.63rem;color:#15803d;font-weight:600;transform:translateX(-50%);white-space:nowrap;"></span>
+                  <span id="val-bar-cmp-l" style="position:absolute;font-size:.63rem;font-weight:800;color:#1a1f36;transform:translateX(-50%);white-space:nowrap;top:14px;"></span>
+                  <span id="val-bar-iv-h"  style="position:absolute;font-size:.63rem;color:#15803d;font-weight:600;transform:translateX(-100%);white-space:nowrap;"></span>
+                </div>
+                <!-- Axis ends -->
+                <div style="display:flex;justify-content:space-between;margin-top:2px;">
+                  <span id="val-bar-lbl-l" style="font-size:.62rem;color:#c0c8d8;"></span>
+                  <span id="val-bar-lbl-r" style="font-size:.62rem;color:#c0c8d8;"></span>
+                </div>
+                <!-- P/E context sentence -->
+                <div id="val-pe-context" style="margin-top:10px;font-size:.79rem;color:#374151;line-height:1.6;border-top:1px solid #e1e4e8;padding-top:8px;"></div>
               </div>
-              <div id="val-verdict-upside" style="font-size:1.5rem;font-weight:800;"></div>
+
+              <!-- 2. Quality checklist (2-col grid) -->
+              <div id="val-quality" style="display:grid;grid-template-columns:1fr 1fr;gap:7px;"></div>
+
             </div>
+            <!-- ────────────────────────────────────────────────────────── -->
             <div id="val-model-note" style="display:none;background:#fef9c3;border:1px solid #fde047;border-radius:7px;padding:8px 14px;font-size:.78rem;color:#713f12;margin-bottom:12px;"></div>
             <table style="width:100%;border-collapse:collapse;font-size:.81rem;margin-bottom:16px;">
               <thead>
@@ -1359,6 +1503,7 @@
           <div id="val-tab-forward" class="val-tab-pane"></div>
 
           <!-- ── Assumptions pane ──────────────────────── -->
+          <div id="val-tab-sector"      class="val-tab-pane"></div>
           <div id="val-tab-assumptions" class="val-tab-pane"></div>
 
         </div><!-- /.val-content-area -->
@@ -1456,9 +1601,9 @@
       <!-- Date range (chart mode only) -->
       <div id="mx-range-row" style="display:flex;gap:4px;margin-left:auto;">
         <span style="font-size:.75rem;color:#6e7891;align-self:center;margin-right:4px;">Range:</span>
-        <button class="mx-range-btn active" data-range="1y"  onclick="macroSetRange('1y')">1Y</button>
+        <button class="mx-range-btn"        data-range="1y"  onclick="macroSetRange('1y')">1Y</button>
         <button class="mx-range-btn"        data-range="3y"  onclick="macroSetRange('3y')">3Y</button>
-        <button class="mx-range-btn"        data-range="5y"  onclick="macroSetRange('5y')">5Y</button>
+        <button class="mx-range-btn active" data-range="5y"  onclick="macroSetRange('5y')">5Y</button>
         <button class="mx-range-btn"        data-range="10y" onclick="macroSetRange('10y')">10Y</button>
         <button class="mx-range-btn"        data-range="max" onclick="macroSetRange('max')">MAX</button>
       </div>
@@ -1565,13 +1710,87 @@
 
   </div>
 
+  <!-- ── Pane 5: Market Signals ───────────────────────────────── -->
+  <div id="btab-pane-signals" class="btab-pane" style="display:none;padding:20px 24px 28px;">
+
+    <!-- Header row -->
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:8px;">
+      <div>
+        <div style="font-size:1rem;font-weight:700;color:var(--t1);letter-spacing:-.02em;">Market Signals</div>
+        <div style="font-size:.73rem;color:var(--t2);margin-top:3px;">Proprietary indicators computed from the full NSE universe · 2,300+ stocks</div>
+      </div>
+      <button onclick="loadMarketSignals(true)"
+        style="background:var(--bg);border:1px solid var(--border);border-radius:20px;color:var(--t2);font-size:.74rem;font-weight:600;padding:6px 14px;cursor:pointer;font-family:inherit;transition:all .15s;"
+        onmouseover="this.style.color='var(--blue-l)';this.style.borderColor='var(--blue-l)'" onmouseout="this.style.color='var(--t2)';this.style.borderColor='var(--border)'">
+        ↻ Refresh
+      </button>
+    </div>
+
+    <!-- Loading state -->
+    <div id="sig-loading" style="display:flex;align-items:center;gap:10px;color:var(--t2);font-size:.85rem;padding:32px 0;">
+      <div style="width:18px;height:18px;border:2px solid var(--border);border-top-color:var(--blue-l);border-radius:50%;animation:spin 0.8s linear infinite;"></div>
+      Computing indicators across full NSE universe…
+    </div>
+
+    <div id="sig-content" style="display:none;">
+
+      <!-- ═══ SECTION 1: NSE BREADTH ══════════════════════════════ -->
+      <div style="background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:22px;margin-bottom:18px;box-shadow:var(--shadow-sm);">
+
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-bottom:16px;">
+          <div style="flex:1;min-width:240px;">
+            <div style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.7px;color:var(--t2);margin-bottom:6px;">How Much of the Market is Healthy?</div>
+            <div style="font-size:.8rem;color:var(--t2);line-height:1.7;">
+              We check all 2,300+ stocks on NSE and ask: is this stock trading above its long-term average price (200 days)?
+              The more stocks that are, the healthier the market. The fewer, the more cautious you should be.
+              <span style="color:var(--blue-l);font-weight:600;">ERA is the only platform showing this for the full NSE universe.</span>
+            </div>
+          </div>
+          <!-- Gauge -->
+          <div id="sig-breadth-gauge" style="text-align:center;min-width:130px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);padding:16px 20px;">
+            <div id="sig-breadth-pct" style="font-size:2.6rem;font-weight:800;line-height:1;letter-spacing:-.04em;"></div>
+            <div style="font-size:.7rem;color:var(--t2);margin-top:3px;">of stocks healthy</div>
+            <div id="sig-breadth-label" style="margin-top:8px;padding:4px 12px;border-radius:20px;font-size:.72rem;font-weight:700;display:inline-block;"></div>
+            <div id="sig-breadth-asof" style="font-size:.65rem;color:var(--t3);margin-top:5px;"></div>
+          </div>
+        </div>
+
+        <!-- Breadth chart -->
+        <div id="sig-breadth-chart" style="width:100%;height:280px;margin-top:8px;"></div>
+      </div>
+
+      <!-- ═══ SECTION 2: ARE STOCKS CHEAP OR EXPENSIVE? ═══════════ -->
+      <div style="background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:22px;box-shadow:var(--shadow-sm);">
+
+        <div style="margin-bottom:16px;">
+          <div style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.7px;color:var(--t2);margin-bottom:6px;">Nifty 50 vs Fixed Deposits — Year by Year</div>
+          <div style="font-size:.8rem;color:var(--t2);max-width:580px;line-height:1.7;">
+            Each bar shows how much the Nifty 50's actual return (price change + dividends) beat or missed a regular FD that year.
+            <strong style="color:var(--green-l);">Green</strong> = Nifty won. <strong style="color:var(--red);">Red</strong> = FD won.
+            Historically, the Nifty has beaten FDs in most years — but single years can be very volatile.
+          </div>
+        </div>
+
+        <!-- Plain English chips + explanation -->
+        <div id="sig-ey-chips" style="margin-bottom:16px;"></div>
+
+        <!-- EY Spread chart -->
+        <div id="sig-ey-chart" style="width:100%;height:320px;"></div>
+      </div>
+
+    </div><!-- /#sig-content -->
+
+  </div><!-- /#btab-pane-signals -->
+
 </div>
 
 <!-- Legacy anchor kept so runEraAnalysis refs don't 404 -->
 <div id="era-analysis-wrap" style="display:none;"></div>
 
 <script>
-const API = 'http://localhost:5050';
+const API = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+  ? 'http://localhost:5050'
+  : window.location.origin;
 const $ = id => document.getElementById(id);
 
 // ── Auth: key + role from URL ──────────────────────────────────────────────
@@ -1610,9 +1829,9 @@ function _applyRole(role) {
   }
 
   // Analyst chat panel — both analyst and admin
+  // Panel stays closed until user explicitly clicks "Ask about this valuation"
   if (isAnalyst) {
     document.querySelectorAll('.val-chat-btn').forEach(b => b.style.display = '');
-    document.getElementById('val-chat-panel') && (document.getElementById('val-chat-panel').style.display = 'flex');
   }
 }
 
@@ -1833,8 +2052,8 @@ let _deepTabTicker = '';
 let _reportsLoaded = false;
 
 function switchBottomTab(tab) {
-  const tabs  = ['valuation', 'reports', 'era', 'macro'];
-  const panes = ['btab-pane-valuation', 'btab-pane-reports', 'btab-pane-era', 'btab-pane-macro'];
+  const tabs  = ['valuation', 'reports', 'era', 'macro', 'signals'];
+  const panes = ['btab-pane-valuation', 'btab-pane-reports', 'btab-pane-era', 'btab-pane-macro', 'btab-pane-signals'];
 
   tabs.forEach((t, i) => {
     const btn  = $('btab-' + t);
@@ -1855,19 +2074,310 @@ function switchBottomTab(tab) {
 
   // Render macro chart if switching to macro tab
   if (tab === 'macro') {
-    // Allow DOM to paint before Plotly measures container width
     requestAnimationFrame(() => {
       Plotly.Plots && Plotly.Plots.resize && Plotly.Plots.resize('mx-chart');
       macroRender();
     });
   }
+
+  // Load market signals on first visit
+  if (tab === 'signals') {
+    loadMarketSignals(false);
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+//  MARKET SIGNALS  —  NSE Breadth + Earnings Yield Spread
+// ══════════════════════════════════════════════════════════════════════════
+
+let _signalsLoaded = false;
+
+async function loadMarketSignals(force) {
+  if (_signalsLoaded && !force) return;
+  const loading = $('sig-loading');
+  const content = $('sig-content');
+  if (loading) loading.style.display = 'flex';
+  if (content) content.style.display = 'none';
+
+  try {
+    const [breadthResp, eyResp] = await Promise.all([
+      fetch(`${API}/api/market/breadth`),
+      fetch(`${API}/api/market/ey-spread`),
+    ]);
+    if (!breadthResp.ok || !eyResp.ok) throw new Error('API error');
+    const breadth = await breadthResp.json();
+    const ey      = await eyResp.json();
+
+    _renderBreadth(breadth);
+    _renderEYSpread(ey);
+    _signalsLoaded = true;
+    if (loading) loading.style.display = 'none';
+    if (content) content.style.display = 'block';
+  } catch (e) {
+    if (loading) loading.innerHTML = `<span style="color:#e53e3e;">⚠ Failed to load signals: ${e.message}</span>`;
+  }
+}
+
+function _renderBreadth(data) {
+  const cur = data.current || {};
+  const pct = cur.pct_above ?? 0;
+
+  // Zone config
+  let colour, label, bgCls, takeaway;
+  if (pct >= 75) {
+    colour = '#1a56db'; label = 'Euphoria'; bgCls = '#dbeafe';
+    takeaway = 'Most stocks are in an uptrend — but markets may be overheated. Good time to review positions, not add aggressively.';
+  } else if (pct >= 50) {
+    colour = '#1a7a4a'; label = 'Bull Market'; bgCls = '#d1fae5';
+    takeaway = 'Majority of stocks are healthy and above long-term trend. Broad participation — a positive sign for the market.';
+  } else if (pct >= 30) {
+    colour = '#b07800'; label = 'Caution'; bgCls = '#fef3c7';
+    takeaway = 'More stocks are below their long-term trend than above. Market is mixed — selective opportunities may exist but broad risk is elevated.';
+  } else {
+    colour = '#c0392b'; label = 'Bear Market'; bgCls = '#fee2e2';
+    takeaway = 'Most stocks are in a downtrend. Historically these levels have been near market bottoms — but patience is key before adding positions.';
+  }
+
+  const pctEl   = $('sig-breadth-pct');
+  const labelEl = $('sig-breadth-label');
+  const asofEl  = $('sig-breadth-asof');
+  if (pctEl)   { pctEl.textContent = pct.toFixed(1) + '%'; pctEl.style.color = colour; }
+  if (labelEl) { labelEl.textContent = label; labelEl.style.background = bgCls; labelEl.style.color = colour; }
+  if (asofEl && cur.as_of) {
+    const d = new Date(cur.as_of);
+    asofEl.textContent = `as of ${d.toLocaleDateString('en-IN', {day:'numeric',month:'short',year:'numeric'})}`;
+  }
+
+  // Inject takeaway below gauge if element exists
+  const gaugeEl = $('sig-breadth-gauge');
+  if (gaugeEl) {
+    let taEl = document.getElementById('sig-breadth-takeaway');
+    if (!taEl) {
+      taEl = document.createElement('div');
+      taEl.id = 'sig-breadth-takeaway';
+      taEl.style.cssText = 'font-size:.76rem;line-height:1.55;color:#4a5568;margin-top:10px;padding:10px 14px;background:#f8f9fc;border-left:3px solid '+colour+';border-radius:0 6px 6px 0;max-width:480px;';
+      gaugeEl.parentNode.insertBefore(taEl, gaugeEl.nextSibling);
+    }
+    taEl.style.borderLeftColor = colour;
+    taEl.textContent = takeaway;
+  }
+
+  const hist = data.history || [];
+  if (!hist.length || typeof Plotly === 'undefined') return;
+
+  const dates = hist.map(h => h.date);
+  const pcts  = hist.map(h => h.pct);
+
+  // Zone fill bands — stronger fill colours for legibility
+  const shapes = [
+    { type:'rect', xref:'paper', yref:'y', x0:0, x1:1, y0:75, y1:100,
+      fillcolor:'rgba(26,86,219,0.08)', line:{width:0} },
+    { type:'rect', xref:'paper', yref:'y', x0:0, x1:1, y0:50, y1:75,
+      fillcolor:'rgba(26,122,74,0.08)',  line:{width:0} },
+    { type:'rect', xref:'paper', yref:'y', x0:0, x1:1, y0:30, y1:50,
+      fillcolor:'rgba(255,200,0,0.10)',  line:{width:0} },
+    { type:'rect', xref:'paper', yref:'y', x0:0, x1:1, y0:0,  y1:30,
+      fillcolor:'rgba(220,53,69,0.08)',  line:{width:0} },
+    // Zone divider lines
+    { type:'line', xref:'paper', yref:'y', x0:0, x1:1, y0:75, y1:75,
+      line:{ color:'rgba(26,86,219,0.25)', width:1, dash:'dot' } },
+    { type:'line', xref:'paper', yref:'y', x0:0, x1:1, y0:50, y1:50,
+      line:{ color:'rgba(26,122,74,0.3)', width:1, dash:'dot' } },
+    { type:'line', xref:'paper', yref:'y', x0:0, x1:1, y0:30, y1:30,
+      line:{ color:'rgba(192,57,43,0.3)', width:1, dash:'dot' } },
+  ];
+
+  // Colour each segment between points by zone
+  const pointColours = pcts.map(p =>
+    p >= 75 ? '#1a56db' : p >= 50 ? '#1a7a4a' : p >= 30 ? '#d4900a' : '#c0392b'
+  );
+
+  // Build hover text with plain English
+  const hoverText = pcts.map((p, i) => {
+    const z = p >= 75 ? 'Euphoria' : p >= 50 ? 'Bull Market' : p >= 30 ? 'Caution' : 'Bear Market';
+    return `<b>${dates[i]}</b><br>${p.toFixed(1)}% of stocks above 200-DMA<br><b>${z}</b>`;
+  });
+
+  Plotly.react('sig-breadth-chart', [
+    {
+      x: dates, y: pcts,
+      type:'scatter', mode:'lines',
+      line:{ color:'#94a3b8', width:1.5 },
+      showlegend: false,
+      hoverinfo:'skip',
+    },
+    {
+      x: dates, y: pcts,
+      type:'scatter', mode:'markers',
+      marker:{ color: pointColours, size: 6 },
+      name:'% stocks above 200-DMA',
+      text: hoverText,
+      hovertemplate: '%{text}<extra></extra>',
+    },
+    // Current reading — larger dot
+    {
+      x: [dates[dates.length - 1]], y: [pcts[pcts.length - 1]],
+      type:'scatter', mode:'markers',
+      marker:{ color: colour, size: 13, symbol:'circle',
+               line:{ color:'#fff', width:2 } },
+      name:'Today', showlegend: false,
+      text: [`<b>Today: ${pcts[pcts.length-1].toFixed(1)}%</b><br>${label}`],
+      hovertemplate: '%{text}<extra></extra>',
+    }
+  ], {
+    shapes,
+    annotations: [
+      { xref:'paper', yref:'y', x:0.01, y:87.5, xanchor:'left', showarrow:false,
+        text:'EUPHORIA', font:{size:9, color:'rgba(26,86,219,0.6)', family:'monospace'} },
+      { xref:'paper', yref:'y', x:0.01, y:62.5, xanchor:'left', showarrow:false,
+        text:'BULL', font:{size:9, color:'rgba(26,122,74,0.6)', family:'monospace'} },
+      { xref:'paper', yref:'y', x:0.01, y:40, xanchor:'left', showarrow:false,
+        text:'CAUTION', font:{size:9, color:'rgba(180,120,0,0.7)', family:'monospace'} },
+      { xref:'paper', yref:'y', x:0.01, y:15, xanchor:'left', showarrow:false,
+        text:'BEAR', font:{size:9, color:'rgba(192,57,43,0.6)', family:'monospace'} },
+    ],
+    xaxis: { showgrid:false, tickfont:{size:11}, type:'date' },
+    yaxis: {
+      range:[0,100], tickfont:{size:11}, ticksuffix:'%',
+      showgrid:false, zeroline:false,
+      tickvals:[0,25,50,75,100], ticktext:['0%','25%','50%','75%','100%'],
+    },
+    margin:{ t:12, r:20, b:40, l:50 },
+    paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'rgba(0,0,0,0)',
+    showlegend:false,
+    hovermode:'closest',
+  }, { responsive:true, displayModeBar:false });
+}
+
+function _renderEYSpread(data) {
+  const rows = (data.data || []).filter(r => r.spread !== null && r.spread !== undefined);
+  if (!rows.length || typeof Plotly === 'undefined') return;
+
+  // Latest completed FY (last row)
+  const latest = rows[rows.length - 1];
+
+  // ── Summary chips ──────────────────────────────────────────────────────────
+  const chips = $('sig-ey-chips');
+  if (chips && latest) {
+    const sprd = latest.spread;
+    const sc   = sprd >= 0 ? '#1a7a4a' : '#c0392b';
+    const sbg  = sprd >= 0 ? '#d1fae5' : '#fee2e2';
+    const sbdr = sprd >= 0 ? '#b9e5cb' : '#fcd0d0';
+
+    // Count green vs red years
+    const greenYrs = rows.filter(r => r.spread >= 0).length;
+    const totalYrs = rows.length;
+
+    let verdict, verdictSub;
+    if (sprd >= 15)      { verdict = '🟢 Excellent Year for Stocks'; verdictSub = `Nifty beat FDs by ${sprd.toFixed(0)}% — strong equity return`; }
+    else if (sprd >= 5)  { verdict = '🟢 Good Year for Stocks';      verdictSub = `Nifty comfortably beat FDs by ${sprd.toFixed(0)}%`; }
+    else if (sprd >= 0)  { verdict = '🟡 Marginal Outperformance';    verdictSub = `Nifty barely beat FDs — equities earned their premium`; }
+    else if (sprd >= -10){ verdict = '🔴 FDs Beat Stocks This Year';  verdictSub = `FDs returned more — this was a weak year for equities`; }
+    else                 { verdict = '🔴 Bad Year for Stocks';        verdictSub = `Significant underperformance vs FDs — market fell sharply`; }
+
+    chips.innerHTML = `
+      <div style="width:100%;background:#f8f9fc;border:1px solid #e1e4e8;border-radius:10px;padding:14px 18px;margin-bottom:14px;">
+        <div style="font-size:.78rem;font-weight:700;color:#1a1f36;margin-bottom:6px;">How to read this</div>
+        <div style="font-size:.78rem;color:#4a5568;line-height:1.6;">
+          Each bar shows how much <strong>Nifty 50's total return</strong> (price change + ~1.2% dividends) beat or missed
+          a regular FD (using RBI repo rate as proxy) that fiscal year.
+          <strong style="color:#1a7a4a;">Green = stocks won. Red = FD won.</strong>
+          Historically, stocks have beaten FDs in <strong>${greenYrs} out of ${totalYrs} years</strong> — often by a wide margin.
+          But individual years can be volatile, especially crash years like FY2020.
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;width:100%;">
+        <div style="flex:1;min-width:120px;background:#f0f4ff;border:1px solid #c5d3f8;border-radius:10px;padding:12px 16px;text-align:center;">
+          <div style="font-size:.68rem;color:#6e7891;font-weight:600;text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px;">Nifty Return FY${latest.year}</div>
+          <div style="font-size:1.6rem;font-weight:800;color:#1a1f36;line-height:1;">${latest.price_return >= 0 ? '+' : ''}${latest.price_return}%</div>
+          <div style="font-size:.71rem;color:#6e7891;margin-top:3px;">${Math.round(latest.nifty_start).toLocaleString('en-IN')} → ${Math.round(latest.nifty_end).toLocaleString('en-IN')}</div>
+        </div>
+        <div style="flex:1;min-width:120px;background:#f0f4ff;border:1px solid #c5d3f8;border-radius:10px;padding:12px 16px;text-align:center;">
+          <div style="font-size:.68rem;color:#6e7891;font-weight:600;text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px;">+ Dividend Yield</div>
+          <div style="font-size:1.6rem;font-weight:800;color:#1a1f36;line-height:1;">+${latest.div_yield}%</div>
+          <div style="font-size:.71rem;color:#6e7891;margin-top:3px;">Nifty 50 avg dividend</div>
+        </div>
+        <div style="flex:1;min-width:120px;background:#f0f4ff;border:1px solid #c5d3f8;border-radius:10px;padding:12px 16px;text-align:center;">
+          <div style="font-size:.68rem;color:#6e7891;font-weight:600;text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px;">Total Equity Return</div>
+          <div style="font-size:1.6rem;font-weight:800;color:#1a1f36;line-height:1;">${latest.total_return >= 0 ? '+' : ''}${latest.total_return}%</div>
+          <div style="font-size:.71rem;color:#6e7891;margin-top:3px;">vs FD rate: ${latest.fd_rate?.toFixed(1)}%</div>
+        </div>
+        <div style="flex:1.3;min-width:150px;background:${sbg};border:1px solid ${sbdr};border-radius:10px;padding:12px 16px;text-align:center;">
+          <div style="font-size:.68rem;color:#6e7891;font-weight:600;text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px;">Verdict FY${latest.year}</div>
+          <div style="font-size:.95rem;font-weight:800;color:${sc};line-height:1.3;">${verdict}</div>
+          <div style="font-size:.7rem;color:${sc};margin-top:4px;font-weight:500;">${verdictSub}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  // ── Chart: spread bars ────────────────────────────────────────────────────
+  const years = rows.map(r => `FY${r.year}`);
+  const spds  = rows.map(r => r.spread);
+  const barColours = spds.map(s => s >= 0 ? 'rgba(26,122,74,0.78)' : 'rgba(192,57,43,0.78)');
+  const barBorders = spds.map(s => s >= 0 ? 'rgba(26,122,74,1)'    : 'rgba(192,57,43,1)');
+
+  // Hover text with actual numbers
+  const hoverText = rows.map(r => {
+    const gap = Math.abs(r.spread).toFixed(1);
+    const dir = r.spread >= 0
+      ? `Nifty beat FDs by <b>+${gap}%</b>`
+      : `FDs beat Nifty by <b>${gap}%</b>`;
+    return `<b>FY${r.year}</b><br>Nifty: ${r.price_return >= 0 ? '+' : ''}${r.price_return}% price + ${r.div_yield}% div = <b>${r.total_return >= 0 ? '+' : ''}${r.total_return}%</b><br>FD rate: ${r.fd_rate?.toFixed(1)}%<br>${dir}`;
+  });
+
+  // Annotations on notable years
+  const annots = [];
+  const r2021 = rows.find(r => r.year === 2021);
+  const r2020 = rows.find(r => r.year === 2020);
+  if (r2021) annots.push({
+    x:'FY2021', y: r2021.spread, xref:'x', yref:'y',
+    text:'🚀 Post-COVID<br>+72%',
+    showarrow:true, arrowhead:2, arrowwidth:1.5, arrowcolor:'#1a7a4a',
+    ax:0, ay:-40, font:{size:10, color:'#1a7a4a'},
+    bgcolor:'rgba(255,255,255,0.9)', bordercolor:'#1a7a4a', borderwidth:1, borderpad:3,
+  });
+  if (r2020) annots.push({
+    x:'FY2020', y: r2020.spread, xref:'x', yref:'y',
+    text:'COVID crash<br>−26%',
+    showarrow:true, arrowhead:2, arrowwidth:1.5, arrowcolor:'#c0392b',
+    ax:0, ay:40, font:{size:10, color:'#c0392b'},
+    bgcolor:'rgba(255,255,255,0.9)', bordercolor:'#c0392b', borderwidth:1, borderpad:3,
+  });
+
+  Plotly.react('sig-ey-chart', [
+    {
+      x: years, y: spds, type:'bar',
+      marker:{ color: barColours, line:{ color: barBorders, width:1.5 } },
+      text: hoverText,
+      hovertemplate: '%{text}<extra></extra>',
+      name:'Nifty Total Return minus FD Rate',
+    },
+  ], {
+    shapes: [
+      { type:'line', xref:'paper', yref:'y', x0:0, x1:1, y0:0, y1:0,
+        line:{ color:'#1a1f36', width:2 } },
+    ],
+    annotations: annots,
+    xaxis:{ tickfont:{size:11}, showgrid:false },
+    yaxis:{
+      title:'Outperformance vs FD (%)',
+      ticksuffix:'%', showgrid:true, gridcolor:'#f0f0f0', zeroline:false,
+      tickfont:{size:11},
+    },
+    legend:{ orientation:'h', y:-0.18, font:{size:11} },
+    margin:{ t:20, r:20, b:55, l:65 },
+    paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'rgba(0,0,0,0)',
+    bargap:0.3,
+    hovermode:'closest',
+  }, { responsive:true, displayModeBar:false });
 }
 
 // ══════════════════════════════════════════════════════════════════════════
 //  MACRO EXPLORER
 // ══════════════════════════════════════════════════════════════════════════
 
-let _macroRange       = '1y';
+let _macroRange       = '5y';
 let _macroView        = 'chart';       // 'chart' | 'heatmap'
 let _macroHeatmapData = null;          // cached correlation payload
 let _stockPrices      = null;          // {dates, closes} from main chart stock
@@ -2157,7 +2667,7 @@ function macroScheduleRender() {
 }
 
 function _macroFromDate() {
-  if (_macroRange === 'max') return '1990-01-01';
+  if (_macroRange === 'max') return '1960-01-01';
   const map = { '1y':1,'3y':3,'5y':5,'10y':10 };
   const d = new Date();
   d.setFullYear(d.getFullYear() - (map[_macroRange] || 5));
@@ -2591,6 +3101,10 @@ function switchValTab(tab) {
   if (pane) pane.classList.add('active');
   const btn = document.querySelector(`.val-nav-btn[onclick="switchValTab('${tab}')"]`);
   if (btn) btn.classList.add('active');
+  // Lazy-load sector comparison on first click
+  if (tab === 'sector' && _sectorCmpState === 'idle' && _currentValSym) {
+    _fetchSectorComparison(_currentValSym);
+  }
 }
 
 
@@ -2623,13 +3137,7 @@ async function runInlineValuation(sym) {
     loading.style.display = 'none';
 
     // ── Overview tab ────────────────────────────────────────────────────
-    const upside  = d.upside ?? 0;
-    const verdict = (d.overall_verdict || '').toUpperCase();
-    const vbg = vcBg(upside), vfg = vcColor(upside);
-    $('val-verdict').style.cssText += `;background:${vbg};color:${vfg};`;
-    $('val-verdict-label').textContent = d.overall_verdict || '—';
-    $('val-verdict-iv').textContent = `IV ₹${(d.iv_low||0).toLocaleString('en-IN',{maximumFractionDigits:0})} – ₹${(d.iv_high||0).toLocaleString('en-IN',{maximumFractionDigits:0})} · CMP ₹${(d.current_price||0).toLocaleString('en-IN',{maximumFractionDigits:0})}`;
-    $('val-verdict-upside').textContent = `${upside>=0?'+':''}${upside.toFixed(1)}%`;
+    _renderValMoS(d);
 
     const noteDiv = $('val-model-note');
     const isFinCo = /bank|finance|insurance|nbfc/i.test(d.sector||'');
@@ -2725,6 +3233,11 @@ async function runInlineValuation(sym) {
     _renderValShareholding(d);
 
     _initValChat(d, sym);
+    // Reset sector comparison so it re-fetches for the new stock
+    _currentValSym  = sym;
+    _sectorCmpState = 'idle';
+    $('val-tab-sector').innerHTML = '';   // clear stale chart
+
     results.style.display = 'block';
     switchValTab('overview');
 
@@ -3727,6 +4240,138 @@ function _renderValAssumptions(d) {
     </div>`;
 }
 
+// ── Margin of Safety Panel (replaces old BUY/SELL verdict) ───────────────
+function _renderValMoS(d) {
+  const px     = d.current_price || 0;
+  const ivLow  = d.iv_low  || 0;
+  const ivHigh = d.iv_high || 0;
+  const upside = d.upside  || 0;
+  const verdict = d.overall_verdict || '—';
+  const vc = vcColor(upside);
+
+  // ── 1. Label + upside ─────────────────────────────────────────────────
+  $('val-mos-label').textContent  = verdict;
+  $('val-mos-label').style.color  = vc;
+  $('val-mos-upside').textContent = `${upside >= 0 ? '+' : ''}${upside.toFixed(1)}% vs fair value`;
+  $('val-mos-upside').style.color = vc;
+  $('val-mos-cmp').textContent    = `CMP ₹${px.toLocaleString('en-IN',{maximumFractionDigits:0})} · IV ₹${ivLow.toLocaleString('en-IN',{maximumFractionDigits:0})}–₹${ivHigh.toLocaleString('en-IN',{maximumFractionDigits:0})}`;
+
+  // ── 2. Position bar geometry ───────────────────────────────────────────
+  if (ivLow > 0 && ivHigh > 0) {
+    const rangeMin = Math.min(px, ivLow)  * 0.82;
+    const rangeMax = Math.max(px, ivHigh) * 1.18;
+    const span     = rangeMax - rangeMin || 1;
+    const pct      = v => ((v - rangeMin) / span * 100).toFixed(1);
+
+    const zoneLeft  = parseFloat(pct(ivLow));
+    const zoneWidth = parseFloat(pct(ivHigh)) - zoneLeft;
+    const cmpPct    = parseFloat(pct(px));
+
+    $('val-bar-zone').style.left  = zoneLeft + '%';
+    $('val-bar-zone').style.width = Math.max(zoneWidth, 1) + '%';
+    $('val-bar-cmp').style.left   = cmpPct + '%';
+
+    // Labels
+    $('val-bar-iv-l').style.left  = zoneLeft + '%';
+    $('val-bar-iv-l').textContent = `₹${ivLow.toLocaleString('en-IN',{maximumFractionDigits:0})}`;
+    $('val-bar-iv-h').style.left  = (zoneLeft + zoneWidth) + '%';
+    $('val-bar-iv-h').textContent = `₹${ivHigh.toLocaleString('en-IN',{maximumFractionDigits:0})}`;
+    $('val-bar-cmp-l').style.left = cmpPct + '%';
+    $('val-bar-cmp-l').textContent= `₹${px.toLocaleString('en-IN',{maximumFractionDigits:0})} ▲`;
+    $('val-bar-lbl-l').textContent= `₹${Math.round(rangeMin).toLocaleString('en-IN')}`;
+    $('val-bar-lbl-r').textContent= `₹${Math.round(rangeMax).toLocaleString('en-IN')}`;
+  }
+
+  // ── 3. P/E context sentence ────────────────────────────────────────────
+  const pe  = d.pe_ratio;
+  const h52 = d.high_52w;
+  const l52 = d.low_52w;
+  const eps = d.eps;
+  const ctx = $('val-pe-context');
+  if (pe != null && eps != null && eps > 0 && h52 != null && l52 != null) {
+    const peLow  = (l52 / eps).toFixed(1);
+    const peHigh = (h52 / eps).toFixed(1);
+    ctx.innerHTML = `In the past 12 months this stock has traded between <strong>${peLow}x</strong> and <strong>${peHigh}x</strong> earnings. It currently sits at <strong>${pe.toFixed(1)}x</strong>.`;
+  } else if (pe != null) {
+    ctx.innerHTML = `Current P/E: <strong>${pe.toFixed(1)}x</strong>.`;
+  } else {
+    ctx.innerHTML = `<span style="color:#9ca3af;">P/E context unavailable — EPS data not found.</span>`;
+  }
+
+  // ── 4. Quality checklist ──────────────────────────────────────────────
+  const plRows = (d.financials?.profit_loss?.rows)   || {};
+  const cfRows = (d.financials?.cash_flow?.rows)     || {};
+  const bsRows = (d.financials?.balance_sheet?.rows) || {};
+  const sh     = d.shareholding || {};
+
+  const lastN = (arr, n) => (arr || []).filter(v => v != null).slice(-n);
+
+  // Consistent profits: last 5 years
+  const profits    = lastN(plRows['Net Profit'], 5);
+  const profitPos  = profits.filter(v => Number(v) > 0).length;
+  const profitOk   = profits.length >= 3 && profitPos >= profits.length - 1;
+  const profitWarn = profits.length >= 3 && profitPos >= Math.ceil(profits.length / 2) && !profitOk;
+
+  // Free cash flow: last 4 years positive
+  const fcf     = lastN(cfRows['Free Cash Flow'], 4);
+  const fcfPos  = fcf.filter(v => Number(v) > 0).length;
+  const fcfOk   = fcf.length >= 2 && fcfPos >= fcf.length - 1;
+  const fcfWarn = fcf.length >= 2 && fcfPos >= Math.ceil(fcf.length / 2) && !fcfOk;
+
+  // Debt level: latest D/E ratio
+  const debts    = lastN(bsRows['Borrowings'], 1);
+  const equities = lastN(bsRows['Share Capital + Reserves'], 1);
+  let debtOk = null, debtWarn = null, debtSub = 'No data';
+  if (debts.length && equities.length && Number(equities[0]) > 0) {
+    const de = Number(debts[0]) / Number(equities[0]);
+    debtOk   = de < 0.5;
+    debtWarn = de >= 0.5 && de < 1.5;
+    debtSub  = `D/E ratio ${de.toFixed(2)}x`;
+  }
+
+  // Promoter holding
+  const promPct  = sh['Promoters'] != null ? Number(sh['Promoters']) : null;
+  const promOk   = promPct != null && promPct >= 50;
+  const promWarn = promPct != null && promPct >= 35 && !promOk;
+
+  const checks = [
+    {
+      label: 'Consistent Profits',
+      sub:   profits.length ? `${profitPos} of last ${profits.length} years profitable` : 'No data',
+      ok: profitOk, warn: profitWarn, na: profits.length < 3,
+    },
+    {
+      label: 'Free Cash Flow',
+      sub:   fcf.length ? `${fcfPos} of last ${fcf.length} years positive FCF` : 'No data',
+      ok: fcfOk, warn: fcfWarn, na: fcf.length < 2,
+    },
+    {
+      label: 'Debt Level',
+      sub:   debtSub,
+      ok: debtOk === true, warn: debtWarn === true, na: debtOk === null,
+    },
+    {
+      label: 'Promoter Holding',
+      sub:   promPct != null ? `${promPct.toFixed(1)}% stake` : 'No data',
+      ok: promOk, warn: promWarn, na: promPct == null,
+    },
+  ];
+
+  $('val-quality').innerHTML = checks.map(c => {
+    const icon = c.na ? '➖' : c.ok ? '✅' : c.warn ? '⚠️' : '❌';
+    const bg   = c.na ? '#f9fafb' : c.ok ? '#f0fdf4' : c.warn ? '#fffbeb' : '#fff1f2';
+    const bc   = c.na ? '#e5e7eb' : c.ok ? '#bbf7d0' : c.warn ? '#fde68a' : '#fecaca';
+    const lc   = c.na ? '#6e7891' : c.ok ? '#15803d'  : c.warn ? '#92400e' : '#b91c1c';
+    return `<div style="background:${bg};border:1px solid ${bc};border-radius:8px;padding:9px 12px;">
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
+        <span style="font-size:.82rem;">${icon}</span>
+        <span style="font-size:.76rem;font-weight:700;color:${lc};">${c.label}</span>
+      </div>
+      <div style="font-size:.7rem;color:#6e7891;margin-left:24px;">${c.sub}</div>
+    </div>`;
+  }).join('');
+}
+
 // ── Shareholding bars in Overview ─────────────────────────────────────────
 function _renderValShareholding(d) {
   const sh = d.shareholding || {};
@@ -3749,6 +4394,495 @@ function _renderValShareholding(d) {
   }).join('');
   $('val-shareholding').style.display = 'block';
 }
+
+// ══════════════════════════════════════════════════════════════════════════
+//  INDEX COMPARISON — "vs Sector" valuation tab
+//  Two panels: Price growth (indexed to 100) + EPS growth (indexed to 100)
+//  Stock vs its benchmark sector index (from build_indices.py data).
+//  Falls back to peer-based comparison if index tables not yet populated.
+// ══════════════════════════════════════════════════════════════════════════
+
+async function _fetchSectorComparison(sym) {
+  _sectorCmpState = 'loading';
+  const pane = $('val-tab-sector');
+  pane.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:center;
+                height:240px;color:var(--t2);font-size:.83rem;gap:10px;">
+      <div style="width:16px;height:16px;border:2px solid var(--blue-l);
+                  border-top-color:transparent;border-radius:50%;
+                  animation:spin 0.8s linear infinite;flex-shrink:0;"></div>
+      Loading index comparison…
+    </div>`;
+
+  try {
+    // Try new index-based comparison first
+    const r = await fetch(`${API}/api/index-cmp/${sym}${_adminKP()}`);
+    if (r.ok) {
+      const d = await r.json();
+      if (d.success) {
+        _sectorCmpState = 'done';
+        _renderIndexChart(d, pane);
+        return;
+      }
+      // index tables exist but stock not in any index — fall through to peer
+    }
+    // Fallback: old peer-based sector comparison
+    const r2 = await fetch(`${API}/api/sector-comparison/${sym}${_adminKP()}`);
+    if (!r2.ok) throw new Error(`HTTP ${r2.status}`);
+    const d2 = await r2.json();
+    if (!d2.success) throw new Error(d2.error || 'Unknown error');
+    _sectorCmpState = 'done';
+    _renderSectorChart(d2, pane);
+  } catch(e) {
+    _sectorCmpState = 'error';
+    pane.innerHTML = `<div style="padding:24px;color:#ef4444;font-size:.82rem;">
+      ⚠ Sector comparison unavailable: ${e.message}</div>`;
+  }
+}
+
+
+// ══════════════════════════════════════════════════════════════════════════
+//  NEW: Index-based comparison renderer
+//  Two panels: Price growth + EPS growth — both indexed to 100
+// ══════════════════════════════════════════════════════════════════════════
+
+function _renderIndexChart(d, pane) {
+  const { symbol, company_name, index_name, index_symbol, n_constituents,
+          stock_dates, stock_close, index_dates, index_close,
+          stock_eps, index_eps, constituents } = d;
+
+  // ── Use adjclose from main payload (split-adjusted) for stock price ───────
+  const { dates: mainDates, adjclose: mainAdj } = _lastStockPayload || {};
+  const hasAdj = Array.isArray(mainAdj) && mainAdj.some(v => v != null);
+  const adjMap = {};
+  if (hasAdj && mainDates) {
+    mainDates.forEach((dt, i) => { if (mainAdj[i] != null) adjMap[dt] = mainAdj[i]; });
+  }
+  const stockPxAdj = stock_dates.map((dt, i) => adjMap[dt] ?? stock_close[i]);
+
+  // ── Common date range ─────────────────────────────────────────────────────
+  const commonStart = (index_dates[0] > stock_dates[0]) ? index_dates[0] : stock_dates[0];
+
+  const stkPts = stock_dates
+    .map((dt, i) => ({ dt, px: stockPxAdj[i] }))
+    .filter(r => r.dt >= commonStart && r.px != null);
+  const idxPts = index_dates
+    .map((dt, i) => ({ dt, px: index_close[i] }))
+    .filter(r => r.dt >= commonStart && r.px != null);
+
+  // Raw actual values — no indexing. Dual Y-axis handles the scale difference.
+  const stkDates  = stkPts.map(r => r.dt);
+  const stkPxVals = stkPts.map(r => +r.px.toFixed(2));
+  const idxDates  = idxPts.map(r => r.dt);
+  const idxPxVals = idxPts.map(r => +r.px.toFixed(0));
+
+  // Latest values for header badges
+  const stkLatest = stkPxVals.at(-1);
+  const idxLatest = idxPxVals.at(-1);
+  const fmt = v => v >= 10000 ? `₹${(v/1000).toFixed(1)}k` : `₹${v?.toLocaleString('en-IN')}`;
+
+  // ── EPS chart — actual values, dual Y-axis ────────────────────────────────
+  const epsYearMap  = Object.fromEntries(stock_eps.map(r => [r.year, r.eps]));
+  const idxEpsMap   = Object.fromEntries(index_eps.map(r => [r.year, r.agg_eps]));
+
+  const epsYears = stock_eps
+    .map(r => r.year)
+    .filter(yr => epsYearMap[yr] != null && idxEpsMap[yr] != null)
+    .sort((a, b) => a - b);
+
+  const epsXl      = epsYears.map(yr => `FY${yr}`);
+  const stkEpsVals = epsYears.map(yr => +(epsYearMap[yr]).toFixed(2));
+  const idxEpsVals = epsYears.map(yr => +(idxEpsMap[yr]).toFixed(2));
+
+  // ── CAGR computation ──────────────────────────────────────────────────────
+  const _cagr = (v0, v1, yrs) =>
+    (v0 > 0 && v1 > 0 && yrs >= 1) ? (Math.pow(v1 / v0, 1 / yrs) - 1) * 100 : null;
+  const _pct  = v => v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
+
+  // Price CAGR — over the common date window
+  const priceYrs = stkDates.length > 1
+    ? (new Date(stkDates.at(-1)) - new Date(stkDates[0])) / (365.25 * 86400000)
+    : 0;
+  const stkPxCAGR = _cagr(stkPxVals[0], stkPxVals.at(-1), priceYrs);
+  const idxPxCAGR = _cagr(idxPxVals[0], idxPxVals.at(-1), priceYrs);
+
+  // EPS CAGR — over common fiscal years
+  const epsYrSpan  = epsYears.length > 1 ? epsYears.at(-1) - epsYears[0] : 0;
+  const stkEpsCAGR = _cagr(stkEpsVals[0], stkEpsVals.at(-1), epsYrSpan);
+  const idxEpsCAGR = _cagr(idxEpsVals[0], idxEpsVals.at(-1), epsYrSpan);
+
+  // ── Interpretation verdict ────────────────────────────────────────────────
+  const priceLead = stkPxCAGR != null && idxPxCAGR != null && stkPxCAGR > idxPxCAGR;
+  const epsLead   = stkEpsCAGR != null && idxEpsCAGR != null && stkEpsCAGR > idxEpsCAGR;
+  const yrsLabel  = priceYrs >= 1 ? `${Math.round(priceYrs)}-year` : 'period';
+  const idxSh     = index_name.replace('Nifty ', '');
+
+  let verdict, verdictBg, verdictBorder;
+  if (priceLead && epsLead) {
+    verdict = `✅ <b>${symbol} is a genuine outperformer.</b> Its earnings have compounded at ${_pct(stkEpsCAGR)} vs ${_pct(idxEpsCAGR)} for ${idxSh}, and the market has rewarded this — price CAGR of ${_pct(stkPxCAGR)} vs ${_pct(idxPxCAGR)} for the index over ${yrsLabel}. The price appreciation is justified by real profit growth.`;
+    verdictBg = '#f0fdf4'; verdictBorder = '#bbf7d0';
+  } else if (priceLead && !epsLead) {
+    verdict = `⚠️ <b>Price has run ahead of earnings.</b> ${symbol}'s price grew at ${_pct(stkPxCAGR)} vs ${_pct(idxPxCAGR)} for ${idxSh}, but earnings only grew at ${_pct(stkEpsCAGR)} vs ${_pct(idxEpsCAGR)} — slower than the index. The market is paying a premium, likely on future growth expectations. If those don't materialise, the stock could correct. <b>Approach with caution.</b>`;
+    verdictBg = '#fffbeb'; verdictBorder = '#fde68a';
+  } else if (!priceLead && epsLead) {
+    verdict = `💡 <b>Earnings are ahead, but price hasn't caught up yet.</b> ${symbol}'s profits grew at ${_pct(stkEpsCAGR)} vs ${_pct(idxEpsCAGR)} for ${idxSh}, yet the stock price only compounded at ${_pct(stkPxCAGR)} vs ${_pct(idxPxCAGR)}. On fundamentals this looks undervalued relative to the sector — the market may not have fully recognised the earnings quality yet. <b>Potential opportunity worth deeper research.</b>`;
+    verdictBg = '#eff6ff'; verdictBorder = '#bfdbfe';
+  } else {
+    verdict = `🔴 <b>${symbol} has lagged the index on both earnings and price.</b> EPS grew at ${_pct(stkEpsCAGR)} vs ${_pct(idxEpsCAGR)} for ${idxSh}, and price at ${_pct(stkPxCAGR)} vs ${_pct(idxPxCAGR)} over ${yrsLabel}. The business is growing more slowly than its peers and the market has priced that in. <b>Look for a fundamental catalyst before investing.</b>`;
+    verdictBg = '#fef2f2'; verdictBorder = '#fecaca';
+  }
+
+  // ── Colours — Yahoo Finance palette ─────────────────────────────────────────
+  const STOCK_CLR = '#0352CC';   // Yahoo cobalt blue  — stock
+  const INDEX_CLR = '#F0901F';   // Yahoo orange       — index
+
+  // ── Constituent list for sub-header ──────────────────────────────────────
+  const topConst = (constituents || []).slice(0, 6).map(c => c.symbol).join(', ');
+  const idxShort = index_name.length > 22 ? index_name.slice(0, 20) + '…' : index_name;
+
+  // ── Layout geometry ───────────────────────────────────────────────────────
+  const G  = 0.06;
+  const W  = (1 - G) / 2;
+  const x1 = [0,     W    ];
+  const x2 = [W + G, 1    ];
+  const yD = [0, 1];
+
+  const AX_BASE = {
+    showgrid: true, gridcolor: '#eaecef', gridwidth: 1,
+    tickfont: { size: 8.5 },
+    showline: true, linecolor: '#d1d5db',
+    zeroline: false, fixedrange: true,
+    title: { font: { size: 8.5 } },
+  };
+
+  // ── Price traces — dual Y, left panel ────────────────────────────────────
+  const traceStkPx = {
+    x: stkDates, y: stkPxVals, name: symbol,
+    type: 'scatter', mode: 'lines',
+    line: { color: STOCK_CLR, width: 2.5, shape: 'spline', smoothing: 0.3 },
+    fill: 'tozeroy', fillcolor: STOCK_CLR + '1a',
+    xaxis: 'x', yaxis: 'y',
+    hovertemplate: `<b style="color:${STOCK_CLR}">${symbol}</b>: ₹%{y:,.0f}<extra></extra>`,
+  };
+  const traceIdxPx = {
+    x: idxDates, y: idxPxVals, name: idxShort,
+    type: 'scatter', mode: 'lines',
+    line: { color: INDEX_CLR, width: 2.5, shape: 'spline', smoothing: 0.3, dash: 'dot' },
+    fill: 'tozeroy', fillcolor: INDEX_CLR + '22',
+    xaxis: 'x', yaxis: 'y2',
+    hovertemplate: `<b style="color:${INDEX_CLR}">${idxShort}</b>: ₹%{y:,.0f}<extra></extra>`,
+  };
+
+  // ── EPS traces — dual Y, right panel ─────────────────────────────────────
+  const traceStkEPS = {
+    x: epsXl, y: stkEpsVals, name: symbol,
+    type: 'bar',
+    marker: { color: STOCK_CLR, opacity: 0.85,
+              line: { color: STOCK_CLR, width: 0 } },
+    xaxis: 'x2', yaxis: 'y3',
+    hovertemplate: `<b style="color:${STOCK_CLR}">${symbol} EPS</b>: ₹%{y:.2f}<extra></extra>`,
+  };
+  const traceIdxEPS = {
+    x: epsXl, y: idxEpsVals, name: idxShort,
+    type: 'scatter', mode: 'lines+markers',
+    line: { color: INDEX_CLR, width: 2.5, dash: 'dot' },
+    marker: { color: INDEX_CLR, size: 6,
+              line: { color: '#fff', width: 1.5 } },
+    xaxis: 'x2', yaxis: 'y4',
+    hovertemplate: `<b style="color:${INDEX_CLR}">${idxShort} EPS</b>: ₹%{y:.2f}<extra></extra>`,
+  };
+
+  const annFont = { size: 11, color: '#374151', family: 'Inter,sans-serif' };
+  const layout = {
+    height: 360,
+    margin: { t: 52, r: 60, b: 32, l: 58 },
+    paper_bgcolor: 'transparent',
+    plot_bgcolor:  '#ffffff',
+    font: { family: 'Inter, system-ui, sans-serif', size: 10 },
+    showlegend: false,
+    barmode: 'group',
+
+    // ── Price panel ───────────────────────────────────────────────────────
+    xaxis:  { ...AX_BASE, domain: x1, anchor: 'y', type: 'date',
+              tickfont: { ...AX_BASE.tickfont, color: '#9ca3af' } },
+    yaxis:  { ...AX_BASE, domain: yD, anchor: 'x', side: 'left',
+              tickfont: { ...AX_BASE.tickfont, color: STOCK_CLR },
+              title: { text: `${symbol} (₹)`, font: { size: 8.5, color: STOCK_CLR } } },
+    yaxis2: { ...AX_BASE, domain: yD, anchor: 'x', side: 'right',
+              overlaying: 'y', showgrid: false,
+              tickfont: { ...AX_BASE.tickfont, color: INDEX_CLR },
+              title: { text: `${idxShort}`, font: { size: 8.5, color: INDEX_CLR } } },
+
+    // ── EPS panel ─────────────────────────────────────────────────────────
+    xaxis2: { ...AX_BASE, domain: x2, anchor: 'y3',
+              tickfont: { ...AX_BASE.tickfont, color: '#9ca3af' } },
+    yaxis3: { ...AX_BASE, domain: yD, anchor: 'x2', side: 'left',
+              tickfont: { ...AX_BASE.tickfont, color: STOCK_CLR },
+              title: { text: `${symbol} EPS (₹)`, font: { size: 8.5, color: STOCK_CLR } } },
+    yaxis4: { ...AX_BASE, domain: yD, anchor: 'x2', side: 'right',
+              overlaying: 'y3', showgrid: false,
+              tickfont: { ...AX_BASE.tickfont, color: INDEX_CLR },
+              title: { text: `${idxShort} EPS (₹)`, font: { size: 8.5, color: INDEX_CLR } } },
+
+    hovermode: 'x unified',
+    hoverlabel: {
+      bgcolor: '#1f2937', bordercolor: '#374151',
+      font: { family: 'Inter,sans-serif', size: 11, color: '#f9fafb' },
+      namelength: -1,
+    },
+
+    annotations: [
+      // Price panel title
+      { xref:'paper', yref:'paper', showarrow:false, font: annFont,
+        x: (x1[0]+x1[1])/2, y: 1.05, xanchor:'center', yanchor:'bottom',
+        text: `<b>Share Price Growth</b>` },
+      { xref:'paper', yref:'paper', showarrow:false,
+        font: { ...annFont, size: 9, color: '#9ca3af' },
+        x: (x1[0]+x1[1])/2, y: 1.01, xanchor:'center', yanchor:'bottom',
+        text: `CAGR: <span style="color:${STOCK_CLR}"><b>${_pct(stkPxCAGR)}</b></span> ${symbol}  ·  <span style="color:${INDEX_CLR}"><b>${_pct(idxPxCAGR)}</b></span> ${idxShort}` },
+      // EPS panel title
+      { xref:'paper', yref:'paper', showarrow:false, font: annFont,
+        x: (x2[0]+x2[1])/2, y: 1.05, xanchor:'center', yanchor:'bottom',
+        text: `<b>Earnings Per Share (EPS)</b>` },
+      { xref:'paper', yref:'paper', showarrow:false,
+        font: { ...annFont, size: 9, color: '#9ca3af' },
+        x: (x2[0]+x2[1])/2, y: 1.01, xanchor:'center', yanchor:'bottom',
+        text: `CAGR: <span style="color:${STOCK_CLR}"><b>${_pct(stkEpsCAGR)}</b></span> ${symbol}  ·  <span style="color:${INDEX_CLR}"><b>${_pct(idxEpsCAGR)}</b></span> ${idxShort}` },
+    ],
+  };
+
+  // ── HTML shell ─────────────────────────────────────────────────────────────
+  const chartId = 'idx-cmp-chart';
+  pane.innerHTML = `
+    <div style="padding:12px 18px 4px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <span style="font-size:.83rem;font-weight:700;color:#111827;">${symbol}</span>
+      <span style="font-size:.74rem;color:#9ca3af;">vs</span>
+      <span style="font-size:.82rem;font-weight:600;color:${INDEX_CLR};">${index_name}</span>
+      <span style="font-size:.72rem;background:${STOCK_CLR}12;color:${STOCK_CLR};
+                   padding:2px 8px;border-radius:4px;font-weight:600;letter-spacing:.02em;">
+        ${fmt(stkLatest)}</span>
+      <span style="font-size:.72rem;background:${INDEX_CLR}15;color:${INDEX_CLR};
+                   padding:2px 8px;border-radius:4px;font-weight:600;letter-spacing:.02em;">
+        ${fmt(idxLatest)}</span>
+      <span style="margin-left:auto;font-size:.67rem;color:#d1d5db;">${n_constituents} stocks · ${index_symbol}</span>
+    </div>
+
+    <div style="padding:0 18px 4px;display:flex;gap:18px;font-size:.69rem;color:#6b7280;align-items:center;">
+      <span style="display:flex;align-items:center;gap:5px;">
+        <span style="width:22px;height:3px;background:${STOCK_CLR};display:inline-block;border-radius:2px;"></span>
+        <span style="width:8px;height:8px;background:${STOCK_CLR}20;border:1.5px solid ${STOCK_CLR};display:inline-block;border-radius:2px;margin-left:-4px;"></span>
+        ${symbol} — left axis
+      </span>
+      <span style="display:flex;align-items:center;gap:5px;">
+        <span style="width:22px;height:3px;background:${INDEX_CLR};display:inline-block;border-radius:2px;border-top:2px dashed ${INDEX_CLR};background:transparent;"></span>
+        ${index_name} — right axis
+      </span>
+      <span style="margin-left:auto;font-size:.65rem;color:#d1d5db;overflow:hidden;
+                   text-overflow:ellipsis;white-space:nowrap;max-width:260px;">
+        ${topConst}${constituents.length > 6 ? ` +${constituents.length-6} more` : ''}
+      </span>
+    </div>
+
+    <div id="${chartId}" style="width:100%;"></div>
+
+    <div style="margin:2px 18px 10px;padding:10px 14px;
+                background:${verdictBg};border:1px solid ${verdictBorder};
+                border-radius:8px;font-size:.76rem;color:#374151;line-height:1.65;">
+      ${verdict}
+    </div>`;
+
+  Plotly.newPlot(chartId,
+    [traceStkPx, traceIdxPx, traceStkEPS, traceIdxEPS],
+    layout,
+    { responsive: true, displayModeBar: false }
+  );
+}
+
+
+// ── Compute stock's March year-end adjclose price for each FY year ──────────
+// Uses yfinance backward-adjusted prices stored in _lastStockPayload.adjclose.
+// This corrects for bonus issues / splits that create discontinuities between
+// raw Bhavcopy data (pre-Jul 2024) and yfinance gap-fill data (post-Jul 2024).
+function _computeAdjMarchPrices(alignedYears, mainPayload) {
+  if (!mainPayload || !mainPayload.dates) return null;
+  const { dates, close, adjclose } = mainPayload;
+  const hasAdj = Array.isArray(adjclose) && adjclose.some(v => v != null);
+
+  return alignedYears.map(row => {
+    const yr = row.year;
+    let lastIdx = -1;
+    for (let i = 0; i < dates.length; i++) {
+      if (dates[i] && dates[i].startsWith(`${yr}-03`)) lastIdx = i;
+    }
+    if (lastIdx < 0) return null;
+    const px = (hasAdj && adjclose[lastIdx] != null)
+                 ? adjclose[lastIdx]
+                 : (close[lastIdx] ?? null);
+    return (px && px > 0) ? +px.toFixed(2) : null;
+  });
+}
+
+// ── Compute stock's year-end P/E using adjclose from main stock payload ─────
+// This matches the main price chart's P/E computation (split/bonus adjusted).
+function _computeAdjPE(alignedYears, mainPayload) {
+  if (!mainPayload || !mainPayload.dates) return null;
+  const adjPrices = _computeAdjMarchPrices(alignedYears, mainPayload);
+  if (!adjPrices) return null;
+
+  return alignedYears.map((row, i) => {
+    const eps = row.eps;
+    const px  = adjPrices[i];
+    if (eps == null || eps <= 0 || !px) return null;
+    const pe = px / eps;
+    return (pe > 0 && pe < 500) ? +pe.toFixed(1) : null;
+  });
+}
+
+
+function _renderSectorChart(d, pane) {
+  const { symbol, sector, peer_label: peerLabel = sector,
+          stock_annual: sa, sector_annual: sec } = d;
+
+  // ── Align by year: only years present in both stock & peer data ───────────
+  const secMap   = Object.fromEntries(sec.map(r => [r.year, r]));
+  const allYears = sa.filter(r => r.march_close != null && secMap[r.year]
+                                   && secMap[r.year].wtd_price != null);
+
+  if (allYears.length < 3) {
+    pane.innerHTML = `<div style="padding:24px;color:var(--t2);font-size:.82rem;">
+      Insufficient overlapping data between ${symbol} and peers.</div>`;
+    return;
+  }
+
+  const xl         = allYears.map(r => `FY${r.year}`);
+  const latestN    = secMap[allYears.at(-1).year]?.n_peers ?? '—';
+  const baseYear   = allYears[0].year;
+  const latestYear = allYears.at(-1).year;
+  const peerShort  = peerLabel.length > 26 ? peerLabel.slice(0, 24) + '…' : peerLabel;
+
+  // ── Stock data series ──────────────────────────────────────────────────────
+  // Price: adjclose from main payload (split/bonus adjusted — no discontinuities)
+  const adjPrices = _computeAdjMarchPrices(allYears, _lastStockPayload);
+  const stockPx   = allYears.map((r, i) => {
+    const px = adjPrices?.[i] ?? r.march_close;
+    return px != null ? +px.toFixed(0) : null;
+  });
+  const stockEPS = allYears.map(r => r.eps  != null ? +r.eps.toFixed(2)  : null);
+
+  // P/E: adjclose / eps — matches main chart exactly
+  const adjPE   = _computeAdjPE(allYears, _lastStockPayload);
+  const stockPE = adjPE || allYears.map(r => r.pe_yearend != null ? +r.pe_yearend.toFixed(1) : null);
+
+  // ── Peer data series (wtd_price, agg_eps, agg_pe from API) ───────────────
+  const secPx  = allYears.map(r => secMap[r.year].wtd_price != null ? +secMap[r.year].wtd_price.toFixed(0)  : null);
+  const secEPS = allYears.map(r => secMap[r.year].agg_eps   != null ? +secMap[r.year].agg_eps.toFixed(2)    : null);
+  const secPE  = allYears.map(r => secMap[r.year].agg_pe    != null ? +secMap[r.year].agg_pe.toFixed(1)     : null);
+
+  // ── Colours ────────────────────────────────────────────────────────────────
+  const C = { price: '#2563eb', eps: '#d97706', pe: '#7c3aed' };
+
+  // ── Trace factory ──────────────────────────────────────────────────────────
+  function mkT(name, y, color, ax, ay, isPeer) {
+    return {
+      x: xl, y, name,
+      type: 'scatter',
+      mode: isPeer ? 'lines' : 'lines+markers',
+      line:   { color, width: isPeer ? 1.8 : 2.5, dash: isPeer ? 'dot' : 'solid' },
+      marker: isPeer ? {} : { size: 4.5, color, line: { color: '#fff', width: 1.2 } },
+      opacity: isPeer ? 0.7 : 1,
+      xaxis: ax, yaxis: ay,
+      showlegend: false,
+      hovertemplate: `<b>${name}</b>: %{y}<extra></extra>`,
+    };
+  }
+
+  // ── 2-column layout: Price | EPS (fallback peer chart, no P/E) ───────────
+  const G  = 0.06;
+  const W  = (1 - G) / 2;
+  const x1 = [0,     W    ];
+  const x2 = [W + G, 1    ];
+  const yDom = [0, 1];
+
+  const AX = {
+    showgrid: true, gridcolor: '#f0f4f8', gridwidth: 1,
+    tickfont: { size: 9, color: '#9ca3af' },
+    showline: true, linecolor: '#e5e7eb', linewidth: 1,
+    zeroline: false, fixedrange: true,
+    title: { font: { size: 9.5, color: '#6b7280' } },
+  };
+
+  const traces = [
+    mkT(symbol,    stockPx,  C.price, 'x',  'y',  false),
+    mkT(peerShort, secPx,    C.price, 'x',  'y',  true),
+    mkT(symbol,    stockEPS, C.eps,   'x2', 'y2', false),
+    mkT(peerShort, secEPS,   C.eps,   'x2', 'y2', true),
+  ];
+
+  const annFont = { size: 11.5, color: '#111827', family: 'Inter,sans-serif' };
+  const layout = {
+    height: 320,
+    margin: { t: 44, r: 12, b: 28, l: 52 },
+    paper_bgcolor: 'transparent',
+    plot_bgcolor:  '#ffffff',
+    font: { family: 'Inter, system-ui, sans-serif', size: 10, color: '#374151' },
+    showlegend: false,
+
+    xaxis:  { ...AX, domain: x1, anchor: 'y' },
+    yaxis:  { ...AX, domain: yDom, anchor: 'x',
+              title: { text: '₹ (adj.)', font: AX.title.font } },
+
+    xaxis2: { ...AX, domain: x2, anchor: 'y2' },
+    yaxis2: { ...AX, domain: yDom, anchor: 'x2',
+              title: { text: '₹ / share', font: AX.title.font } },
+
+    hovermode: 'x',
+    hoverlabel: {
+      bgcolor: '#1f2937', bordercolor: '#374151',
+      font: { family: 'Inter, system-ui, sans-serif', size: 11.5, color: '#f9fafb' },
+      namelength: -1,
+    },
+
+    annotations: [
+      { xref:'paper', yref:'paper', showarrow:false, font: annFont,
+        x: (x1[0]+x1[1])/2, y: 1.01, xanchor:'center', yanchor:'bottom',
+        text: '<b>Price</b>' },
+      { xref:'paper', yref:'paper', showarrow:false, font: annFont,
+        x: (x2[0]+x2[1])/2, y: 1.01, xanchor:'center', yanchor:'bottom',
+        text: '<b>EPS</b>' },
+    ],
+  };
+
+  // ── HTML shell ─────────────────────────────────────────────────────────────
+  const chartId = 'sector-cmp-chart';
+  pane.innerHTML = `
+    <div style="padding:12px 18px 4px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <span style="font-size:.83rem;font-weight:700;color:#111827;">${symbol}</span>
+      <span style="font-size:.76rem;color:#9ca3af;">vs</span>
+      <span style="font-size:.78rem;font-weight:600;color:#6b7280;">${peerShort}</span>
+      <span style="margin-left:auto;font-size:.69rem;color:#9ca3af;">${latestN} peers · FY${baseYear}–${latestYear}</span>
+    </div>
+    <div style="padding:0 18px 6px;display:flex;gap:18px;font-size:.7rem;color:#6b7280;align-items:center;">
+      <span style="display:flex;align-items:center;gap:5px;">
+        <svg width="20" height="8"><line x1="0" y1="4" x2="20" y2="4"
+          stroke="#374151" stroke-width="2.5" stroke-linecap="round"/>
+          <circle cx="10" cy="4" r="3" fill="#374151"/></svg>
+        ${symbol}
+      </span>
+      <span style="display:flex;align-items:center;gap:5px;">
+        <svg width="20" height="8"><line x1="0" y1="4" x2="20" y2="4"
+          stroke="#9ca3af" stroke-width="1.8" stroke-dasharray="3,2"/></svg>
+        ${peerShort} (mkt-cap wtd.)
+      </span>
+    </div>
+    <div id="${chartId}" style="width:100%;"></div>
+    <div style="padding:1px 18px 8px;font-size:.66rem;color:#d1d5db;line-height:1.55;">
+      ${symbol} price uses split-adjusted prices (yfinance).
+      Peer price = mkt-cap weighted avg · Peer EPS = Σ(net profit)/Σ(shares). Tip: run build_indices.py for indexed growth charts.
+    </div>`;
+
+  Plotly.newPlot(chartId, traces, layout, { responsive: true, displayModeBar: false });
+}
+
 
 // ── Server health check (retries every 5s until connected) ────────────────
 let _serverReady = false;
@@ -3903,6 +5037,7 @@ function computePE(dates, closes, annualData, adjcloses) {
 // ── Unified chart: Price + P/E (dual-axis) | EPS strip at bottom ───────────
 function doPlot(payload, peArr) {
   const { dates, close: closes, high: highs, low: lows,
+          open: opens, volume: volumes,
           annual_data: annualData, symbol,
           splits: splitEvents = [] } = payload;
 
@@ -3923,6 +5058,18 @@ function doPlot(payload, peArr) {
     ? adjcloses.map((v, i) => (v != null ? v : closes[i]))
     : closes;
 
+  // Adjustment ratio per date: adjclose / rawclose.
+  // Applied to Open/High/Low so all OHLC values are on the same basis.
+  // Without this, O/H/L show the raw Bhavcopy price while Close shows
+  // the backward-adjusted price — inconsistent and confusing.
+  const adjRatio = hasAdj
+    ? adjcloses.map((adj, i) => (adj != null && closes[i] ? adj / closes[i] : 1))
+    : dates.map(() => 1);
+
+  const adjOpens = opens?.map((o, i) => o != null ? +(o * adjRatio[i]).toFixed(2) : null);
+  const adjHighs = highs?.map((h, i) => h != null ? +(h * adjRatio[i]).toFixed(2) : null);
+  const adjLows  = lows?.map((l, i)  => l != null ? +(l * adjRatio[i]).toFixed(2) : null);
+
   // ── Layout ────────────────────────────────────────────────────────────────
   // Main panel (Price + P/E overlay): 78% of height
   // EPS strip at bottom: 18% of height (like a volume indicator)
@@ -3932,7 +5079,7 @@ function doPlot(payload, peArr) {
   const layout = {
     paper_bgcolor: '#ffffff',
     plot_bgcolor:  '#f9fafb',
-    font: { color: '#1a1f36', family: '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif' },
+    font: { color: '#111827', family: 'Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif' },
     margin: { l: 72, r: hasPE ? 64 : 20, t: 36, b: 44 },
     hovermode: 'x unified',
     showlegend: true,
@@ -3942,7 +5089,7 @@ function doPlot(payload, peArr) {
       font: { size: 10 },
     },
 
-    // ── Shared x-axis (main panel) ──────────────────────────────────────────
+    // ── Shared x-axis (main panel) — default to last 10 years ──────────────
     xaxis: {
       domain: [0, 1], anchor: 'y',
       gridcolor: CG, linecolor: CL, tickfont: TF,
@@ -3951,6 +5098,11 @@ function doPlot(payload, peArr) {
       spikesnap: 'cursor', spikemode: 'across',
       showticklabels: !hasEPS,   // only show dates on main panel when no EPS strip
       dtick: 'M24', tickformat: '%Y',
+      range: (() => {
+        const now = new Date();
+        const d10 = new Date(); d10.setFullYear(d10.getFullYear() - 10);
+        return [d10.toISOString().slice(0,10), now.toISOString().slice(0,10)];
+      })(),
     },
 
     // ── Price axis (left) ───────────────────────────────────────────────────
@@ -3976,6 +5128,11 @@ function doPlot(payload, peArr) {
       gridcolor: CG, linecolor: CL, tickfont: TF,
       showticklabels: hasEPS,   // show years on EPS strip
       dtick: 'M24', tickformat: '%Y',
+      range: (() => {
+        const now = new Date();
+        const d10 = new Date(); d10.setFullYear(d10.getFullYear() - 10);
+        return [d10.toISOString().slice(0,10), now.toISOString().slice(0,10)];
+      })(),
     },
 
     // ── EPS axis (bottom strip, left) ──────────────────────────────────────
@@ -4035,11 +5192,13 @@ function doPlot(payload, peArr) {
 
   const traces = [];
 
-  // ── 1. High/Low shaded band ────────────────────────────────────────────────
-  if (highs?.some(Boolean) && lows?.some(Boolean)) {
+  // ── 1. High/Low shaded band (uses adjusted H/L for consistency) ───────────
+  const bandHighs = adjHighs || highs;
+  const bandLows  = adjLows  || lows;
+  if (bandHighs?.some(Boolean) && bandLows?.some(Boolean)) {
     traces.push({
       x: [...dates, ...dates.slice().reverse()],
-      y: [...highs,  ...lows.slice().reverse()],
+      y: [...bandHighs, ...bandLows.slice().reverse()],
       fill: 'toself', type: 'scatter', mode: 'none',
       fillcolor: 'rgba(13,110,253,0.05)',
       hoverinfo: 'skip', showlegend: false,
@@ -4048,12 +5207,51 @@ function doPlot(payload, peArr) {
   }
 
   // ── 2. Price line (WebGL, left axis) ──────────────────────────────────────
+  // Build EPS step-function per date for hover tooltip
+  const sortedEpsHover = annualData
+    .filter(a => a.eps != null)
+    .sort((a, b) => a.fy_date < b.fy_date ? -1 : 1);
+  const epsStepHover = dates.map(dt => {
+    const prior = sortedEpsHover.filter(a => a.fy_date <= dt);
+    return prior.length ? prior.at(-1).eps : null;
+  });
+
+  // customdata columns: [open, high, low, volume, pe, eps]
+  const fmtVol = v => {
+    if (!v) return '—';
+    if (v >= 1e7) return (v/1e7).toFixed(2) + ' Cr';
+    if (v >= 1e5) return (v/1e5).toFixed(1) + ' L';
+    return v.toLocaleString('en-IN');
+  };
+  const fmtNull = (v, dec=2) => v != null ? v.toFixed(dec) : '—';
+  const customdata = dates.map((_, i) => [
+    adjOpens?.[i] != null ? adjOpens[i].toFixed(2)       : '—',  // [0] open  (adj)
+    adjHighs?.[i] != null ? adjHighs[i].toFixed(2)       : '—',  // [1] high  (adj)
+    adjLows?.[i]  != null ? adjLows[i].toFixed(2)        : '—',  // [2] low   (adj)
+    fmtVol(volumes?.[i]),                                          // [3] volume (raw — not price, unaffected)
+    peArr[i]      != null ? peArr[i].toFixed(1) + 'x'   : '—',  // [4] P/E
+    epsStepHover[i] != null ? epsStepHover[i].toFixed(2) : '—',  // [5] EPS
+  ]);
+
+  // ── 2. Price — mountain (area) chart ─────────────────────────────────────
   traces.push({
     x: dates, y: priceData,
     type: 'scattergl', mode: 'lines',
     name: symbol,
-    line: { color: '#0d6efd', width: 1.6 },
-    hovertemplate: '<b>%{x|%d %b %Y}</b><br>Price ₹%{y:,.2f}<extra></extra>',
+    fill: 'tozeroy',
+    fillcolor: 'rgba(13,110,253,0.08)',
+    line: { color: '#2563eb', width: 1.8 },
+    customdata,
+    hovertemplate:
+      '<b>%{x|%d %b %Y}</b><br>' +
+      'Close  ₹<b>%{y:,.2f}</b><br>' +
+      'Open   ₹%{customdata[0]}<br>' +
+      'High   ₹%{customdata[1]}<br>' +
+      'Low    ₹%{customdata[2]}<br>' +
+      'Volume  %{customdata[3]}<br>' +
+      'P/E     %{customdata[4]}<br>' +
+      'EPS    ₹%{customdata[5]}' +
+      '<extra></extra>',
     xaxis: 'x', yaxis: 'y',
     connectgaps: false,
   });
@@ -4068,7 +5266,7 @@ function doPlot(payload, peArr) {
       type: 'scattergl', mode: 'lines',
       name: 'P/E (trailing)',
       line: { color: 'rgba(150,100,240,0.75)', width: 1.4, dash: 'solid' },
-      hovertemplate: 'P/E %{y:.1f}x<extra></extra>',
+      hoverinfo: 'skip',
       connectgaps: false,
       xaxis: 'x', yaxis: 'y2',
     });
@@ -4152,6 +5350,18 @@ function showStats(payload, peArr) {
   const pat    = latestFin.net_profit;
   const fyYr   = latestFin.year;
 
+  // P/B — use most recent annual record that has a plausible book_value_per_share.
+  // Guard: bvps > 10,000 indicates a corrupted shares_outstanding (e.g. pre-split data
+  // where shares_outstanding shows hundreds instead of millions) — treat as N/A.
+  const latestBV = [...annualData].filter(a =>
+    a.book_value_per_share != null &&
+    a.book_value_per_share > 0 &&
+    a.book_value_per_share <= 10000
+  ).at(-1);
+  const bvps     = latestBV ? latestBV.book_value_per_share : null;
+  const bvFyYr   = latestBV ? latestBV.year : null;
+  const curPB    = (bvps && cur) ? (cur / bvps) : null;
+
   const validPE = peArr.filter(v => v != null);
   const curPE   = validPE.at(-1);
   const avgPE   = validPE.length ? (validPE.reduce((a, b) => a + b, 0) / validPE.length).toFixed(1) : null;
@@ -4172,6 +5382,8 @@ function showStats(payload, peArr) {
       sub: '', cls: 'c-eps' },
     { lbl: 'Current P/E',      val: curPE != null ? `${curPE}x` : 'N/A',
       sub: avgPE ? `Hist. avg ${avgPE}x` : '', cls: 'c-pe' },
+    { lbl: `P/B (FY${bvFyYr||'—'})`, val: curPB != null ? `${curPB.toFixed(2)}x` : 'N/A',
+      sub: bvps != null ? `Book val ₹${bvps.toFixed(0)}/sh` : '', cls: 'c-pe' },
     { lbl: `Revenue FY${fyYr||'—'}`, val: fmtC(rev),
       sub: '', cls: 'c-rev' },
     { lbl: `PAT FY${fyYr||'—'}`,     val: fmtC(pat),
@@ -4192,14 +5404,17 @@ function showStats(payload, peArr) {
 
   // Company header
   $('co-name').textContent = company_name || symbol;
-  $('co-sub').textContent  = `${symbol} · NSE · Data through ${payload.dates.at(-1) || '—'}`;
+  const sectorStr = payload.sector ? ` · ${payload.sector}` : '';
+  $('co-sub').textContent  = `${symbol} · NSE${sectorStr} · Data through ${payload.dates.at(-1) || '—'}`;
   $('co-header').classList.add('on');
 }
 
 
 // ── Period filter ──────────────────────────────────────────────────────────
 function setPeriod(btn, p) {
-  document.querySelectorAll('.period-btn').forEach(b => b.classList.remove('active'));
+  _currentPeriod = p;
+  // Only remove active from period buttons, not the log-scale button
+  document.querySelectorAll('.period-btn:not(#log-scale-btn)').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   const now  = new Date().toISOString().slice(0, 10);
   const d    = new Date();
@@ -4209,10 +5424,28 @@ function setPeriod(btn, p) {
   if (p === '10y') d.setFullYear(d.getFullYear() - 10);
   if (p === '20y') d.setFullYear(d.getFullYear() - 20);
   const start = p === 'max' ? '1996-01-01' : d.toISOString().slice(0, 10);
-  // Update both x-axes simultaneously (main + EPS strip)
   Plotly.relayout('chart', {
     'xaxis.range':  [start, now],
     'xaxis2.range': [start, now],
+  }).catch(() => {});
+}
+
+// ── Chart mode state ──────────────────────────────────────────────────────
+let _logScale      = false;
+let _currentPeriod = '10y';
+
+// ── Sector comparison state ────────────────────────────────────────────────
+let _currentValSym   = null;   // symbol currently loaded in valuation section
+let _sectorCmpState  = 'idle'; // 'idle' | 'loading' | 'done' | 'error'
+let _lastStockPayload = null;  // cached main stock API response (for adjclose P/E fix)
+
+// ── Log scale toggle ───────────────────────────────────────────────────────
+function toggleLogScale(btn) {
+  _logScale = !_logScale;
+  btn.classList.toggle('active', _logScale);
+  Plotly.relayout('chart', {
+    'yaxis.type': _logScale ? 'log' : 'linear',
+    'yaxis2.type': 'linear',
   }).catch(() => {});
 }
 
@@ -4248,6 +5481,8 @@ async function run() {
   $('stats').classList.remove('on');
   $('periods').classList.remove('on');
   $('co-header').classList.remove('on');
+  const _qs = $('quarterly-strip');
+  if (_qs) _qs.style.display = 'none';
   $('welcome').style.display = 'none';
   // Reset bottom-tab state for new ticker
   _reportsLoaded = false;
@@ -4280,11 +5515,13 @@ async function run() {
 
     if (!payload.success) throw new Error(payload.error);
 
+    _lastStockPayload = payload;   // store for sector comparison P/E fix
     const annualData = payload.annual_data || [];
     const peArr      = computePE(payload.dates, payload.close, annualData, payload.adjclose);
 
     showStats(payload, peArr);
     doPlot(payload, peArr);
+    fetchQuarterly(sym);   // async, non-blocking
 
     // Feed price data to Macro Explorer
     macroSetStockData(payload.dates || [], payload.close || []);
@@ -4311,6 +5548,67 @@ async function run() {
     $('welcome').style.display = 'block';
   } finally {
     busy(false);
+  }
+}
+
+
+// ── Quarterly results strip ────────────────────────────────────────────────
+async function fetchQuarterly(sym) {
+  const strip  = $('quarterly-strip');
+  const chips  = $('quarterly-chips');
+  if (!strip || !chips) return;
+  strip.style.display = 'none';
+  chips.innerHTML = '';
+
+  try {
+    const res  = await fetch(`${API}/api/quarterly/${encodeURIComponent(sym)}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data.success || !data.quarterly || !data.quarterly.length) return;
+
+    const qs = data.quarterly;  // sorted newest first
+    const latest = qs[0];
+    const prevQ  = qs[1];     // same quarter last year → find it
+    // Find same quarter from previous year for YoY comparison
+    const yoyQ   = qs.find(q => q.quarter === latest.quarter && q.year === latest.year - 1);
+    // QoQ comparison
+    const qoqQ   = qs[1];     // literally previous quarter
+
+    const fmt = v => v == null ? '—' : v >= 1000
+      ? `₹${(v/1000).toFixed(1)}K Cr`
+      : `₹${v.toFixed(0)} Cr`;
+
+    const pctChg = (curr, prev) => {
+      if (curr == null || prev == null || prev === 0) return null;
+      return ((curr - prev) / Math.abs(prev) * 100).toFixed(1);
+    };
+
+    const chipHtml = (label, val, chg, chgLabel) => {
+      const chgColor = chg == null ? '#9ca3af'
+        : Number(chg) >= 0 ? '#16a34a' : '#dc2626';
+      const chgText = chg == null ? '' : `${Number(chg) >= 0 ? '+' : ''}${chg}% ${chgLabel}`;
+      return `<div style="background:#fff;border:1px solid #e1e4e8;border-radius:8px;padding:7px 12px;min-width:130px;">
+        <div style="font-size:.62rem;color:#9ca3af;font-weight:600;text-transform:uppercase;letter-spacing:.4px;margin-bottom:2px;">${label}</div>
+        <div style="font-size:.9rem;font-weight:700;color:#1a1f36;">${val}</div>
+        ${chgText ? `<div style="font-size:.68rem;color:${chgColor};margin-top:1px;">${chgText}</div>` : ''}
+      </div>`;
+    };
+
+    const revYoY = yoyQ ? pctChg(latest.revenue,    yoyQ.revenue)    : null;
+    const patYoY = yoyQ ? pctChg(latest.net_profit, yoyQ.net_profit) : null;
+    const revQoQ = qoqQ ? pctChg(latest.revenue,    qoqQ.revenue)    : null;
+
+    chips.innerHTML =
+      chipHtml(`${latest.label} Revenue`,    fmt(latest.revenue),    revYoY, 'YoY') +
+      chipHtml(`${latest.label} Net Profit`, fmt(latest.net_profit), patYoY, 'YoY') +
+      (latest.eps != null
+        ? chipHtml(`EPS (${latest.label})`,  `₹${latest.eps.toFixed(2)}`,  null, '')
+        : '') +
+      chipHtml('Revenue QoQ', revQoQ != null ? `${Number(revQoQ) >= 0 ? '+' : ''}${revQoQ}%` : '—', null, '');
+
+    strip.style.display = 'block';
+  } catch (e) {
+    // fail silently — quarterly is supplementary
   }
 }
 
@@ -5578,6 +6876,139 @@ const LEARN_ARTICLES = [
 <h2>Summary</h2>
 <p>FCF is the metric most resistant to accounting manipulation. High, growing, and consistent free cash flow is the defining characteristic of a quality compounding business.</p>
 <p><em>Revenue is a fact. Profit is an opinion. Cash flow is reality.</em></p>`
+  },
+  {
+    slug:'margin-of-safety',
+    title:'Margin of Safety: The Golden Rule of Intelligent Investing',
+    subtitle:'Why Benjamin Graham believed paying far less than intrinsic value is the only reliable protection against error and uncertainty',
+    category:'investment-philosophy', readTime:7,
+    excerpt:"Benjamin Graham devoted the final chapter of The Intelligent Investor — his life's work — to three words: Margin of Safety. It remains the most important concept in value investing, and the one most consistently ignored during bull markets.",
+    quote:'The margin of safety is always dependent on the price paid. It will be large at one price, small at some higher price, nonexistent at some still higher price.',
+    quoteAuthor:'Benjamin Graham',
+    quoteSource:'The Intelligent Investor, Chapter 20 (4th revised edition, 1973, p. 517)',
+    tags:['Margin of Safety','Graham','Value Investing','Intrinsic Value','Risk'],
+    content:`<h2>The Central Concept of Value Investing</h2>
+<p>In Chapter 20 of <em>The Intelligent Investor</em> (1973), Benjamin Graham described Margin of Safety (MOS) as "the secret of sound investment, distilled into three words." It is not a single formula — it is a philosophy of humility about uncertainty.</p>
+<p>The core idea is simple: <strong>buy a security for significantly less than you believe it to be worth.</strong> That gap between price and value is your margin of safety. If your analysis is wrong — and it will sometimes be — the MOS cushions the blow. If your analysis is right, the MOS amplifies your returns.</p>
+<h2>Intrinsic Value: The Foundation</h2>
+<p>Graham defined intrinsic value as the value justified by the facts — assets, earnings, dividends, and future prospects. It is emphatically <em>not</em> the market price, which reflects sentiment, liquidity, and crowd behaviour.</p>
+<p>Intrinsic value is not a precise number. It is a range. Graham's approach was conservative by design: estimate the lower bound of a business's worth, then demand a price materially below even that. A 33% discount was his standard threshold for ordinary stocks. For lower-quality or more speculative situations, he demanded larger discounts.</p>
+<blockquote style="border-left:3px solid #a5b4fc;padding:10px 16px;margin:14px 0;background:#f8f8ff;border-radius:0 8px 8px 0;">
+<p style="font-style:italic;color:#4338ca;font-size:.88rem;">"The function of the margin of safety is, in essence, that of rendering unnecessary an accurate estimate of the future."</p>
+<p style="font-size:.75rem;color:#6b7280;margin-top:6px;">— Benjamin Graham, The Intelligent Investor, Chapter 20 (1973, p. 517)</p>
+</blockquote>
+<h2>Why This Principle Is Routinely Ignored</h2>
+<p>Markets spend more time above fair value than below it. Bull markets stretch for years. During these periods, MOS discipline feels like a handicap — you are always "too cautious," always holding cash while others apparently prosper.</p>
+<p>Graham acknowledged this tension directly. He noted that stocks offering a genuine MOS tend to be those that are <em>out of favour</em> — companies facing temporary problems, unpopular industries, or simply boring businesses in an era of speculative excitement. The emotional cost of owning unfashionable assets is the true price of the margin of safety.</p>
+<h2>Applying MOS in Practice</h2>
+<p>Graham suggested several practical approaches to establishing intrinsic value:</p>
+<ul>
+<li><strong>Asset-based value:</strong> Net Current Asset Value (NCAV) — current assets minus <em>all</em> liabilities. If you can buy ₹100 of NCAV for ₹66, you have a one-third margin of safety on assets alone, with the ongoing business as a free option.</li>
+<li><strong>Earnings-based value:</strong> Capitalise normalised earnings at a conservative rate. For a stable business, Graham used roughly 10× earnings (a 10% earnings yield) as a reasonable value estimate, then demanded stocks trade at 7–8× or less before buying.</li>
+<li><strong>Diversification as supplementary protection:</strong> For individual holdings where intrinsic value is uncertain, holding a diversified basket of statistically cheap stocks provides a portfolio-level margin of safety even when individual estimates are imprecise.</li>
+</ul>
+<h2>The Distinction Between Investment and Speculation</h2>
+<p>Graham drew a sharp distinction that matters enormously for retail investors. <strong>Investment</strong> requires a purchase price that provides a safety net if things go wrong. <strong>Speculation</strong> relies on the future going better than expected, offering no such protection. A stock bought at 50× earnings with no margin of safety is speculation — however confident the buyer feels.</p>
+<p>This is not a moral judgement. Graham acknowledged that speculation can be profitable. But it should be recognised as speculation, risk-constrained, and never financed with borrowed money or capital the investor cannot afford to lose.</p>
+<h2>MOS in the Indian Context</h2>
+<p>On NSE, opportunities with genuine margins of safety appear most reliably during broad market selloffs — 2008, 2020, late 2022. They also appear at sector level when an entire industry falls out of favour regardless of individual fundamentals. A quality business in a sector that has been indiscriminately sold down is often where the MOS is hiding.</p>
+<h2>Summary</h2>
+<p>Margin of safety is protection against being wrong. In a field where uncertainty is irreducible and overconfidence is endemic, it is the one discipline that most reliably separates investment from gambling. Buy assets significantly below their conservatively estimated intrinsic value — and let time and reversion do the rest.</p>`
+  },
+  {
+    slug:'mr-market',
+    title:'Mr. Market: Why the Stock Exchange Is Your Servant, Not Your Guide',
+    subtitle:"Benjamin Graham's enduring allegory for why market prices are an opportunity — never a verdict on your investment thesis",
+    category:'investment-philosophy', readTime:6,
+    excerpt:"In eight paragraphs of Chapter 8 of The Intelligent Investor, Graham created the most important mental model in investing. Mr. Market explains why daily price movements are irrelevant to the long-term investor — and occasionally, enormously useful.",
+    quote:'The investor who permits himself to be stampeded or unduly worried by unjustified market declines in his holdings is perversely transforming his basic advantage into a basic disadvantage.',
+    quoteAuthor:'Benjamin Graham',
+    quoteSource:'The Intelligent Investor, Chapter 8 (4th revised edition, 1973, p. 204)',
+    tags:['Mr. Market','Graham','Behavioural Finance','Volatility','Temperament'],
+    content:`<h2>The Allegory</h2>
+<p>In Chapter 8 of <em>The Intelligent Investor</em> (1973), Benjamin Graham introduced one of the most enduring metaphors in all of finance. Imagine, he said, that you own a small stake in a private business. Your co-owner, Mr. Market, is a peculiar fellow.</p>
+<p>Every day he shows up at your door and names a price at which he will either buy your share or sell you his. Sometimes his mood is euphoric — he sees only opportunity and names a very high price. On other days he is despondent — he can see nothing but problems and names a very low price. He will always transact, on demand, at his quoted price.</p>
+<p>The critical question Graham posed: <strong>Should his daily price quotes affect your assessment of what the business is worth?</strong></p>
+<h2>The Answer</h2>
+<p>Only if it suits you. Mr. Market's offer is an opportunity, not an instruction. If his price is absurdly high — higher than you believe the business is worth — you sell to him. If his price is absurdly low — lower than intrinsic value — you buy from him. On most days, when his price is neither extreme, you simply ignore him.</p>
+<blockquote style="border-left:3px solid #a5b4fc;padding:10px 16px;margin:14px 0;background:#f8f8ff;border-radius:0 8px 8px 0;">
+<p style="font-style:italic;color:#4338ca;font-size:.88rem;">"The intelligent investor is a realist who sells to optimists and buys from pessimists."</p>
+<p style="font-size:.75rem;color:#6b7280;margin-top:6px;">— Jason Zweig, commentary on Chapter 8, The Intelligent Investor (revised edition, 2003, p. 215)</p>
+</blockquote>
+<h2>What Mr. Market Represents</h2>
+<p>Mr. Market is the aggregated sentiment of every other market participant — every hedge fund, retail trader, algorithm, and institutional desk — expressed as a price. This price is influenced by interest rates, geopolitical events, quarterly results, analyst upgrades, social media momentum, and the full emotional spectrum of human psychology.</p>
+<p>Mr. Market is frequently rational. But he is also occasionally irrational in both directions. He panics at temporary disruptions and extrapolates cyclical peaks. He confuses a temporary earnings miss with permanent business impairment. He follows momentum far past any sensible fundamental anchor.</p>
+<h2>The Investor's Advantage</h2>
+<p>The private business owner has a structural advantage over the listed stock investor — or so it seems. A private owner never sees a daily valuation, so they are never tempted to react to one. A stock investor sees a continuous real-time price. If they treat this as feedback about their thesis, they will be whipsawed by every piece of short-term noise.</p>
+<p>Graham's insight was that the stock investor's apparent disadvantage — the relentless price quotation — is actually an advantage, <em>if used correctly.</em> Liquidity and daily pricing give the investor an option to act at extreme valuations. The private business owner has no such option. But the investor must exercise this option rationally, not reactively.</p>
+<h2>Why Most Investors Get This Backwards</h2>
+<p>The most common error Graham identified was treating Mr. Market as an authority — as if his daily price quote was a verdict on the soundness of one's investment thesis. This is backwards. The market price tells you what someone else is willing to pay <em>today.</em> It says nothing about what the business earns, what it is worth, or whether your original analysis is correct.</p>
+<p>Volatility — the magnitude of Mr. Market's mood swings — has nothing to do with risk in the fundamental sense. Graham defined investment risk as the probability of permanent capital loss, not temporary price fluctuation. A 40% decline in a business worth ₹100 per share is not risk — it is opportunity, if you have the conviction and the balance sheet to act.</p>
+<h2>Temperament Over Intelligence</h2>
+<p>Graham concluded that success in investing is less about intelligence than about temperament. The ability to remain rational while Mr. Market is panicking — to buy when headlines are worst and prices are lowest — is the rarest and most valuable skill in finance.</p>
+<p>Warren Buffett, Graham's most celebrated student, has called Mr. Market the most important chapter in The Intelligent Investor. He has described his own relationship with market prices as follows: he would be entirely comfortable if the stock market closed for five years and he received no price quotations. The price is the input, not the judge.</p>
+<h2>Application for Indian Equity Investors</h2>
+<p>The NSE and BSE produce price signals every trading second. CNBC, Zee Business, and financial Twitter amplify every movement with urgent commentary. In this environment, the Mr. Market allegory is not merely useful — it is essential protective equipment. Every time you feel compelled to sell because a stock has fallen 20%, ask: <em>Has the underlying business changed, or has Mr. Market simply become pessimistic?</em> The answer to that question is the only one that matters.</p>
+<h2>Summary</h2>
+<p>Mr. Market is your counterparty, not your analyst. Use his extreme moods to transact at advantageous prices. Ignore his daily noise. Your anchor is always the intrinsic value of the business — not whatever price is flashing on a screen.</p>`
+  },
+  {
+    slug:'graham-defensive-investor-criteria',
+    title:"Graham's 7 Criteria for the Defensive Investor",
+    subtitle:'The quantitative checklist from Chapter 14 of The Intelligent Investor — the most rigorous stock selection framework ever published for non-professionals',
+    category:'investment-philosophy', readTime:8,
+    excerpt:'In Chapter 14 of The Intelligent Investor, Graham set out seven specific, measurable criteria for stock selection by the defensive investor. These are not rules of thumb — they are a complete, backtested framework designed to identify financially sound businesses trading at reasonable prices.',
+    quote:'To distill the secret of sound investment into three words, we venture the motto: MARGIN OF SAFETY.',
+    quoteAuthor:'Benjamin Graham',
+    quoteSource:'The Intelligent Investor, Chapter 20 (4th revised edition, 1973, p. 520)',
+    tags:['Graham','Defensive Investor','Stock Screening','Valuation','Financial Safety'],
+    content:`<h2>Who is the Defensive Investor?</h2>
+<p>Graham defined two types of investor in <em>The Intelligent Investor</em>: the <strong>defensive investor</strong>, who prioritises safety, minimal effort, and acceptable returns; and the <strong>enterprising investor</strong>, who is willing to devote time and skill to achieving superior results.</p>
+<p>The defensive investor's goal is not to maximise returns — it is to avoid serious mistakes and obtain results better than the average uninformed speculator. Graham's seven criteria are the tools to accomplish this. They appear in Chapter 14 of the 4th revised edition (1973, pp. 337–347).</p>
+<h2>The Seven Criteria</h2>
+<h3>1. Adequate Size — Revenue above ₹500 Crore (Indian Context)</h3>
+<p>Graham specified minimum sales of $100M (1972 dollars) for industrial companies and at least $50M in assets for utilities. The intent is to exclude small companies that are vulnerable to competitive disruption and lack the financial resources to weather downturns.</p>
+<p>In the Indian context, this translates to a preference for businesses with annual revenue of ₹500 crore or more — companies of sufficient scale to have durable customer relationships, pricing power, and management depth.</p>
+<h3>2. Sufficiently Strong Financial Condition — Current Ratio ≥ 2×</h3>
+<p>Current assets should be at least twice current liabilities. This 2:1 current ratio standard ensures the company can meet its short-term obligations with room to spare. Graham also required long-term debt not to exceed net current assets (current assets minus current liabilities) — a demanding additional condition that filters out highly leveraged businesses.</p>
+<h3>3. Earnings Stability — No Net Loss in Past 10 Years</h3>
+<p>The company must have reported positive earnings in every one of the past 10 years. A single year of net loss is disqualifying. Graham was explicit: sustained positive earnings across a full economic cycle is the minimum evidence of business durability. Companies that lose money during recessions introduce fundamental uncertainty into the earnings series that cannot be diversified away.</p>
+<h3>4. Dividend Record — Uninterrupted Payments for 20 Years</h3>
+<p>The company must have paid dividends without interruption for the past 20 years. Graham viewed an unbroken dividend record as the single strongest evidence of financial soundness over time. A company that sustains dividends through recessions, wars, and competitive upheaval has demonstrated both earnings stability and management discipline in capital allocation.</p>
+<p>In the Indian market, this criterion significantly limits the qualifying universe — many high-quality companies have shorter listed histories or have suspended dividends during capital-intensive growth phases.</p>
+<h3>5. Earnings Growth — At Least 33% over 10 Years</h3>
+<p>Per-share earnings must have grown at least one-third over the past 10 years, using three-year averages at the beginning and end to smooth cyclical fluctuations. A 33% gain over 10 years implies a compound annual growth rate of approximately 2.9% — a deliberately conservative threshold. Graham was not seeking growth stocks. He was filtering out companies in secular decline.</p>
+<h3>6. Moderate P/E Ratio — Current Price ≤ 15× 3-Year Average Earnings</h3>
+<p>The current price should not exceed 15 times the average earnings of the past three years. This is Graham's primary valuation criterion. The use of a three-year average normalises for cyclical peaks and troughs in earnings. A 15× cap corresponds to an earnings yield of approximately 6.7% — historically above the long-term risk-free rate, providing a meaningful margin over bonds.</p>
+<p>In the current Indian market environment (2025–26), with Nifty 50 trailing P/E near 22–24×, stocks meeting this criterion are uncommon among large-caps. They do appear in mid-caps and during broad market corrections.</p>
+<h3>7. Moderate Price-to-Book — P/B × P/E ≤ 22.5</h3>
+<p>Graham permitted a P/B ratio above 1.5× only if the P/E ratio was correspondingly below 15×. The combined product of P/E × P/B should not exceed 22.5. This composite constraint prevents a company from meeting the P/E test by using excessive balance sheet leverage (which artificially boosts EPS without improving the economics of the underlying assets).</p>
+<p>A company at P/E 12× and P/B 1.8× has a combined product of 21.6 — just under the 22.5 threshold and therefore acceptable. A company at P/E 15× and P/B 2× has a product of 30 — disqualified.</p>
+<h2>Using the Criteria as a Screen, Not a Straitjacket</h2>
+<p>Graham intended these seven criteria as a pre-screen to eliminate candidates unworthy of further analysis. A stock passing all seven still requires qualitative assessment of the business and management. A stock failing one or two criteria is not automatically disqualified — Graham acknowledged that investors with deeper analytical skill might find value in companies that fail the most conservative filters.</p>
+<p>The practical value of the criteria is in what they <em>exclude</em>: loss-making businesses, dividend cutters, cyclical-peak P/E stocks, leveraged balance sheets. If applied rigorously, they are almost guaranteed to keep investors out of the most spectacular disasters.</p>
+<h2>Backtested Performance</h2>
+<p>Multiple academic studies have validated Graham's approach. Oppenheimer (1984) found that portfolios of stocks meeting Graham's net-current-asset criterion significantly outperformed the S&amp;P 500 over a 13-year period. Vu (1988) confirmed similar results. The Tweedy Browne fund, among others, has applied Graham's quantitative criteria as a primary stock selection tool for decades with long-term outperformance.</p>
+<h2>Summary — The Seven at a Glance</h2>
+<table style="width:100%;border-collapse:collapse;font-size:.82rem;margin-top:8px;">
+<thead>
+<tr style="background:#f0f2f5;">
+<th style="padding:8px 12px;text-align:left;border:1px solid #e2e5eb;font-weight:700;">#</th>
+<th style="padding:8px 12px;text-align:left;border:1px solid #e2e5eb;font-weight:700;">Criterion</th>
+<th style="padding:8px 12px;text-align:left;border:1px solid #e2e5eb;font-weight:700;">Graham's Threshold</th>
+</tr>
+</thead>
+<tbody>
+<tr><td style="padding:8px 12px;border:1px solid #e2e5eb;">1</td><td style="padding:8px 12px;border:1px solid #e2e5eb;">Company size</td><td style="padding:8px 12px;border:1px solid #e2e5eb;">Revenue &gt; $100M (≈ ₹500 Cr today)</td></tr>
+<tr style="background:#fafafa;"><td style="padding:8px 12px;border:1px solid #e2e5eb;">2</td><td style="padding:8px 12px;border:1px solid #e2e5eb;">Current ratio</td><td style="padding:8px 12px;border:1px solid #e2e5eb;">≥ 2×; long-term debt ≤ net current assets</td></tr>
+<tr><td style="padding:8px 12px;border:1px solid #e2e5eb;">3</td><td style="padding:8px 12px;border:1px solid #e2e5eb;">Earnings stability</td><td style="padding:8px 12px;border:1px solid #e2e5eb;">No net loss in any of past 10 years</td></tr>
+<tr style="background:#fafafa;"><td style="padding:8px 12px;border:1px solid #e2e5eb;">4</td><td style="padding:8px 12px;border:1px solid #e2e5eb;">Dividend record</td><td style="padding:8px 12px;border:1px solid #e2e5eb;">Uninterrupted for 20 years</td></tr>
+<tr><td style="padding:8px 12px;border:1px solid #e2e5eb;">5</td><td style="padding:8px 12px;border:1px solid #e2e5eb;">EPS growth</td><td style="padding:8px 12px;border:1px solid #e2e5eb;">≥ 33% over 10 years (3-yr averages)</td></tr>
+<tr style="background:#fafafa;"><td style="padding:8px 12px;border:1px solid #e2e5eb;">6</td><td style="padding:8px 12px;border:1px solid #e2e5eb;">P/E ratio</td><td style="padding:8px 12px;border:1px solid #e2e5eb;">≤ 15× 3-year average earnings</td></tr>
+<tr><td style="padding:8px 12px;border:1px solid #e2e5eb;">7</td><td style="padding:8px 12px;border:1px solid #e2e5eb;">P/E × P/B combined</td><td style="padding:8px 12px;border:1px solid #e2e5eb;">Product ≤ 22.5</td></tr>
+</tbody>
+</table>
+<p style="margin-top:14px;">These are not shortcuts or heuristics. They are a systematically derived, empirically tested framework for owning financially sound businesses without overpaying. Applied consistently and combined with a margin of safety, they remain as relevant today as when Graham published them in 1973.</p>`
   }
 ];
 

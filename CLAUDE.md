@@ -46,7 +46,7 @@ financials      (symbol, period, year, quarter PK,
                  -- valuation fields added by --enrich:
                  operating_cash_flow, capital_expenditure, depreciation_amortisation,
                  shares_outstanding, cash_equivalents, profit_before_tax, tax_expense,
-                 cash_from_financing)
+                 cash_from_financing, book_value_per_share)
 corporate_actions (symbol, date, action_type PK, value, remarks)
 shareholding    (symbol, quarter_end PK, promoter_pct, fii_pct, dii_pct, public_pct, total_shares)
 fetched_dates   (date PK)  -- tracks which bhavcopy dates were attempted
@@ -68,6 +68,7 @@ sector_benchmarks (sector, metric PK, value, updated_date)
 | `shares_outstanding` | Computed: net_profit × 1e7 ÷ EPS | count | Latest year overridden by yfinance |
 | `cash_equivalents` | Screener.in Balance Sheet | ₹ Cr | Cash & bank balances |
 | `cash_from_financing` | Screener.in CF table | ₹ Cr | Cash from financing activities (negative = outflow) |
+| `book_value_per_share` | Screener.in Ratios table → fallback: equity × 1e7 ÷ shares_outstanding | ₹/share | Populated by `scrape_book_value.py` |
 
 ## Data Sources & Coverage
 
