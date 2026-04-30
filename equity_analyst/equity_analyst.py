@@ -24,6 +24,7 @@ Company types & methods supported:
 import sys
 import os
 import re
+import time
 import argparse
 import warnings
 from datetime import datetime
@@ -45,6 +46,116 @@ except ImportError as e:
     print(f"\n❌ Missing dependency: {e}")
     print("   Run:  pip install -r requirements.txt\n")
     sys.exit(1)
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# MONEYCONTROL — LIVE BETA LOOKUP
+# ════════════════════════════════════════════════════════════════════════════
+
+_MC_BETA_CACHE: Dict[str, float] = {}   # in-process cache; one lookup per symbol per run
+
+_MC_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept":          "application/json, text/html, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Referer":         "https://www.moneycontrol.com/",
+}
+
+
+def fetch_beta_moneycontrol(symbol: str) -> Optional[float]:
+    """
+    Fetch 1-year equity beta for an NSE symbol from MoneyControl.
+
+    Pipeline:
+      1. Resolve NSE symbol → MoneyControl sc_id via autocomplete API
+      2. Hit MC's basic-financial-data widget (returns JSON including beta)
+      3. Fallback: parse beta from the stock quote HTML page
+      4. Return None on any failure — caller should fall back to hardcoded table
+
+    Results are cached in _MC_BETA_CACHE for the lifetime of the process
+    so repeat calls (e.g. multiple valuation methods for the same stock)
+    don't hammer the site.
+    """
+    sym = symbol.upper().strip()
+    if sym in _MC_BETA_CACHE:
+        return _MC_BETA_CACHE[sym]
+
+    try:
+        sess = requests.Session()
+        sess.headers.update(_MC_HEADERS)
+
+        # ── Step 1: resolve symbol → sc_id ───────────────────────────────
+        search_url = (
+            "https://www.moneycontrol.com/mccode/common/autosuggestion_v2.php"
+            f"?classic=true&query={sym}&type=1&format=json"
+        )
+        r = sess.get(search_url, timeout=10)
+        if r.status_code != 200:
+            return None
+
+        results = r.json() if isinstance(r.json(), list) else []
+        sc_id, url_path = None, ""
+        for item in results:
+            if item.get("exchange", "").upper() == "NSE":
+                sc_id    = item.get("sc_id") or item.get("symbol")
+                url_path = item.get("url", "")
+                break
+        if not sc_id:
+            return None
+
+        time.sleep(0.4)
+
+        # ── Step 2: widget API (fast, returns JSON) ───────────────────────
+        widget_url = (
+            "https://www.moneycontrol.com/mc/widget/basicfinancialdata/"
+            f"get_basic_data?classic=true&device=W&sc_id={sc_id}"
+        )
+        r2 = sess.get(widget_url, timeout=10)
+        if r2.status_code == 200:
+            try:
+                d = r2.json().get("data", {}) or {}
+                raw = d.get("beta") or d.get("Beta")
+                if raw is not None:
+                    beta = float(raw)
+                    if 0.05 <= beta <= 4.0:
+                        print(f"[Beta] MoneyControl API → {sym}: β={beta:.2f}")
+                        _MC_BETA_CACHE[sym] = beta
+                        return beta
+            except Exception:
+                pass
+
+        time.sleep(0.4)
+
+        # ── Step 3: parse stock quote HTML page ───────────────────────────
+        if url_path:
+            page_url = f"https://www.moneycontrol.com{url_path}"
+            r3 = sess.get(page_url, timeout=15)
+            if r3.status_code == 200:
+                # MC renders beta in a span like:
+                #   <li id="betatext"><span>Beta</span><span>0.88</span></li>
+                # Also sometimes: data-beta="0.88" or plain text near "Beta"
+                patterns = [
+                    r'id=["\']betatext["\'][^>]*>.*?<span[^>]*>([\d.]+)</span>',
+                    r'[Bb]eta["\s:]+(\d+\.\d+)',
+                    r'data-beta=["\'](\d+\.\d+)["\']',
+                ]
+                for pat in patterns:
+                    m = re.search(pat, r3.text, re.DOTALL)
+                    if m:
+                        beta = float(m.group(1))
+                        if 0.05 <= beta <= 4.0:
+                            print(f"[Beta] MoneyControl HTML → {sym}: β={beta:.2f}")
+                            _MC_BETA_CACHE[sym] = beta
+                            return beta
+
+    except Exception as exc:
+        print(f"[Beta] MoneyControl lookup failed for {sym}: {exc}")
+
+    return None
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -728,25 +839,44 @@ class FinancialDataExtractor:
 
     def infer_beta(self, ctype: str = None) -> float:
         """
-        Look up a research-calibrated equity beta for this company.
+        Look up equity beta for this company.
 
         Priority:
-        1. Sub-sector keyword match against company sector + industry text
+        1. MoneyControl live beta (1-year, market-observed) — most accurate
+        2. Sub-sector keyword match against company sector + industry text
            (uses SUBSECTOR_BETA_KEYWORDS — covers tobacco 0.70, FMCG 0.70, etc.)
-        2. Broad company-type default from SECTOR_BETAS
-        3. Fallback: 1.0 (market-average beta)
+        3. Broad company-type default from SECTOR_BETAS
+        4. Fallback: 1.0 (market-average beta)
 
-        Returns the beta as a float, e.g. 0.70 for ITC (tobacco / FMCG).
+        Returns the beta as a float, e.g. 0.88 for HDFCBANK from MC live.
         """
+        symbol = self.km.get('symbol') or self.km.get('ticker', '')
+
+        # ── 1. MoneyControl live beta (preferred) ─────────────────────────
+        if symbol:
+            mc_beta = fetch_beta_moneycontrol(symbol)
+            if mc_beta is not None:
+                return mc_beta
+            print(f"[Beta] MC lookup failed for {symbol} — falling back to sector table")
+
+        # ── 2. Sub-sector keyword table ───────────────────────────────────
         sector_text = (
             self.km.get('sector',   '') + ' ' +
             self.km.get('industry', '')
         ).lower()
         for kw, b in SUBSECTOR_BETA_KEYWORDS:
             if kw in sector_text:
+                print(f"[Beta] Sector keyword match '{kw}' → β={b:.2f}")
                 return b
+
+        # ── 3. Broad sector default ───────────────────────────────────────
         if ctype and ctype in SECTOR_BETAS:
-            return SECTOR_BETAS[ctype]
+            b = SECTOR_BETAS[ctype]
+            print(f"[Beta] Sector default '{ctype}' → β={b:.2f}")
+            return b
+
+        # ── 4. Market average ─────────────────────────────────────────────
+        print(f"[Beta] No match — using market average β=1.0")
         return 1.0
 
     def wacc(self, beta: float = None, ctype: str = None) -> float:
@@ -924,6 +1054,63 @@ class ValuationResult:
 
 
 # ════════════════════════════════════════════════════════════════════════════
+# GUIDANCE LOOKUP — reads from DuckDB guidance table
+# ════════════════════════════════════════════════════════════════════════════
+
+def _lookup_revenue_guidance(symbol: str) -> Optional[float]:
+    """
+    Query the DuckDB guidance table for the most recent explicit revenue
+    growth guidance for this symbol.
+
+    Looks for metrics: 'revenue_growth', 'loan_book_growth', 'volume_growth',
+    'sales_growth' — in that priority order.  Returns the value as a decimal
+    (e.g. 0.15 for 15% growth) or None if no guidance is found.
+
+    The guidance table is populated by the concall extraction pipeline
+    (nse_ingest_route.py → FinRptAnalyser → guidance table).
+    Falls back gracefully to None when the table is empty or doesn't exist.
+    """
+    import os
+    db_path = os.environ.get(
+        "LOCAL_DB_PATH",
+        os.path.join(os.path.dirname(__file__), "..", "india_market.duckdb")
+    )
+    db_path = os.path.abspath(db_path)
+    if not os.path.exists(db_path):
+        return None
+
+    try:
+        import duckdb
+        con = duckdb.connect(db_path, read_only=True)
+        # Priority: most recent fiscal year, explicit confidence preferred
+        rows = con.execute("""
+            SELECT metric, value, fiscal_year, confidence, source_quarter, verbatim_quote
+            FROM   guidance
+            WHERE  symbol = ?
+              AND  metric IN ('revenue_growth', 'loan_book_growth',
+                              'volume_growth',  'sales_growth',
+                              'deposit_growth', 'aum_growth')
+              AND  value IS NOT NULL
+            ORDER  BY fiscal_year DESC,
+                      CASE confidence WHEN 'explicit' THEN 0 ELSE 1 END,
+                      extracted_at DESC
+            LIMIT  1
+        """, [symbol.upper()]).fetchall()
+        con.close()
+
+        if rows:
+            metric, value, fy, conf, quarter, quote = rows[0]
+            print(f"[Guidance] {symbol} {metric}={value*100:.1f}% "
+                  f"(FY{fy}, {conf}, {quarter}) — \"{(quote or '')[:80]}\"")
+            return float(value)
+
+    except Exception as exc:
+        print(f"[Guidance] DB lookup failed for {symbol}: {exc}")
+
+    return None
+
+
+# ════════════════════════════════════════════════════════════════════════════
 # VALUATION MODELS
 # ════════════════════════════════════════════════════════════════════════════
 
@@ -969,8 +1156,26 @@ class DCFModel:
               f"High-Growth: {(self.o.get('high_growth', (ext.cagr(ext.last_n('profit_loss','Sales',5)) or 0.10)*0.80))*100:.1f}%")
 
         rev_h  = ext.last_n('profit_loss', 'Sales', 5)
-        h_grow = self.o.get('high_growth', (ext.cagr(rev_h) or 0.10) * 0.80)
-        h_grow = max(min(h_grow, 0.30), 0.0)
+
+        # ── Revenue growth: guidance-first, historical CAGR fallback ─────
+        # Check the guidance table in DuckDB for explicit revenue/loan-book
+        # growth guidance extracted from concalls or annual reports.
+        # If found, use it directly. Otherwise derive from historical CAGR
+        # capped at 20% (upside) and floored at 3%.
+        guided_growth = None
+        symbol = ext.km.get('symbol') or ext.km.get('ticker', '')
+        if symbol:
+            guided_growth = _lookup_revenue_guidance(symbol)
+
+        if guided_growth is not None:
+            h_grow = guided_growth
+            print(f"[DCF] Revenue growth from guidance: {h_grow*100:.1f}% (overrides historical CAGR)")
+        else:
+            hist_cagr = ext.cagr(rev_h) or 0.10
+            h_grow    = self.o.get('high_growth', hist_cagr * 0.80)
+            h_grow    = max(min(h_grow, 0.20), 0.03)   # cap 20%, floor 3%
+            print(f"[DCF] Revenue growth from historical CAGR: {h_grow*100:.1f}%"
+                  f" (no guidance found for {symbol or 'unknown'})")
 
         # Growth schedule
         gr = []

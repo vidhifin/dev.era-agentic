@@ -174,6 +174,25 @@ def init_db():
             PRIMARY KEY (sector, metric)
         )
     """)
+    # ── Guidance table — structured forward guidance extracted from concalls/reports ──
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS guidance (
+            symbol           TEXT     NOT NULL,
+            fiscal_year      INTEGER  NOT NULL,  -- e.g. 2026 for FY2026
+            metric           TEXT     NOT NULL,  -- 'revenue_growth', 'loan_book_growth',
+                                                 -- 'ebitda_margin', 'capex', 'net_interest_margin',
+                                                 -- 'volume_growth', 'deposit_growth', etc.
+            value            DOUBLE,             -- numeric value; growth rates as decimals (0.15 = 15%)
+            unit             TEXT,               -- 'pct', 'cr', 'abs'
+            confidence       TEXT,               -- 'explicit' | 'implied'
+            source_doc_type  TEXT,               -- 'concall', 'annual_report', 'investor_ppt', 'news'
+            source_quarter   TEXT,               -- e.g. 'Q3FY25'
+            verbatim_quote   TEXT,               -- exact sentence from source
+            extracted_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (symbol, fiscal_year, metric, source_quarter)
+        )
+    """)
+    con.execute("CREATE INDEX IF NOT EXISTS idx_guidance_sym ON guidance(symbol)")
     # Indexes for fast queries
     con.execute("CREATE INDEX IF NOT EXISTS idx_prices_sym ON prices(symbol)")
     con.execute("CREATE INDEX IF NOT EXISTS idx_fin_sym    ON financials(symbol)")
