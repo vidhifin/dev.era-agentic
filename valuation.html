@@ -116,6 +116,39 @@ body{background:var(--bg);color:var(--t1);font-family:-apple-system,BlinkMacSyst
 .chip-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
 .chip{background:#f3f4f6;border:1px solid var(--border);border-radius:20px;padding:3px 12px;font-size:.75rem;color:var(--t2);}
 
+/* ── Tab nav ── */
+.tab-nav{display:flex;gap:0;margin-bottom:0;border-bottom:2px solid var(--border);margin-top:4px;}
+.tab-nav-btn{background:none;border:none;border-bottom:3px solid transparent;padding:9px 20px;font-size:.82rem;font-weight:600;color:var(--t2);cursor:pointer;margin-bottom:-2px;transition:color .15s,border-color .15s;}
+.tab-nav-btn:hover{color:var(--t1);}
+.tab-nav-btn.active{color:var(--blue);border-bottom-color:var(--blue);}
+.tab-pane{display:none;padding-top:16px;}
+.tab-pane.active{display:block;}
+
+/* ── Reverse DCF cards ── */
+.rdcf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:12px;margin-bottom:16px;}
+.rdcf-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px;}
+.rdcf-label{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:var(--t2);margin-bottom:6px;}
+.rdcf-val{font-size:1.25rem;font-weight:800;color:var(--t1);}
+.rdcf-note{font-size:.72rem;color:var(--t2);margin-top:5px;line-height:1.45;}
+.rdcf-highlight{border-color:var(--blue);background:#eff6ff;}
+.rdcf-highlight .rdcf-val{color:var(--blue);}
+
+/* ── Gap analysis cards ── */
+.gap-card{border:1px solid var(--border);border-radius:10px;margin-bottom:10px;overflow:hidden;}
+.gap-card-hdr{display:flex;align-items:center;gap:10px;padding:12px 16px;cursor:pointer;background:var(--card);user-select:none;}
+.gap-card-hdr:hover{background:#f9fafb;}
+.gap-sev{display:inline-block;padding:2px 9px;border-radius:12px;font-size:.68rem;font-weight:700;letter-spacing:.03em;white-space:nowrap;flex-shrink:0;}
+.gap-sev.high{background:#fee2e2;color:#991b1b;}
+.gap-sev.medium{background:#fef9c3;color:#713f12;}
+.gap-sev.low{background:#f3f4f6;color:#6b7280;}
+.gap-dir{font-size:1rem;flex-shrink:0;}
+.gap-title{font-size:.85rem;font-weight:600;color:var(--t1);flex:1;}
+.gap-body{padding:12px 16px;border-top:1px solid var(--border);background:#fafbfc;font-size:.82rem;line-height:1.7;color:var(--t2);display:none;}
+.gap-body.open{display:block;}
+.gap-data{margin-top:8px;font-size:.8rem;font-weight:600;color:var(--t1);background:#f3f4f6;border-radius:6px;padding:7px 11px;}
+.gap-link{font-size:.75rem;color:var(--blue);margin-top:8px;display:block;}
+.gap-empty{color:var(--t2);font-size:.84rem;padding:28px;text-align:center;}
+
 /* Footer actions */
 .footer-actions{display:flex;gap:10px;margin-top:20px;padding-top:16px;border-top:1px solid var(--border);}
 .dl-btn{background:var(--green);color:#fff;border:none;border-radius:8px;padding:9px 20px;font-size:.85rem;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:7px;text-decoration:none;}
@@ -311,22 +344,48 @@ body{background:var(--bg);color:var(--t1);font-family:-apple-system,BlinkMacSyst
       </div>
     </div>
 
-    <!-- Plain English -->
-    <div class="plain-section">
-      <h3>📖 Plain English Explanation</h3>
-      <div id="plain-list"></div>
+    <!-- Tab nav -->
+    <div class="tab-nav" id="val-tab-nav">
+      <button class="tab-nav-btn active" onclick="showTab('analysis')">📖 Analysis</button>
+      <button class="tab-nav-btn" onclick="showTab('rdcf')">🔄 Reverse DCF</button>
+      <button class="tab-nav-btn" onclick="showTab('gap')">🔍 Why the gap?</button>
     </div>
 
-    <!-- Shareholding -->
-    <div class="two-col">
-      <div class="sec-card" id="sh-card">
-        <h3>👥 Shareholding Pattern</h3>
-        <div id="sh-content"></div>
+    <!-- Tab: Analysis (existing content) -->
+    <div class="tab-pane active" id="tab-analysis">
+      <div class="plain-section">
+        <h3>📖 Plain English Explanation</h3>
+        <div id="plain-list"></div>
       </div>
+      <div class="two-col">
+        <div class="sec-card" id="sh-card">
+          <h3>👥 Shareholding Pattern</h3>
+          <div id="sh-content"></div>
+        </div>
+        <div class="sec-card">
+          <h3>⚙ Assumptions Used</h3>
+          <div id="assume-content"></div>
+          <div class="chip-row" id="risks-chips"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab: Reverse DCF -->
+    <div class="tab-pane" id="tab-rdcf">
       <div class="sec-card">
-        <h3>⚙ Assumptions Used</h3>
-        <div id="assume-content"></div>
-        <div class="chip-row" id="risks-chips"></div>
+        <h3>🔄 Reverse DCF — What growth rate is the market pricing in?</h3>
+        <div id="rdcf-content" style="margin-top:14px"></div>
+      </div>
+    </div>
+
+    <!-- Tab: Gap analysis -->
+    <div class="tab-pane" id="tab-gap">
+      <div class="sec-card">
+        <h3>🔍 Why does ERA's Intrinsic Value differ from the current price?</h3>
+        <p style="font-size:.8rem;color:var(--t2);margin:8px 0 16px">
+          Data-grounded reasons only — no hallucinations. Each card cites the underlying number from the financial statements.
+        </p>
+        <div id="gap-content"></div>
       </div>
     </div>
 
@@ -573,6 +632,11 @@ function renderResults(d, useDb, rf, erp, tg) {
   document.getElementById('src-badge').textContent =
     `Data: ${useDb ? 'india_market.duckdb' : 'screener.in'} · ${d.fetch_date}`;
 
+  // Reverse DCF + gap analysis tabs
+  renderReverseDCF(d);
+  renderGapAnalysis(d);
+  showTab('analysis');   // always start on the Analysis tab
+
   document.getElementById('results').style.display = 'block';
   document.getElementById('results').scrollIntoView({behavior:'smooth', block:'start'});
   _enableChat(d.ticker + ' · ' + d.company_name);
@@ -664,6 +728,152 @@ document.addEventListener('DOMContentLoaded', () => {
     runValuation();
   }
 });
+
+// ── Tab navigation ────────────────────────────────────────────────────────────
+function showTab(name) {
+  document.querySelectorAll('.tab-nav-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  const idx = {analysis:0, rdcf:1, gap:2}[name] ?? 0;
+  const btns = document.querySelectorAll('.tab-nav-btn');
+  if (btns[idx]) btns[idx].classList.add('active');
+  const pane = document.getElementById('tab-' + name);
+  if (pane) pane.classList.add('active');
+}
+
+// ── Reverse DCF rendering ─────────────────────────────────────────────────────
+function renderReverseDCF(d) {
+  const r  = d.reverse_dcf || {};
+  const el = document.getElementById('rdcf-content');
+  if (!el) return;
+
+  if (!r || r.implied_growth == null) {
+    el.innerHTML = '<p class="gap-empty">Reverse DCF not available — insufficient FCF history or could not converge.</p>';
+    return;
+  }
+
+  const fmtPct = v => (v != null && !isNaN(v)) ? (parseFloat(v) * 100).toFixed(1) + '%' : '—';
+  const fmtCr  = v => (v != null && !isNaN(v))
+    ? '₹' + parseFloat(v).toLocaleString('en-IN', {maximumFractionDigits: 0}) + ' Cr' : '—';
+
+  const ig = r.implied_growth;
+  const fg = r.forward_dcf_growth;
+  const hc = r.historical_rev_cagr;
+
+  const igVsFg = (fg != null) ? ((ig - fg) * 100).toFixed(1) : null;
+  const igVsHc = (hc != null) ? ((ig - hc) * 100).toFixed(1) : null;
+
+  function deltaHtml(diff, label) {
+    if (diff == null) return '';
+    const n    = parseFloat(diff);
+    const cls  = n >= 0 ? 'var(--red)' : 'var(--green)';
+    const sign = n >= 0 ? '+' : '';
+    return `<br><strong style="color:${cls}">${sign}${diff}pp ${label}</strong>`;
+  }
+
+  let verdict = '';
+  if      (ig > 0.30) verdict = '🚀 Very high growth is priced in — the market is pricing significant future expansion far above historical trends.';
+  else if (ig > 0.20) verdict = '📈 Strong growth expectations baked into the price — above what the company has historically delivered.';
+  else if (ig > 0.10) verdict = '🟡 Moderate growth expectations. Plausible if the company maintains current momentum.';
+  else if (ig > 0.03) verdict = '🟢 Conservative growth is priced in — the market price requires only modest FCF growth to be justified.';
+  else                verdict = '⚠ Very low or negative implied growth — the market may be pricing in distress or mean-reversion of FCF.';
+
+  el.innerHTML = `
+    <div class="rdcf-grid">
+      <div class="rdcf-card rdcf-highlight">
+        <div class="rdcf-label">Market-Implied FCF Growth</div>
+        <div class="rdcf-val">${fmtPct(ig)}</div>
+        <div class="rdcf-note">
+          Growth rate that makes DCF IV = current market price
+        </div>
+      </div>
+      <div class="rdcf-card">
+        <div class="rdcf-label">ERA Forward DCF Growth</div>
+        <div class="rdcf-val">${fmtPct(fg)}</div>
+        <div class="rdcf-note">
+          Our projection used in the standard DCF model
+          ${deltaHtml(igVsFg, 'vs ERA')}
+        </div>
+      </div>
+      <div class="rdcf-card">
+        <div class="rdcf-label">Historical Revenue CAGR</div>
+        <div class="rdcf-val">${fmtPct(hc)}</div>
+        <div class="rdcf-note">
+          Actual 3–5 yr revenue growth for context
+          ${deltaHtml(igVsHc, 'vs history')}
+        </div>
+      </div>
+      <div class="rdcf-card">
+        <div class="rdcf-label">Terminal Growth (assumed)</div>
+        <div class="rdcf-val">${fmtPct(r.tg)}</div>
+        <div class="rdcf-note">Long-run perpetuity growth rate</div>
+      </div>
+      <div class="rdcf-card">
+        <div class="rdcf-label">WACC</div>
+        <div class="rdcf-val">${fmtPct(r.wacc)}</div>
+        <div class="rdcf-note">Weighted average cost of capital</div>
+      </div>
+      <div class="rdcf-card">
+        <div class="rdcf-label">Base FCF</div>
+        <div class="rdcf-val">${fmtCr(r.base_fcf)}</div>
+        <div class="rdcf-note">Starting FCF used as year-0 in the projection</div>
+      </div>
+    </div>
+    <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:14px 18px;font-size:.85rem;color:#1e3a5f;line-height:1.65;">
+      <strong>Plain English:</strong> ${verdict}
+      ${r.current_price
+        ? `<br>At <strong>₹${parseFloat(r.current_price).toLocaleString('en-IN',{maximumFractionDigits:0})}/share</strong>, the market implies FCF must grow at <strong>${fmtPct(ig)}</strong> per year for 10 years, then at ${fmtPct(r.tg)} in perpetuity — to justify today's price given a WACC of ${fmtPct(r.wacc)}.`
+        : ''}
+    </div>`;
+}
+
+// ── Gap analysis rendering ────────────────────────────────────────────────────
+function renderGapAnalysis(d) {
+  const reasons = d.gap_analysis || [];
+  const el = document.getElementById('gap-content');
+  if (!el) return;
+
+  if (!reasons.length) {
+    el.innerHTML = '<p class="gap-empty">Gap analysis not available — run with DCF model first.</p>';
+    return;
+  }
+
+  const sevOrder = {high: 0, medium: 1, low: 2};
+  const sorted   = [...reasons].sort((a, b) =>
+    (sevOrder[a.severity] ?? 2) - (sevOrder[b.severity] ?? 2)
+  );
+
+  const dirEmoji = dir => {
+    if (dir === 'iv_above_cmp') return '📉';  // IV > price → market underprices
+    if (dir === 'iv_below_cmp') return '📈';  // IV < price → market overprices
+    return '↔';
+  };
+
+  el.innerHTML = sorted.map((r, i) => `
+    <div class="gap-card">
+      <div class="gap-card-hdr" onclick="toggleGapCard(${i})">
+        <span class="gap-sev ${r.severity || 'low'}">${(r.severity || 'LOW').toUpperCase()}</span>
+        <span class="gap-dir">${dirEmoji(r.direction)}</span>
+        <span class="gap-title">${r.title || '—'}</span>
+        <svg id="gap-chevron-${i}" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5"
+             style="color:var(--t2);flex-shrink:0;transition:transform .2s">
+          <path d="M5 8l5 5 5-5"/>
+        </svg>
+      </div>
+      <div class="gap-body" id="gap-body-${i}">
+        ${r.detail || ''}
+        ${r.data ? `<div class="gap-data">📊 ${r.data}</div>` : ''}
+        ${r.link  ? `<a class="gap-link" href="${r.link}" target="_blank" rel="noopener">🔗 Source →</a>` : ''}
+      </div>
+    </div>`).join('');
+}
+
+function toggleGapCard(i) {
+  const body    = document.getElementById('gap-body-' + i);
+  const chevron = document.getElementById('gap-chevron-' + i);
+  if (!body) return;
+  const isOpen = body.classList.toggle('open');
+  if (chevron) chevron.style.transform = isOpen ? 'rotate(180deg)' : '';
+}
 </script>
 
 <!-- ── Analyst chat panel ─────────────────────────────────────────────────── -->

@@ -58,6 +58,7 @@ from equity_analyst import (
     generate_explanation, generate_excel, METHOD_PLAIN,
     INDIA_RISK_FREE_RATE, INDIA_MARKET_PREMIUM, INDIA_TERMINAL_GROWTH,
     INDIA_CORPORATE_TAX,
+    reverse_dcf_growth, generate_gap_analysis,
 )
 
 # ── Page config ──────────────────────────────────────────────────────────────
@@ -193,10 +194,18 @@ if analyze:
     expl = generate_explanation(
         raw['company_info'].get('name', ticker), ctype, results, raw['key_metrics'])
 
+    # Reverse DCF + gap analysis (DCF IV as reference; fall back to avg IV)
+    _dcf_r  = next((r for r in results if r.method == 'DCF'), None)
+    _dcf_iv = _dcf_r.iv if _dcf_r else (results[0].iv if results else 0)
+    _wacc   = ext.wacc()
+    rdcf        = reverse_dcf_growth(ext, wacc=_wacc, tg=tg)
+    gap_reasons = generate_gap_analysis(ext, _dcf_iv) if _dcf_iv else []
+
     # Store in session
     st.session_state.update(
         results=results, raw=raw, ext=ext,
-        ctype=ctype, expl=expl, methods=methods
+        ctype=ctype, expl=expl, methods=methods,
+        rdcf=rdcf, gap_reasons=gap_reasons,
     )
 
 
@@ -225,14 +234,16 @@ if st.session_state.results is None:
 
 
 # ── Unpack state ─────────────────────────────────────────────────────────────
-results  = st.session_state.results
-raw      = st.session_state.raw
-ext      = st.session_state.ext
-ctype    = st.session_state.ctype
-expl     = st.session_state.expl
-methods  = st.session_state.methods
-km       = raw.get('key_metrics', {})
-info     = raw.get('company_info', {})
+results     = st.session_state.results
+raw         = st.session_state.raw
+ext         = st.session_state.ext
+ctype       = st.session_state.ctype
+expl        = st.session_state.expl
+methods     = st.session_state.methods
+rdcf        = st.session_state.get('rdcf')
+gap_reasons = st.session_state.get('gap_reasons', [])
+km          = raw.get('key_metrics', {})
+info        = raw.get('company_info', {})
 
 
 # ── TABS ──────────────────────────────────────────────────────────────────────
@@ -538,6 +549,73 @@ with t4:
                         kind_ = 'result' if 'Intrinsic' in k2 or '★' in k2 else 'formula'
                         _row(k2, str(v2), kind_)
 
+    # ── Reverse DCF ──────────────────────────────────────────────────────────
+    st.divider()
+    st.markdown("### 🔄 Reverse DCF — What Growth Rate Is the Market Pricing In?")
+    if rdcf:
+        ig   = rdcf['implied_growth']
+        fwdg = rdcf['forward_dcf_growth']
+        hcagr = rdcf.get('historical_rev_cagr')
+        px_  = rdcf['current_price']
+        wacc_= rdcf['wacc']
+        tg_  = rdcf['tg']
+        base_= rdcf['base_fcf']
+
+        # Colour-coded callout
+        if ig > fwdg * 1.25:
+            mood, mood_css = "🔴 Market is pricing in significantly higher growth than ERA's model", "overvalued"
+        elif ig < fwdg * 0.75:
+            mood, mood_css = "🟢 Market is pricing in lower growth than ERA's model", "undervalued"
+        else:
+            mood, mood_css = "🟡 Market's implied growth is close to ERA's forward assumption", "fair"
+
+        st.markdown(f'<div class="verdict-box {mood_css}">{mood}</div>', unsafe_allow_html=True)
+
+        rc1, rc2, rc3, rc4 = st.columns(4)
+        rc1.metric("Implied FCF Growth (Market)", f"{ig*100:.1f}%",
+                   help="The FCF CAGR that, plugged into ERA's DCF, produces exactly the current market price")
+        rc2.metric("ERA Forward DCF Growth", f"{fwdg*100:.1f}%",
+                   help="The growth rate ERA's model uses (80% of 5-yr revenue CAGR)")
+        rc3.metric("Historical Rev CAGR (5yr)", f"{hcagr*100:.1f}%" if hcagr else "N/A",
+                   help="Actual 5-year revenue compounded growth rate from DB")
+        rc4.metric("Base FCF Used", f"₹{base_:,.0f} Cr",
+                   help="Median Free Cash Flow over last 5 years — ERA's DCF starting point")
+
+        st.caption(
+            f"**How to read this:** At the current price of ₹{px_:,.0f}, the market is implying "
+            f"that this company's free cash flows will grow at **{ig*100:.1f}% per year** for the next 5 years "
+            f"(fading to {tg_*100:.1f}% terminal), discounted at WACC = {wacc_*100:.2f}%. "
+            f"ERA's model uses **{fwdg*100:.1f}%** — the gap explains most of the IV vs CMP difference."
+        )
+    else:
+        st.info("Reverse DCF not available — current price or FCF data missing.")
+
+    # ── Gap Analysis ─────────────────────────────────────────────────────────
+    if gap_reasons:
+        st.divider()
+        st.markdown("### 🔍 Why Does the Market Price Differ from ERA's Intrinsic Value?")
+        st.caption("Each reason below is derived directly from the company's actual financial data — "
+                   "no guesswork. Expand each card to see the numbers.")
+
+        sev_order = {'high': 0, 'medium': 1, 'low': 2}
+        for reason in sorted(gap_reasons, key=lambda r: sev_order.get(r['severity'], 9)):
+            sev = reason['severity']
+            dir_ = reason['direction']
+            icon = '🔴' if (sev == 'high' and dir_ == 'premium') else \
+                   '🟠' if sev == 'medium' else '🔵'
+            with st.expander(f"{icon} {reason['title']}"):
+                st.markdown(reason['detail'])
+                st.markdown(f"**Data:** `{reason['data']}`")
+                badge_col = '#c9daf8' if dir_ == 'premium' else '#d9ead3'
+                badge_txt = '📈 Market trades above IV (premium)' if dir_ == 'premium' \
+                            else '📉 Market trades below IV (discount)'
+                st.markdown(
+                    f'<span style="background:{badge_col};padding:3px 10px;'
+                    f'border-radius:6px;font-size:0.82rem;font-weight:600">'
+                    f'{badge_txt}</span>',
+                    unsafe_allow_html=True
+                )
+
     st.divider()
     st.markdown("💡 **Tip:** Download the Excel report below to see every formula in Excel — "
                 "you can change blue (input) cells and watch results update instantly.")
@@ -576,6 +654,38 @@ The stock is currently priced at **₹{px:,.0f}**, which implies an average
         st.markdown("### 📊 What the Numbers Mean")
         for mp in expl['metrics_plain']:
             st.success(f"✔  {mp}")
+
+    # ── Market vs IV: Reverse DCF summary in plain language ──────────────────
+    if rdcf:
+        st.divider()
+        st.markdown("### 🔄 What Growth Is the Market Expecting?")
+        ig_  = rdcf['implied_growth']
+        fwd_ = rdcf['forward_dcf_growth']
+        px__ = rdcf['current_price']
+        st.markdown(f"""
+At its current price of **₹{px__:,.0f}**, the market is effectively betting that this
+company's free cash flows will grow at roughly **{ig_*100:.0f}% per year** for the next five years.
+
+ERA's model assumes a more conservative **{fwd_*100:.0f}% growth** — that gap is the
+primary reason ERA's Intrinsic Value is {'lower' if ig_ > fwd_ else 'higher'} than the
+current market price. Neither number is "wrong": the market may simply have greater
+confidence in the company's future than ERA's backward-looking model does.
+""")
+
+    # ── Gap Analysis in plain language ───────────────────────────────────────
+    if gap_reasons:
+        st.divider()
+        st.markdown("### 🔍 Specific Reasons for the Gap — In Plain English")
+        st.caption("Each of these is backed by actual numbers from the company's financial statements.")
+        sev_order = {'high': 0, 'medium': 1, 'low': 2}
+        for reason in sorted(gap_reasons, key=lambda r: sev_order.get(r['severity'], 9)):
+            sev = reason['severity']
+            if sev == 'high':
+                st.error(f"**{reason['title']}**\n\n{reason['detail']}\n\n📊 *{reason['data']}*")
+            elif sev == 'medium':
+                st.warning(f"**{reason['title']}**\n\n{reason['detail']}\n\n📊 *{reason['data']}*")
+            else:
+                st.info(f"**{reason['title']}**\n\n{reason['detail']}\n\n📊 *{reason['data']}*")
 
     st.divider()
     st.markdown("### ⚠ Important Disclaimers")

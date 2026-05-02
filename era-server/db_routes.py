@@ -972,6 +972,93 @@ def list_indices():
 
 
 # ══════════════════════════════════════════════════════════════════════════════
+#  GUIDANCE  — structured forward guidance extracted from concalls / reports
+# ══════════════════════════════════════════════════════════════════════════════
+@router.get("/api/guidance/{ticker}")
+def get_guidance(ticker: str):
+    """
+    Return all forward guidance rows for a symbol from the guidance table.
+
+    Grouped by metric, newest fiscal year first.
+    Each metric returns its most recent explicit entry (or implied if no
+    explicit exists) plus all historical entries for sparkline/trend use.
+
+    Response:
+    {
+      "success": true,
+      "symbol": "HDFCBANK",
+      "has_guidance": true,
+      "latest_quarter": "Q4FY26",
+      "guidance": {
+        "revenue_growth": {
+          "value": 0.15, "unit": "pct", "fiscal_year": 2027,
+          "confidence": "explicit", "source_quarter": "Q4FY26",
+          "verbatim_quote": "...", "extracted_at": "..."
+        },
+        ...
+      },
+      "all_rows": [...]   // full history for every metric
+    }
+    """
+    if not db_available():
+        return _no_db()
+
+    sym = ticker.upper().strip().replace(".NS", "").replace(".BO", "")
+
+    # Graceful fallback if guidance table doesn't exist yet
+    try:
+        qry("SELECT 1 FROM guidance LIMIT 1")
+    except Exception:
+        return {"success": True, "symbol": sym, "has_guidance": False,
+                "reason": "Guidance table not found — run india_market.py to initialise DB schema",
+                "guidance": {}, "all_rows": []}
+
+    rows = qry("""
+        SELECT metric, value, unit, fiscal_year, confidence,
+               source_doc_type, source_quarter, verbatim_quote,
+               CAST(extracted_at AS TEXT)
+        FROM   guidance
+        WHERE  symbol = ?
+        ORDER  BY fiscal_year DESC,
+                  CASE confidence WHEN 'explicit' THEN 0 ELSE 1 END,
+                  extracted_at DESC
+    """, [sym])
+
+    if not rows:
+        return {"success": True, "symbol": sym, "has_guidance": False,
+                "guidance": {}, "all_rows": []}
+
+    all_rows = [
+        {
+            "metric":         r[0], "value":          sf(r[1]),
+            "unit":           r[2], "fiscal_year":    int(r[3]),
+            "confidence":     r[4], "source_doc_type": r[5],
+            "source_quarter": r[6], "verbatim_quote": r[7],
+            "extracted_at":   r[8],
+        }
+        for r in rows
+    ]
+
+    # Best value per metric = most recent FY, explicit preferred
+    guidance: dict = {}
+    for row in all_rows:
+        m = row["metric"]
+        if m not in guidance:          # first row is already ranked best
+            guidance[m] = row
+
+    latest_quarter = all_rows[0]["source_quarter"] if all_rows else None
+
+    return {
+        "success":        True,
+        "symbol":         sym,
+        "has_guidance":   True,
+        "latest_quarter": latest_quarter,
+        "guidance":       guidance,
+        "all_rows":       all_rows,
+    }
+
+
+# ══════════════════════════════════════════════════════════════════════════════
 #  QUARTERLY DATA  — last 8–12 quarters for a ticker
 # ══════════════════════════════════════════════════════════════════════════════
 @router.get("/api/quarterly/{ticker}")

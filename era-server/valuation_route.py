@@ -38,11 +38,12 @@ for _p in [str(_EA_DIR), str(_PROJECT_DIR)]:
 try:
     from equity_analyst import (
         FinancialDataExtractor, classify_company,
-        VALUATION_METHODS, run_all_models,
+        VALUATION_METHODS, run_all_models, select_models_with_rationale,
         generate_explanation, generate_excel,
         METHOD_PLAIN,
         INDIA_RISK_FREE_RATE, INDIA_MARKET_PREMIUM, INDIA_TERMINAL_GROWTH,
         INDIA_CORPORATE_TAX, SECTOR_BETAS, SECTOR_BENCHMARKS,
+        reverse_dcf_growth, generate_gap_analysis,
     )
     from local_db_fetcher import LocalDBFetcher
     _EA_AVAILABLE = True
@@ -214,6 +215,9 @@ def _result_to_dict(r) -> dict:
             "cash": round(_raw("_cash"), 0), "mkt": round(_raw("_mkt"), 0),
             "sh": round(_raw("_sh"), 2), "eq_cr": round(_raw("_eq_cr"), 0),
             "iv": round(_raw("_iv"), 0),
+            "other_inc":      round(_raw("_other_inc"), 0),
+            "other_inc_pct":  round(_raw("_other_inc_pct"), 1),
+            "other_inc_note": r.details.get("_other_inc_note", ""),
         }
     elif r.method == "EV/Revenue":
         model_trace = {
@@ -239,7 +243,7 @@ def _result_to_dict(r) -> dict:
         model_trace = {
             "rf":       round(INDIA_RISK_FREE_RATE, 4),
             "erp":      round(INDIA_MARKET_PREMIUM, 4),
-            "beta":     round(SECTOR_BETAS.get("Banks", 0.9), 2),
+            "beta":     round(d.get("_beta", SECTOR_BETAS.get("Banks", 0.9)), 2),
             "ke":       round(ke_b, 4),
             "err":      round(err, 4),
             "roe":      round(d.get("_roe_used", 0), 4) if "_roe_used" in d else None,
@@ -323,14 +327,21 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(require_anal
 
     # ── Classify & run models ─────────────────────────────────────────────────
     try:
+        raw["company_info"]["ticker"] = ticker   # needed for TICKER_TYPE_OVERRIDES lookup
         ctype = (req.override_type
                  if req.override_type and req.override_type != "Auto-Detect"
                  else classify_company(raw["company_info"]))
 
-        methods = VALUATION_METHODS[ctype]
-        ext     = FinancialDataExtractor(raw)
-        results = run_all_models(ext, ctype, methods)
-        expl    = generate_explanation(
+        ext       = FinancialDataExtractor(raw)
+
+        # ── Decision tree: select models with rationale ───────────────────────
+        selection = select_models_with_rationale(ext, ctype, raw)
+        methods   = (selection['selected']
+                     if selection['selected']
+                     else VALUATION_METHODS.get(ctype, ['DCF']))
+
+        results   = run_all_models(ext, ctype, methods)
+        expl      = generate_explanation(
             raw["company_info"].get("name", ticker), ctype, results,
             raw.get("key_metrics", {})
         )
@@ -340,6 +351,21 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(require_anal
             status_code=500,
             content={"error": f"Valuation failed: {e}"}
         )
+
+    # ── Reverse DCF + gap analysis ────────────────────────────────────────────
+    rdcf = None
+    gap_reasons = []
+    try:
+        rdcf = reverse_dcf_growth(ext, wacc=ext.wacc(), tg=req.terminal_growth)
+    except Exception:
+        pass
+    try:
+        dcf_r  = next((r for r in results if r.method == 'DCF'), None)
+        dcf_iv = dcf_r.iv if dcf_r else (results[0].iv if results else 0)
+        if dcf_iv:
+            gap_reasons = generate_gap_analysis(ext, dcf_iv)
+    except Exception:
+        pass
 
     # ── Build response ────────────────────────────────────────────────────────
     km   = raw.get("key_metrics", {})
@@ -371,21 +397,32 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(require_anal
         "metrics_plain": expl.get("metrics_plain", []),
         "risks":         expl.get("risks", []),
         "shareholding":  raw.get("shareholding", {}),
+        # ── Model selection decision tree output ─────────────────────────────
+        "model_selection": {
+            "selected":       selection.get("selected", []),
+            "rationale":      selection.get("rationale", {}),
+            "excluded":       selection.get("excluded", {}),
+            "warnings":       selection.get("warnings", []),
+            "decision_steps": selection.get("decision_steps", []),
+        },
         "assumptions": {
             "risk_free_rate":    req.risk_free_rate,
             "equity_risk_prem":  req.equity_risk_prem,
             "terminal_growth":   req.terminal_growth,
             "corporate_tax":     INDIA_CORPORATE_TAX if _EA_AVAILABLE else 0.25,
-            "beta":              SECTOR_BETAS.get(ctype, 1.0) if _EA_AVAILABLE else 1.0,
-            "ke":                round(req.risk_free_rate + SECTOR_BETAS.get(ctype, 1.0) * req.equity_risk_prem, 4) if _EA_AVAILABLE else None,
+            # Use actual inferred beta (Damodaran relevered), not static sector fallback
+            "beta":              round(ext.infer_beta(ctype), 3) if _EA_AVAILABLE else 1.0,
+            "ke":                round(req.risk_free_rate + ext.infer_beta(ctype) * req.equity_risk_prem, 4) if _EA_AVAILABLE else None,
             "sector_multiples":  SECTOR_BENCHMARKS.get(ctype, {}) if _EA_AVAILABLE else {},
-            "valuation_methods": VALUATION_METHODS.get(ctype, []) if _EA_AVAILABLE else [],
+            "valuation_methods": methods,   # reflects decision tree, not static default
         },
         "financials": {
             "profit_loss":   raw.get("profit_loss",   {"headers": [], "rows": {}}),
             "balance_sheet": raw.get("balance_sheet", {"headers": [], "rows": {}}),
             "cash_flow":     raw.get("cash_flow",     {"headers": [], "rows": {}}),
         },
+        "reverse_dcf":  rdcf or {},
+        "gap_analysis": gap_reasons,
     }
 
 
@@ -423,12 +460,16 @@ async def download_excel(
         return JSONResponse(status_code=404, content={"error": f"No data for {ticker}"})
 
     try:
+        raw["company_info"]["ticker"] = ticker   # needed for TICKER_TYPE_OVERRIDES lookup
         ctype   = (override_type if override_type and override_type != "Auto-Detect"
                    else classify_company(raw["company_info"]))
-        methods = VALUATION_METHODS[ctype]
-        ext     = FinancialDataExtractor(raw)
-        results = run_all_models(ext, ctype, methods)
-        expl    = generate_explanation(
+        ext       = FinancialDataExtractor(raw)
+        selection = select_models_with_rationale(ext, ctype, raw)
+        methods   = (selection['selected']
+                     if selection['selected']
+                     else VALUATION_METHODS.get(ctype, ['DCF']))
+        results   = run_all_models(ext, ctype, methods)
+        expl      = generate_explanation(
             raw["company_info"].get("name", ticker), ctype, results,
             raw.get("key_metrics", {})
         )
@@ -456,6 +497,350 @@ async def download_excel(
     except Exception as e:
         traceback.print_exc()
         return JSONResponse(status_code=500, content={"error": str(e)})
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  SANITY CHECK — rule-based post-valuation reasonableness test
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _sanity_check(results: list, current_price: float) -> dict:
+    """
+    Rule-based sanity check: is the average IV reasonable vs the market price?
+
+    Returns a dict with:
+      verdict     : 'reasonable' | 'elevated_uncertainty' | 'high_deviation'
+      avg_iv      : average IV across non-skipped models
+      deviation   : % deviation of avg_iv from current_price
+      msg         : human-readable summary
+      reasons     : list of specific flags (empty if reasonable)
+    """
+    valid = [r for r in results
+             if r.iv > 0 and not r.details.get('_skipped')]
+    if not valid or not current_price:
+        return {
+            'verdict': 'insufficient_data',
+            'avg_iv': 0, 'deviation_pct': 0,
+            'msg': 'Insufficient data for sanity check (no valid model results).',
+            'reasons': [],
+        }
+
+    ivs       = [r.iv for r in valid]
+    avg_iv    = sum(ivs) / len(ivs)
+    min_iv    = min(ivs)
+    max_iv    = max(ivs)
+    deviation = (avg_iv - current_price) / current_price * 100
+    reasons   = []
+
+    # Flag 1 — extreme absolute deviation
+    if abs(deviation) > 100:
+        reasons.append(
+            f"Average model IV (₹{avg_iv:,.0f}) deviates {deviation:+.0f}% from market price "
+            f"(₹{current_price:,.0f}). A >100% gap usually means growth expectations not "
+            f"captured in historical financials, or a data quality issue in the inputs."
+        )
+    elif abs(deviation) > 50:
+        reasons.append(
+            f"Model IV deviates {deviation:+.0f}% from market price. The market may be "
+            f"pricing in future growth, management quality, or optionality that is not "
+            f"visible in trailing fundamentals."
+        )
+
+    # Flag 2 — wide spread between models (high model uncertainty)
+    spread_pct = (max_iv - min_iv) / avg_iv * 100 if avg_iv else 0
+    if spread_pct > 80 and len(ivs) > 1:
+        reasons.append(
+            f"Wide spread between models: ₹{min_iv:,.0f} – ₹{max_iv:,.0f} "
+            f"({spread_pct:.0f}% range). Different models weight growth vs. assets differently. "
+            f"Treat the IV as a range, not a point estimate."
+        )
+
+    # Flag 3 — large premium over IV (overvalued by fundamentals)
+    if deviation < -60:
+        reasons.append(
+            "Market is pricing a significant quality / growth premium over our fundamental IV. "
+            "This is common for high-quality compounders (e.g. high-ROE NBFCs, pharma leaders) "
+            "where historical FCF understates future earning power."
+        )
+
+    # Flag 4 — large discount to IV (undervalued by fundamentals)
+    if deviation > 60:
+        reasons.append(
+            "Model IV significantly above market price. Check whether: (a) growth assumptions "
+            "are too optimistic, (b) the company faces structural headwinds, or (c) this is a "
+            "genuinely under-valued opportunity with a catalyst gap."
+        )
+
+    # Overall verdict
+    if abs(deviation) <= 30 and spread_pct <= 60:
+        verdict = 'reasonable'
+        msg = (f"Results look reasonable. Average model IV ₹{avg_iv:,.0f} vs market ₹{current_price:,.0f} "
+               f"({deviation:+.1f}%). Model spread is within normal range.")
+    elif abs(deviation) <= 60:
+        verdict = 'elevated_uncertainty'
+        msg = (f"Moderate deviation: model IV ₹{avg_iv:,.0f} vs market ₹{current_price:,.0f} "
+               f"({deviation:+.1f}%). Results are directionally useful but treat with caution.")
+    else:
+        verdict = 'high_deviation'
+        msg = (f"High deviation: model IV ₹{avg_iv:,.0f} vs market ₹{current_price:,.0f} "
+               f"({deviation:+.1f}%). See reasons below for interpretation.")
+
+    return {
+        'verdict':       verdict,
+        'avg_iv':        round(avg_iv, 0),
+        'min_iv':        round(min_iv, 0),
+        'max_iv':        round(max_iv, 0),
+        'current_price': round(current_price, 0),
+        'deviation_pct': round(deviation, 1),
+        'spread_pct':    round(spread_pct, 1),
+        'msg':           msg,
+        'reasons':       reasons,
+    }
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  GET /api/valuation/stream — Server-Sent Events streaming valuation
+# ══════════════════════════════════════════════════════════════════════════════
+
+@router.get("/api/valuation/stream")
+async def valuation_stream(
+    ticker:          str,
+    key:             str   = None,
+    risk_free_rate:  float = None,
+    equity_risk_prem:float = None,
+    terminal_growth: float = None,
+    _role:           str   = Depends(require_analyst),
+):
+    """
+    Stream valuation progress via Server-Sent Events.
+    Each event: data: <JSON>\\n\\n
+
+    Event types:
+      step          — generic progress message  {type, step, msg}
+      classified    — company type determined   {type, ctype, name}
+      selection     — model selection result    {type, selected, excluded, rationale, ...}
+      model_start   — model is running          {type, model}
+      model_done    — model completed           {type, model, status, iv?, upside?, verdict?}
+      sanity        — post-valuation check      {type, verdict, msg, deviation_pct, ...}
+      done          — stream complete           {type, elapsed, result}
+      error         — fatal error               {type, msg}
+    """
+    if not _EA_AVAILABLE:
+        async def _err():
+            yield f"data: {__import__('json').dumps({'type':'error','msg':'equity_analyst not available'})}\n\n"
+        return StreamingResponse(_err(), media_type="text/event-stream")
+
+    import json as _json
+    import time  as _time
+    import equity_analyst as ea
+
+    # Apply global rate overrides (safe — server handles one request at a time for valuations)
+    if risk_free_rate  is not None: ea.INDIA_RISK_FREE_RATE  = risk_free_rate
+    if equity_risk_prem is not None: ea.INDIA_MARKET_PREMIUM  = equity_risk_prem
+    if terminal_growth  is not None: ea.INDIA_TERMINAL_GROWTH = terminal_growth
+
+    ticker = ticker.upper().strip().replace(".NS", "").replace(".BO", "")
+
+    def _evt(data: dict) -> str:
+        return f"data: {_json.dumps(data)}\n\n"
+
+    # ── Async generator: each yield flushes to the browser immediately ────
+    # Previously _generate() was a sync generator wrapped in iterate_in_threadpool.
+    # While a blocking call (DuckDB fetch, model computation) held the thread,
+    # uvicorn couldn't flush already-yielded events — EventSource saw silence
+    # and fired onerror. Converting to async + run_in_executor fixes this:
+    # the event loop sends each event the moment it's yielded, then hands
+    # control back to run the next blocking call in the thread pool.
+    import asyncio as _asyncio
+
+    async def _generate():
+        loop = _asyncio.get_event_loop()
+        t0 = _time.time()
+        try:
+            # ── Step 1: Fetch data ────────────────────────────────────────
+            yield _evt({'type': 'step', 'step': 1,
+                        'msg': f'Fetching financial data for {ticker}…'})
+            try:
+                raw = await loop.run_in_executor(
+                    None, lambda: LocalDBFetcher(ticker).fetch()
+                )
+            except Exception as fe:
+                yield _evt({'type': 'error', 'msg': f'Data not found for {ticker}: {fe}'})
+                return
+
+            name = raw['company_info'].get('name', ticker)
+            yield _evt({'type': 'step', 'step': 1,
+                        'msg': f'Data loaded for {name}'})
+
+            # ── Step 2: Classify company ──────────────────────────────────
+            yield _evt({'type': 'step', 'step': 2,
+                        'msg': 'Identifying company type…'})
+            raw['company_info']['ticker'] = ticker
+            ctype = await loop.run_in_executor(
+                None, lambda: classify_company(raw['company_info'])
+            )
+            yield _evt({'type': 'classified', 'ctype': ctype, 'name': name,
+                        'msg': f'Classified as: {ctype}'})
+
+            # ── Step 3: Decision tree ─────────────────────────────────────
+            yield _evt({'type': 'step', 'step': 3,
+                        'msg': 'Running Damodaran model-selection decision tree…'})
+            ext = FinancialDataExtractor(raw)
+            selection = await loop.run_in_executor(
+                None, lambda: select_models_with_rationale(ext, ctype, raw)
+            )
+            methods = (selection['selected']
+                       if selection['selected']
+                       else VALUATION_METHODS.get(ctype, ['DCF']))
+            yield _evt({
+                'type':           'selection',
+                'selected':       selection['selected'],
+                'rationale':      selection['rationale'],
+                'excluded':       selection['excluded'],
+                'warnings':       selection['warnings'],
+                'decision_steps': selection['decision_steps'],
+            })
+
+            # ── Step 4: Run models one by one ─────────────────────────────
+            results = []
+            for method in methods:
+                yield _evt({'type': 'model_start', 'model': method,
+                            'msg': f'Running {method}…'})
+                try:
+                    # run_all_models is CPU-bound; run in executor so the event
+                    # loop can flush model_start immediately before blocking
+                    r_list = await loop.run_in_executor(
+                        None, lambda m=method: run_all_models(ext, ctype, [m])
+                    )
+                    if r_list:
+                        r = r_list[0]
+                        results.append(r)
+                        if r.details.get('_skipped'):
+                            skip_reason = (r.details.get('_skip_reasons') or ['Model skipped'])[0]
+                            yield _evt({'type': 'model_done', 'model': method,
+                                        'status': 'skipped',
+                                        'reason': skip_reason[:120]})
+                        else:
+                            plain = METHOD_PLAIN.get(method, ('', ''))
+                            yield _evt({'type': 'model_done', 'model': method,
+                                        'status': 'ok',
+                                        'iv':      round(r.iv, 0),
+                                        'upside':  round(r.upside, 1),
+                                        'verdict': r.verdict,
+                                        'approach': plain[0]})
+                    else:
+                        yield _evt({'type': 'model_done', 'model': method,
+                                    'status': 'skipped', 'reason': 'No result returned'})
+                except Exception as me:
+                    yield _evt({'type': 'model_done', 'model': method,
+                                'status': 'error', 'reason': str(me)[:120]})
+
+            # ── Step 5: Sanity check ──────────────────────────────────────
+            yield _evt({'type': 'step', 'step': 5,
+                        'msg': 'Running post-valuation sanity check…'})
+            km     = raw.get('key_metrics', {})
+            sanity = _sanity_check(results, km.get('current_price', 0))
+            yield _evt({'type': 'sanity', **sanity})
+
+            # ── Step 6: Reverse DCF + gap analysis ───────────────────────────
+            yield _evt({'type': 'step', 'step': 6,
+                        'msg': 'Computing reverse DCF and gap analysis…'})
+            dcf_r   = next((r for r in results if r.method == 'DCF'), None)
+            dcf_iv  = dcf_r.iv if dcf_r else (results[0].iv if results else 0)
+            rdcf        = None
+            gap_reasons = []
+            try:
+                rdcf = await loop.run_in_executor(
+                    None, lambda: reverse_dcf_growth(ext, wacc=ext.wacc(),
+                                                     tg=ea.INDIA_TERMINAL_GROWTH)
+                )
+            except Exception:
+                pass
+            try:
+                if dcf_iv:
+                    gap_reasons = await loop.run_in_executor(
+                        None, lambda: generate_gap_analysis(ext, dcf_iv)
+                    )
+            except Exception:
+                pass
+            if rdcf:
+                yield _evt({'type': 'reverse_dcf', **rdcf})
+            if gap_reasons:
+                yield _evt({'type': 'gap_analysis', 'reasons': gap_reasons})
+
+            # ── Step 7: Build final result ────────────────────────────────
+            expl = await loop.run_in_executor(
+                None, lambda: generate_explanation(name, ctype, results, km)
+            )
+
+            full_result = {
+                'ticker':          ticker,
+                'company_name':    name,
+                'sector':          raw['company_info'].get('sector', ''),
+                'company_type':    ctype,
+                'source':          'local_db',
+                'current_price':   km.get('current_price'),
+                'market_cap_cr':   km.get('market_cap_cr'),
+                'pe_ratio':        km.get('pe_ratio'),
+                'eps':             km.get('eps'),
+                'roe':             km.get('roe'),
+                'book_value':      km.get('book_value'),
+                'high_52w':        km.get('high_52w'),
+                'low_52w':         km.get('low_52w'),
+                'dividend_yield':  km.get('dividend_yield'),
+                'overall_verdict': expl.get('overall', ''),
+                'iv_avg':          round(expl.get('iv_avg', 0), 2),
+                'iv_low':          round(expl.get('iv_low', 0), 2),
+                'iv_high':         round(expl.get('iv_high', 0), 2),
+                'upside':          round(expl.get('upside', 0), 2),
+                'models':          [_result_to_dict(r) for r in results],
+                'plain_results':   expl.get('plain_results', []),
+                'metrics_plain':   expl.get('metrics_plain', []),
+                'risks':           expl.get('risks', []),
+                'model_selection': {
+                    'selected':       selection.get('selected', []),
+                    'rationale':      selection.get('rationale', {}),
+                    'excluded':       selection.get('excluded', {}),
+                    'warnings':       selection.get('warnings', []),
+                    'decision_steps': selection.get('decision_steps', []),
+                },
+                'sanity':          sanity,
+                'assumptions': {
+                    'risk_free_rate':   ea.INDIA_RISK_FREE_RATE,
+                    'equity_risk_prem': ea.INDIA_MARKET_PREMIUM,
+                    'terminal_growth':  ea.INDIA_TERMINAL_GROWTH,
+                    'corporate_tax':    ea.INDIA_CORPORATE_TAX,
+                    'beta':             round(ext.infer_beta(ctype), 3),
+                    'ke':               round(ea.INDIA_RISK_FREE_RATE
+                                              + ext.infer_beta(ctype) * ea.INDIA_MARKET_PREMIUM, 4),
+                    'sector_multiples':  SECTOR_BENCHMARKS.get(ctype, {}),
+                    'valuation_methods': methods,
+                },
+                'shareholding': raw.get('shareholding', {}),
+                'financials': {
+                    'profit_loss':   raw.get('profit_loss',   {'headers': [], 'rows': {}}),
+                    'balance_sheet': raw.get('balance_sheet', {'headers': [], 'rows': {}}),
+                    'cash_flow':     raw.get('cash_flow',     {'headers': [], 'rows': {}}),
+                },
+                'reverse_dcf':  rdcf or {},
+                'gap_analysis': gap_reasons,
+            }
+
+            elapsed = round(_time.time() - t0, 1)
+            yield _evt({'type': 'done', 'elapsed': elapsed, 'result': full_result})
+
+        except Exception as e:
+            traceback.print_exc()
+            yield _evt({'type': 'error', 'msg': str(e)})
+
+    return StreamingResponse(
+        _generate(),
+        media_type="text/event-stream",
+        headers={
+            'Cache-Control':    'no-cache',
+            'X-Accel-Buffering': 'no',
+            'Connection':       'keep-alive',
+        },
+    )
 
 
 # ══════════════════════════════════════════════════════════════════════════════

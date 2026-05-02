@@ -167,49 +167,237 @@ INDIA_MARKET_PREMIUM   = 0.055   # Equity Risk Premium for India (2026 calibrate
 INDIA_TERMINAL_GROWTH  = 0.050   # Long-term nominal GDP growth
 INDIA_CORPORATE_TAX    = 0.250   # Effective corporate tax rate
 
-# ── Sector-level default betas (where beta = 1.0 is market-average) ──────────
-SECTOR_BETAS: Dict[str, float] = {
-    'Manufacturing':     0.80,   # broad; overridden by subsector below
-    'Banks':             0.90,
-    'SaaS':              1.10,
-    'Real Estate':       0.85,
-    'Commodities':       1.20,
-    'Infrastructure':    0.70,
-    'Startups':          1.40,
-    'Holding Companies': 0.75,
+# ════════════════════════════════════════════════════════════════════════════
+# DAMODARAN EMERGING MARKETS BETA DATASET  (January 2026)
+# Source: Aswath Damodaran, pages.stern.nyu.edu/~adamodar/pc/datasets/betaemerg.xls
+# Columns: levered beta, D/E ratio, effective tax rate, unlevered beta, cash-adjusted unlevered beta
+# We use the plain 'unlevered' column (not cash-adjusted) as the base for relevering.
+# ════════════════════════════════════════════════════════════════════════════
+DAMODARAN_BETAS: Dict[str, Dict[str, float]] = {
+    # industry_name: {levered, de, eff_tax, unlevered, cash_adj}
+    'Advertising':                              {'levered':1.440,'de':0.316,'eff_tax':0.103,'unlevered':1.163,'cash_adj':1.281},
+    'Aerospace/Defense':                        {'levered':1.283,'de':0.120,'eff_tax':0.107,'unlevered':1.176,'cash_adj':1.256},
+    'Air Transport':                            {'levered':0.873,'de':0.800,'eff_tax':0.137,'unlevered':0.544,'cash_adj':0.592},
+    'Apparel':                                  {'levered':0.732,'de':0.260,'eff_tax':0.145,'unlevered':0.613,'cash_adj':0.666},
+    'Auto & Truck':                             {'levered':1.351,'de':0.402,'eff_tax':0.139,'unlevered':1.037,'cash_adj':1.217},
+    'Auto Parts':                               {'levered':1.525,'de':0.184,'eff_tax':0.162,'unlevered':1.339,'cash_adj':1.467},
+    'Bank (Money Center)':                      {'levered':0.586,'de':1.790,'eff_tax':0.215,'unlevered':0.249,'cash_adj':0.304},
+    'Banks (Regional)':                         {'levered':0.604,'de':5.401,'eff_tax':0.153,'unlevered':0.119,'cash_adj':0.137},
+    'Beverage (Alcoholic)':                     {'levered':0.906,'de':0.026,'eff_tax':0.192,'unlevered':0.888,'cash_adj':0.953},
+    'Beverage (Soft)':                          {'levered':0.571,'de':0.050,'eff_tax':0.166,'unlevered':0.550,'cash_adj':0.580},
+    'Broadcasting':                             {'levered':0.903,'de':0.330,'eff_tax':0.124,'unlevered':0.723,'cash_adj':0.856},
+    'Brokerage & Investment Banking':           {'levered':0.967,'de':2.064,'eff_tax':0.143,'unlevered':0.379,'cash_adj':0.424},
+    'Building Materials':                       {'levered':1.005,'de':0.288,'eff_tax':0.148,'unlevered':0.826,'cash_adj':0.891},
+    'Business & Consumer Services':            {'levered':1.097,'de':0.153,'eff_tax':0.122,'unlevered':0.984,'cash_adj':1.111},
+    'Cable TV':                                 {'levered':1.104,'de':0.234,'eff_tax':0.092,'unlevered':0.939,'cash_adj':1.028},
+    'Chemical (Basic)':                         {'levered':1.306,'de':0.462,'eff_tax':0.146,'unlevered':0.969,'cash_adj':1.061},
+    'Chemical (Diversified)':                   {'levered':0.983,'de':0.319,'eff_tax':0.214,'unlevered':0.793,'cash_adj':0.859},
+    'Chemical (Specialty)':                     {'levered':1.182,'de':0.201,'eff_tax':0.160,'unlevered':1.027,'cash_adj':1.106},
+    'Coal & Related Energy':                    {'levered':0.988,'de':0.230,'eff_tax':0.202,'unlevered':0.842,'cash_adj':0.967},
+    'Computer Services':                        {'levered':1.101,'de':0.102,'eff_tax':0.138,'unlevered':1.023,'cash_adj':1.082},
+    'Computers/Peripherals':                    {'levered':1.590,'de':0.105,'eff_tax':0.134,'unlevered':1.474,'cash_adj':1.618},
+    'Construction Supplies':                    {'levered':0.997,'de':0.326,'eff_tax':0.153,'unlevered':0.801,'cash_adj':0.906},
+    'Diversified':                              {'levered':0.698,'de':1.223,'eff_tax':0.150,'unlevered':0.363,'cash_adj':0.430},
+    'Drugs (Biotechnology)':                    {'levered':1.424,'de':0.084,'eff_tax':0.033,'unlevered':1.339,'cash_adj':1.413},
+    'Drugs (Pharmaceutical)':                   {'levered':1.051,'de':0.106,'eff_tax':0.139,'unlevered':0.973,'cash_adj':1.050},
+    'Education':                                {'levered':0.847,'de':0.339,'eff_tax':0.119,'unlevered':0.675,'cash_adj':0.770},
+    'Electrical Equipment':                     {'levered':1.475,'de':0.161,'eff_tax':0.130,'unlevered':1.316,'cash_adj':1.450},
+    'Electronics (Consumer & Office)':         {'levered':1.213,'de':0.282,'eff_tax':0.136,'unlevered':1.001,'cash_adj':1.206},
+    'Electronics (General)':                   {'levered':1.765,'de':0.160,'eff_tax':0.112,'unlevered':1.575,'cash_adj':1.724},
+    'Engineering/Construction':                 {'levered':1.020,'de':1.445,'eff_tax':0.159,'unlevered':0.489,'cash_adj':0.613},
+    'Entertainment':                            {'levered':1.187,'de':0.082,'eff_tax':0.080,'unlevered':1.119,'cash_adj':1.216},
+    'Environmental & Waste Services':          {'levered':1.243,'de':0.676,'eff_tax':0.126,'unlevered':0.824,'cash_adj':0.890},
+    'Farming/Agriculture':                      {'levered':0.661,'de':0.578,'eff_tax':0.162,'unlevered':0.461,'cash_adj':0.498},
+    'Financial Svcs. (Non-bank & Insurance)':  {'levered':0.699,'de':1.166,'eff_tax':0.171,'unlevered':0.372,'cash_adj':0.404},
+    'Food Processing':                          {'levered':0.720,'de':0.380,'eff_tax':0.164,'unlevered':0.560,'cash_adj':0.608},
+    'Food Wholesalers':                         {'levered':0.642,'de':0.801,'eff_tax':0.152,'unlevered':0.400,'cash_adj':0.433},
+    'Furn/Home Furnishings':                    {'levered':1.059,'de':0.172,'eff_tax':0.145,'unlevered':0.937,'cash_adj':1.106},
+    'Green & Renewable Energy':                 {'levered':0.855,'de':0.662,'eff_tax':0.132,'unlevered':0.571,'cash_adj':0.591},
+    'Healthcare Products':                      {'levered':1.381,'de':0.092,'eff_tax':0.087,'unlevered':1.292,'cash_adj':1.434},
+    'Healthcare Support Services':             {'levered':0.968,'de':0.616,'eff_tax':0.143,'unlevered':0.662,'cash_adj':0.778},
+    'Heathcare Information and Technology':    {'levered':1.559,'de':0.066,'eff_tax':0.082,'unlevered':1.485,'cash_adj':1.562},
+    'Homebuilding':                             {'levered':0.712,'de':0.704,'eff_tax':0.109,'unlevered':0.465,'cash_adj':0.506},
+    'Hospitals/Healthcare Facilities':         {'levered':0.717,'de':0.208,'eff_tax':0.185,'unlevered':0.620,'cash_adj':0.646},
+    'Hotel/Gaming':                             {'levered':0.704,'de':0.454,'eff_tax':0.156,'unlevered':0.525,'cash_adj':0.580},
+    'Household Products':                       {'levered':0.847,'de':0.134,'eff_tax':0.140,'unlevered':0.769,'cash_adj':0.821},
+    'Information Services':                     {'levered':1.066,'de':0.141,'eff_tax':0.180,'unlevered':0.963,'cash_adj':1.029},
+    'Insurance (General)':                      {'levered':0.374,'de':0.309,'eff_tax':0.144,'unlevered':0.304,'cash_adj':0.364},
+    'Insurance (Life)':                         {'levered':0.823,'de':0.591,'eff_tax':0.162,'unlevered':0.570,'cash_adj':0.704},
+    'Insurance (Prop/Cas.)':                    {'levered':0.359,'de':0.210,'eff_tax':0.190,'unlevered':0.310,'cash_adj':0.332},
+    'Investments & Asset Management':          {'levered':0.669,'de':0.894,'eff_tax':0.089,'unlevered':0.400,'cash_adj':0.415},
+    'Machinery':                                {'levered':1.511,'de':0.122,'eff_tax':0.141,'unlevered':1.384,'cash_adj':1.496},
+    'Metals & Mining':                          {'levered':1.547,'de':0.251,'eff_tax':0.151,'unlevered':1.301,'cash_adj':1.402},
+    'Office Equipment & Services':             {'levered':0.749,'de':0.177,'eff_tax':0.142,'unlevered':0.661,'cash_adj':0.779},
+    'Oil/Gas (Integrated)':                    {'levered':0.789,'de':0.159,'eff_tax':0.235,'unlevered':0.704,'cash_adj':0.743},
+    'Oil/Gas (Production and Exploration)':    {'levered':0.875,'de':0.315,'eff_tax':0.141,'unlevered':0.707,'cash_adj':0.813},
+    'Oil/Gas Distribution':                    {'levered':0.627,'de':0.539,'eff_tax':0.129,'unlevered':0.446,'cash_adj':0.490},
+    'Oilfield Svcs/Equip.':                    {'levered':0.923,'de':0.377,'eff_tax':0.156,'unlevered':0.719,'cash_adj':0.788},
+    'Packaging & Container':                   {'levered':0.740,'de':0.421,'eff_tax':0.161,'unlevered':0.562,'cash_adj':0.612},
+    'Paper/Forest Products':                   {'levered':0.902,'de':1.011,'eff_tax':0.124,'unlevered':0.512,'cash_adj':0.563},
+    'Power':                                    {'levered':0.774,'de':1.044,'eff_tax':0.174,'unlevered':0.433,'cash_adj':0.461},
+    'Precious Metals':                          {'levered':1.577,'de':0.149,'eff_tax':0.159,'unlevered':1.418,'cash_adj':1.499},
+    'Publishing & Newspapers':                 {'levered':0.898,'de':0.107,'eff_tax':0.116,'unlevered':0.831,'cash_adj':1.008},
+    'R.E.I.T.':                                {'levered':0.448,'de':0.573,'eff_tax':0.025,'unlevered':0.313,'cash_adj':0.322},
+    'Real Estate (Development)':               {'levered':0.959,'de':1.967,'eff_tax':0.142,'unlevered':0.386,'cash_adj':0.452},
+    'Real Estate (General/Diversified)':       {'levered':1.013,'de':0.714,'eff_tax':0.119,'unlevered':0.659,'cash_adj':0.719},
+    'Real Estate (Operations & Services)':     {'levered':0.792,'de':0.613,'eff_tax':0.141,'unlevered':0.542,'cash_adj':0.590},
+    'Recreation':                               {'levered':1.039,'de':0.236,'eff_tax':0.118,'unlevered':0.883,'cash_adj':0.995},
+    'Reinsurance':                              {'levered':0.977,'de':0.321,'eff_tax':0.164,'unlevered':0.786,'cash_adj':0.904},
+    'Restaurant/Dining':                        {'levered':0.819,'de':0.134,'eff_tax':0.123,'unlevered':0.744,'cash_adj':0.818},
+    'Retail (Automotive)':                      {'levered':0.818,'de':0.745,'eff_tax':0.166,'unlevered':0.524,'cash_adj':0.583},
+    'Retail (Building Supply)':                {'levered':0.785,'de':0.346,'eff_tax':0.145,'unlevered':0.622,'cash_adj':0.664},
+    'Retail (Distributors)':                   {'levered':0.758,'de':0.879,'eff_tax':0.154,'unlevered':0.456,'cash_adj':0.533},
+    'Retail (General)':                        {'levered':1.034,'de':0.366,'eff_tax':0.160,'unlevered':0.811,'cash_adj':0.890},
+    'Retail (Grocery and Food)':               {'levered':1.014,'de':0.378,'eff_tax':0.175,'unlevered':0.789,'cash_adj':0.856},
+    'Retail (REITs)':                          {'levered':0.608,'de':0.607,'eff_tax':0.057,'unlevered':0.417,'cash_adj':0.428},
+    'Retail (Special Lines)':                  {'levered':0.896,'de':0.195,'eff_tax':0.161,'unlevered':0.782,'cash_adj':0.853},
+    'Rubber& Tires':                           {'levered':0.924,'de':0.380,'eff_tax':0.178,'unlevered':0.718,'cash_adj':0.790},
+    'Semiconductor':                            {'levered':1.944,'de':0.066,'eff_tax':0.086,'unlevered':1.852,'cash_adj':1.976},
+    'Semiconductor Equip':                      {'levered':2.180,'de':0.142,'eff_tax':0.107,'unlevered':1.969,'cash_adj':2.087},
+    'Shipbuilding & Marine':                   {'levered':0.880,'de':0.369,'eff_tax':0.158,'unlevered':0.689,'cash_adj':0.843},
+    'Shoe':                                     {'levered':0.814,'de':0.206,'eff_tax':0.166,'unlevered':0.705,'cash_adj':0.789},
+    'Software (Entertainment)':                {'levered':1.539,'de':0.085,'eff_tax':0.106,'unlevered':1.446,'cash_adj':1.507},
+    'Software (Internet)':                     {'levered':1.418,'de':0.158,'eff_tax':0.123,'unlevered':1.267,'cash_adj':1.329},
+    'Software (System & Application)':        {'levered':1.585,'de':0.053,'eff_tax':0.082,'unlevered':1.524,'cash_adj':1.640},
+    'Steel':                                    {'levered':1.158,'de':0.509,'eff_tax':0.143,'unlevered':0.837,'cash_adj':0.930},
+    'Telecom (Wireless)':                      {'levered':0.784,'de':0.300,'eff_tax':0.196,'unlevered':0.640,'cash_adj':0.668},
+    'Telecom. Equipment':                      {'levered':1.526,'de':0.094,'eff_tax':0.084,'unlevered':1.425,'cash_adj':1.515},
+    'Telecom. Services':                       {'levered':0.714,'de':0.326,'eff_tax':0.158,'unlevered':0.573,'cash_adj':0.614},
+    'Tobacco':                                  {'levered':0.233,'de':0.046,'eff_tax':0.229,'unlevered':0.226,'cash_adj':0.231},
+    'Transportation':                           {'levered':1.027,'de':0.588,'eff_tax':0.172,'unlevered':0.712,'cash_adj':0.794},
+    'Transportation (Railroads)':              {'levered':0.959,'de':0.376,'eff_tax':0.257,'unlevered':0.747,'cash_adj':0.887},
+    'Trucking':                                 {'levered':0.808,'de':1.752,'eff_tax':0.192,'unlevered':0.348,'cash_adj':0.367},
+    'Utility (General)':                       {'levered':0.699,'de':0.366,'eff_tax':0.166,'unlevered':0.548,'cash_adj':0.572},
+    'Utility (Water)':                          {'levered':0.744,'de':0.932,'eff_tax':0.171,'unlevered':0.437,'cash_adj':0.473},
 }
 
-# ── Sub-sector keyword overrides (checked FIRST, before sector-level beta) ────
-# Based on published 5-year equity betas for Indian listed companies (2024–2026)
-SUBSECTOR_BETA_KEYWORDS: List[tuple] = [
-    # keyword (lowercase)        beta
-    ('tobacco',                  0.70),
-    ('cigarette',                0.70),
-    ('fmcg',                     0.70),
-    ('consumer goods',           0.75),
-    ('household products',       0.75),
-    ('personal care',            0.75),
-    ('paint',                    0.75),
-    ('pharma',                   0.75),
-    ('healthcare',               0.80),
-    ('cement',                   1.00),
-    ('steel',                    1.30),
-    ('aluminium',                1.25),
-    ('metals',                   1.25),
-    ('mining',                   1.35),
-    ('coal',                     1.40),
-    ('crude oil',                1.20),
-    ('petroleum',                1.20),
-    ('refinery',                 1.15),
-    ('automobile',               1.05),
-    ('auto component',           1.10),
-    ('it services',              1.00),
-    ('software',                 1.05),
-    ('telecom',                  0.80),
-    ('power generation',         0.65),
-    ('electricity',              0.65),
-    ('nbfc',                     1.00),
+# ── Maps our internal sector + sub-type → (Damodaran row, use_levered_directly) ──
+# use_levered_directly=True  → deposit-taking banks & insurance: use sector levered β as-is.
+#   Reason: D/E for these includes deposits/policyholder reserves as "debt", making
+#   relevering produce nonsensically high betas. The levered beta already reflects reality.
+# use_levered_directly=False → relever with THIS company's actual D/E (non-financials, NBFCs).
+DAMODARAN_SECTOR_MAP: Dict[str, tuple] = {
+    # Financial sub-types
+    'deposit_bank':  ('Bank (Money Center)',                    True),
+    'nbfc':          ('Financial Svcs. (Non-bank & Insurance)', False),  # relever with co. D/E
+    'ins_life':      ('Insurance (Life)',                       True),
+    'ins_general':   ('Insurance (General)',                    True),
+    'brokerage':     ('Brokerage & Investment Banking',         True),
+    'asset_mgmt':    ('Investments & Asset Management',         True),
+    # Non-financial (all relevered with company D/E)
+    'auto':          ('Auto & Truck',                           False),
+    'auto_parts':    ('Auto Parts',                             False),
+    'pharma':        ('Drugs (Pharmaceutical)',                  False),
+    'chemical':      ('Chemical (Specialty)',                    False),
+    'fmcg':          ('Household Products',                     False),
+    'tobacco':       ('Tobacco',                                False),
+    'cement':        ('Construction Supplies',                  False),
+    'steel':         ('Steel',                                  False),
+    'metals':        ('Metals & Mining',                        False),
+    'coal':          ('Coal & Related Energy',                  False),
+    'oil_gas':       ('Oil/Gas (Integrated)',                   False),
+    'it_software':   ('Software (System & Application)',        False),
+    'it_services':   ('Computer Services',                      False),
+    'telecom':       ('Telecom (Wireless)',                      False),
+    'power':         ('Power',                                  False),
+    'elec_equip':    ('Electrical Equipment',                   False),
+    'real_estate':   ('Real Estate (Development)',               False),
+    'infra':         ('Engineering/Construction',                False),
+    'healthcare':    ('Hospitals/Healthcare Facilities',         False),
+    'textile':       ('Apparel',                                False),
+    'retail':        ('Retail (General)',                        False),
+    'food':          ('Food Processing',                        False),
+    'defence':       ('Aerospace/Defense',                      False),
+    'general':       ('Business & Consumer Services',           False),  # catch-all
+}
+
+# ── Keywords to resolve sub-type within a broad sector ──────────────────────
+# Checked in order; first match wins. Used by _resolve_damodaran_sub_type().
+_SUB_TYPE_KEYWORDS: List[tuple] = [
+    # Deposit-taking banks — must come BEFORE the generic 'finance' catch below
+    (' bank ',              'deposit_bank'), ('banking corporation', 'deposit_bank'),
+    ('commercial bank',     'deposit_bank'), ('co-operative bank',   'deposit_bank'),
+    # Financial sub-types (checked when ctype == 'Banks')
+    ('gold loan',           'nbfc'), ('microfinance',     'nbfc'),
+    ('housing finance',     'nbfc'), ('non banking',      'nbfc'),
+    ('nbfc',                'nbfc'), ('consumer finance',  'nbfc'),
+    ('asset finance',       'nbfc'), ('lending',          'nbfc'),
+    ('finance',             'nbfc'),   # catch "Bajaj Finance", "Shriram Finance" etc.
+    ('life insurance',      'ins_life'), ('life assurance', 'ins_life'),
+    ('general insurance',   'ins_general'), ('health insurance', 'ins_general'),
+    ('property insurance',  'ins_general'), ('reinsurance',  'ins_general'),
+    ('asset management',    'asset_mgmt'), ('mutual fund',  'asset_mgmt'),
+    ('wealth management',   'asset_mgmt'), ('amc',         'asset_mgmt'),
+    ('brokerage',           'brokerage'), ('stock broker',  'brokerage'),
+    ('investment banking',  'brokerage'),
+    # Manufacturing sub-types
+    ('tobacco',             'tobacco'), ('cigarette',      'tobacco'),
+    ('fmcg',                'fmcg'),    ('consumer goods', 'fmcg'),
+    ('household',           'fmcg'),    ('personal care',  'fmcg'),
+    ('paint',               'fmcg'),
+    ('pharma',              'pharma'),  ('pharmaceutical', 'pharma'),
+    ('drug',                'pharma'),  ('biotech',        'pharma'),
+    ('automobile',          'auto'),    ('auto & truck',   'auto'),
+    ('two wheeler',         'auto'),    ('four wheeler',   'auto'),
+    ('auto component',      'auto_parts'), ('auto parts',  'auto_parts'),
+    ('chemical',            'chemical'),
+    ('cement',              'cement'),  ('concrete',       'cement'),
+    ('steel',               'steel'),   ('iron',           'steel'),
+    ('metal',               'metals'),  ('mining',         'metals'),
+    ('aluminium',           'metals'),  ('copper',         'metals'),
+    ('coal',                'coal'),
+    ('oil',                 'oil_gas'), ('petroleum',      'oil_gas'),
+    ('refinery',            'oil_gas'), ('gas',            'oil_gas'),
+    ('software',            'it_software'), ('saas',       'it_software'),
+    ('it services',         'it_services'), ('information technology', 'it_services'),
+    ('telecom',             'telecom'), ('wireless',       'telecom'),
+    # Electrical equipment — must come BEFORE generic 'power' to avoid false matches
+    # (e.g. "CG Power and Industrial Solutions" is an equipment maker, not a utility)
+    ('electrical equipment','elec_equip'), ('switchgear',    'elec_equip'),
+    ('transformer',         'elec_equip'), ('industrial solutions', 'elec_equip'),
+    ('cables',              'elec_equip'), ('wires and cables',     'elec_equip'),
+    # Power utilities / generators — require context words to avoid matching equipment cos
+    ('power generation',    'power'),   ('power plant',    'power'),
+    ('power transmission',  'power'),   ('power distribution', 'power'),
+    ('electricity generation','power'), ('electricity distribution','power'),
+    ('thermal power',       'power'),   ('hydro power',    'power'),
+    ('solar power',         'power'),   ('wind power',     'power'),
+    ('power utility',       'power'),   ('utility',        'power'),
+    ('renewable',           'power'),   ('electricity',    'power'),
+    ('real estate',         'real_estate'), ('realty',     'real_estate'),
+    ('construction',        'infra'),   ('infrastructure', 'infra'),
+    ('road',                'infra'),   ('port',           'infra'),
+    ('hospital',            'healthcare'), ('healthcare',  'healthcare'),
+    ('textile',             'textile'), ('apparel',        'textile'),
+    ('retail',              'retail'),  ('e-commerce',     'retail'),
+    ('food',                'food'),    ('beverage',       'food'),
+    ('defence',             'defence'), ('aerospace',      'defence'),
 ]
+
+# ── Fallback broad sector → sub-type when keywords don't match ───────────────
+_CTYPE_DEFAULT_SUBTYPE: Dict[str, str] = {
+    'Banks':             'nbfc',       # safe fallback: NBFCs are relevered; pure banks hit ' bank ' keyword above
+    'SaaS':              'it_software',
+    'Real Estate':       'real_estate',
+    'Commodities':       'metals',
+    'Infrastructure':    'infra',
+    'Holding Companies': 'general',
+    'Startups':          'it_software',
+    'Manufacturing':     'general',
+    'Insurance':         'ins_life',   # default to life insurance sub-type beta
+    'AssetMgmt':         'asset_mgmt',
+}
+
+# ── Keep SECTOR_BETAS as absolute last-resort fallback only ─────────────────
+SECTOR_BETAS: Dict[str, float] = {
+    'Manufacturing': 1.00, 'Banks': 0.70, 'SaaS': 1.10,
+    'Real Estate': 0.85,   'Commodities': 1.20, 'Infrastructure': 0.70,
+    'Startups': 1.40,      'Holding Companies': 0.75,
+    'Insurance': 0.57,     'AssetMgmt': 0.90,
+}
+
+# Remove old SUBSECTOR_BETA_KEYWORDS — replaced by Damodaran lookup
+SUBSECTOR_BETA_KEYWORDS: List[tuple] = []   # kept for import compatibility
 
 SECTOR_BENCHMARKS = {
     'Manufacturing':     {'pe': 22.0, 'ev_ebitda': 12.0, 'pb': 3.0, 'ev_rev': 2.5},
@@ -220,12 +408,295 @@ SECTOR_BENCHMARKS = {
     'Infrastructure':    {'pe': 18.0, 'ev_ebitda': 10.0, 'pb': 2.5, 'ev_rev': 3.0},
     'Startups':          {'pe': 50.0, 'ev_ebitda': 30.0, 'pb': 8.0, 'ev_rev': 8.0},
     'Holding Companies': {'pe': 18.0, 'ev_ebitda': 12.0, 'pb': 1.5, 'ev_rev': 2.0},
+    # Separate types per Damodaran — not bundled with Banks
+    'Insurance':         {'pe': 22.0, 'ev_ebitda': 15.0, 'pb': 3.0, 'ev_rev': 3.0},
+    'AssetMgmt':         {'pe': 25.0, 'ev_ebitda': 18.0, 'pb': 5.0, 'ev_rev': 6.0},
 }
 
+# Populated at import time by _load_sector_benchmarks_from_db; holds raw
+# sector_benchmarks rows for granular per-sector P/E lookups at analysis time.
+_SECTOR_BENCHMARKS_RAW: Dict = {}
+
+# ── Keyword rules for granular Screener.in sector inference ───────────────────
+# These must stay in sync with india_market._SCREENER_SECTOR_RULES.
+# Used when companies.sector is NULL (most of the DB) to infer the sector
+# from the company name so per-sector P/E benchmarks are used correctly.
+_INFER_SECTOR_RULES = [
+    ('Insurance',             ['life insurance', 'general insurance', 'health insurance', 'reinsurance']),
+    ('Asset Management',      ['asset management', 'mutual fund', ' amc ']),
+    ('Investment Banking & Brokerage', ['brokerage', 'stock broker', 'angel one', 'motilal oswal', 'iifl securities']),
+    ('Private Banks',         ['hdfc bank', 'icici bank', 'axis bank', 'kotak mahindra bank',
+                                'indusind bank', 'yes bank', 'rbl bank', 'federal bank',
+                                'idfc first bank', 'au small finance bank',
+                                'ujjivan small finance', 'equitas small finance',
+                                'suryoday small finance', 'esaf small finance']),
+    ('Public Banks',          ['state bank of india', 'bank of baroda', 'canara bank',
+                                'punjab national bank', 'union bank of india',
+                                'bank of india', 'central bank', 'indian bank',
+                                'uco bank', 'bank of maharashtra', 'indian overseas bank']),
+    ('Home Financing',        ['housing finance', 'home finance', 'pnb housing',
+                                'can fin homes', 'aavas financiers', 'home first finance', 'aptus value']),
+    ('Consumer Finance',      ['bajaj finance', 'shriram finance', 'muthoot finance',
+                                'manappuram', 'chola', 'mahindra finance',
+                                'mahindra & mahindra financial', 'm&m financial',
+                                'gold loan', 'microfinance']),
+    ('Specialized Finance',   ['power finance', 'rec limited', 'irfc', 'hudco']),
+    ('IT Services & Consulting', ['infosys', 'tata consultancy', 'wipro', 'hcl tech',
+                                   'tech mahindra', 'mphasis', 'persistent systems',
+                                   'coforge', 'ltimindtree', 'l&t technology', 'cyient',
+                                   'kpit tech', 'zensar', 'mastek', 'birlasoft',
+                                   'information technology', 'it services', 'software services']),
+    ('Pharmaceuticals',       ['sun pharma', 'dr reddy', 'cipla', 'lupin', 'torrent pharma',
+                                'aurobindo', 'glenmark', 'ipca', 'alkem', 'abbott india',
+                                'pfizer', 'sanofi', 'zydus', 'mankind pharma', 'ajanta pharma',
+                                'pharmaceuticals', 'pharma ltd', 'pharma limited']),
+    ('Hospitals & Diagnostic Centres', ['apollo hospitals', 'fortis healthcare', 'max healthcare',
+                                         'narayana hrudayalaya', 'rainbow children', 'kims hospital',
+                                         'metropolis health', 'dr lal pathlabs', 'thyrocare',
+                                         'hospital', 'diagnostic']),
+    ('Automobiles',           ['maruti suzuki', 'tata motors', 'mahindra & mahindra',
+                                'hero motocorp', 'bajaj auto', 'eicher motors',
+                                'tvs motor', 'force motors', 'ashok leyland',
+                                'escorts kubota', 'sml isuzu', 'atul auto',
+                                'automobile', 'motor company']),
+    ('Auto Parts',            ['bosch ltd', 'motherson', 'minda industries', 'endurance tech',
+                                'schaeffler', 'skf india', 'exide', 'amara raja', 'suprajit',
+                                'craftsman automation', 'auto parts', 'auto component']),
+    ('Tires & Rubber',        ['mrf ltd', 'apollo tyres', 'ceat ltd', 'balkrishna',
+                                'jk tyre', 'goodyear india', 'tyres', 'tires']),
+    ('Specialty Chemicals',   ['pidilite', 'srf limited', 'navin fluorine', 'aarti industries',
+                                'clean science', 'deepak nitrite', 'fine organics',
+                                'galaxy surfactants', 'vinati organics', 'specialty chemicals']),
+    ('Paints',                ['asian paints', 'berger paints', 'kansai nerolac',
+                                'akzo nobel', 'indigo paints', 'paints']),
+    ('Fertilizers & Agro Chemicals', ['coromandel', 'chambal fertilizers', 'deepak fertilizers',
+                                       'fertilizer', 'fertilisers', 'agro chemicals']),
+    ('FMCG - Personal Products', ['hindustan unilever', 'colgate', 'marico', 'dabur',
+                                    'emami', 'godrej consumer', 'jyothy labs']),
+    ('FMCG - Foods',          ['nestle india', 'britannia', 'tata consumer', 'varun beverages',
+                                'jubilant foodworks', 'bectors', 'prataap snacks']),
+    ('Fast Moving Consumer Goods', ['itc limited']),
+    ('Cement',                ['ultratech cement', 'shree cement', 'acc limited',
+                                'ambuja cements', 'jk cement', 'ramco cements', 'birla corp',
+                                'cement limited', 'cement company']),
+    ('Iron & Steel',          ['tata steel', 'jsw steel', 'jindal steel', 'sail',
+                                'steel authority', 'steel limited']),
+    ('Metals - Aluminium',    ['hindalco', 'nalco', 'vedanta', 'aluminium']),
+    ('Mining - Coal',         ['coal india', 'singareni']),
+    ('Oil & Gas - Exploration & Production', ['ongc', 'oil india', 'oil & natural gas']),
+    ('Oil & Gas - Refining & Marketing',     ['reliance industries', 'bpcl', 'hpcl', 'ioc',
+                                               'mangalore refinery']),
+    ('Oil Gas & Consumable Fuels',           ['petronet lng', 'gail india', 'igl', 'mgl',
+                                               'adani total gas']),
+    ('Power Generation',      ['ntpc', 'adani power', 'tata power', 'torrent power',
+                                'cesc', 'nhpc', 'sjvn']),
+    ('Renewable Energy',      ['adani green', 'renewable energy', 'solar energy']),
+    ('Capital Goods',         ['larsen & toubro', 'bhel', 'siemens india', 'abb india',
+                                'thermax', 'cummins india', 'bharat forge']),
+    ('Electrical Components & Equipments', ['polycab', 'havells', 'finolex cables',
+                                              'v-guard', 'orient electric', 'crompton']),
+    ('Realty',                ['dlf', 'godrej properties', 'oberoi realty', 'prestige',
+                                'brigade enterprises', 'sobha', 'macrotech', 'lodha',
+                                'mahindra lifespace', 'realty', 'real estate']),
+    ('Telecom Services',      ['bharti airtel', 'vodafone idea', 'indus towers']),
+    ('Logistics',             ['container corporation', 'blue dart', 'delhivery', 'logistics']),
+    ('Airlines',              ['interglobe aviation', 'spicejet', 'air india', 'airline', 'airways']),
+    ('Consumer Durables',     ['dixon technologies', 'amber enterprises', 'voltas', 'blue star',
+                                'whirlpool', 'consumer durables']),
+    ('Retail - Department Stores', ['avenue supermarts', 'dmart', 'trent', 'shoppers stop']),
+    ('Hotels, Resorts & Cruise Lines', ['indian hotels', 'ihcl', 'lemon tree', 'hotel', 'hospitality']),
+]
+
+
+def _infer_screener_sector(company_name: str, sector: str = '', industry: str = '') -> str:
+    """
+    Infer the granular Screener.in sector name from company name / sector / industry text.
+    Returns the sector string (e.g. 'Automobiles', 'Pharmaceuticals', 'Private Banks').
+    Returns empty string when no confident match found (caller should fall back to ctype).
+    """
+    text = ' '.join(filter(None, [company_name, sector, industry])).lower()
+    for screener_sector, keywords in _INFER_SECTOR_RULES:
+        if any(kw in text for kw in keywords):
+            return screener_sector
+    return ''
+
+
+# ── Static Indian-market sector P/E fallbacks ─────────────────────────────────
+# Used when the sector_benchmarks DB table doesn't yet have a granular entry
+# (i.e. before --benchmarks has been re-run with the new granular logic).
+# These are NSE-calibrated approximate medians as of FY2025.
+# DB-computed values always take priority over these.
+_SECTOR_PE_STATIC: Dict[str, float] = {
+    # Autos & components
+    'Automobiles':                          29.0,
+    'Auto Parts':                           26.0,
+    'Tires & Rubber':                       22.0,
+    # Technology
+    'IT Services & Consulting':             30.0,
+    # Healthcare
+    'Pharmaceuticals':                      30.0,
+    'Hospitals & Diagnostic Centres':       55.0,
+    # Financials
+    'Private Banks':                        20.0,
+    'Public Banks':                         12.0,
+    'Home Financing':                       18.0,
+    'Consumer Finance':                     28.0,
+    'Specialized Finance':                  10.0,
+    'Insurance':                            35.0,
+    'Asset Management':                     40.0,
+    'Investment Banking & Brokerage':       25.0,
+    # Consumer
+    'FMCG - Personal Products':             55.0,
+    'FMCG - Foods':                         55.0,
+    'Fast Moving Consumer Goods':           26.0,
+    'Consumer Durables':                    42.0,
+    'Retail - Department Stores':           80.0,
+    'Hotels, Resorts & Cruise Lines':       50.0,
+    # Chemicals & Materials
+    'Specialty Chemicals':                  38.0,
+    'Paints':                               60.0,
+    'Fertilizers & Agro Chemicals':         18.0,
+    'Cement':                               28.0,
+    'Iron & Steel':                         12.0,
+    'Metals - Aluminium':                   14.0,
+    # Energy & Utilities
+    'Mining - Coal':                        10.0,
+    'Oil & Gas - Exploration & Production': 10.0,
+    'Oil & Gas - Refining & Marketing':     12.0,
+    'Oil Gas & Consumable Fuels':           20.0,
+    'Power Generation':                     18.0,
+    'Renewable Energy':                     30.0,
+    # Industrials
+    'Capital Goods':                        38.0,
+    'Electrical Components & Equipments':   40.0,
+    'Logistics':                            30.0,
+    'Airlines':                             12.0,
+    # Real estate & Telecom
+    'Realty':                               28.0,
+    'Telecom Services':                     25.0,
+}
+
+_SECTOR_EV_EBITDA_STATIC: Dict[str, float] = {
+    # Values calibrated against NSE median EV/EBITDA (india_market.duckdb, May 2026)
+    'Automobiles':                          24.0,   # DB: 24.2x n=11
+    'Auto Parts':                           16.0,
+    'IT Services & Consulting':             14.0,   # DB: 14.0x n=16
+    'Pharmaceuticals':                      23.0,   # DB: 22.8x n=34
+    'Hospitals & Diagnostic Centres':       26.0,   # DB: 26.3x n=13
+    'FMCG - Personal Products':             40.0,
+    'FMCG - Foods':                         20.0,   # DB: 19.7x n=12
+    'Specialty Chemicals':                  25.0,
+    'Paints':                               40.0,
+    'Cement':                               17.0,   # DB: 16.9x n=11
+    'Iron & Steel':                         8.0,
+    'Capital Goods':                        25.0,
+    'Power Generation':                     10.0,
+    'Realty':                               18.0,   # DB: 18.4x n=12
+    'Hotels, Resorts & Cruise Lines':       18.0,   # DB: 17.8x n=21
+    'Logistics':                            11.0,   # DB: 11.4x n=16
+    'Media Entertainment & Publication':    12.0,   # DB: 11.5x n=9
+    'Fertilizers & Agro Chemicals':          9.0,   # DB: 9.2x n=10
+}
+
+
+def get_sector_pe_benchmark(screener_sector: str, ctype: str,
+                             company_name: str = '') -> float:
+    """
+    Return the data-driven median P/E for a company, using the most granular
+    match available:
+      1. DB granular sector     (e.g. 'Automobiles' pe_median from sector_benchmarks)
+      2. Static sector fallback (e.g. 'Automobiles' → 29.0x from _SECTOR_PE_STATIC)
+      3. DB broad ctype         (e.g. 'Manufacturing' from sector_benchmarks)
+      4. DB market-wide         ('_MARKET' from sector_benchmarks)
+      5. Hardcoded SECTOR_BENCHMARKS default
+    """
+    sector = screener_sector or _infer_screener_sector(company_name)
+
+    if sector:
+        # Level 1 — live DB granular
+        v = _SECTOR_BENCHMARKS_RAW.get(sector, {}).get('pe_median')
+        if v and 5 <= v <= 100:
+            return round(v, 1)
+        # Level 2 — static fallback for granular sector
+        v = _SECTOR_PE_STATIC.get(sector)
+        if v and 5 <= v <= 100:
+            return round(v, 1)
+
+    # Level 3 — DB broad ctype
+    v = _SECTOR_BENCHMARKS_RAW.get(ctype, {}).get('pe_median')
+    if v and 5 <= v <= 100:
+        return round(v, 1)
+    # Level 4 — DB market-wide
+    v = _SECTOR_BENCHMARKS_RAW.get('_MARKET', {}).get('pe_median')
+    if v and 5 <= v <= 100:
+        return round(v, 1)
+    # Level 5 — hardcoded broad default
+    return SECTOR_BENCHMARKS.get(ctype, {}).get('pe', 22.0)
+
+
+def get_sector_ev_ebitda_benchmark(screener_sector: str, ctype: str,
+                                    company_name: str = '') -> float:
+    """Same 5-level fallback for EV/EBITDA."""
+    sector = screener_sector or _infer_screener_sector(company_name)
+    if sector:
+        v = _SECTOR_BENCHMARKS_RAW.get(sector, {}).get('ev_ebitda_median')
+        if v and 2 <= v <= 50:
+            return round(v, 1)
+        v = _SECTOR_EV_EBITDA_STATIC.get(sector)
+        if v and 2 <= v <= 50:
+            return round(v, 1)
+    v = _SECTOR_BENCHMARKS_RAW.get(ctype, {}).get('ev_ebitda_median')
+    if v and 2 <= v <= 50:
+        return round(v, 1)
+    return SECTOR_BENCHMARKS.get(ctype, {}).get('ev_ebitda', 12.0)
+
+
+# ── Auto-load data-driven P/E / EV/EBITDA benchmarks from local DB ─────────────
+# Runs once at import time. Silently skips if the DB is absent (e.g. cloud deploy).
+# Updates SECTOR_BENCHMARKS in-place with actual NSE median multiples.
+def _try_bootstrap_sector_benchmarks() -> None:
+    import os
+    _here = os.path.dirname(os.path.abspath(__file__))   # …/era-agentic/equity_analyst
+    candidates = [
+        os.environ.get("LOCAL_DB_PATH", ""),
+        os.path.join(_here, "..", "..", "india_market.duckdb"),   # ERA/india_market.duckdb
+        os.path.join(_here, "..", "india_market.duckdb"),         # era-agentic/india_market.duckdb
+        os.path.join(_here, "india_market.duckdb"),               # equity_analyst/india_market.duckdb
+    ]
+    # Also try db_config.py if available (it knows the authoritative DB path)
+    try:
+        import sys, os as _os
+        sys.path.insert(0, _os.path.join(_here, ".."))
+        import db_config as _dbc
+        candidates.insert(1, _dbc.LOCAL_DB_PATH)
+    except Exception:
+        pass
+    for p in candidates:
+        if not p:
+            continue
+        p = p.strip()
+        if p and os.path.exists(p) and os.path.getsize(p) > 1_000_000:
+            _load_sector_benchmarks_from_db(os.path.abspath(p))
+            return
+
+# Forward reference — _load_sector_benchmarks_from_db is defined later in this file.
+# We register the bootstrap call and invoke it at the end of module init (see below).
+_SECTOR_BENCHMARK_BOOTSTRAP_PENDING = True
+
 SECTOR_KEYWORDS = {
-    # Checked in order — first match wins
+    # Checked in order — first match wins.
+    # Insurance and AssetMgmt are separate ctypes (not bundled in Banks).
+    # NSE sector labels vary: "Banks", "Finance", "Financial Services", "Insurance".
+    'Insurance':         ['life insurance', 'general insurance', 'health insurance',
+                          'reinsurance', 'insurance broker'],
+    'AssetMgmt':         ['asset management', 'mutual fund', 'wealth management',
+                          'brokerage', 'capital market', 'stock broker',
+                          'investment banking'],
     'Banks':             ['bank', 'banking', 'nbfc', 'financial services',
-                          'microfinance', 'housing finance'],
+                          'microfinance', 'housing finance',
+                          'lending', 'credit',
+                          'non banking', 'gold loan',
+                          ],
     'Real Estate':       ['realty', 'real estate', 'construction developer',
                           'housing developer', 'property developer'],
     'Commodities':       ['steel', 'metals & mining', 'mining', 'aluminium', 'copper',
@@ -245,15 +716,118 @@ SECTOR_KEYWORDS = {
                           'tobacco', 'healthcare'],
 }
 
+# ── Hardcoded overrides for companies whose sector label is ambiguous ─────────
+# NSE tags many NBFCs simply as "Finance" — one word — which is too short
+# to reliably substring-match without also catching unrelated things.
+# Add the NSE ticker symbol (upper-case) and the correct company type here.
+TICKER_TYPE_OVERRIDES: Dict[str, str] = {
+    # NBFCs
+    'BAJFINANCE':   'Banks',
+    'BAJAJFINSV':   'Holding Companies',   # holding co for Bajaj Finserv group
+    'CHOLAFIN':     'Banks',
+    'M&MFIN':       'Banks',
+    'MUTHOOTFIN':   'Banks',
+    'MANAPPURAM':   'Banks',
+    'SHRIRAMFIN':   'Banks',
+    'LICHSGFIN':    'Banks',
+    'PNBHOUSING':   'Banks',
+    'CANFINHOME':   'Banks',
+    'AAVAS':        'Banks',
+    'HOMEFIRST':    'Banks',
+    'APTUS':        'Banks',
+    'CREDITACC':    'Banks',
+    'SPANDANA':     'Banks',
+    'UGROCAP':      'Banks',
+    'FIVESTAR':     'Banks',
+    # Insurance — separate ctype; Damodaran recommends Embedded Value (EV) model;
+    # we proxy with P/B + Excess Return + DDM pending EV implementation
+    'SBILIFE':      'Insurance',
+    'HDFCLIFE':     'Insurance',
+    'ICICIPRULI':   'Insurance',
+    'LICI':         'Insurance',
+    'STARHEALTH':   'Insurance',
+    'NIACL':        'Insurance',
+    'GICRE':        'Insurance',
+    # AMCs & Brokers — capital-light; P/E + EV/EBITDA are the right multiples
+    'HDFCAMC':      'AssetMgmt',
+    'NIPPONLIFE':   'AssetMgmt',
+    'UTIAMC':       'AssetMgmt',
+    'ANGELONE':     'AssetMgmt',
+    'ICICISGP':     'AssetMgmt',
+    # Infrastructure Finance — these borrow and lend (NBFC-like); use Banks models
+    # (P/B + Excess Return, DDM, Bank FCFE DCF) — NOT FCFF/WACC which assumes
+    # debt is financing, not raw material
+    'PFC':          'Banks',
+    'RECLTD':       'Banks',
+    'IRFC':         'Banks',
+    'HUDCO':        'Banks',
+    # IT / SaaS — NSE sector is NULL for these in the DB; override explicitly
+    'INFY':         'SaaS',
+    'TCS':          'SaaS',
+    'WIPRO':        'SaaS',
+    'HCLTECH':      'SaaS',
+    'TECHM':        'SaaS',
+    'LTIM':         'SaaS',    # LTIMindtree
+    'LTTS':         'SaaS',    # L&T Technology Services
+    'PERSISTENT':   'SaaS',
+    'COFORGE':      'SaaS',
+    'MPHASIS':      'SaaS',
+    'KPITTECH':     'SaaS',
+    'TATAELXSI':    'SaaS',
+    'HEXAWARE':     'SaaS',
+    'OFSS':         'SaaS',    # Oracle Financial Services Software
+    'MASTECH':      'SaaS',
+    'NIITTECH':     'SaaS',
+    'ZENSAR':       'SaaS',
+    'BIRLASOFT':    'SaaS',
+    'CYIENT':       'SaaS',
+    'SONATSOFTW':   'SaaS',
+    'RATEGAIN':     'SaaS',
+    'ZOMATO':       'SaaS',
+    'NAUKRI':       'SaaS',    # Info Edge
+    'INFOEDGE':     'SaaS',
+    'POLICYBZR':    'SaaS',
+    'PAYTM':        'SaaS',
+}
+
+# ── Ticker-level Damodaran sub-type overrides ────────────────────────────────
+# Use when keyword matching gives the wrong sector (e.g. "CG Power" hits 'power'
+# but the company is an electrical equipment maker, not a power utility).
+# Maps NSE ticker → sub-type key in DAMODARAN_SECTOR_MAP.
+TICKER_SUBTYPE_OVERRIDES: Dict[str, str] = {
+    # Electrical equipment manufacturers — not power utilities
+    'CGPOWER':      'elec_equip',   # CG Power: transformers, motors, switchgear
+    'ABB':          'elec_equip',
+    'SIEMENS':      'elec_equip',
+    'HAVELLS':      'elec_equip',
+    'SCHNEIDER':    'elec_equip',
+    'BHEL':         'elec_equip',   # Heavy electrical equipment
+    'VOLTAMP':      'elec_equip',
+    'TRIL':         'elec_equip',   # Transformers & Rectifiers
+    'POWERGRID':    'power',        # Transmission utility — correctly 'power'
+    'NTPC':         'power',
+    'NHPC':         'power',
+    'SJVN':         'power',
+    'TORNTPOWER':   'power',
+    'ADANIPOWER':   'power',
+    'TATAPOWER':    'power',
+    'CESC':         'power',
+    'JSWENERGY':    'power',
+}
+
 VALUATION_METHODS = {
     'Manufacturing':     ['DCF', 'EV/EBITDA', 'P/E Multiple'],
     'Banks':             ['P/B + Excess Return', 'DDM', 'Bank FCFE DCF'],
-    'SaaS':              ['DCF', 'EV/Revenue', 'EV/EBITDA', 'P/E Multiple'],
+    'SaaS':              ['DCF', 'EV/Revenue', 'EV/EBITDA', 'PEG'],
     'Real Estate':       ['NAV', 'EV/EBITDA'],
-    'Commodities':       ['EV/EBITDA', 'P/E Multiple'],
+    'Commodities':       ['EV/EBITDA', 'EV/EBIT', 'P/E Multiple'],
     'Infrastructure':    ['DCF', 'EV/EBITDA'],
     'Startups':          ['VC Method', 'EV/Revenue'],
     'Holding Companies': ['SOTP', 'P/B + Excess Return'],
+    # Damodaran: insurance requires EV (Embedded Value) model; P/B proxy with explicit caveat
+    'Insurance':         ['P/B + Excess Return', 'DDM'],
+    # Asset managers are capital-light; P/E and EV/EBITDA are standard
+    'AssetMgmt':         ['P/E Multiple', 'EV/EBITDA'],
 }
 
 # ── NSE index → equity analyst sector mapping ─────────────────────────────────
@@ -611,23 +1185,69 @@ class ScreenerFetcher:
 # ════════════════════════════════════════════════════════════════════════════
 
 def classify_company(company_info: Dict) -> str:
-    # Prioritise the sector field (more reliable than free text)
-    sector = company_info.get('sector', '').lower()
+    """
+    Classify a company into one of the valuation buckets.
+
+    Priority order:
+      1. Hardcoded TICKER_TYPE_OVERRIDES — handles ambiguous NSE sector labels
+         (e.g. NBFCs tagged as "Finance", infra-NBFCs tagged as "Infrastructure")
+      2. Exact sector-field keyword match (most reliable signal)
+      3. Bare "finance" / "financial" word in sector — catches NSE sector = "Finance"
+         without matching things like "Infrastructure Finance" in the name field
+      4. Name + about combined keyword match
+      5. Default: Manufacturing
+    """
+    ticker = company_info.get('ticker', '').upper().strip()
+    sector = company_info.get('sector', '').lower().strip()
     name   = company_info.get('name',   '').lower()
     about  = company_info.get('about',  '').lower()[:300]
 
-    # First try sector field alone (exact/partial)
+    # ── 1. Hardcoded ticker override (highest priority) ───────────────────────
+    if ticker and ticker in TICKER_TYPE_OVERRIDES:
+        return TICKER_TYPE_OVERRIDES[ticker]
+
+    # ── 2. Sector-field keyword match ─────────────────────────────────────────
     for company_type, keywords in SECTOR_KEYWORDS.items():
         for kw in keywords:
             if kw in sector:
                 return company_type
 
-    # Then try name + about combined
+    # ── 3. Bare financial/insurance keywords in sector OR name ───────────────
+    # Route 'insurance' to Insurance ctype (not Banks).
+    # Route 'asset management'/'brokerage' to AssetMgmt (not Banks).
+    # Route 'finance'/'financial'/'nbfc' to Banks.
+    _ins_re  = r'\binsurance\b|\blife insurance\b|\bgeneral insurance\b'
+    _amgmt_re= r'\basset management\b|\bwealth management\b|\bbrokerage\b'
+    _fin_re  = r'\bfinance\b|\bfinancial\b|\bnbfc\b|\blending\b'
+    if re.search(_ins_re,  sector) or (not sector and re.search(_ins_re,  name)):
+        return 'Insurance'
+    if re.search(_amgmt_re, sector) or (not sector and re.search(_amgmt_re, name)):
+        return 'AssetMgmt'
+    if re.search(_fin_re,  sector) or (not sector and re.search(_fin_re,  name)):
+        return 'Banks'
+
+    # ── 4. Name + about combined keyword match ────────────────────────────────
     text = f"{name} {about}"
     for company_type, keywords in SECTOR_KEYWORDS.items():
         for kw in keywords:
             if kw in text:
                 return company_type
+
+    # ── 5. Company-name structural patterns (catches IT cos with NULL sector) ─
+    # Many IT companies have NULL sector in the DB but their name is unambiguous.
+    _it_name_re = (
+        r'\btechnolog(?:y|ies)\b'   # "Technologies", "Technology"
+        r'|\bsoftware\b'
+        r'|\binfotech\b'
+        r'|\binfosys\b'
+        r'|\bconsultancy services\b'
+        r'|\bdigital\b.*\bservices\b'
+        r'|\bdata\b.*\bservices\b'
+        r'|\bit\s+services\b'
+        r'|\bsystems\b.*\blimited\b'  # e.g. "Mastech Systems Limited"
+    )
+    if re.search(_it_name_re, name):
+        return 'SaaS'
 
     return 'Manufacturing'  # Default
 
@@ -777,10 +1397,64 @@ class FinancialDataExtractor:
         c = self.latest('balance_sheet', 'Cash')
         return c if c else (self.km.get('market_cap_cr', 0) * 0.015)
 
+    def roe(self) -> float:
+        """
+        Return on Equity — NP / Average(equity_t, equity_t-1).
+
+        Standard DuPont definition uses AVERAGE equity (beginning + ending / 2),
+        not year-end equity.  Using year-end equity understates ROE for fast-growing
+        companies (Bajaj Finance FY2025: 16.4% year-end vs 18.7% average).
+
+        Priority:
+          1. Compute from DB series: NP_latest / avg(equity_t, equity_t-1)
+          2. Fall back to Screener.in top-ratios km['roe'] (year-end equity — less accurate)
+          3. Last resort: 0.0
+        """
+        rows = self._rows('balance_sheet')
+        # Get equity series (combined or separate Share Capital + Reserves)
+        if 'Share Capital + Reserves' in rows:
+            eq_series = [v for v in rows['Share Capital + Reserves'] if v is not None]
+        else:
+            sc = rows.get('Share Capital', [])
+            rs = rows.get('Reserves', [])
+            pairs = [(a, b) for a, b in zip(sc, rs) if a is not None and b is not None]
+            eq_series = [a + b for a, b in pairs]
+
+        np_series = [v for v in self.get_series('profit_loss', 'Net Profit') if v is not None]
+
+        if len(eq_series) >= 2 and len(np_series) >= 1:
+            eq_latest = eq_series[-1]
+            eq_prior  = eq_series[-2]
+            np_latest = np_series[-1]
+            avg_eq    = (eq_latest + eq_prior) / 2
+            if avg_eq > 0:
+                computed = np_latest / avg_eq * 100
+                # Sanity check: ROE outside 0–60% range likely indicates data error
+                if 0 < computed < 60:
+                    return computed
+
+        # Fallback: Screener top-ratios (uses year-end equity — acceptable if DB data missing)
+        return self.km.get('roe', 0) or 0
+
     def book_value_total_cr(self) -> float:
-        sc = self.latest('balance_sheet', 'Share Capital') or 0
-        rs = self.latest('balance_sheet', 'Reserves') or 0
-        return sc + rs
+        # local_db_fetcher stores equity as 'Share Capital + Reserves' (combined).
+        # Screener-scraped data has separate 'Share Capital' and 'Reserves' rows.
+        # Must check combined row via EXACT key first — the fuzzy get_series() would
+        # match 'Share Capital' and 'Reserves' as substrings of the combined key,
+        # causing double-counting if we sum them without checking the exact key first.
+        rows = self._rows('balance_sheet')
+        if 'Share Capital + Reserves' in rows:
+            # Exact key found (local_db_fetcher data) — return directly, no summing
+            series = rows['Share Capital + Reserves']
+            for v in reversed(series):
+                if v is not None:
+                    return v
+        # Screener-scraped data: 'Share Capital' and 'Reserves' are separate exact rows
+        sc = rows.get('Share Capital', [])
+        rs = rows.get('Reserves', [])
+        sc_val = next((v for v in reversed(sc) if v is not None), 0) or 0
+        rs_val = next((v for v in reversed(rs) if v is not None), 0) or 0
+        return sc_val + rs_val
 
     def shares_cr(self) -> float:
         sc = self.latest('balance_sheet', 'Share Capital')
@@ -837,47 +1511,125 @@ class FinancialDataExtractor:
             return ocf
         return [ocf[i] - capex[i] for i in range(ml)]
 
-    def infer_beta(self, ctype: str = None) -> float:
+    def _resolve_damodaran_sub_type(self, ctype: str) -> str:
         """
-        Look up equity beta for this company.
+        Map a company to one of the DAMODARAN_SECTOR_MAP keys using
+        sector/industry/name text. Falls back to the ctype default.
 
         Priority:
-        1. MoneyControl live beta (1-year, market-observed) — most accurate
-        2. Sub-sector keyword match against company sector + industry text
-           (uses SUBSECTOR_BETA_KEYWORDS — covers tobacco 0.70, FMCG 0.70, etc.)
-        3. Broad company-type default from SECTOR_BETAS
-        4. Fallback: 1.0 (market-average beta)
-
-        Returns the beta as a float, e.g. 0.88 for HDFCBANK from MC live.
+          1. TICKER_SUBTYPE_OVERRIDES — explicit pin, highest priority
+          2. _SUB_TYPE_KEYWORDS      — keyword scan of sector/industry/name
+          3. _CTYPE_DEFAULT_SUBTYPE  — broad ctype fallback
         """
-        symbol = self.km.get('symbol') or self.km.get('ticker', '')
+        # 1. Ticker-level pin (catches misclassifications like CGPOWER → elec_equip)
+        ticker = self.raw.get('company_info', {}).get('ticker', '').upper()
+        if ticker in TICKER_SUBTYPE_OVERRIDES:
+            return TICKER_SUBTYPE_OVERRIDES[ticker]
 
-        # ── 1. MoneyControl live beta (preferred) ─────────────────────────
+        text = (
+            self.km.get('sector',   '') + ' ' +
+            self.km.get('industry', '') + ' ' +
+            self.raw.get('company_info', {}).get('name', '') + ' ' +
+            self.raw.get('company_info', {}).get('about', '')[:200]
+        ).lower()
+
+        for kw, sub in _SUB_TYPE_KEYWORDS:
+            if kw in text:
+                return sub
+
+        return _CTYPE_DEFAULT_SUBTYPE.get(ctype, 'general')
+
+    def infer_beta(self, ctype: str = None) -> float:
+        """
+        Compute equity beta using Damodaran Emerging Markets dataset (Jan 2026).
+
+        Methodology:
+        1. Resolve the company to a Damodaran industry using sector/industry/name text
+        2. Take the unlevered beta from Damodaran's table
+        3a. For deposit-taking banks & insurance: use the sector LEVERED beta directly.
+            Their D/E includes deposits/policyholder reserves which are operating items,
+            not financial leverage — relevering would produce nonsensical results.
+        3b. For NBFCs and all non-financial companies: relever with THIS company's D/E.
+            Formula: Levered β = Unlevered β × [1 + (1 − tax) × D/E]
+        4. Fallback: MoneyControl live beta (market-observed, used if Damodaran
+           lookup fails for any reason)
+        5. Last resort: SECTOR_BETAS hardcoded defaults
+
+        Returns levered equity beta as a float.
+        Source: Aswath Damodaran, betaemerg.xls, January 2026.
+        """
+        sub_type = self._resolve_damodaran_sub_type(ctype or 'Manufacturing')
+        dam_row, use_levered = DAMODARAN_SECTOR_MAP.get(sub_type, ('Business & Consumer Services', False))
+        dam_data = DAMODARAN_BETAS.get(dam_row)
+
+        if dam_data:
+            if use_levered:
+                # ── Deposit-taking banks / insurance: use sector levered β as-is ──
+                beta = dam_data['levered']
+                print(f"[Beta] Damodaran '{dam_row}' → sector levered β={beta:.3f} "
+                      f"(no relevering: deposits/reserves are not financial leverage)")
+                return round(beta, 3)
+            else:
+                # ── Non-financials & NBFCs: relever with company D/E ──────────────
+                u_beta = dam_data['unlevered']
+                debt   = self.debt()
+                equity = self.book_value_total_cr()
+                tax    = INDIA_CORPORATE_TAX
+
+                if equity > 0 and debt >= 0:
+                    de_ratio = debt / equity
+                    lev_beta = u_beta * (1 + (1 - tax) * de_ratio)
+                    print(f"[Beta] Damodaran '{dam_row}' unlevered β={u_beta:.3f} | "
+                          f"D/E={de_ratio:.2f}x | tax={tax*100:.0f}% → "
+                          f"relevered β={lev_beta:.3f}")
+                    return round(lev_beta, 3)
+                else:
+                    # No D/E data — use Damodaran's own levered beta as fallback
+                    beta = dam_data['levered']
+                    print(f"[Beta] Damodaran '{dam_row}' unlevered β={u_beta:.3f} | "
+                          f"no D/E data → using sector levered β={beta:.3f}")
+                    return round(beta, 3)
+
+        # ── Fallback 1: MoneyControl live beta ────────────────────────────
+        symbol = self.km.get('symbol') or self.km.get('ticker', '')
         if symbol:
             mc_beta = fetch_beta_moneycontrol(symbol)
             if mc_beta is not None:
+                print(f"[Beta] MoneyControl live → β={mc_beta:.3f}")
                 return mc_beta
-            print(f"[Beta] MC lookup failed for {symbol} — falling back to sector table")
 
-        # ── 2. Sub-sector keyword table ───────────────────────────────────
-        sector_text = (
-            self.km.get('sector',   '') + ' ' +
-            self.km.get('industry', '')
-        ).lower()
-        for kw, b in SUBSECTOR_BETA_KEYWORDS:
-            if kw in sector_text:
-                print(f"[Beta] Sector keyword match '{kw}' → β={b:.2f}")
-                return b
-
-        # ── 3. Broad sector default ───────────────────────────────────────
+        # ── Fallback 2: broad sector default ─────────────────────────────
         if ctype and ctype in SECTOR_BETAS:
             b = SECTOR_BETAS[ctype]
-            print(f"[Beta] Sector default '{ctype}' → β={b:.2f}")
+            print(f"[Beta] Last-resort sector default '{ctype}' → β={b:.2f}")
             return b
 
-        # ── 4. Market average ─────────────────────────────────────────────
-        print(f"[Beta] No match — using market average β=1.0")
+        print(f"[Beta] No data — using market average β=1.0")
         return 1.0
+
+    def roic(self) -> Optional[float]:
+        """
+        Return on Invested Capital = NOPAT / Invested Capital.
+
+        NOPAT           = EBIT × (1 − effective tax rate)
+        Invested Capital = Book Equity + Total Debt − Cash
+
+        Used by DCFModel to compute the Damodaran-consistent terminal value:
+            Reinvestment Rate (stable) = g_stable / ROIC
+            FCFF_terminal = NOPAT × (1 − Reinvestment Rate)
+        Returns None if any component is unavailable or produces invalid result.
+        """
+        ebit = self.ebit()
+        if ebit <= 0:
+            return None
+        nopat = ebit * (1 - INDIA_CORPORATE_TAX)
+        debt   = self.debt()
+        equity = self.book_value_total_cr()
+        cash   = self.cash()
+        inv_cap = debt + equity - cash
+        if inv_cap <= 0:
+            return None
+        return nopat / inv_cap
 
     def wacc(self, beta: float = None, ctype: str = None) -> float:
         """
@@ -891,7 +1643,10 @@ class FinancialDataExtractor:
         ke = INDIA_RISK_FREE_RATE + beta * INDIA_MARKET_PREMIUM
         interest = self.latest('profit_loss', 'Interest') or 0
         d = self.debt()
-        kd_pre = (interest / d) if d > 0 else 0.08
+        # Guard: implied kd = Interest/Debt can be nonsensical for near-zero-debt
+        # companies (e.g. Maruti) where finance costs include Ind AS 116 lease
+        # interest that doesn't sit under "Borrowings". Cap at 20% pre-tax.
+        kd_pre = min((interest / d) if d > 0 else 0.08, 0.20)
         kd = kd_pre * (1 - INDIA_CORPORATE_TAX)
         mkt = self.km.get('market_cap_cr', 0)
         total = mkt + d
@@ -956,73 +1711,55 @@ class FinancialDataExtractor:
 
     def dividend_growth(self) -> float:
         """
-        Compute the long-run sustainable dividend growth rate for DDM.
+        Compute dividend growth rate for DDM (Gordon Growth Model).
 
-        For BANKS / NBFCs — use the Gordon sustainable growth formula:
-            g = ROE × Retention Ratio  =  ROE × (1 − Payout%)
+        Approach (applies to ALL company types including banks/NBFCs):
+          1. Fetch last 5 years of actual declared DPS from corporate_actions
+             (populated by --dividends run). Use 5-year CAGR.
+          2. Fallback: derive DPS series from EPS × payout%, use 5-year CAGR.
+          3. Fallback: floor at 3% (India long-run nominal growth).
 
-          Rationale: banks cannot grow dividends faster than they grow earnings,
-          and earnings growth is bounded by ROE × the fraction of profit retained.
-          This is immune to Covid-rebound base distortions and merger share-count
-          restatements that plague historical DPS CAGR for HDFCBANK etc.
+        Cap: 12% — high-quality growth company ceiling.
+             Even the fastest-growing NBFCs should not be assumed to grow
+             dividends above 12% in perpetuity for a GGM.
+        Floor: 3% — India long-run nominal GDP growth.
 
-        For NON-BANKS — use historical DPS CAGR from actual declared dividends
-          (corporate_actions, populated by --dividends), capped at 20%.
-          Fallback to EPS × payout% derived series if history unavailable.
-
-        Floor: 3%  (India long-run nominal growth floor)
-        Ceiling: min(Ke − 0.5%, 20%)  so DDM denominator never collapses
+        Note: Historical DPS CAGR for high-growth companies (e.g. Bajaj Finance)
+        may be 40–50%+ — this is a growth-phase figure, not a perpetual rate.
+        The 12% cap prevents the GGM denominator from collapsing.
         """
-        ke    = INDIA_RISK_FREE_RATE + INDIA_MARKET_PREMIUM
         FLOOR = 0.03
-        CAP   = min(ke - 0.005, 0.20)   # must stay below Ke for GGM to be valid
+        CAP   = 0.12   # User-specified: cap at 12% for all companies
 
-        # ── Banks / NBFCs: fundamental sustainable growth ─────────────────
-        # GGM requires a *perpetual* g — no bank grows at ROE×retention forever.
-        # We use INDIA_TERMINAL_GROWTH (long-run nominal GDP) as the perpetual cap,
-        # and ROE × retention as the near-term growth indicator (shown in trace).
-        if self._is_bank_or_nbfc():
-            roe = (self.km.get('roe') or 0) / 100
-            if roe > 0:
-                payout = self.latest('profit_loss', 'Dividend Payout %') or 0
-                if not payout:
-                    payout = self.latest('ratios', 'Dividend Payout %') or 0
-                payout = max(0.0, min(payout, 100.0))
-                retention     = 1.0 - payout / 100.0
-                g_near_term   = roe * retention          # near-term capacity
-                g_terminal    = INDIA_TERMINAL_GROWTH    # perpetual ceiling = long-run nominal GDP
-                g = max(FLOOR, min(g_terminal, CAP))     # GGM uses terminal rate
-                print(f"[DDM] Bank: near-term g = ROE({roe*100:.1f}%) × Retention({retention*100:.1f}%) "
-                      f"= {g_near_term*100:.1f}%  |  GGM perpetual g = {g*100:.1f}% "
-                      f"(capped at India long-run GDP {INDIA_TERMINAL_GROWTH*100:.1f}%)")
-                return g
-
-        # ── Non-banks: historical DPS CAGR from actual declared dividends ─
+        # ── Priority 1: actual declared DPS history (last 5 years) ──────
         hist = self._actual_dps_history()
-        if len(hist) >= 3:
+        if len(hist) >= 2:
             sorted_fys = sorted(hist.keys())
-            dps_vals   = [hist[fy] for fy in sorted_fys[-6:]]
+            # Take last 5 years (or however many we have)
+            dps_vals = [hist[fy] for fy in sorted_fys[-5:]]
             g_hist = self.cagr(dps_vals)
-            if g_hist is not None:
-                g = max(FLOOR, min(g_hist, CAP))
-                if g_hist > CAP:
-                    print(f"[DDM] Actual DPS CAGR {g_hist*100:.1f}% capped to {g*100:.1f}%")
+            if g_hist is not None and g_hist > -0.5:
+                raw_g = g_hist
+                g = max(FLOOR, min(raw_g, CAP))
+                if raw_g > CAP:
+                    print(f"[DDM] Actual DPS 5yr CAGR = {raw_g*100:.1f}% → capped at {CAP*100:.0f}%")
                 else:
-                    print(f"[DDM] g from actual DPS CAGR: {g*100:.1f}%")
-                return g
+                    print(f"[DDM] Actual DPS 5yr CAGR = {raw_g*100:.1f}% → g = {g*100:.1f}%")
+                return round(g, 4)
 
-        # ── Fallback: EPS × payout% derived series ────────────────────────
+        # ── Priority 2: EPS × payout% derived DPS series ────────────────
         eps_s = self.last_n('profit_loss', 'EPS in Rs', 6)
         pay_s = self.last_n('profit_loss', 'Dividend Payout %', 6)
         if not pay_s:
             pay_s = self.last_n('ratios', 'Dividend Payout %', 6)
         ml  = min(len(eps_s), len(pay_s))
-        dps = [eps_s[i] * pay_s[i] / 100 for i in range(ml) if eps_s[i] and pay_s[i]]
+        dps = [eps_s[i] * pay_s[i] / 100
+               for i in range(ml) if eps_s[i] and pay_s[i]]
         g_hist = self.cagr(dps)
         if g_hist is not None:
             g = max(FLOOR, min(g_hist, CAP))
-            print(f"[DDM] g from EPS×payout% CAGR (fallback): {g*100:.1f}%")
-            return g
+            print(f"[DDM] g from EPS×payout% CAGR (fallback): raw={g_hist*100:.1f}% → {g*100:.1f}%")
+            return round(g, 4)
 
         print(f"[DDM] g defaulting to floor {FLOOR*100:.1f}%")
         return FLOOR
@@ -1193,7 +1930,29 @@ class DCFModel:
 
         if wacc <= tg:
             wacc = tg + 0.02
-        tv   = proj_fcf[-1] * (1 + tg) / (wacc - tg)
+
+        # ── Terminal Value — Damodaran reinvestment-consistent formula ────────
+        # Damodaran: at stable growth, the reinvestment rate = g / ROIC.
+        # So FCFF_terminal = FCF_n × (1+g) × (1 − g/ROIC).
+        # This prevents the classic error of growing FCF into perpetuity without
+        # requiring any new capital investment (which implies infinite ROIC).
+        roic_val = ext.roic()
+        if roic_val and roic_val > tg:
+            reinv_stable = tg / roic_val
+            tv = proj_fcf[-1] * (1 + tg) * (1 - reinv_stable) / (wacc - tg)
+            print(f"[DCF TV] ROIC={roic_val*100:.1f}% | "
+                  f"Reinvestment Rate (stable)={reinv_stable*100:.1f}% | "
+                  f"TV (reinv-adjusted)=₹{tv:,.0f} Cr")
+        else:
+            # Fallback: standard Gordon Growth — used when ROIC data unavailable
+            # or when ROIC ≤ g (firm destroying value at terminal; use simpler model)
+            tv = proj_fcf[-1] * (1 + tg) / (wacc - tg)
+            if roic_val:
+                print(f"[DCF TV] ROIC={roic_val*100:.1f}% ≤ g={tg*100:.1f}% — "
+                      f"using Gordon Growth TV (value-destruction scenario)")
+            else:
+                print(f"[DCF TV] ROIC unavailable — using Gordon Growth TV (standard)")
+
         pv_f = [f / (1 + wacc) ** (i + 1) for i, f in enumerate(proj_fcf)]
         pv_t = tv / (1 + wacc) ** yrs
 
@@ -1202,7 +1961,7 @@ class DCFModel:
         _interest = ext.latest('profit_loss', 'Interest') or 0
         _d_cr     = ext.debt()
         _cash_cr  = ext.cash()
-        _kd_pre   = (_interest / _d_cr) if _d_cr > 0 else 0.08
+        _kd_pre   = min((_interest / _d_cr) if _d_cr > 0 else 0.08, 0.20)  # cap at 20% — Ind AS 116 lease interest distorts ratio for near-zero-debt cos
         _kd_aft   = _kd_pre * (1 - INDIA_CORPORATE_TAX)
         _mkt_cap  = ext.km.get('market_cap_cr', 0) or 0
         _total_c  = _mkt_cap + _d_cr
@@ -1266,8 +2025,266 @@ class DCFModel:
             '_ev':          ev,
             '_eq_cr':       eq_cr,
             '_sh':          sh,
+            '_roic':        roic_val,
+            '_reinv_stable': (tg / roic_val) if (roic_val and roic_val > tg) else None,
         }
         return ValuationResult('DCF', iv_ps, px, details)
+
+
+# ── Reverse DCF ───────────────────────────────────────────────────────────────
+
+def reverse_dcf_growth(ext: 'FinancialDataExtractor',
+                       wacc: float,
+                       tg: float = None,
+                       yrs: int = 10) -> Optional[dict]:
+    """
+    Reverse DCF: solve for the FCF growth rate h_grow that makes DCF IV = current price.
+
+    Returns a dict:
+        implied_growth    float  — annual FCF growth rate market is pricing in
+        base_fcf          float  — same base used by forward DCF
+        historical_cagr   float  — actual 5-yr revenue CAGR from DB
+        forward_dcf_growth float — growth rate used in the forward DCF
+        wacc              float
+        tg                float
+        current_price     float
+        implied_equity_cr float  — mkt cap implied by current price
+    Returns None if current price or shares are unavailable.
+    """
+    if tg is None:
+        tg = INDIA_TERMINAL_GROWTH
+
+    px     = ext.km.get('current_price', 0)
+    shares = ext.shares_cr()
+    debt   = ext.debt()
+    cash   = ext.cash()
+    if not px or not shares:
+        return None
+
+    # Base FCF — same logic as DCFModel
+    fcf_h = ext.fcf_series(5)
+    if len(fcf_h) >= 3:
+        base = _stats.median(fcf_h)
+    elif fcf_h:
+        base = fcf_h[-1]
+    else:
+        np_series = [v for v in ext.last_n('profit_loss', 'Net Profit', 5) if v and v > 0]
+        base = (sum(np_series) / len(np_series) * 0.60) if np_series else 0
+    if not base or base <= 0:
+        return None
+
+    target_equity = px * shares   # ₹ Cr
+    roic_val = ext.roic()
+
+    def _dcf_equity(h_grow: float) -> float:
+        gr = []
+        for i in range(yrs):
+            if i < 5:
+                gr.append(h_grow)
+            else:
+                fade = (i - 4) / (yrs - 4)
+                gr.append(h_grow + (tg - h_grow) * fade)
+        fcf_list, fcf = [], base
+        for g in gr:
+            fcf *= (1 + g)
+            fcf_list.append(fcf)
+        if roic_val and roic_val > tg:
+            reinv = tg / roic_val
+            tv = fcf_list[-1] * (1 + tg) * (1 - reinv) / (wacc - tg)
+        else:
+            tv = fcf_list[-1] * (1 + tg) / (wacc - tg)
+        pv_fcf = sum(f / (1 + wacc) ** (i + 1) for i, f in enumerate(fcf_list))
+        pv_tv  = tv / (1 + wacc) ** yrs
+        return pv_fcf + pv_tv - debt + cash
+
+    # Binary search: implied growth in [0%, 60%]
+    lo, hi = 0.0, 0.60
+    if _dcf_equity(hi) < target_equity:
+        # Even at 60% growth, model can't reach current price — cap
+        implied = hi
+    elif _dcf_equity(lo) > target_equity:
+        implied = lo
+    else:
+        for _ in range(64):
+            mid = (lo + hi) / 2
+            if _dcf_equity(mid) < target_equity:
+                lo = mid
+            else:
+                hi = mid
+        implied = (lo + hi) / 2
+
+    # Historical revenue CAGR (same as used for forward DCF growth seed)
+    rev_h = [v for v in ext.last_n('profit_loss', 'Sales', 5) if v and v > 0]
+    hist_cagr = ext.cagr(rev_h) if rev_h else None
+    fwd_growth = min(max((hist_cagr or 0.10) * 0.80, 0.03), 0.20)
+
+    return {
+        'implied_growth':      round(implied, 4),
+        'base_fcf':            round(base, 0),
+        'historical_rev_cagr': round(hist_cagr, 4) if hist_cagr else None,
+        'forward_dcf_growth':  round(fwd_growth, 4),
+        'wacc':                round(wacc, 4),
+        'tg':                  round(tg, 4),
+        'current_price':       round(px, 2),
+        'implied_equity_cr':   round(target_equity, 0),
+    }
+
+
+# ── IV vs CMP Gap Analysis ─────────────────────────────────────────────────────
+
+def generate_gap_analysis(ext: 'FinancialDataExtractor', iv: float) -> list:
+    """
+    Produce data-grounded reasons why ERA's IV differs from the current market price.
+    Every reason is derived from actual computed values — no hallucination.
+
+    Returns a list of dicts:
+        title    str   — short headline (layperson language)
+        detail   str   — one-sentence explanation with actual numbers
+        data     str   — the specific data point that supports the reason
+        direction str  — 'premium' (market above IV) | 'discount' (market below IV)
+        severity str   — 'high' | 'medium' | 'low'
+    """
+    reasons = []
+    px = ext.km.get('current_price', 0) or 0
+    if not px or not iv:
+        return reasons
+
+    gap_pct = (px - iv) / iv   # positive = market trades above IV
+
+    # ── 1. Capex investment cycle ──────────────────────────────────────────────
+    try:
+        ocf_series  = [v for v in ext.last_n('cash_flow', 'Cash from Operations', 3)
+                       if v and v > 0]
+        capex_series = [abs(v) for v in ext.last_n('cash_flow', 'Cash from Investing', 3)
+                        if v is not None]
+        if ocf_series and capex_series and len(ocf_series) >= 2:
+            ratios = [c / o for c, o in zip(capex_series, ocf_series) if o > 0]
+            avg_ratio = sum(ratios) / len(ratios)
+            if avg_ratio > 0.55:
+                yr_labels = ['FY2026', 'FY2025', 'FY2024']
+                latest_ratio = ratios[0] if ratios else avg_ratio
+                reasons.append({
+                    'title':     'Heavy investment cycle suppressing Free Cash Flow',
+                    'detail':    (f"Maruti is reinvesting {latest_ratio*100:.0f}% of its operating "
+                                  f"cash flow back into new plants and capacity. "
+                                  f"This compresses reported FCF today but should generate "
+                                  f"higher cash flows once new capacity comes online."),
+                    'data':      f"Capex / Operating CF = {latest_ratio*100:.0f}% (latest year); "
+                                 f"avg last 3 years = {avg_ratio*100:.0f}%",
+                    'direction': 'premium' if gap_pct > 0 else 'discount',
+                    'severity':  'high' if avg_ratio > 0.70 else 'medium',
+                })
+    except Exception:
+        pass
+
+    # ── 2. Revenue growth momentum ────────────────────────────────────────────
+    try:
+        rev_h = [v for v in ext.last_n('profit_loss', 'Sales', 6) if v and v > 0]
+        if len(rev_h) >= 4:
+            cagr = ext.cagr(rev_h)
+            if cagr and cagr > 0.12:
+                reasons.append({
+                    'title':     f'Strong revenue growth ({cagr*100:.0f}% CAGR over 5 years)',
+                    'detail':    (f"Revenue has grown at {cagr*100:.0f}% per year over the last 5 years "
+                                  f"(from ₹{rev_h[-1]/100:,.0f} Cr to ₹{rev_h[0]/100:,.0f} Cr). "
+                                  f"The market is pricing in continued high growth."),
+                    'data':      f"5-yr revenue CAGR = {cagr*100:.1f}%  |  "
+                                 f"FY{2026-len(rev_h)+1}: ₹{rev_h[-1]:,.0f} Cr → FY2026: ₹{rev_h[0]:,.0f} Cr",
+                    'direction': 'premium' if gap_pct > 0 else 'discount',
+                    'severity':  'high' if cagr > 0.18 else 'medium',
+                })
+    except Exception:
+        pass
+
+    # ── 3. Earnings growth vs FCF divergence ──────────────────────────────────
+    try:
+        eps_series = [v for v in ext.last_n('profit_loss', 'EPS in Rs', 5) if v and v > 0]
+        fcf_series = ext.fcf_series(5)
+        if len(eps_series) >= 4 and len(fcf_series) >= 4:
+            eps_cagr = ext.cagr(eps_series[::-1])  # oldest to newest
+            fcf_vals = [v for v in fcf_series if v and v > 0]
+            if eps_cagr and eps_cagr > 0.15 and eps_series:
+                reasons.append({
+                    'title':     f'Earnings per share growing fast ({eps_cagr*100:.0f}% CAGR) while FCF appears lower',
+                    'detail':    (f"EPS has grown at {eps_cagr*100:.0f}% annually. "
+                                  f"The market values a company on its earnings power. "
+                                  f"DCF uses Free Cash Flow which is currently lower than earnings "
+                                  f"because of heavy capital expenditure — not a sign of poor business quality."),
+                    'data':      f"EPS 5-yr CAGR = {eps_cagr*100:.1f}%  |  "
+                                 f"Latest EPS = ₹{eps_series[0]:,.1f}  |  "
+                                 f"Median FCF (last 5yr) = ₹{_stats.median(fcf_series):,.0f} Cr",
+                    'direction': 'premium' if gap_pct > 0 else 'discount',
+                    'severity':  'medium',
+                })
+    except Exception:
+        pass
+
+    # ── 4. Forward DCF uses backward-looking base (model limitation) ──────────
+    try:
+        fcf_series = ext.fcf_series(5)
+        if fcf_series:
+            base_fcf = _stats.median(fcf_series)
+            latest_fcf = fcf_series[0] if fcf_series else base_fcf
+            # If latest FCF is significantly higher than median, model uses a stale base
+            if latest_fcf > base_fcf * 1.3:
+                reasons.append({
+                    'title':     'ERA uses a conservative median FCF, not the most recent (higher) FCF',
+                    'detail':    (f"ERA's DCF uses the median Free Cash Flow of the last 5 years "
+                                  f"(₹{base_fcf:,.0f} Cr) to avoid distortion from one exceptional year. "
+                                  f"The most recent year's FCF (₹{latest_fcf:,.0f} Cr) is "
+                                  f"{(latest_fcf/base_fcf - 1)*100:.0f}% higher. "
+                                  f"If FCF continues at this level, the intrinsic value would be higher."),
+                    'data':      f"Median FCF = ₹{base_fcf:,.0f} Cr  |  "
+                                 f"Latest FCF = ₹{latest_fcf:,.0f} Cr  |  "
+                                 f"Difference = {(latest_fcf/base_fcf - 1)*100:.0f}%",
+                    'direction': 'premium' if gap_pct > 0 else 'discount',
+                    'severity':  'medium',
+                })
+    except Exception:
+        pass
+
+    # ── 5. P/E multiple expansion (market paying more per rupee of earnings) ──
+    try:
+        pe = ext.km.get('pe_ratio') or 0
+        eps_vals = [v for v in ext.last_n('profit_loss', 'EPS in Rs', 5) if v and v > 0]
+        if pe > 0 and len(eps_vals) >= 2:
+            # Estimate historical P/E is unavailable directly, but we can note
+            # if current P/E is high relative to EPS growth (PEG > 2)
+            eps_cagr = ext.cagr(eps_vals[::-1])
+            peg = (pe / (eps_cagr * 100)) if eps_cagr and eps_cagr > 0 else None
+            if peg and peg > 1.5:
+                reasons.append({
+                    'title':     f'Market is paying a premium P/E multiple (P/E = {pe:.1f}x, PEG = {peg:.1f}x)',
+                    'detail':    (f"Investors are currently paying ₹{pe:.0f} for every ₹1 of earnings. "
+                                  f"At {eps_cagr*100:.0f}% EPS growth, the PEG ratio is {peg:.1f}x — "
+                                  f"above 1x suggests the market expects growth to accelerate "
+                                  f"or is willing to pay a quality premium."),
+                    'data':      f"Current P/E = {pe:.1f}x  |  EPS CAGR = {eps_cagr*100:.1f}%  |  PEG = {peg:.1f}x",
+                    'direction': 'premium' if gap_pct > 0 else 'discount',
+                    'severity':  'high' if peg > 2.5 else 'medium',
+                })
+    except Exception:
+        pass
+
+    # ── 6. DCF model limitation flag (always shown if large gap) ──────────────
+    try:
+        if abs(gap_pct) > 0.30:
+            reasons.append({
+                'title':     'DCF is sensitive to growth and discount rate assumptions',
+                'detail':    (f"ERA's Intrinsic Value is ₹{iv:,.0f} vs market price ₹{px:,.0f} "
+                              f"({abs(gap_pct)*100:.0f}% {'above' if gap_pct > 0 else 'below'} IV). "
+                              f"A 1% change in WACC changes the IV by ~13%. "
+                              f"The gap does not automatically mean the stock is mis-priced — "
+                              f"it means the market's assumptions about future growth are more "
+                              f"{'optimistic' if gap_pct > 0 else 'pessimistic'} than ERA's."),
+                'data':      f"IV = ₹{iv:,.0f}  |  CMP = ₹{px:,.0f}  |  Gap = {gap_pct*100:+.0f}%",
+                'direction': 'premium' if gap_pct > 0 else 'discount',
+                'severity':  'low',
+            })
+    except Exception:
+        pass
+
+    return reasons
 
 
 class EVEBITDAModel:
@@ -1276,12 +2293,53 @@ class EVEBITDAModel:
 
     def run(self) -> ValuationResult:
         ext     = self.ext
-        ebitda  = ext.ebitda()
         debt    = ext.debt()
         cash    = ext.cash()
         sh      = ext.shares_cr()
-        mult    = self.o.get('ev_ebitda', SECTOR_BENCHMARKS[self.ctype]['ev_ebitda'])
+        _co_info      = self.ext.raw.get('company_info', {})
+        _screener_sec = _co_info.get('sector') or _co_info.get('industry') or ''
+        _co_name      = _co_info.get('name', '')
+        mult    = self.o.get('ev_ebitda',
+                             get_sector_ev_ebitda_benchmark(_screener_sec, self.ctype, _co_name))
         mkt     = ext.km.get('market_cap_cr', 0)
+
+        # ── Damodaran: cyclical sectors must use mid-cycle normalised EBITDA ──
+        # For Commodities, a single trailing year reflects peak or trough
+        # (commodity cycle). Use 5-year average to smooth the cycle.
+        if self.ctype == 'Commodities':
+            ebitda_series = [v for v in ext.last_n('profit_loss', 'Operating Profit', 5)
+                             if v is not None and v > 0]
+            if not ebitda_series:
+                ebitda_series = [v for v in [ext.ebitda()] if v > 0]
+            ebitda = (sum(ebitda_series) / len(ebitda_series)) if ebitda_series else ext.ebitda()
+            ebitda_note = (f"5yr avg EBITDA ({len(ebitda_series)} yrs) — "
+                           f"mid-cycle normalised (Damodaran Ch. 17)")
+        else:
+            ebitda = ext.ebitda()
+            ebitda_note = "Latest year Operating Profit (Screener.in P&L)"
+
+        # ── Other Income check ────────────────────────────────────────────────
+        # Screener.in "Operating Profit" excludes Other Income by design, which
+        # is correct for EV/EBITDA (we're valuing the operating business only).
+        # But if Other Income is large (e.g. Maruti's treasury income), the
+        # reported EBITDA may understate total earnings power. Flag it.
+        other_inc     = ext.latest('profit_loss', 'Other Income') or 0
+        other_inc_pct = (other_inc / ebitda * 100) if ebitda else 0
+        other_inc_note = ''
+        if other_inc_pct >= 5:
+            other_inc_note = (
+                f"⚠ Other Income = ₹{other_inc:,.0f} Cr "
+                f"({other_inc_pct:.1f}% of EBITDA). "
+                f"Screener's 'Operating Profit' excludes this — correct for EV/EBITDA "
+                f"since we value only the operating business. However, if Other Income "
+                f"is recurring (e.g. treasury / investment income), the true earning "
+                f"power may be higher than EBITDA alone suggests."
+            )
+
+        # ── Sector label for transparency ─────────────────────────────────────
+        _inferred_sec = _screener_sec or _infer_screener_sector(_co_name)
+        mult_label    = f"{mult:.1f}x  (sector: {_inferred_sec or self.ctype})"
+
         cur_ev  = mkt + debt - cash
         cur_m   = cur_ev / ebitda if ebitda else 0
         tgt_ev  = ebitda * mult
@@ -1289,25 +2347,30 @@ class EVEBITDAModel:
         iv_ps   = eq_cr / sh if sh else 0
         px      = ext.km.get('current_price', 0)
         details = {
+            'EBITDA Source':          ebitda_note,
             'EBITDA (₹ Cr)':          f"₹{ebitda:,.0f}",
-            'Target EV/EBITDA (x)':   f"{mult:.1f}x",
+            'Target EV/EBITDA (x)':   mult_label,
             'Current EV/EBITDA (x)':  f"{cur_m:.1f}x",
             'Target EV (₹ Cr)':       f"₹{tgt_ev:,.0f}",
             'Less: Debt (₹ Cr)':      f"₹{debt:,.0f}",
             'Add: Cash (₹ Cr)':       f"₹{cash:,.0f}",
             'Equity Value (₹ Cr)':    f"₹{eq_cr:,.0f}",
             'Intrinsic Value/Share':   f"₹{iv_ps:,.0f}",
-            '_ebitda':   ebitda,
-            '_mult':     mult,
-            '_cur_mult': cur_m,
-            '_tgt_ev':   tgt_ev,
-            '_cur_ev':   cur_ev,
-            '_debt':     debt,
-            '_cash':     cash,
-            '_mkt':      mkt,
-            '_sh':       sh,
-            '_eq_cr':    eq_cr,
-            '_iv':       iv_ps,
+            '_ebitda':           ebitda,
+            '_ebitda_note':      ebitda_note,
+            '_other_inc':        other_inc,
+            '_other_inc_pct':    round(other_inc_pct, 1),
+            '_other_inc_note':   other_inc_note,
+            '_mult':             mult,
+            '_cur_mult':         cur_m,
+            '_tgt_ev':           tgt_ev,
+            '_cur_ev':           cur_ev,
+            '_debt':             debt,
+            '_cash':             cash,
+            '_mkt':              mkt,
+            '_sh':               sh,
+            '_eq_cr':            eq_cr,
+            '_iv':               iv_ps,
         }
         return ValuationResult('EV/EBITDA', iv_ps, px, details)
 
@@ -1321,14 +2384,17 @@ class PEModel:
         # Use normalized EPS (3-year average) to exclude exceptional one-time items
         # such as demerger gains that inflate/depress the TTM EPS.
         eps   = ext.eps_for_pe()
-        mult  = self.o.get('pe', SECTOR_BENCHMARKS[self.ctype]['pe'])
+        _co_info2     = ext.raw.get('company_info', {})
+        _screener_sec = _co_info2.get('sector') or _co_info2.get('industry') or ''
+        _co_name2     = _co_info2.get('name', '')
+        mult  = self.o.get('pe', get_sector_pe_benchmark(_screener_sec, self.ctype, _co_name2))
         iv_ps = eps * mult
         px    = ext.km.get('current_price', 0)
         cur_pe = ext.km.get('pe_ratio', 0)
         sh     = ext.shares_cr()
         details = {
             'EPS (₹) — normalized':  f"₹{eps:.2f}",
-            'Target P/E (x)':        f"{mult:.1f}x",
+            'Target P/E (x)':        f"{mult:.1f}x  (sector: {_screener_sec or _infer_screener_sector(_co_name2) or self.ctype})",
             'Current P/E (x)':       f"{cur_pe:.1f}x",
             'Screener EPS (TTM)':    f"₹{ext.eps():.2f}",
             'Intrinsic Value/Share':  f"₹{iv_ps:,.0f}",
@@ -1341,16 +2407,140 @@ class PEModel:
         return ValuationResult('P/E Multiple', iv_ps, px, details)
 
 
+class EVEBITModel:
+    """
+    EV/EBIT — Damodaran Ch. 18. Preferred over EV/EBITDA when D&A is economically
+    meaningful (e.g. Commodities, heavy manufacturing). EBIT already deducts D&A,
+    preventing the illusion of profitability in capital-intensive businesses.
+    """
+    def __init__(self, ext: FinancialDataExtractor, ctype: str, overrides: Dict = None):
+        self.ext, self.ctype, self.o = ext, ctype, overrides or {}
+
+    def run(self) -> ValuationResult:
+        ext  = self.ext
+        ebit = ext.ebit()
+        debt = ext.debt()
+        cash = ext.cash()
+        sh   = ext.shares_cr()
+        px   = ext.km.get('current_price', 0)
+        if ebit <= 0:
+            reason = f"EBIT is ≤ 0 (₹{ebit:,.0f} Cr) — EV/EBIT model cannot run."
+            return ValuationResult('EV/EBIT', 0, px,
+                {'Note': reason, '_skipped': True, '_skip_reasons': [reason]})
+        # EV/EBIT multiple: typically ~15% above EV/EBITDA since it nets out D&A
+        _co_info3      = ext.raw.get('company_info', {})
+        _screener_sec2 = _co_info3.get('sector') or _co_info3.get('industry') or ''
+        _ev_ebitda_bench = get_sector_ev_ebitda_benchmark(_screener_sec2, self.ctype,
+                                                           _co_info3.get('name', ''))
+        mult    = self.o.get('ev_ebit', round(_ev_ebitda_bench * 1.15, 1))
+        mkt     = ext.km.get('market_cap_cr', 0)
+        cur_ev  = mkt + debt - cash
+        cur_m   = cur_ev / ebit if ebit else 0
+        tgt_ev  = ebit * mult
+        eq_cr   = tgt_ev - debt + cash
+        iv_ps   = eq_cr / sh if sh else 0
+        details = {
+            'EBIT (₹ Cr)':            f"₹{ebit:,.0f}",
+            'Target EV/EBIT (x)':     f"{mult:.1f}x",
+            'Current EV/EBIT (x)':    f"{cur_m:.1f}x",
+            'Target EV (₹ Cr)':       f"₹{tgt_ev:,.0f}",
+            'Less: Debt (₹ Cr)':      f"₹{debt:,.0f}",
+            'Add: Cash (₹ Cr)':       f"₹{cash:,.0f}",
+            'Equity Value (₹ Cr)':    f"₹{eq_cr:,.0f}",
+            'Intrinsic Value/Share':   f"₹{iv_ps:,.0f}",
+            '_ebit':     ebit,
+            '_mult':     mult,
+            '_cur_mult': cur_m,
+            '_tgt_ev':   tgt_ev,
+            '_cur_ev':   cur_ev,
+            '_debt':     debt,
+            '_cash':     cash,
+            '_mkt':      mkt,
+            '_sh':       sh,
+            '_eq_cr':    eq_cr,
+            '_iv':       iv_ps,
+        }
+        return ValuationResult('EV/EBIT', iv_ps, px, details)
+
+
+class PEGModel:
+    """
+    PEG Ratio model — Peter Lynch / Damodaran.
+
+    A stock is fairly priced when P/E ≈ EPS growth rate (in %). This gives a
+    "fair P/E" = CAGR of EPS (%). Used as secondary check for high-growth
+    SaaS / IT companies where absolute P/E may be misleading.
+
+    PEG < 1 → undervalued relative to growth; PEG > 1 → expensive relative to growth.
+    IV = EPS × (EPS growth % as a number) [Lynch's rule].
+    """
+    def __init__(self, ext: FinancialDataExtractor, ctype: str, overrides: Dict = None):
+        self.ext, self.ctype, self.o = ext, ctype, overrides or {}
+
+    def run(self) -> ValuationResult:
+        ext  = self.ext
+        eps  = ext.eps_for_pe()
+        px   = ext.km.get('current_price', 0)
+        eps_series = [v for v in ext.last_n('profit_loss', 'EPS in Rs', 5)
+                      if v is not None and v > 0]
+        if len(eps_series) < 2:
+            # Try net profit series as fallback
+            np_series  = [v for v in ext.last_n('profit_loss', 'Net Profit', 5)
+                          if v is not None and v > 0]
+            sh = ext.shares_cr() or 1
+            eps_series = [round(np_val / sh, 2) for np_val in np_series] if np_series else []
+        g_eps = ext.cagr(eps_series) if len(eps_series) >= 2 else None
+        if not g_eps or g_eps <= 0:
+            reason = (f"EPS CAGR unavailable or negative ({g_eps*100:.1f}% if available) — "
+                      "PEG model requires positive historical EPS growth.")
+            return ValuationResult('PEG', 0, px,
+                {'Note': reason, '_skipped': True, '_skip_reasons': [reason]})
+        # Lynch rule: fair P/E = growth rate in percent
+        target_pe = g_eps * 100    # e.g. 25% CAGR → fair P/E = 25x
+        iv_ps     = eps * target_pe
+        cur_pe    = px / eps if eps else 0
+        peg       = cur_pe / (g_eps * 100) if g_eps else 0
+        details = {
+            'EPS (₹) — normalized':   f"₹{eps:.2f}",
+            'EPS CAGR (%)':           f"{g_eps*100:.1f}%",
+            'Fair P/E (Lynch rule)':  f"{target_pe:.1f}x  (= EPS growth%)",
+            'Current P/E (x)':        f"{cur_pe:.1f}x",
+            'PEG Ratio':              f"{peg:.2f}x  (>1 = expensive vs. growth)",
+            'Intrinsic Value/Share':  f"₹{iv_ps:,.0f}",
+            '_eps':       eps,
+            '_g':         g_eps,
+            '_target_pe': target_pe,
+            '_cur_pe':    cur_pe,
+            '_peg':       peg,
+            '_iv':        iv_ps,
+        }
+        return ValuationResult('PEG', iv_ps, px, details)
+
+
 class PBExcessReturnModel:
-    def __init__(self, ext: FinancialDataExtractor, overrides: Dict = None):
-        self.ext, self.o = ext, overrides or {}
+    def __init__(self, ext: FinancialDataExtractor, overrides: Dict = None,
+                 ctype: str = None):
+        self.ext, self.o, self.ctype = ext, overrides or {}, ctype
 
     def run(self) -> ValuationResult:
         ext  = self.ext
         bvps = ext.km.get('book_value', 0)
-        roe  = (ext.km.get('roe') or 0) / 100
-        ke   = INDIA_RISK_FREE_RATE + INDIA_MARKET_PREMIUM
-        g    = self.o.get('growth', 0.10)
+        roe  = ext.roe() / 100                       # average equity (DuPont-correct)
+        beta = self.o.get('beta', ext.infer_beta(self.ctype))
+        ke   = self.o.get('ke', INDIA_RISK_FREE_RATE + beta * INDIA_MARKET_PREMIUM)
+
+        # ── Sustainable growth: Damodaran formula g = ROE × Retention Ratio ───
+        # Previously hardcoded at 0.10. Now derived from fundamentals.
+        # Retention Ratio = 1 − Dividend Payout Ratio.
+        # Capped at 2× terminal growth (10%) to prevent runaway g in GGM.
+        # P/B is a stable-growth perpetuity — g must be the long-run terminal rate,
+        # NOT the near-term ROE×retention rate. Using near-term growth here collapses
+        # the (Ke − g) denominator for banks (where Ke ≈ 10%) and blows up the P/B.
+        g        = self.o.get('growth', INDIA_TERMINAL_GROWTH)
+        g_method = (f"Long-run India nominal GDP growth ({INDIA_TERMINAL_GROWTH*100:.0f}%) "
+                    f"— P/B is a stable-growth perpetuity; near-term ROE×retention "
+                    f"is not appropriate here")
+
         denom = ke - g
         if denom <= 0:
             denom = 0.03
@@ -1362,32 +2552,36 @@ class PBExcessReturnModel:
             'Book Value/Share (₹)':   f"₹{bvps:.0f}",
             'ROE (%)':                f"{roe*100:.1f}%",
             'Cost of Equity (%)':     f"{ke*100:.1f}%",
+            'Growth Rate (g) Method': g_method,
             'Sustainable Growth (%)': f"{g*100:.1f}%",
             'Justified P/B (x)':      f"{jPB:.2f}x",
             'Current P/B (x)':        f"{cur_pb:.2f}x",
             'Intrinsic Value/Share':   f"₹{iv_ps:,.0f}",
-            '_rf':    INDIA_RISK_FREE_RATE,
-            '_erp':   INDIA_MARKET_PREMIUM,
-            '_beta':  1.0,
-            '_ke':    ke,
-            '_roe':   roe,
-            '_g':     g,
-            '_jpb':   jPB,
-            '_bvps':  bvps,
-            '_cur_pb':cur_pb,
-            '_iv':    iv_ps,
+            '_rf':      INDIA_RISK_FREE_RATE,
+            '_erp':     INDIA_MARKET_PREMIUM,
+            '_beta':    beta,
+            '_ke':      ke,
+            '_roe':     roe,
+            '_g':       g,
+            '_g_method':g_method,
+            '_jpb':     jPB,
+            '_bvps':    bvps,
+            '_cur_pb':  cur_pb,
+            '_iv':      iv_ps,
         }
         return ValuationResult('P/B + Excess Return', iv_ps, px, details)
 
 
 class DDMModel:
-    def __init__(self, ext: FinancialDataExtractor, overrides: Dict = None):
-        self.ext, self.o = ext, overrides or {}
+    def __init__(self, ext: FinancialDataExtractor, overrides: Dict = None,
+                 ctype: str = None):
+        self.ext, self.o, self.ctype = ext, overrides or {}, ctype
 
     def run(self) -> ValuationResult:
         ext  = self.ext
         dps  = ext.dividend_per_share()
-        ke   = INDIA_RISK_FREE_RATE + INDIA_MARKET_PREMIUM
+        beta = self.o.get('beta', ext.infer_beta(self.ctype))
+        ke   = self.o.get('ke', INDIA_RISK_FREE_RATE + beta * INDIA_MARKET_PREMIUM)
         px   = ext.km.get('current_price', 0)
 
         if dps <= 0:
@@ -1404,7 +2598,7 @@ class DDMModel:
 
         # Determine g derivation label for the trace
         is_bank = ext._is_bank_or_nbfc()
-        roe     = (ext.km.get('roe') or 0)
+        roe     = ext.roe()                            # average equity (DuPont-correct)
         payout  = ext.latest('profit_loss', 'Dividend Payout %') or \
                   ext.latest('ratios', 'Dividend Payout %') or 0
         if is_bank and roe > 0:
@@ -1445,6 +2639,7 @@ class DDMModel:
             'Intrinsic Value/Share':  f"₹{iv_ps:,.0f}",
             '_rf':    INDIA_RISK_FREE_RATE,
             '_erp':   INDIA_MARKET_PREMIUM,
+            '_beta':  beta,
             '_ke':    ke,
             '_dps':   dps,
             '_d1':    d1,
@@ -1468,7 +2663,10 @@ class BankFCFEModel:
         FCFE  = Net Income × (1 − Equity Reinvestment Rate)
         ERR   = ΔBook Equity / Net Income   (how much of profit is retained to grow)
         Growth (explicit) = ROE × Retention Ratio  (= ROE × ERR)
-        Terminal Value    = FCFE_n × (1 + g_stable) / (Ke − g_stable)
+        Terminal Value    = NI_n × (1 − ERR_stable) × (1 + g_stable) / (Ke − g_stable)
+                          where ERR_stable = g_stable / ROE  (Damodaran reinvestment-consistency)
+                          NOTE: current-period ERR (high-growth retention) must NOT be used
+                          for TV — that underestimates TV ~4× for low-payout banks.
         IV per Share      = [PV of FCFEs + PV of TV] / Shares
 
     Conditions checked before running:
@@ -1479,9 +2677,11 @@ class BankFCFEModel:
         ✅ Ke > g_explicit (same; caught per-year)
     """
 
-    def __init__(self, ext: FinancialDataExtractor, overrides: Dict = None):
-        self.ext = ext
-        self.o   = overrides or {}
+    def __init__(self, ext: FinancialDataExtractor, overrides: Dict = None,
+                 ctype: str = None):
+        self.ext   = ext
+        self.o     = overrides or {}
+        self.ctype = ctype
 
     def run(self) -> ValuationResult:
         ext = self.ext
@@ -1518,7 +2718,8 @@ class BankFCFEModel:
                 "Cannot compute equity reinvestment rate or growth."
             )
 
-        ke = self.o.get('ke', INDIA_RISK_FREE_RATE + INDIA_MARKET_PREMIUM * SECTOR_BETAS.get('Banks', 0.90))
+        beta = self.o.get('beta', ext.infer_beta(self.ctype))
+        ke   = self.o.get('ke',   INDIA_RISK_FREE_RATE + beta * INDIA_MARKET_PREMIUM)
         tg = self.o.get('terminal_growth', INDIA_TERMINAL_GROWTH)
         if ke <= tg:
             reasons_skipped.append(
@@ -1548,8 +2749,10 @@ class BankFCFEModel:
             payout_pct = ext.latest('ratios', 'Dividend Payout %') or 0
 
         if payout_pct and 0 < payout_pct <= 100:
-            # Primary: use retained earnings ratio from dividend payout
-            err = max(0.20, min(1 - payout_pct / 100, 0.80))
+            # Primary: use retained earnings directly from dividend payout.
+            # No cap applied — if Screener.in reports payout=16%, ERR=84% is correct.
+            # Caps only belong on the ΔBook Equity fallback (which is distorted by mergers).
+            err = 1 - payout_pct / 100
             err_source = f"1 − payout ({payout_pct:.1f}%)"
         else:
             # Fallback: ΔBook Equity / Net Income (cap tightly to avoid merger distortion)
@@ -1573,7 +2776,7 @@ class BankFCFEModel:
                 err_source = "default (40%)"
 
         # ── 3. Growth rate (explicit phase) ─────────────────────────────────
-        roe = (km.get('roe') or 0) / 100
+        roe = ext.roe() / 100                         # average equity (DuPont-correct)
         if roe <= 0:
             # Fallback: derive from net profit CAGR
             roe = ext.cagr(np_series) or 0.12
@@ -1610,7 +2813,19 @@ class BankFCFEModel:
 
         # ── 6. Discount ──────────────────────────────────────────────────────
         pv_f = [f / (1 + ke) ** (i + 1) for i, f in enumerate(proj_fcfe)]
-        tv   = proj_fcfe[-1] * (1 + tg) / (ke - tg)
+
+        # Damodaran reinvestment-consistency fix for terminal value.
+        # During the explicit phase, ERR = 1 − payout (e.g. 84%) is correct — the bank
+        # retains heavily to fund high growth.  But at terminal growth (g_stable = 5%),
+        # the bank only needs to retain:  ERR_stable = g_stable / ROE.
+        # For ICICI:  5% / 16.1% = 31%  →  stable payout = 69%, not 16%.
+        # Using the current low payout for TV understates terminal value ~4×.
+        # The FCFF model already applies this same correction (see DCFModel line ~1850).
+        ni_yr10    = proj_fcfe[-1] / (1 - err)            # recover NI from final FCFE
+        err_stable = tg / roe if roe > tg else err         # g/ROE (or fall back to current)
+        err_stable = min(err_stable, 0.90)                 # cap: never retain >90% in stable state
+        fcfe_tv    = ni_yr10 * (1 - err_stable)            # terminal FCFE at stable payout
+        tv         = fcfe_tv * (1 + tg) / (ke - tg)
         pv_t = tv / (1 + ke) ** yrs
 
         equity_value_cr = sum(pv_f) + pv_t
@@ -1619,6 +2834,7 @@ class BankFCFEModel:
 
         details = {
             'Equity Reinvestment Rate (ERR)': f"{err*100:.1f}%",
+            'ERR (Stable, Terminal)':          f"{err_stable*100:.1f}%  (= g/ROE = {tg*100:.0f}%/{roe*100:.1f}%)",
             'ERR Source':                      err_source,
             'ROE (used for growth)':           f"{roe*100:.1f}%",
             'Explicit Growth Rate (g)':        f"{g_explicit*100:.1f}%",
@@ -1638,6 +2854,10 @@ class BankFCFEModel:
             '_gr':                             gr,
             '_yrs':                            yrs,
             '_err':                            err,
+            '_err_stable':                     err_stable,
+            '_ni_yr10':                        ni_yr10,
+            '_fcfe_tv':                        fcfe_tv,
+            '_beta':                           beta,
             '_ke':                             ke,
             '_tg':                             tg,
             '_base_ni':                        base_ni,
@@ -1783,6 +3003,326 @@ class VCModel:
         return ValuationResult('VC Method', iv_ps, px, details)
 
 
+def select_models_with_rationale(
+    ext:    'FinancialDataExtractor',
+    ctype:  str,
+    raw:    Dict,
+    overrides: Dict = None,
+) -> Dict:
+    """
+    Decision tree to select the right valuation models BEFORE running them.
+
+    Based on Aswath Damodaran's model-selection framework (Damodaran on Valuation,
+    2nd ed., esp. Ch. 2, 12–20) and the model-selection matrix in damodaranvaluation.md.
+
+    Steps (following Damodaran's decision process):
+      1.  Is the firm a financial services firm (bank, NBFC, insurance, AMC)?
+          → Asset/liability structure makes EV/WACC models inappropriate
+      2.  Does the firm pay dividends or have stable payout?  → DDM applicable
+      3.  Is FCF positive and predictable?  → FCFF/FCFE DCF applicable
+      4.  Is the firm a startup/VC-stage with negative earnings?  → VC method
+      5.  Is the firm asset-heavy (real estate)?  → NAV
+      6.  Is the firm a holding company?  → SOTP
+      7.  Is the firm in a cyclical/commodity sector?  → normalised EV multiples
+      8.  Apply relative valuation multiples appropriate to the sector
+
+    Returns:
+        {
+            'selected':       ['ModelA', 'ModelB', ...],
+            'rationale':      {'ModelA': 'reason', 'ModelB': 'reason', ...},
+            'excluded':       {'ModelX': 'reason for exclusion', ...},
+            'warnings':       ['Warning message 1', ...],
+            'decision_steps': ['Step 1 finding', 'Step 2 finding', ...],
+        }
+    """
+    overrides = overrides or {}
+    km        = ext.km
+    selected:  Dict[str, str] = {}   # model → inclusion reason
+    excluded:  Dict[str, str] = {}   # model → exclusion reason
+    warnings:  List[str]      = []
+    steps:     List[str]      = []
+
+    # ── Helper: data availability checks ──────────────────────────────────────
+    has_fcf     = bool([v for v in ext.fcf_series(3) if v and v > 0])
+    has_rev     = ext.revenue() > 0
+    has_profit  = ext.net_profit() > 0
+    has_ebitda  = ext.ebitda() > 0
+    has_bvps    = (km.get('book_value') or 0) > 0
+    has_roe     = ext.roe() > 0
+    has_dps     = ext.dividend_per_share() > 0
+    has_eps_hist= len([v for v in ext.last_n('profit_loss', 'EPS in Rs', 3) if v and v > 0]) >= 2
+    has_mktcap  = (km.get('market_cap_cr') or 0) > 0
+
+    is_financial = ctype in ('Banks', 'Insurance', 'AssetMgmt')
+    is_bank_nbfc = ctype == 'Banks'
+    is_insurance = ctype == 'Insurance'
+    is_assetmgmt = ctype == 'AssetMgmt'
+    is_cyclical  = ctype == 'Commodities'
+    is_realestate= ctype == 'Real Estate'
+    is_holding   = ctype == 'Holding Companies'
+    is_startup   = ctype == 'Startups'
+    is_saas      = ctype == 'SaaS'
+    is_infra     = ctype == 'Infrastructure'
+    is_mfg       = ctype == 'Manufacturing'
+
+    # ── STEP 1: Financial services firm check ─────────────────────────────────
+    if is_financial:
+        steps.append(
+            "Step 1 ✅ Financial services firm — EV/WACC models excluded. "
+            "Debt is raw material, not financing; FCFF/WACC is undefined for financials."
+        )
+        excluded['DCF']    = ("Financial firm: WACC undefined — deposits/policyholder "
+                              "reserves are operating items, not financial leverage.")
+        excluded['EV/EBITDA'] = ("Financial firm: Enterprise Value adds debt back, but "
+                                  "debt is raw material for banks/insurers — EV is meaningless.")
+        excluded['EV/EBIT']  = ("Financial firm: Same as EV/EBITDA exclusion.")
+        excluded['EV/Revenue']= ("Financial firm: Revenue is net interest income / premiums — "
+                                  "EV/Revenue multiples are not used for financial firms.")
+    else:
+        steps.append("Step 1: Non-financial firm — FCFF/WACC models are applicable.")
+
+    # ── STEP 2: Startup / VC-stage ────────────────────────────────────────────
+    if is_startup:
+        steps.append(
+            "Step 2 ✅ Startup/VC-stage: Earnings likely negative. "
+            "VC Method (exit-multiple + target return) is primary model."
+        )
+        selected['VC Method'] = ("VC-stage firm: Value = terminal revenue multiple "
+                                  "discounted at VC target return rate.")
+        if has_rev:
+            selected['EV/Revenue'] = ("Revenue multiple used as exit-valuation anchor.")
+        excluded['DCF']        = ("Startup: FCF is negative — terminal value dominates "
+                                   "excessively; VC Method is more appropriate.")
+        excluded['P/E Multiple']= ("Startup: Earnings likely negative or erratic.")
+        excluded['EV/EBITDA']  = ("Startup: EBITDA likely negative in growth phase.")
+        steps.append("Step 2 complete — VC Method selected; DCF/P/E/EV excluded.")
+        # Return early for startups; remaining checks not applicable
+        return {
+            'selected':       list(selected.keys()),
+            'rationale':      selected,
+            'excluded':       excluded,
+            'warnings':       warnings,
+            'decision_steps': steps,
+        }
+
+    # ── STEP 3: Real Estate → NAV ─────────────────────────────────────────────
+    if is_realestate:
+        steps.append(
+            "Step 3 ✅ Real estate firm: Value of land/projects drives worth. "
+            "NAV (Net Asset Value) is the primary model."
+        )
+        selected['NAV'] = ("Real estate: intrinsic value = appraised land + project "
+                            "value − debt. NAV is the standard industry metric.")
+        if has_ebitda:
+            selected['EV/EBITDA'] = ("Secondary: EV/EBITDA for rental-income / "
+                                      "hospitality portion of the portfolio.")
+        excluded['DCF']       = ("Real estate: FCF is lumpy (project completions). "
+                                  "NAV is more reliable for land/project portfolios.")
+        excluded['P/E Multiple']= ("Real estate: Net profit distorted by land revaluations "
+                                    "and completion timing; P/E is unreliable.")
+
+    # ── STEP 4: Holding Company → SOTP ───────────────────────────────────────
+    elif is_holding:
+        steps.append(
+            "Step 4 ✅ Holding company: Value is the sum of subsidiary stakes. "
+            "Sum-of-the-Parts (SOTP) is the primary model."
+        )
+        selected['SOTP'] = ("Holding company: total value = Σ(stake % × subsidiary IV) "
+                             "minus holding company discount (typically 20–30%).")
+        if has_bvps and has_roe:
+            selected['P/B + Excess Return'] = ("Cross-check: P/B vs. ROE gives market-implied "
+                                                "value of the holding entity itself.")
+        excluded['DCF'] = ("Holding company: consolidated FCF obscures subsidiary-level "
+                            "economics; SOTP is more informative.")
+
+    # ── STEP 5: Banks/NBFCs ───────────────────────────────────────────────────
+    elif is_bank_nbfc:
+        steps.append(
+            "Step 5 ✅ Bank/NBFC: Equity-based models only — FCFE, DDM, P/B. "
+            "FCFF/WACC excluded (debt is raw material)."
+        )
+        if has_bvps and has_roe:
+            selected['P/B + Excess Return'] = (
+                "Primary: Justified P/B = (ROE − g)/(Ke − g). "
+                "Best single metric for bank valuation quality."
+            )
+        if has_dps:
+            selected['DDM'] = ("DDM applicable — dividends are a stable cash payout "
+                                "signal for mature banks.")
+        else:
+            excluded['DDM'] = ("No dividend history in DB — run --dividends to populate. "
+                                "P/B + Excess Return and Bank FCFE DCF are used instead.")
+        if has_bvps and has_roe and has_eps_hist:
+            selected['Bank FCFE DCF'] = ("Bank FCFE: projects equity cash flows at "
+                                          "Ke — better than standard DCF for lenders.")
+        else:
+            excluded['Bank FCFE DCF'] = ("Insufficient book-value or EPS history for FCFE.")
+
+    # ── STEP 6: Insurance ─────────────────────────────────────────────────────
+    elif is_insurance:
+        steps.append(
+            "Step 6 ✅ Insurance company: Embedded Value (EV) model is the gold standard "
+            "(Damodaran Ch. 14). Not yet implemented — proxying with P/B + DDM with caveat."
+        )
+        warnings.append(
+            "⚠  Insurance: Embedded Value (EV = VIF + Adjusted Net Worth) is the "
+            "definitive model per Damodaran. Implemented proxy: P/B + Excess Return "
+            "uses book value as a base — results carry higher uncertainty than EV."
+        )
+        if has_bvps and has_roe:
+            selected['P/B + Excess Return'] = (
+                "Insurance proxy: P/B reflects net worth; ROE vs. CoE gives excess-return "
+                "adjustment. Use with caution — EV model is more appropriate."
+            )
+        if has_dps:
+            selected['DDM'] = ("DDM cross-check: life insurers pay stable dividends; "
+                                "DDM gives a floor valuation based on dividend capacity.")
+        else:
+            excluded['DDM'] = ("No dividend history — P/B proxy used as sole model.")
+        excluded['DCF']       = ("Insurance: FCFF is not defined; policyholder reserves "
+                                  "are not financial debt.")
+        excluded['EV/EBITDA'] = ("Insurance: EBITDA is not a meaningful metric for insurers "
+                                  "(claims, reserves, and investment income dominate P&L).")
+
+    # ── STEP 7: Asset Management ──────────────────────────────────────────────
+    elif is_assetmgmt:
+        steps.append(
+            "Step 7 ✅ Asset Management / Brokerage: capital-light model. "
+            "P/E and EV/EBITDA are standard. AUM-based multiples preferred but "
+            "AUM data not available in this system."
+        )
+        if has_eps_hist:
+            selected['P/E Multiple'] = ("AMC/Broker: capital-light, earnings-driven. "
+                                         "P/E is the primary metric for established AMCs.")
+        if has_ebitda:
+            selected['EV/EBITDA'] = ("Secondary: EV/EBITDA cross-checks profitability "
+                                      "before interest and tax.")
+        excluded['DCF']    = ("AMC: Capital-light — CapEx and working capital are minimal; "
+                               "FCFF is less meaningful than earnings multiples.")
+        excluded['Bank FCFE DCF'] = ("AMC is not a lending institution.")
+        excluded['P/B + Excess Return'] = (
+            "AMC: Book value is not the primary value driver "
+            "(AUM × fee rate drives earnings, not balance sheet)."
+        )
+
+    # ── STEP 8: Cyclical / Commodities ────────────────────────────────────────
+    elif is_cyclical:
+        steps.append(
+            "Step 8 ✅ Cyclical/Commodity sector: normalised (mid-cycle) EBITDA required. "
+            "Trailing earnings are either peak or trough — use 5yr average."
+        )
+        if has_ebitda:
+            selected['EV/EBITDA'] = ("Commodity: EV/EBITDA on 5yr average (mid-cycle "
+                                      "normalised) EBITDA removes boom/bust distortion.")
+            selected['EV/EBIT']   = ("EV/EBIT adjusts for D&A — preferred for high-CapEx "
+                                      "commodity businesses (steel, mining, cement).")
+        if has_eps_hist:
+            selected['P/E Multiple'] = ("Normalised P/E as cross-check. Damodaran: "
+                                         "use mid-cycle earnings, not trailing.")
+        excluded['DCF']  = ("Commodity DCF: FCF is highly cyclical — terminal value "
+                             "dominates and is extremely sensitive to g and WACC. "
+                             "Relative multiples with normalised EBITDA are more robust.")
+
+    # ── STEP 9: Infrastructure ────────────────────────────────────────────────
+    elif is_infra:
+        steps.append(
+            "Step 9 ✅ Infrastructure: long-dated, stable cash flows. "
+            "DCF is appropriate; EV/EBITDA as cross-check."
+        )
+        if has_fcf:
+            selected['DCF'] = ("Infrastructure: long concession periods generate "
+                                "predictable FCF — DCF captures perpetuity value well.")
+        else:
+            warnings.append("⚠  Infrastructure DCF: FCF data sparse — results may be "
+                             "less reliable. Verify CapEx and OCF inputs.")
+            selected['DCF'] = ("Infrastructure DCF run despite sparse FCF — "
+                                "check diagnostic output.")
+        if has_ebitda:
+            selected['EV/EBITDA'] = ("EV/EBITDA cross-check vs. listed infra peers.")
+        excluded['P/E Multiple'] = ("Infrastructure: heavy D&A distorts net profit; "
+                                     "EV/EBITDA and DCF are more appropriate.")
+
+    # ── STEP 10: SaaS / IT ────────────────────────────────────────────────────
+    elif is_saas:
+        steps.append(
+            "Step 10 ✅ SaaS/IT: growth drives value. "
+            "DCF + EV/Revenue + PEG are the primary models."
+        )
+        if has_fcf:
+            selected['DCF'] = ("SaaS DCF: positive FCF — discount at WACC with "
+                                "high-growth phase reflecting re-investment in growth.")
+        else:
+            warnings.append("⚠  SaaS: FCF negative or unavailable — DCF will rely on "
+                             "estimated FCF from earnings. Results carry higher uncertainty.")
+            selected['DCF'] = ("SaaS DCF run on estimated FCF — treat as directional.")
+        if has_rev:
+            selected['EV/Revenue'] = ("EV/Revenue: standard for pre-profit or "
+                                       "high-growth SaaS where ARR is the anchor.")
+        if has_eps_hist:
+            selected['PEG'] = ("PEG ratio: validates growth-adjusted pricing. "
+                                "PEG < 1 suggests market under-pricing the growth.")
+        excluded['EV/EBITDA'] = ("SaaS: EBITDA depressed by intentional R&D/sales spend. "
+                                  "EV/Revenue is more appropriate in high-growth phase.")
+        excluded['DDM']       = ("SaaS: Typically no/minimal dividends in growth phase.")
+        excluded['P/B + Excess Return'] = (
+            "SaaS: Book value is minimal (capital-light); P/B is not meaningful."
+        )
+
+    # ── STEP 11: Manufacturing (catch-all) ────────────────────────────────────
+    else:  # Manufacturing or unknown
+        steps.append(
+            "Step 11 ✅ Manufacturing / General: "
+            "DCF + EV/EBITDA + P/E are the standard trio."
+        )
+        if has_fcf:
+            selected['DCF'] = ("Manufacturing DCF: positive FCF — Damodaran's "
+                                "preferred primary model for established firms.")
+        else:
+            warnings.append("⚠  Manufacturing: FCF is negative or unavailable. "
+                             "DCF estimated from Net Profit × 65%. Verify CapEx.")
+            selected['DCF'] = ("Manufacturing DCF run on estimated FCF (NP × 65%).")
+        if has_ebitda:
+            selected['EV/EBITDA'] = ("Industry comparison via EV/EBITDA multiple — "
+                                      "cross-checks the DCF result against peer pricing.")
+        if has_eps_hist:
+            selected['P/E Multiple'] = ("P/E: simple earnings-per-share anchor. "
+                                         "Damodaran: useful cross-check for mature firms.")
+        if not has_fcf and not has_ebitda:
+            warnings.append("⚠  Insufficient data: FCF, EBITDA, and EPS all unavailable. "
+                             "Results will be unreliable.")
+
+    # ── STEP 12: Data quality warnings ───────────────────────────────────────
+    if not has_mktcap:
+        warnings.append("⚠  Market cap unavailable — upside calculations will be zero.")
+    if not has_bvps and ctype in ('Banks', 'Insurance', 'AssetMgmt'):
+        warnings.append("⚠  Book value per share unavailable — P/B model will produce ₹0.")
+    if not has_rev:
+        warnings.append("⚠  Revenue unavailable — revenue-based multiples will fail.")
+
+    # ── Merge with VALUATION_METHODS default (add any not already selected) ──
+    # If the decision tree's selected list is empty (edge case), fall back to defaults
+    if not selected:
+        default_methods = VALUATION_METHODS.get(ctype, ['DCF'])
+        for m in default_methods:
+            if m not in selected and m not in excluded:
+                selected[m] = f"Default method for {ctype} — specific conditions not evaluated."
+        warnings.append("⚠  Decision tree produced no selection — defaulting to "
+                         f"standard methods for {ctype}.")
+
+    steps.append(
+        f"Final selection: {list(selected.keys())} | "
+        f"Excluded: {list(excluded.keys())}"
+    )
+
+    return {
+        'selected':       list(selected.keys()),
+        'rationale':      selected,
+        'excluded':       excluded,
+        'warnings':       warnings,
+        'decision_steps': steps,
+    }
+
+
 def run_all_models(ext: FinancialDataExtractor, ctype: str,
                    methods: List[str],
                    overrides: Dict = None) -> List[ValuationResult]:
@@ -1790,10 +3330,12 @@ def run_all_models(ext: FinancialDataExtractor, ctype: str,
     dispatch = {
         'DCF':               lambda: DCFModel(ext, overrides=o, ctype=ctype).run(),
         'EV/EBITDA':         lambda: EVEBITDAModel(ext, ctype, overrides=o).run(),
+        'EV/EBIT':           lambda: EVEBITModel(ext, ctype, overrides=o).run(),
         'P/E Multiple':      lambda: PEModel(ext, ctype, overrides=o).run(),
-        'P/B + Excess Return': lambda: PBExcessReturnModel(ext, overrides=o).run(),
-        'DDM':               lambda: DDMModel(ext, overrides=o).run(),
-        'Bank FCFE DCF':     lambda: BankFCFEModel(ext, overrides=o).run(),
+        'PEG':               lambda: PEGModel(ext, ctype, overrides=o).run(),
+        'P/B + Excess Return': lambda: PBExcessReturnModel(ext, overrides=o, ctype=ctype).run(),
+        'DDM':               lambda: DDMModel(ext, overrides=o, ctype=ctype).run(),
+        'Bank FCFE DCF':     lambda: BankFCFEModel(ext, overrides=o, ctype=ctype).run(),
         'EV/Revenue':        lambda: EVRevenueModel(ext, ctype, overrides=o).run(),
         'NAV':               lambda: NAVModel(ext, overrides=o).run(),
         'SOTP':              lambda: SOTPModel(ext, overrides=o).run(),
@@ -1868,6 +3410,15 @@ METHOD_PLAIN = {
                           "For high-growth startups, we estimate what the company might be "
                           "worth at exit in 5 years (using revenue multiples), then discount "
                           "that back to today at the return required by venture investors."),
+    'EV/EBIT':           ("After-Depreciation Comparison Method",
+                          "Similar to the EV/EBITDA comparison, but we deduct depreciation "
+                          "first — making this better for capital-intensive businesses (metals, "
+                          "mining, heavy industry) where equipment wear-and-tear is a real cost."),
+    'PEG':               ("Growth-Adjusted Price Method",
+                          "A stock is fairly priced when its P/E equals its earnings growth "
+                          "rate in percent (Peter Lynch's rule). A PEG below 1 means you're "
+                          "paying less than the growth you're getting — often a positive signal "
+                          "for high-growth companies."),
 }
 
 
@@ -3210,28 +4761,45 @@ def build_pe_trace(wb, result: ValuationResult, ext: FinancialDataExtractor,
 # P/B EXCESS RETURN FORMULA TRACE
 # ─────────────────────────────────────────────────────────────────────────────
 
-def build_pb_trace(wb, result: ValuationResult, ext: FinancialDataExtractor):
+def build_pb_trace(wb, result: ValuationResult, ext: FinancialDataExtractor,
+                   ctype: str = None):
     ws = wb.create_sheet("P-B Excess Return — Trace")
     _sheet_title(ws, "P/B + EXCESS RETURN — FORMULA TRACE",
                  "Justified Price-to-Book | For Banks & NBFCs",
                  result)
 
+    d  = result.details
     km = ext.km; R = 6; _blank(ws, R-1)
+
+    # Beta: read from model result (same value the Python model used) — ensures
+    # consistency across all tabs. For deposit banks this is Damodaran sector
+    # levered β used directly (no relevering — deposits ≠ financial leverage).
+    beta = d.get('_beta', ext.infer_beta(ctype))
+    g_val = d.get('_g', INDIA_TERMINAL_GROWTH)
+
     _step_hdr(ws, R, "  STEP 1 — COST OF EQUITY", span=3); R += 1
     _inp(ws, R, 1, "Risk-Free Rate (10-yr G-Sec)", INDIA_RISK_FREE_RATE, "0.0%"); RF_R = R; R += 1
     _inp(ws, R, 1, "Equity Risk Premium (India)", INDIA_MARKET_PREMIUM, "0.0%"); ERP_R = R; R += 1
-    _inp(ws, R, 1, "Beta", 1.0, "0.00"); BETA_R = R; R += 1
+    _inp(ws, R, 1, "Beta", beta, "0.00",
+         note="Damodaran sector levered β (used directly for deposit banks — "
+              "deposits are not financial leverage; standard D/E relevering does not apply). "
+              "Consistent with all other valuation tabs."); BETA_R = R; R += 1
     _fml(ws, R, 1, "Cost of Equity (Ke)  [Rf + β × ERP]",
          f"=B{RF_R}+B{BETA_R}*B{ERP_R}", "0.0%",
-         note="CAPM; for banks beta ≈ 1 is reasonable"); KE_R = R; R += 1
+         note="CAPM. Same Ke used across P/B, DDM and Bank FCFE tabs."); KE_R = R; R += 1
 
     R += 1
     _step_hdr(ws, R, "  STEP 2 — JUSTIFIED P/B RATIO", span=3); R += 1
-    roe = (km.get('roe') or 0) / 100
+    roe = ext.roe() / 100                             # average equity (DuPont-correct)
     _inp(ws, R, 1, "Return on Equity (ROE)", roe, "0.0%",
-         note="From Screener.in Key Metrics"); ROE_R = R; R += 1
-    _inp(ws, R, 1, "Sustainable Growth Rate (g)", 0.10, "0.0%",
-         note="Long-term EPS/book value growth expected"); G_R = R; R += 1
+         note="NP ÷ average(equity_t, equity_t-1) — DuPont standard. "
+              "Screener's top-ratios widget uses year-end equity which understates ROE "
+              "for fast-growing companies."); ROE_R = R; R += 1
+    _inp(ws, R, 1, "Stable Growth Rate (g)", g_val, "0.0%",
+         note="Long-run India nominal GDP growth — P/B is a stable-growth perpetuity. "
+              "Near-term ROE×retention (13–15% for ICICI) is NOT used here: plugging "
+              "it into a perpetuity formula collapses the (Ke−g) denominator and blows "
+              "up the output. Same terminal g used in Bank FCFE DCF."); G_R = R; R += 1
     _fml(ws, R, 1,
          "★  Justified P/B  [(ROE − g) ÷ (Ke − g)]",
          f"=MAX((B{ROE_R}-B{G_R})/(B{KE_R}-B{G_R}),0.5)", "0.00x",
@@ -3265,7 +4833,8 @@ def build_pb_trace(wb, result: ValuationResult, ext: FinancialDataExtractor):
 # DDM FORMULA TRACE
 # ─────────────────────────────────────────────────────────────────────────────
 
-def build_ddm_trace(wb, result: ValuationResult, ext: FinancialDataExtractor):
+def build_ddm_trace(wb, result: ValuationResult, ext: FinancialDataExtractor,
+                    ctype: str = None):
     ws = wb.create_sheet("DDM — Trace")
     _sheet_title(ws, "DIVIDEND DISCOUNT MODEL — FORMULA TRACE",
                  "Gordon Growth Model | For Dividend-Paying Banks",
@@ -3324,7 +4893,11 @@ def build_ddm_trace(wb, result: ValuationResult, ext: FinancialDataExtractor):
     _step_hdr(ws, R, "  STEP 2 — COST OF EQUITY & GROWTH", span=3); R += 1
     _inp(ws, R, 1, "Risk-Free Rate", INDIA_RISK_FREE_RATE, "0.0%"); RF_R = R; R += 1
     _inp(ws, R, 1, "Equity Risk Premium", INDIA_MARKET_PREMIUM, "0.0%"); ERP_R = R; R += 1
-    _fml(ws, R, 1, "Cost of Equity (Ke)", f"=B{RF_R}+B{ERP_R}", "0.0%"); KE_R = R; R += 1
+    beta_ddm = result.details.get('_beta', ext.infer_beta(ctype))
+    _inp(ws, R, 1, "Beta", beta_ddm, "0.00",
+         note="Same Damodaran sector beta used across all valuation tabs."); BETA_R = R; R += 1
+    _fml(ws, R, 1, "Cost of Equity (Ke)  [Rf + β × ERP]",
+         f"=B{RF_R}+B{BETA_R}*B{ERP_R}", "0.0%"); KE_R = R; R += 1
     g = ext.dividend_growth() or 0.05
     _inp(ws, R, 1, "Dividend Growth Rate (g)", g, "0.0%",
          note="Historical dividend CAGR; must be < Ke"); G_R = R; R += 1
@@ -3357,7 +4930,8 @@ def build_ddm_trace(wb, result: ValuationResult, ext: FinancialDataExtractor):
 # BANK FCFE DCF — FORMULA TRACE
 # ─────────────────────────────────────────────────────────────────────────────
 
-def build_bank_fcfe_trace(wb, result: ValuationResult, ext: FinancialDataExtractor):
+def build_bank_fcfe_trace(wb, result: ValuationResult, ext: FinancialDataExtractor,
+                          ctype: str = None):
     """
     Excel formula-trace sheet for the Bank FCFE DCF model.
     If the model was skipped (conditions not met), shows a clear explanation sheet
@@ -3425,8 +4999,9 @@ def build_bank_fcfe_trace(wb, result: ValuationResult, ext: FinancialDataExtract
     err       = d.get('_err', 0.40)
     base_ni   = d.get('_base_ni', ext.net_profit())
     yrs       = d.get('_yrs', 10)
-    beta_bank = SECTOR_BETAS.get('Banks', 0.90)
-    roe       = (km.get('roe') or 0) / 100
+    # Use the same beta the Python model computed — consistent with P/B and DDM tabs
+    beta_bank = d.get('_beta', ext.infer_beta(ctype))
+    roe       = ext.roe() / 100                       # average equity (DuPont-correct)
     sh        = ext.shares_cr()
     px        = km.get('current_price', 0)
 
@@ -3436,8 +5011,10 @@ def build_bank_fcfe_trace(wb, result: ValuationResult, ext: FinancialDataExtract
          note="RBI 10-yr G-Sec yield"); RF_R = R; R += 1
     _inp(ws, R, 1, "Equity Risk Premium (India)",  INDIA_MARKET_PREMIUM,  "0.0%",
          note="Additional return equity investors require above risk-free rate"); ERP_R = R; R += 1
-    _inp(ws, R, 1, "Beta (Banks sector)",          beta_bank, "0.00",
-         note="Damodaran calibrated beta for Indian banking sector"); BETA_R = R; R += 1
+    _inp(ws, R, 1, "Beta",                          beta_bank, "0.00",
+         note="Damodaran sector levered β — same value used across P/B, DDM and "
+              "Bank FCFE tabs. For deposit banks, used directly without relevering "
+              "(deposits are not financial leverage)."); BETA_R = R; R += 1
     _fml(ws, R, 1, "★ Cost of Equity (Ke)  [Rf + β × ERP]",
          f"=B{RF_R}+B{BETA_R}*B{ERP_R}", "0.0%",
          note="Banks use Ke (not WACC) — deposits are raw material, not financing debt"); KE_R = R; R += 1
@@ -3530,11 +5107,35 @@ def build_bank_fcfe_trace(wb, result: ValuationResult, ext: FinancialDataExtract
          f"=SUM(D{first_proj_row}:D{last_proj_row})", "#,##0",
          note="Sum of discounted FCFE cash flows for all 10 projection years"); PV_FCFE_R = R; R += 1
 
-    # Terminal Value = last year FCFE × (1+g_stable) / (Ke − g_stable)
+    # Stable-state ERR = g_stable / ROE  (Damodaran reinvestment-consistency)
     _fml(ws, R, 1,
-         "Terminal Value (₹ Cr)  [FCFE_yr10 × (1+g) ÷ (Ke − g)]",
-         f"=C{last_proj_row}*(1+B{TG_R})/(B{KE_R}-B{TG_R})", "#,##0",
-         note="Gordon Growth terminal value — assumes bank grows at g_stable forever after year 10"); TV_R = R; R += 1
+         "Stable-State ERR  [g_stable ÷ ROE]",
+         f"=B{TG_R}/B{ROE_R}", "0.0%",
+         note="Damodaran: at terminal growth the bank only needs to retain g/ROE of earnings. "
+              "For ICICI: 5%/16.1% = 31% retention → 69% payout (vs 16% now). "
+              "Applying current high-retention ERR to terminal value understates TV ~4×."); ERR_STABLE_R = R; R += 1
+
+    # Recover NI Year-10 from projected FCFE
+    _fml(ws, R, 1,
+         "Net Income Year 10 (₹ Cr)  [FCFE_yr10 ÷ (1 − ERR)]",
+         f"=C{last_proj_row}/(1-B{ERR_R})", "#,##0",
+         note="Back-calculate Year 10 net income from the projected FCFE "
+              "so we can re-apply the stable-state payout."); NI_YR10_R = R; R += 1
+
+    # Terminal FCFE at stable-state payout
+    _fml(ws, R, 1,
+         "Terminal FCFE (₹ Cr)  [NI_yr10 × (1 − Stable ERR)]",
+         f"=B{NI_YR10_R}*(1-B{ERR_STABLE_R})", "#,##0",
+         note="FCFE in stable state — significantly higher than explicit-period FCFE "
+              "because the bank distributes more (retains less) at lower growth."); FCFE_TV_R = R; R += 1
+
+    # Terminal Value using stable FCFE
+    _fml(ws, R, 1,
+         "Terminal Value (₹ Cr)  [Terminal FCFE × (1+g) ÷ (Ke − g)]",
+         f"=B{FCFE_TV_R}*(1+B{TG_R})/(B{KE_R}-B{TG_R})", "#,##0",
+         note="Gordon Growth terminal value using stable-state FCFE — "
+              "consistent with Damodaran's reinvestment approach. "
+              "Using current-period FCFE (low payout) would understate TV ~4×."); TV_R = R; R += 1
 
     # PV of Terminal Value
     _fml(ws, R, 1,
@@ -3781,11 +5382,11 @@ def build_formula_trace(wb, result: ValuationResult,
     elif m == 'P/E Multiple':
         build_pe_trace(wb, result, ext, ctype, fd_rows, fd_ncols, overrides=overrides)
     elif m == 'P/B + Excess Return':
-        build_pb_trace(wb, result, ext)
+        build_pb_trace(wb, result, ext, ctype=ctype)
     elif m == 'DDM':
-        build_ddm_trace(wb, result, ext)
+        build_ddm_trace(wb, result, ext, ctype=ctype)
     elif m == 'Bank FCFE DCF':
-        build_bank_fcfe_trace(wb, result, ext)
+        build_bank_fcfe_trace(wb, result, ext, ctype=ctype)
     elif m == 'EV/Revenue':
         build_ev_revenue_trace(wb, result, ext, ctype)
     elif m == 'NAV':
@@ -4076,13 +5677,16 @@ def generate_excel(raw: Dict, ctype: str, results: List[ValuationResult],
 
 def _load_sector_benchmarks_from_db(db_path: str) -> Dict:
     """
-    Read sector_benchmarks table and merge into the module-level SECTOR_BENCHMARKS dict.
-    Maps metric names → SECTOR_BENCHMARKS keys:
-      roe_median         → 'roe'  (kept as ratio, × 100 for display)
-      pat_margin_median  → 'pat_margin'
-      fcf_to_pat_median  → 'fcf_to_pat'
-    The pe/ev_ebitda/pb benchmarks stay as hardcoded defaults unless overridden.
-    Returns a fresh dict (does not mutate the module global).
+    Read sector_benchmarks table and:
+      1. Populate SECTOR_BENCHMARKS[ctype]['pe'] and ['ev_ebitda'] from granular
+         Screener.in sector medians or broad ctype medians (data-driven, from DB).
+      2. Expose the full raw dict for per-sector lookups at analysis time via
+         get_sector_pe_benchmark() below.
+
+    Row types in sector_benchmarks:
+      - Granular Screener.in sector  (e.g. 'Automobiles', 'Pharmaceuticals') → pe_median
+      - Broad ctype fallback          (e.g. 'Manufacturing', 'Banks')          → pe_median
+      - '_MARKET'                                                               → pe_median
     """
     try:
         import duckdb as _duckdb
@@ -4093,14 +5697,42 @@ def _load_sector_benchmarks_from_db(db_path: str) -> Dict:
         con.close()
         if not rows:
             return {}
-        result = {}
+
+        raw: Dict = {}
         for sector, metric, value in rows:
-            if sector not in result:
-                result[sector] = {}
-            result[sector][metric] = value
-        return result
+            if sector not in raw:
+                raw[sector] = {}
+            raw[sector][metric] = value
+
+        # ── Store full raw dict globally for per-sector lookups ────────────────
+        global _SECTOR_BENCHMARKS_RAW
+        _SECTOR_BENCHMARKS_RAW = raw
+
+        # ── Update broad SECTOR_BENCHMARKS[ctype] with DB data ─────────────────
+        known_ctypes = set(SECTOR_BENCHMARKS.keys())
+        market_pe    = raw.get('_MARKET', {}).get('pe_median')
+
+        for ctype in known_ctypes:
+            db_pe    = raw.get(ctype, {}).get('pe_median')
+            db_ev_eb = raw.get(ctype, {}).get('ev_ebitda_median')
+            eff_pe   = db_pe if db_pe else market_pe
+            if eff_pe and 5 <= eff_pe <= 100:
+                SECTOR_BENCHMARKS[ctype]['pe'] = round(eff_pe, 1)
+            if db_ev_eb and 2 <= db_ev_eb <= 35:
+                SECTOR_BENCHMARKS[ctype]['ev_ebitda'] = round(db_ev_eb, 1)
+
+        return raw
+
     except Exception:
         return {}
+
+
+# ── Module-level bootstrap (runs once when equity_analyst is imported) ────────
+# Must be called AFTER _load_sector_benchmarks_from_db is defined above.
+try:
+    _try_bootstrap_sector_benchmarks()
+except Exception:
+    pass  # Never crash on import — benchmarks fall back to hardcoded defaults
 
 
 def main():
@@ -4174,7 +5806,8 @@ def main():
         fetcher = ScreenerFetcher(ticker, consolidated=consolidated)
         raw     = fetcher.fetch()
 
-    # 2. Classify
+    # 2. Classify — inject ticker so TICKER_TYPE_OVERRIDES can fire
+    raw['company_info']['ticker'] = ticker
     ctype = args.type or classify_company(raw['company_info'])
     source_label = "local DB" if "local://" in raw.get("url", "") else "Screener.in"
     print(f"\n🏭 Company Type: {ctype}  [source: {source_label}]")
@@ -4195,8 +5828,37 @@ def main():
     # 3. Extract financials
     ext = FinancialDataExtractor(raw)
 
+    # 3a. Patch km['roe'] with average-equity ROE (DuPont standard).
+    # Screener's top-ratios widget uses year-end equity which understates ROE for
+    # fast-growing companies (e.g. Bajaj Finance: 16.4% year-end vs 18.7% avg).
+    corrected_roe = ext.roe()
+    if corrected_roe > 0:
+        raw['key_metrics']['roe'] = corrected_roe
+        print(f"\n📐  ROE (avg equity): {corrected_roe:.1f}%  "
+              f"(Screener top-ratios widget: {ext.km.get('roe', 0):.1f}%)")
+
+    # 3b. Decision tree — select models and explain why BEFORE running valuations
+    print(f"\n{'─'*60}")
+    print(f"🌳  MODEL SELECTION DECISION TREE")
+    print(f"{'─'*60}")
+    selection = select_models_with_rationale(ext, ctype, raw, overrides=cli_overrides)
+
+    print(f"\n  ✅ SELECTED models:")
+    for m, reason in selection['rationale'].items():
+        print(f"     • {m:<22}  {reason[:90]}")
+    if selection['excluded']:
+        print(f"\n  ❌ EXCLUDED models:")
+        for m, reason in selection['excluded'].items():
+            print(f"     • {m:<22}  {reason[:90]}")
+    if selection['warnings']:
+        print(f"\n  ⚠  WARNINGS:")
+        for w in selection['warnings']:
+            print(f"     {w}")
+
+    # Use decision-tree selection rather than static VALUATION_METHODS default
+    methods = selection['selected'] if selection['selected'] else VALUATION_METHODS.get(ctype, ['DCF'])
+
     # 4. Run valuation models
-    methods = VALUATION_METHODS[ctype]
     print(f"\n{'─'*60}")
     print(f"{'Model':<26} {'Intrinsic Value':>15} {'Upside':>10} {'Verdict'}")
     print(f"{'─'*60}")

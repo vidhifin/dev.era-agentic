@@ -64,7 +64,7 @@ def find_db(hint: str = None) -> Optional[str]:
             return db_config.LOCAL_DB_PATH
 
     for p in _DB_SEARCH:
-        if p and os.path.exists(p):
+        if p and os.path.exists(p) and os.path.getsize(p) > 1_000_000:
             return os.path.abspath(p)
     return None
 
