@@ -815,6 +815,19 @@ TICKER_SUBTYPE_OVERRIDES: Dict[str, str] = {
     'JSWENERGY':    'power',
 }
 
+# ── Shares outstanding overrides ──────────────────────────────────────────────
+# Used when the DB shares_outstanding is known to be wrong (e.g. Screener.in
+# reports fully-diluted EPS including warrants/convertibles from complex
+# restructurings, making PAT/EPS give an inflated share count).
+# Values are in CRORES (1 Cr = 10 million shares).
+# Update via: NSE/BSE official shareholding disclosures or Screener.in key metrics.
+TICKER_SHARES_OVERRIDE: Dict[str, float] = {
+    # CG Power: ~152.7 Cr shares in DB (from PAT/diluted EPS) vs ~71.5 Cr actual
+    # basic shares. Screener uses fully-diluted EPS post-Murugappa restructuring.
+    # Source: NSE shareholding pattern / Screener key metrics (714.6 mn shares).
+    'CGPOWER': 71.46,
+}
+
 VALUATION_METHODS = {
     'Manufacturing':     ['DCF', 'EV/EBITDA', 'P/E Multiple'],
     'Banks':             ['P/B + Excess Return', 'DDM', 'Bank FCFE DCF'],
@@ -1457,6 +1470,15 @@ class FinancialDataExtractor:
         return sc_val + rs_val
 
     def shares_cr(self) -> float:
+        # ── 0. Explicit ticker-level override (known DB data errors) ─────────
+        # ticker lives at raw['ticker'] (LocalDBFetcher) or raw['company_info']['ticker']
+        ticker = (self.raw.get('ticker')
+                  or self.raw.get('company_info', {}).get('ticker', '')).upper()
+        if ticker in TICKER_SHARES_OVERRIDE:
+            ov = TICKER_SHARES_OVERRIDE[ticker]
+            print(f"[shares_cr] Using manual override for {ticker}: {ov:.2f} Cr shares")
+            return ov
+
         sc = self.latest('balance_sheet', 'Share Capital')
         fv = self.km.get('face_value', 10) or 10
         if sc and fv:
@@ -2150,6 +2172,8 @@ def generate_gap_analysis(ext: 'FinancialDataExtractor', iv: float) -> list:
         return reasons
 
     gap_pct = (px - iv) / iv   # positive = market trades above IV
+    _co_name = (ext.raw.get('company_info', {}).get('name', '')
+                or ext.raw.get('company_info', {}).get('ticker', 'This company'))
 
     # ── 1. Capex investment cycle ──────────────────────────────────────────────
     try:
@@ -2161,11 +2185,10 @@ def generate_gap_analysis(ext: 'FinancialDataExtractor', iv: float) -> list:
             ratios = [c / o for c, o in zip(capex_series, ocf_series) if o > 0]
             avg_ratio = sum(ratios) / len(ratios)
             if avg_ratio > 0.55:
-                yr_labels = ['FY2026', 'FY2025', 'FY2024']
                 latest_ratio = ratios[0] if ratios else avg_ratio
                 reasons.append({
                     'title':     'Heavy investment cycle suppressing Free Cash Flow',
-                    'detail':    (f"Maruti is reinvesting {latest_ratio*100:.0f}% of its operating "
+                    'detail':    (f"{_co_name} is reinvesting {latest_ratio*100:.0f}% of its operating "
                                   f"cash flow back into new plants and capacity. "
                                   f"This compresses reported FCF today but should generate "
                                   f"higher cash flows once new capacity comes online."),
