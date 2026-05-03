@@ -750,11 +750,16 @@ SECTOR_KEYWORDS = {
                           ],
     'SaaS':              ['information technology', 'it services', 'software services',
                           'computer software', 'saas', 'edtech', 'fintech', 'e-commerce'],
-    'Manufacturing':     ['automobile', 'auto component', 'pharma', 'chemical',
+    'Pharma':            ['pharmaceutical', 'pharma', 'biotech', 'biotechnology',
+                          'life sciences', 'drug', 'medicine', 'formulation',
+                          'hospital', 'diagnostic', 'healthcare', 'medical devices',
+                          # Name-level: catches Divi's Laboratories, Cipla, etc.
+                          'laboratories', 'lifesciences'],
+    'Manufacturing':     ['automobile', 'auto component', 'chemical',
                           'fmcg', 'consumer goods', 'textile', 'food processing',
                           'paint', 'plastic', 'rubber', 'glass', 'ceramics',
                           'engineering', 'capital goods', 'machinery', 'defence',
-                          'tobacco', 'healthcare'],
+                          'tobacco'],
 }
 
 # ── Hardcoded overrides for companies whose sector label is ambiguous ─────────
@@ -874,6 +879,40 @@ TICKER_TYPE_OVERRIDES: Dict[str, str] = {
     'GAIL':         'Commodities',
     'PETRONET':     'Commodities',
     'CASTROLIND':   'Commodities',
+    # Pharmaceuticals — NSE sector may be NULL or 'Pharmaceuticals'; override to Pharma
+    'SUNPHARMA':    'Pharma',
+    'CIPLA':        'Pharma',
+    'DRREDDY':      'Pharma',
+    'LUPIN':        'Pharma',
+    'TORNTPHARM':   'Pharma',
+    'DIVISLAB':     'Pharma',
+    'AUROPHARMA':   'Pharma',
+    'BIOCON':       'Pharma',
+    'ABBOTINDIA':   'Pharma',
+    'IPCALAB':      'Pharma',
+    'ALKEM':        'Pharma',
+    'GLENMARK':     'Pharma',
+    'NATCOPHARM':   'Pharma',
+    'AJANTPHARM':   'Pharma',
+    'GRANULES':     'Pharma',
+    'ZYDUSLIFE':    'Pharma',
+    'PFIZER':       'Pharma',
+    'SANOFI':       'Pharma',
+    'LAURUSLABS':   'Pharma',
+    'JUBLPHARMA':   'Pharma',
+    'SUNPHARMA':    'Pharma',
+    'CONCRD':       'Pharma',
+    # Hospitals & healthcare services
+    'APOLLOHOSP':   'Pharma',
+    'MAXHEALTH':    'Pharma',
+    'FORTIS':       'Pharma',
+    'METROPOLIS':   'Pharma',
+    'DRLAPATH':     'Pharma',
+    'THYROCARE':    'Pharma',
+    'HCG':          'Pharma',
+    'KIMS':         'Pharma',
+    'RAINBOW':      'Pharma',
+    'MEDANTA':      'Pharma',
 }
 
 # ── Ticker-level Damodaran sub-type overrides ────────────────────────────────
@@ -928,6 +967,36 @@ TICKER_SUBTYPE_OVERRIDES: Dict[str, str] = {
     'GAIL':         'oil_gas',
     'PETRONET':     'oil_gas',
     'CASTROLIND':   'oil_gas',
+    # Pharma — Damodaran 'Drugs (Pharmaceutical)' beta
+    'SUNPHARMA':    'pharma',
+    'CIPLA':        'pharma',
+    'DRREDDY':      'pharma',
+    'LUPIN':        'pharma',
+    'TORNTPHARM':   'pharma',
+    'DIVISLAB':     'pharma',
+    'AUROPHARMA':   'pharma',
+    'BIOCON':       'pharma',
+    'ABBOTINDIA':   'pharma',
+    'IPCALAB':      'pharma',
+    'ALKEM':        'pharma',
+    'GLENMARK':     'pharma',
+    'NATCOPHARM':   'pharma',
+    'AJANTPHARM':   'pharma',
+    'GRANULES':     'pharma',
+    'ZYDUSLIFE':    'pharma',
+    'LAURUSLABS':   'pharma',
+    'JUBLPHARMA':   'pharma',
+    # Hospitals — Damodaran 'Hospitals/Healthcare Facilities' beta
+    'APOLLOHOSP':   'healthcare',
+    'MAXHEALTH':    'healthcare',
+    'FORTIS':       'healthcare',
+    'METROPOLIS':   'healthcare',
+    'DRLAPATH':     'healthcare',
+    'THYROCARE':    'healthcare',
+    'HCG':          'healthcare',
+    'KIMS':         'healthcare',
+    'RAINBOW':      'healthcare',
+    'MEDANTA':      'healthcare',
 }
 
 # ── Shares outstanding overrides ──────────────────────────────────────────────
@@ -999,9 +1068,40 @@ TICKER_SECTOR_OVERRIDE: Dict[str, str] = {
     'IGL':       'Oil Gas & Consumable Fuels',
     'PETRONET':  'Oil Gas & Consumable Fuels',
     'CASTROLIND':'Oil & Gas - Refining & Marketing',
+    # Pharma manufacturers
+    'SUNPHARMA':  'Pharmaceuticals',
+    'CIPLA':      'Pharmaceuticals',
+    'DRREDDY':    'Pharmaceuticals',
+    'LUPIN':      'Pharmaceuticals',
+    'TORNTPHARM': 'Pharmaceuticals',
+    'DIVISLAB':   'Pharmaceuticals',
+    'AUROPHARMA': 'Pharmaceuticals',
+    'BIOCON':     'Pharmaceuticals',
+    'ABBOTINDIA': 'Pharmaceuticals',
+    'IPCALAB':    'Pharmaceuticals',
+    'ALKEM':      'Pharmaceuticals',
+    'GLENMARK':   'Pharmaceuticals',
+    'NATCOPHARM': 'Pharmaceuticals',
+    'AJANTPHARM': 'Pharmaceuticals',
+    'GRANULES':   'Pharmaceuticals',
+    'ZYDUSLIFE':  'Pharmaceuticals',
+    'LAURUSLABS': 'Pharmaceuticals',
+    'JUBLPHARMA': 'Pharmaceuticals',
+    # Hospitals & diagnostics
+    'APOLLOHOSP': 'Hospitals & Diagnostic Centres',
+    'MAXHEALTH':  'Hospitals & Diagnostic Centres',
+    'FORTIS':     'Hospitals & Diagnostic Centres',
+    'METROPOLIS': 'Hospitals & Diagnostic Centres',
+    'DRLAPATH':   'Hospitals & Diagnostic Centres',
+    'THYROCARE':  'Hospitals & Diagnostic Centres',
+    'HCG':        'Hospitals & Diagnostic Centres',
+    'KIMS':       'Hospitals & Diagnostic Centres',
+    'RAINBOW':    'Hospitals & Diagnostic Centres',
+    'MEDANTA':    'Hospitals & Diagnostic Centres',
 }
 
 VALUATION_METHODS = {
+    'Pharma':            ['DCF', 'EV/EBITDA', 'P/E Multiple'],
     'Manufacturing':     ['DCF', 'EV/EBITDA', 'P/E Multiple'],
     'Banks':             ['P/B + Excess Return', 'DDM', 'Bank FCFE DCF'],
     'SaaS':              ['DCF', 'EV/Revenue', 'EV/EBITDA'],
@@ -3278,6 +3378,7 @@ def select_models_with_rationale(
     is_startup   = ctype == 'Startups'
     is_saas      = ctype == 'SaaS'
     is_infra     = ctype == 'Infrastructure'
+    is_pharma    = ctype == 'Pharma'
     is_mfg       = ctype == 'Manufacturing'
 
     # ── STEP 1: Financial services firm check ─────────────────────────────────
@@ -3473,9 +3574,30 @@ def select_models_with_rationale(
                                      "EV/EBITDA and DCF are more appropriate.")
 
     # ── STEP 10: SaaS / IT ────────────────────────────────────────────────────
+    elif is_pharma:
+        steps.append(
+            "Step 10a ✅ Pharma/Healthcare: DCF + EV/EBITDA + P/E are standard. "
+            "R&D-intensive; Damodaran pharma beta applied."
+        )
+        if has_fcf:
+            selected['DCF'] = ("Pharma DCF: stable FCF from branded/generic portfolio. "
+                                "WACC uses Damodaran pharma beta (lower than manufacturing).")
+        else:
+            warnings.append("⚠  Pharma: FCF unavailable — DCF estimated from Net Profit × 65%.")
+            selected['DCF'] = ("Pharma DCF on estimated FCF — treat as directional.")
+        if has_ebitda:
+            selected['EV/EBITDA'] = ("EV/EBITDA: peer comparison vs. listed pharma. "
+                                      "Sector median ~23x (NSE Pharmaceuticals).")
+        if has_eps_hist:
+            selected['P/E Multiple'] = ("P/E: earnings-per-share anchor. "
+                                         "Pharma sector benchmark ~30x (NSE median).")
+        excluded['EV/Revenue'] = ("Pharma: Revenue multiples less standard; "
+                                   "EBITDA better captures R&D-adjusted profitability.")
+        excluded['DDM'] = ("Pharma: Dividends are secondary; growth drives value.")
+
     elif is_saas:
         steps.append(
-            "Step 10 ✅ SaaS/IT: growth drives value. "
+            "Step 10b ✅ SaaS/IT: growth drives value. "
             "DCF + EV/Revenue + EV/EBITDA are the primary models."
         )
         if has_fcf:
