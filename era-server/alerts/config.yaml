@@ -1,0 +1,88 @@
+# ══════════════════════════════════════════════════════════════════════
+#  ERA Alerts — Configuration
+#  Edit this file to control what gets sent, when, and to whom.
+#  Restart is not needed — config is read fresh on every run.
+# ══════════════════════════════════════════════════════════════════════
+
+user:
+  name: Mukul
+
+# ── Morning Briefing ───────────────────────────────────────────────────
+morning_brief:
+  enabled: true
+  time_ist: "08:00"           # sends Mon–Fri on NSE trading days
+
+  macro:
+    enabled: true
+    indices:                  # yfinance tickers
+      - symbol: "^NSEI"
+        label: "Nifty 50"
+      - symbol: "^NSEBANK"
+        label: "Bank Nifty"
+      - symbol: "^INDIAVIX"
+        label: "India VIX"
+      - symbol: "^GSPC"
+        label: "S&P 500"
+      - symbol: "GC=F"
+        label: "Gold"
+      - symbol: "CL=F"
+        label: "Crude Oil"
+
+  quality_ideas:
+    enabled: true
+    count: 5                  # number of QARP ideas to surface
+    criteria:
+      min_roe: 15             # %
+      max_pe: 35
+      min_pe: 5               # filter out loss-adjacent
+      max_de_ratio: 1.0
+      min_pat_margin: 8       # %
+      min_market_cap_cr: 500  # ₹ Cr — avoid micro-caps
+      max_pct_from_52w_high: -10   # at least 10% off peak (value zone)
+
+  momentum_ideas:
+    enabled: true
+    count: 3
+    criteria:
+      min_eps_growth: 20      # % YoY
+      max_eps_growth: 300     # cap extreme base-effect distortions (loss→profit)
+      min_rev_growth: 15      # % YoY
+      min_roe: 18
+      max_de_ratio: 0.8
+      min_market_cap_cr: 1000
+
+  yesterday_dips:
+    enabled: true
+    count: 4
+    min_drop_pct: 3.0         # stock fell ≥3% yesterday
+    max_pe: 45
+    min_roe: 10
+    max_de_ratio: 1.5
+
+  delivery:
+    email: true
+    whatsapp: true            # WhatsApp gets a compact 8-line summary
+
+# ── Buy-the-Dip Monitor ────────────────────────────────────────────────
+dip_monitor:
+  enabled: true
+  check_interval_minutes: 15
+  market_open_ist:  "09:15"
+  market_close_ist: "15:30"
+
+  quality_universe:           # stocks eligible for dip alerts
+    min_roe: 12
+    max_pe: 50
+    min_pe: 4
+    max_de_ratio: 1.5
+    min_pat_margin: 5
+    min_market_cap_cr: 300    # ₹ Cr
+
+  dip_triggers:
+    min_drop_pct: 3.0         # stock must be down ≥3% from today's open
+    max_nifty_drop_pct: 2.0   # if Nifty itself is down >2%, skip (market noise)
+    cooldown_hours: 4         # don't re-alert same stock within N hours
+
+  delivery:
+    email: false              # dip alerts → WhatsApp only (time-sensitive)
+    whatsapp: true

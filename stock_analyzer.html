@@ -567,6 +567,83 @@
     /* ERA Intelligence pane */
     #btab-pane-era { padding:0; overflow:hidden; }
 
+    /* ── NL Screener tab ─────────────────────────────────────────── */
+    #scr-input-wrap {
+      display:flex; gap:8px; align-items:flex-start;
+      padding:20px 24px 0;
+    }
+    #scr-input {
+      flex:1; background:var(--card); border:1.5px solid var(--border);
+      color:var(--t1); border-radius:10px; padding:11px 16px;
+      font-size:.88rem; font-family:inherit; resize:none; outline:none;
+      transition:border-color .15s;
+    }
+    #scr-input:focus { border-color:var(--blue-l); box-shadow:0 0 0 3px rgba(37,99,235,.1); }
+    #scr-input::placeholder { color:var(--t2); font-weight:400; }
+    #scr-submit {
+      background:linear-gradient(135deg,var(--blue-l),#4f46e5); color:#fff;
+      border:none; border-radius:10px; padding:11px 20px;
+      font-size:.84rem; font-weight:700; cursor:pointer; font-family:inherit;
+      white-space:nowrap; transition:opacity .15s;
+    }
+    #scr-submit:hover { opacity:.88; }
+    #scr-submit:disabled { opacity:.45; cursor:not-allowed; }
+    .scr-chips { display:flex; flex-wrap:wrap; gap:6px; padding:10px 24px 0; }
+    .scr-chip {
+      background:var(--card); border:1px solid var(--border); border-radius:20px;
+      padding:4px 12px; font-size:.72rem; font-weight:600; color:var(--t2);
+      cursor:pointer; transition:all .15s;
+    }
+    .scr-chip:hover { border-color:var(--blue-l); color:var(--blue-l); }
+    #scr-status { padding:10px 24px 0; font-size:.78rem; color:var(--t2); min-height:24px; }
+    #scr-expl {
+      margin:12px 24px 0; padding:10px 14px; background:rgba(37,99,235,.08);
+      border-left:3px solid var(--blue-l); border-radius:0 8px 8px 0;
+      font-size:.79rem; color:var(--t2); line-height:1.55; display:none;
+    }
+    #scr-sql-wrap {
+      margin:8px 24px 0; display:none;
+    }
+    #scr-sql-toggle {
+      font-size:.7rem; color:var(--t2); cursor:pointer; background:none;
+      border:none; padding:0; font-family:inherit; text-decoration:underline;
+    }
+    #scr-sql-box {
+      margin-top:6px; padding:10px 12px; background:var(--card);
+      border:1px solid var(--border); border-radius:8px; font-family:monospace;
+      font-size:.72rem; color:var(--t2); white-space:pre-wrap; display:none;
+      max-height:160px; overflow-y:auto;
+    }
+    #scr-tbl-wrap {
+      margin:12px 0 0; overflow-x:auto; overflow-y:auto;
+      max-height:calc(100vh - 340px); padding:0 24px 24px;
+    }
+    #scr-tbl {
+      width:100%; border-collapse:collapse; font-size:.78rem;
+    }
+    #scr-tbl th {
+      position:sticky; top:0; background:var(--card);
+      padding:8px 10px; text-align:left; color:var(--t2);
+      font-size:.68rem; font-weight:700; text-transform:uppercase; letter-spacing:.5px;
+      border-bottom:2px solid var(--border); white-space:nowrap; cursor:pointer;
+      user-select:none;
+    }
+    #scr-tbl th:hover { color:var(--blue-l); }
+    #scr-tbl th .sort-arrow { font-size:.65rem; margin-left:3px; opacity:.5; }
+    #scr-tbl td {
+      padding:7px 10px; border-bottom:1px solid var(--border);
+      color:var(--t1); white-space:nowrap;
+    }
+    #scr-tbl tr:hover td { background:rgba(37,99,235,.06); }
+    #scr-tbl td.scr-sym { font-weight:700; color:var(--blue-l); cursor:pointer; }
+    #scr-tbl td.scr-sym:hover { text-decoration:underline; }
+    .scr-num-pos { color:#22c55e; }
+    .scr-num-neg { color:#ef4444; }
+    #scr-empty {
+      text-align:center; padding:52px 20px; color:var(--t2);
+      font-size:.85rem; display:none;
+    }
+
     /* Macro Explorer */
     .mx-chip {
       padding:5px 13px; font-size:.74rem; font-weight:500;
@@ -1521,6 +1598,7 @@
     <button id="nav-macro"     class="hdr-nav-btn"        onclick="switchMainTab('macro')">&#x1F310; Macro Explorer</button>
     <button id="nav-signals"   class="hdr-nav-btn"        onclick="switchMainTab('signals')">&#x1F4E1; Market Signals</button>
     <button id="nav-learn"     class="hdr-nav-btn"        onclick="switchMainTab('learn')">&#x1F4DA; Learning</button>
+    <button id="nav-screener"  class="hdr-nav-btn"        onclick="switchMainTab('screener')">&#x1F50D; Screener</button>
   </nav>
   <div class="hdr-right">
     <button id="finding-btn" onclick="openFindingModal()" style="display:none">&#x1F4DD; Feedback</button>
@@ -2121,6 +2199,51 @@
     <div style="font-size:.73rem;color:var(--t2);margin:3px 0 14px;">Damodaran &middot; Graham &middot; Valuation fundamentals &middot; Investment philosophy</div>
   </div>
   <div id="learn-root" style="padding:20px 24px;"></div>
+</div>
+
+<!-- SCREENER TAB -->
+<div id="main-tab-screener" class="main-tab-pane" style="display:none;">
+  <div style="padding:18px 24px 14px;border-bottom:1px solid var(--border);">
+    <div style="font-size:1rem;font-weight:700;color:var(--t1);">&#x1F50D; Natural Language Screener</div>
+    <div style="font-size:.73rem;color:var(--t2);margin-top:3px;">Ask anything about NSE stocks in plain English &middot; Powered by Claude Haiku &middot; ~1992 companies</div>
+  </div>
+
+  <!-- Input row -->
+  <div id="scr-input-wrap">
+    <textarea id="scr-input" rows="2"
+      placeholder="e.g. IT companies with ROE above 20% and PE below 25, sorted by market cap"></textarea>
+    <button id="scr-submit" onclick="scrRun()">Screen &rarr;</button>
+  </div>
+
+  <!-- Suggested queries -->
+  <div class="scr-chips">
+    <span class="scr-chip" onclick="scrSetQuery(this)">High ROE, low debt IT companies</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">Pharma stocks with PE below 25</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">Banks with ROE above 15%</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">Large cap FMCG with strong profit margins</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">Near 52-week low, profitable and debt-free</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">Mid cap with EPS growth above 20%</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">EBITDA margin above 30%, low capex</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">Undervalued vs book value, positive FCF</span>
+  </div>
+
+  <!-- Status / error -->
+  <div id="scr-status"></div>
+
+  <!-- Explanation -->
+  <div id="scr-expl"></div>
+
+  <!-- SQL debug -->
+  <div id="scr-sql-wrap">
+    <button id="scr-sql-toggle" onclick="scrToggleSql()">&#x1F9BE; Show generated SQL</button>
+    <pre id="scr-sql-box"></pre>
+  </div>
+
+  <!-- Results table -->
+  <div id="scr-tbl-wrap">
+    <div id="scr-empty">No results matched your query. Try loosening the criteria.</div>
+    <table id="scr-tbl" style="display:none;"></table>
+  </div>
 </div>
 
 <div id="era-analysis-wrap" style="display:none;"></div>
@@ -7904,7 +8027,7 @@ let _activeMainTab = 'valuation';
 
 function switchMainTab(tab) {
   _activeMainTab = tab;
-  const tabs = ['valuation','ve','reports','macro','signals','learn'];
+  const tabs = ['valuation','ve','reports','macro','signals','learn','screener'];
   tabs.forEach(t => {
     const btn  = document.getElementById('nav-' + t);
     const pane = document.getElementById('main-tab-' + t);
@@ -8602,6 +8725,223 @@ function learnOpenArt(slug) {
     '<div class="learn-prose" style="font-size:.87rem;line-height:1.75;color:var(--t1);">'+a.content+'</div>' +
     '</div>';
 }
+</script>
+
+<script>
+// ══════════════════════════════════════════════════════════════════════════════
+//  NATURAL LANGUAGE SCREENER
+// ══════════════════════════════════════════════════════════════════════════════
+
+var _scrData     = null;   // last result {columns, rows}
+var _scrSortCol  = -1;
+var _scrSortDir  = 1;      // 1 = asc, -1 = desc
+
+// Column display labels and formatting hints
+var _SCR_FMT = {
+  price:'₹', pe:'x', pb:'x', de_ratio:'x',
+  roe:'%', roce:'%', pat_margin:'%', ebitda_margin:'%', fcf_to_pat:'%',
+  eps_growth:'%', rev_growth:'%', pat_growth:'%', pct_from_52w_high:'%',
+  market_cap_cr:'₹Cr', revenue:'₹Cr', net_profit:'₹Cr', ebitda:'₹Cr',
+  debt:'₹Cr', equity:'₹Cr', assets:'₹Cr', cash:'₹Cr', ocf:'₹Cr', fcf:'₹Cr',
+  capex:'₹Cr', eps:'₹', bvps:'₹', eps_3yr_avg:'₹', eps_5yr_avg:'₹',
+  high_52w:'₹', low_52w:'₹', shares_cr:'Cr'
+};
+
+function scrSetQuery(el) {
+  var inp = document.getElementById('scr-input');
+  if (inp) { inp.value = el.textContent.trim(); inp.focus(); }
+}
+
+function scrToggleSql() {
+  var box = document.getElementById('scr-sql-box');
+  var btn = document.getElementById('scr-sql-toggle');
+  if (!box) return;
+  var show = box.style.display === 'none' || !box.style.display;
+  box.style.display = show ? 'block' : 'none';
+  btn.textContent   = show ? '🦴 Hide SQL' : '🦴 Show generated SQL';
+}
+
+async function scrRun() {
+  var inp    = document.getElementById('scr-input');
+  var submit = document.getElementById('scr-submit');
+  var status = document.getElementById('scr-status');
+  var expl   = document.getElementById('scr-expl');
+  var sqlWrap = document.getElementById('scr-sql-wrap');
+  var sqlBox  = document.getElementById('scr-sql-box');
+  var tblWrap = document.getElementById('scr-tbl-wrap');
+  var tbl     = document.getElementById('scr-tbl');
+  var empty   = document.getElementById('scr-empty');
+
+  var query = (inp ? inp.value : '').trim();
+  if (!query) { if (status) status.textContent = 'Enter a query first.'; return; }
+
+  // Reset UI
+  submit.disabled = true;
+  status.innerHTML = '<span style="color:var(--blue-l);">&#x23F3; Translating query with Claude Haiku…</span>';
+  expl.style.display = 'none';
+  sqlWrap.style.display = 'none';
+  tbl.style.display = 'none';
+  empty.style.display = 'none';
+  _scrData = null;
+
+  try {
+    var t0  = Date.now();
+    var res = await fetch(API + '/api/screen', {
+      method:  'POST',
+      headers: {'Content-Type':'application/json'},
+      body:    JSON.stringify({query})
+    });
+    var data = await res.json();
+
+    if (!res.ok || data.error) {
+      status.innerHTML = '<span style="color:#ef4444;">&#x274C; ' + (data.error || 'Request failed') + '</span>';
+      submit.disabled = false;
+      return;
+    }
+
+    var elapsed = Date.now() - t0;
+    status.textContent = data.total + ' companies matched · ' + elapsed + 'ms';
+
+    // Explanation
+    if (data.explanation) {
+      expl.textContent   = data.explanation;
+      expl.style.display = 'block';
+    }
+
+    // SQL debug
+    if (data.generated_sql) {
+      sqlBox.textContent      = data.generated_sql.replace(_CTE_PLACEHOLDER, '[screener CTE]').trim();
+      sqlWrap.style.display   = 'block';
+      var sqlBtnEl = document.getElementById('scr-sql-toggle');
+      if (sqlBtnEl) sqlBtnEl.textContent = '🦴 Show generated SQL';
+      sqlBox.style.display = 'none';
+    }
+
+    _scrData = data;
+    _scrSortCol = -1;
+    _scrSortDir = 1;
+    scrRenderTable(data.columns, data.rows);
+
+  } catch(e) {
+    status.innerHTML = '<span style="color:#ef4444;">&#x274C; Network error: ' + e.message + '</span>';
+  }
+
+  submit.disabled = false;
+}
+
+// Replace the long CTE in generated SQL for display
+var _CTE_PLACEHOLDER = /WITH prices_latest[\s\S]*?screener AS \([\s\S]*?\)\n/;
+
+function scrRenderTable(cols, rows) {
+  var tbl   = document.getElementById('scr-tbl');
+  var empty = document.getElementById('scr-empty');
+  if (!rows || rows.length === 0) {
+    tbl.style.display   = 'none';
+    empty.style.display = 'block';
+    return;
+  }
+  empty.style.display = 'none';
+  tbl.style.display   = 'table';
+
+  // Header
+  var thead = '<thead><tr>';
+  cols.forEach(function(c, i) {
+    var lbl = c.replace(/_/g,' ').replace(/\b\w/g,function(l){return l.toUpperCase();});
+    thead += '<th onclick="scrSortBy(' + i + ')">'
+           + lbl
+           + ' <span class="sort-arrow">' + (i === _scrSortCol ? (_scrSortDir === 1 ? '▲' : '▼') : '⇅') + '</span></th>';
+  });
+  thead += '</tr></thead>';
+
+  // Body
+  var tbody = '<tbody>';
+  rows.forEach(function(row) {
+    tbody += '<tr>';
+    row.forEach(function(v, ci) {
+      var colName = cols[ci];
+      if (colName === 'symbol') {
+        tbody += '<td class="scr-sym" onclick="scrOpenStock(\'' + v + '\')">' + v + '</td>';
+      } else if (colName === 'company_name') {
+        tbody += '<td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;" title="' + v + '">' + v + '</td>';
+      } else {
+        var fmt  = _SCR_FMT[colName] || '';
+        var num  = parseFloat(v);
+        var cls  = '';
+        var disp = v === '' ? '—' : v;
+
+        // Numeric formatting
+        if (v !== '' && !isNaN(num)) {
+          // Growth / return columns: colour code
+          var isPct = ['roe','roce','pat_margin','ebitda_margin','eps_growth','rev_growth',
+                       'pat_growth','fcf_to_pat','pct_from_52w_high'].indexOf(colName) >= 0;
+          if (isPct && num > 0)  cls = 'scr-num-pos';
+          if (isPct && num < 0)  cls = 'scr-num-neg';
+
+          // Crore values: abbreviate large numbers
+          if (['market_cap_cr','revenue','net_profit','ebitda','debt','equity',
+               'assets','cash','ocf','fcf','capex'].indexOf(colName) >= 0) {
+            if (Math.abs(num) >= 100000)      disp = (num/100000).toFixed(1) + 'L';
+            else if (Math.abs(num) >= 1000)   disp = (num/1000).toFixed(1)   + 'K';
+            else                              disp = num.toFixed(0);
+          } else if (fmt === '%' || fmt === 'x' || fmt === '₹Cr') {
+            disp = num.toFixed(1);
+          } else if (fmt === '₹' && Math.abs(num) >= 1000) {
+            disp = num.toFixed(0);
+          } else {
+            disp = v;
+          }
+
+          if (fmt && fmt !== '₹Cr')  disp = disp + fmt;
+        }
+
+        tbody += '<td class="' + cls + '">' + disp + '</td>';
+      }
+    });
+    tbody += '</tr>';
+  });
+  tbody += '</tbody>';
+
+  tbl.innerHTML = thead + tbody;
+}
+
+function scrSortBy(colIdx) {
+  if (!_scrData) return;
+  if (_scrSortCol === colIdx) {
+    _scrSortDir = -_scrSortDir;
+  } else {
+    _scrSortCol = colIdx;
+    _scrSortDir = 1;
+  }
+  var rows = _scrData.rows.slice();
+  rows.sort(function(a, b) {
+    var va = a[colIdx], vb = b[colIdx];
+    var na = parseFloat(va), nb = parseFloat(vb);
+    if (!isNaN(na) && !isNaN(nb)) return (na - nb) * _scrSortDir;
+    return va.localeCompare(vb) * _scrSortDir;
+  });
+  scrRenderTable(_scrData.columns, rows);
+}
+
+function scrOpenStock(symbol) {
+  // Switch to Markets tab and load the stock
+  var url = new URL(window.location.href);
+  url.searchParams.set('ticker', symbol);
+  if (url.searchParams.has('key')) {
+    window.location.href = url.toString();
+  } else {
+    window.location.href = '/?ticker=' + symbol;
+  }
+}
+
+// Allow Enter key (without Shift) to submit
+document.addEventListener('DOMContentLoaded', function() {
+  var inp = document.getElementById('scr-input');
+  if (inp) {
+    inp.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); scrRun(); }
+    });
+  }
+});
 </script>
 
 </body>

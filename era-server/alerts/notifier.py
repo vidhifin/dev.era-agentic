@@ -1,0 +1,74 @@
+"""
+notifier.py — Sends emails via Resend and WhatsApp messages via Plivo.
+Reads all credentials from environment variables (loaded from .env).
+"""
+
+import os
+from dotenv import load_dotenv
+
+# Load .env from era-server directory
+_ENV_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".env")
+load_dotenv(_ENV_PATH)
+
+RESEND_API_KEY      = os.getenv("RESEND_API_KEY", "")
+PLIVO_AUTH_ID       = os.getenv("PLIVO_AUTH_ID", "")
+PLIVO_AUTH_TOKEN    = os.getenv("PLIVO_AUTH_TOKEN", "")
+PLIVO_WA_FROM       = os.getenv("PLIVO_WHATSAPP_FROM", "")
+ALERT_EMAIL_TO      = os.getenv("ALERT_EMAIL_TO", "")
+ALERT_WHATSAPP_TO   = os.getenv("ALERT_WHATSAPP_TO", "")
+ALERT_EMAIL_FROM    = os.getenv("ALERT_EMAIL_FROM", "ERA Alerts <onboarding@resend.dev>")
+
+
+# ── Email via Resend ──────────────────────────────────────────────────
+
+def send_email(subject: str, html: str, text: str = "") -> bool:
+    """Send an HTML email via Resend. Returns True on success."""
+    if not RESEND_API_KEY:
+        print("[notifier] RESEND_API_KEY not set — skipping email")
+        return False
+    if not ALERT_EMAIL_TO:
+        print("[notifier] ALERT_EMAIL_TO not set — skipping email")
+        return False
+    try:
+        import resend
+        resend.api_key = RESEND_API_KEY
+        params = {
+            "from":    ALERT_EMAIL_FROM,
+            "to":      [ALERT_EMAIL_TO],
+            "subject": subject,
+            "html":    html,
+        }
+        if text:
+            params["text"] = text
+        r = resend.Emails.send(params)
+        print(f"[notifier] Email sent — id: {r.get('id', '?')}")
+        return True
+    except Exception as e:
+        print(f"[notifier] Email FAILED: {e}")
+        return False
+
+
+# ── WhatsApp via Plivo ────────────────────────────────────────────────
+
+def send_whatsapp(message: str) -> bool:
+    """Send a WhatsApp text message via Plivo. Returns True on success."""
+    if not (PLIVO_AUTH_ID and PLIVO_AUTH_TOKEN and PLIVO_WA_FROM):
+        print("[notifier] Plivo credentials not set — skipping WhatsApp")
+        return False
+    if not ALERT_WHATSAPP_TO:
+        print("[notifier] ALERT_WHATSAPP_TO not set — skipping WhatsApp")
+        return False
+    try:
+        import plivo
+        client = plivo.RestClient(PLIVO_AUTH_ID, PLIVO_AUTH_TOKEN)
+        response = client.messages.create(
+            src   = PLIVO_WA_FROM,
+            dst   = ALERT_WHATSAPP_TO,
+            text  = message,
+            type_ = "whatsapp",
+        )
+        print(f"[notifier] WhatsApp sent — {response}")
+        return True
+    except Exception as e:
+        print(f"[notifier] WhatsApp FAILED: {e}")
+        return False
