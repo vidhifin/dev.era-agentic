@@ -5440,9 +5440,29 @@ async function loadSymbols() {
 }
 loadSymbols();
 
+// Resolve a raw input string to a ticker symbol.
+// Exact symbol match → return it. Company name → find best match in allSymbols.
+// Returns the resolved ticker (uppercase) or original input if no match found.
+function resolveToTicker(raw) {
+  const uq = raw.toUpperCase().trim();
+  if (!allSymbols.length) return uq;
+  const exact = allSymbols.find(s => s.symbol === uq);
+  if (exact) return uq;
+  const nameMatch = allSymbols.find(s => s.name.toUpperCase() === uq);
+  if (nameMatch) return nameMatch.symbol;
+  const partialMatches = allSymbols.filter(s => s.name.toUpperCase().includes(uq));
+  if (partialMatches.length === 1) return partialMatches[0].symbol;
+  if (partialMatches.length > 1) {
+    partialMatches.sort((a, b) => a.name.length - b.name.length);
+    return partialMatches[0].symbol;
+  }
+  return uq;
+}
+
 function showDropdown(q) {
   const dd = $('ac-dropdown');
   if (!q || q.length < 1) { dd.style.display = 'none'; return; }
+  if (!allSymbols.length) { loadSymbols(); }
   const uq = q.toUpperCase();
   const matches = allSymbols
     .filter(s => s.symbol.startsWith(uq) || s.name.toUpperCase().includes(uq))
@@ -5957,7 +5977,14 @@ async function run() {
   const raw = $('ticker').value.trim();
   if (!raw) return;
 
-  const sym = raw.toUpperCase().replace(/\.(NS|BO)$/i, '');
+  // Resolve company name → ticker (e.g. "SOUTH INDIAN BANK" → "SOUTHBANK")
+  const resolved = resolveToTicker(raw.replace(/\.(NS|BO)$/i, ''));
+  const sym = resolved.toUpperCase().replace(/\.(NS|BO)$/i, '');
+
+  // If we resolved to a different ticker, update the input box
+  if (sym !== raw.toUpperCase().replace(/\.(NS|BO)$/i, '')) {
+    $('ticker').value = sym;
+  }
 
   // Reload the page with the ticker as a URL param — guarantees fresh state
   const _expectedSearch = `?ticker=${sym}${_ERA_KEY ? '&key=' + encodeURIComponent(_ERA_KEY) : ''}`;
