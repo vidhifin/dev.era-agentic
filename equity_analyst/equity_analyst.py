@@ -607,6 +607,10 @@ _SECTOR_EV_EBITDA_STATIC: Dict[str, float] = {
     'Oil & Gas - Refining & Marketing':      8.0,   # Reliance/BPCL/HPCL/IOC median ~7-9x
     'Oil & Gas - Exploration & Production':  6.0,   # ONGC/Oil India ~5-7x
     'Oil Gas & Consumable Fuels':           10.0,   # GAIL/IGL/MGL ~9-11x
+    # Telecom (Bharti Airtel, Idea — high CapEx, EBITDA-based valuation standard)
+    'Telecom Services':                     8.0,    # Indian telcos ~7-10x; Bharti ~9x
+    # Renewable Energy (Suzlon, Adani Green — high EV/EBITDA due to growth premium)
+    'Renewable Energy':                     20.0,   # Adani Green/Suzlon ~18-25x
 }
 
 
@@ -704,7 +708,10 @@ _SECTOR_BENCHMARK_BOOTSTRAP_PENDING = True
 
 SECTOR_KEYWORDS = {
     # Checked in order — first match wins.
-    # Insurance and AssetMgmt are separate ctypes (not bundled in Banks).
+    # Two tiers of keywords:
+    #   1. Sector-description phrases (match NSE/Screener sector field when present)
+    #   2. Company-name words (match when sector is NULL — covers ~2,300 companies
+    #      in the DB whose NSE EQUITY_L.csv entry has no sector data)
     # NSE sector labels vary: "Banks", "Finance", "Financial Services", "Insurance".
     'Insurance':         ['life insurance', 'general insurance', 'health insurance',
                           'reinsurance', 'insurance broker'],
@@ -718,14 +725,29 @@ SECTOR_KEYWORDS = {
                           ],
     'Real Estate':       ['realty', 'real estate', 'construction developer',
                           'housing developer', 'property developer'],
-    'Commodities':       ['steel', 'metals & mining', 'mining', 'aluminium', 'copper',
-                          'zinc', 'coal', 'crude oil', 'petroleum refinery',
-                          'cement', 'fertiliser', 'fertilizer'],
+    'Commodities':       ['steel', 'metals & mining', 'mining', 'aluminium', 'aluminum',
+                          'copper', 'zinc', 'coal', 'crude oil', 'petroleum refinery',
+                          'cement', 'fertiliser', 'fertilizer',
+                          # Name-level words: catches JSW Steel, Hindalco, Coal India etc.
+                          'hindalco', 'hindustan zinc', 'hindustan copper',
+                          ],
     'Infrastructure':    ['power generation', 'electricity utility', 'energy utility',
                           'road developer', 'port operator', 'airport operator',
-                          'telecom', 'transmission'],
+                          'telecom', 'transmission',
+                          # Name-level words: catch companies whose names describe
+                          # their business but whose sector is NULL in the DB.
+                          'renewable energy', 'green energy', 'wind energy',
+                          'solar energy', 'clean energy',
+                          'airports infrastructure', 'airport infrastructure',
+                          'infrastructure developers', 'infrastructure limited',
+                          'aviation limited',          # e.g. InterGlobe Aviation
+                          'wireless', 'broadband',
+                          ],
     'Holding Companies': ['holding company', 'investment holding', 'diversified',
-                          'conglomerate'],
+                          'conglomerate',
+                          # Name-level: "Holdings & Investment", "Investment Corporation"
+                          'holdings & investment', 'investment corporation',
+                          ],
     'SaaS':              ['information technology', 'it services', 'software services',
                           'computer software', 'saas', 'edtech', 'fintech', 'e-commerce'],
     'Manufacturing':     ['automobile', 'auto component', 'pharma', 'chemical',
@@ -807,6 +829,39 @@ TICKER_TYPE_OVERRIDES: Dict[str, str] = {
     'INFOEDGE':     'SaaS',
     'POLICYBZR':    'SaaS',
     'PAYTM':        'SaaS',
+    # Telecom — 'telecom' keyword only matches sector field; names like "Bharti Airtel"
+    # and "Vodafone Idea" contain no SECTOR_KEYWORDS match
+    'BHARTIARTL':   'Infrastructure',
+    'IDEA':         'Infrastructure',
+    'MTNL':         'Infrastructure',
+    'TATACOMM':     'Infrastructure',   # Tata Communications
+    'TEJASNET':     'Infrastructure',   # Tejas Networks
+    # Renewable energy & power infrastructure
+    'SUZLON':       'Infrastructure',
+    'ADANIGREEN':   'Infrastructure',
+    'INDIGRID':     'Infrastructure',   # IndiGrid InvIT — power transmission
+    'POWERNHDC':    'Infrastructure',
+    'KPIGREEN':     'Infrastructure',
+    'WAAREEENR':    'Infrastructure',   # Waaree Energies
+    'PREMIERE':     'Infrastructure',
+    'GREENKO':      'Infrastructure',
+    # Ports, airports, roads
+    'ADANIPORTS':   'Infrastructure',
+    'GMRINFRA':     'Infrastructure',   # GMR Airports Infrastructure
+    'GMRAIRPORT':   'Infrastructure',
+    'IRB':          'Infrastructure',
+    'ASHOKA':       'Infrastructure',   # Ashoka Buildcon
+    'KNRCON':       'Infrastructure',   # KNR Constructions
+    'PNCINFRA':     'Infrastructure',   # PNC Infratech
+    'HGINFRA':      'Infrastructure',   # H.G. Infra Engineering
+    'GPPL':         'Infrastructure',   # Gujarat Pipavav Port
+    # Renewable energy finance (NBFC — same bucket as PFC/REC)
+    'IREDA':        'Banks',
+    # Holding companies — SOTP is the right valuation method
+    'ADANIENT':     'Holding Companies',   # Adani Enterprises: holding + operating
+    'TATAINVEST':   'Holding Companies',   # Tata Investment Corporation
+    'MAHINDCIE':    'Holding Companies',   # Mahindra CIE Automotive holding
+    'KARURVYSYA':   'Banks',              # Karur Vysya Bank (name has no 'bank')
     # Oil & Gas — NSE sector is NULL in DB; these would otherwise fall to Manufacturing
     'RELIANCE':     'Commodities',   # O2C + petrochemicals dominant; also Jio/Retail
     'ONGC':         'Commodities',
@@ -844,6 +899,23 @@ TICKER_SUBTYPE_OVERRIDES: Dict[str, str] = {
     'TATAPOWER':    'power',
     'CESC':         'power',
     'JSWENERGY':    'power',
+    # Telecom — Infrastructure ctype default is 'infra'; override to telecom for correct β
+    'BHARTIARTL':   'telecom',
+    'IDEA':         'telecom',
+    'MTNL':         'telecom',
+    'TATACOMM':     'telecom',
+    # Renewable energy — use 'power' sub-type (same Damodaran sector as power utilities)
+    'SUZLON':       'power',
+    'ADANIGREEN':   'power',
+    'INDIGRID':     'power',
+    'KPIGREEN':     'power',
+    'WAAREEENR':    'power',
+    # Ports / airports / roads — use 'infra' sub-type (Damodaran Engineering/Construction)
+    'ADANIPORTS':   'infra',
+    'GMRINFRA':     'infra',
+    'IRB':          'infra',
+    'ASHOKA':       'infra',
+    'KNRCON':       'infra',
     # Oil & Gas — Commodities ctype default sub-type is 'metals'; override to oil_gas
     'RELIANCE':     'oil_gas',   # Integrated oil & gas (O2C + refining + petrochemicals)
     'ONGC':         'oil_gas',   # E&P — Oil/Gas Production and Exploration
@@ -898,6 +970,23 @@ TICKER_SECTOR_OVERRIDE: Dict[str, str] = {
     'CESC':      'Power Generation',
     'TORNTPOWER':'Power Generation',
     'JSWENERGY': 'Power Generation',
+    # Telecom (must match _SECTOR_PE_STATIC key exactly)
+    'BHARTIARTL':'Telecom Services',
+    'IDEA':      'Telecom Services',
+    'MTNL':      'Telecom Services',
+    'TATACOMM':  'Telecom Services',
+    # Renewable energy
+    'SUZLON':    'Renewable Energy',
+    'ADANIGREEN':'Renewable Energy',
+    'INDIGRID':  'Renewable Energy',
+    'KPIGREEN':  'Renewable Energy',
+    'WAAREEENR': 'Renewable Energy',
+    # Ports & airports & roads
+    'ADANIPORTS':'Logistics',          # closest proxy with P/E data
+    'GMRINFRA':  'Logistics',
+    'IRB':       'Capital Goods',      # road developer — capital goods proxy
+    'ASHOKA':    'Capital Goods',
+    'KNRCON':    'Capital Goods',
     # Oil & Gas
     'RELIANCE':  'Oil & Gas - Refining & Marketing',
     'BPCL':      'Oil & Gas - Refining & Marketing',
