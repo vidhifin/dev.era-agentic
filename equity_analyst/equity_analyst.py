@@ -603,6 +603,10 @@ _SECTOR_EV_EBITDA_STATIC: Dict[str, float] = {
     'Logistics':                            11.0,   # DB: 11.4x n=16
     'Media Entertainment & Publication':    12.0,   # DB: 11.5x n=9
     'Fertilizers & Agro Chemicals':          9.0,   # DB: 9.2x n=10
+    # Oil & Gas (Damodaran Emerging Markets Jan 2026; Indian integrated refiners trade lower)
+    'Oil & Gas - Refining & Marketing':      8.0,   # Reliance/BPCL/HPCL/IOC median ~7-9x
+    'Oil & Gas - Exploration & Production':  6.0,   # ONGC/Oil India ~5-7x
+    'Oil Gas & Consumable Fuels':           10.0,   # GAIL/IGL/MGL ~9-11x
 }
 
 
@@ -803,6 +807,18 @@ TICKER_TYPE_OVERRIDES: Dict[str, str] = {
     'INFOEDGE':     'SaaS',
     'POLICYBZR':    'SaaS',
     'PAYTM':        'SaaS',
+    # Oil & Gas — NSE sector is NULL in DB; these would otherwise fall to Manufacturing
+    'RELIANCE':     'Commodities',   # O2C + petrochemicals dominant; also Jio/Retail
+    'ONGC':         'Commodities',
+    'BPCL':         'Commodities',
+    'HPCL':         'Commodities',
+    'IOC':          'Commodities',
+    'IOCL':         'Commodities',
+    'MGL':          'Commodities',
+    'IGL':          'Commodities',
+    'GAIL':         'Commodities',
+    'PETRONET':     'Commodities',
+    'CASTROLIND':   'Commodities',
 }
 
 # ── Ticker-level Damodaran sub-type overrides ────────────────────────────────
@@ -828,6 +844,18 @@ TICKER_SUBTYPE_OVERRIDES: Dict[str, str] = {
     'TATAPOWER':    'power',
     'CESC':         'power',
     'JSWENERGY':    'power',
+    # Oil & Gas — Commodities ctype default sub-type is 'metals'; override to oil_gas
+    'RELIANCE':     'oil_gas',   # Integrated oil & gas (O2C + refining + petrochemicals)
+    'ONGC':         'oil_gas',   # E&P — Oil/Gas Production and Exploration
+    'BPCL':         'oil_gas',
+    'HPCL':         'oil_gas',
+    'IOC':          'oil_gas',
+    'IOCL':         'oil_gas',
+    'MGL':          'oil_gas',
+    'IGL':          'oil_gas',
+    'GAIL':         'oil_gas',
+    'PETRONET':     'oil_gas',
+    'CASTROLIND':   'oil_gas',
 }
 
 # ── Shares outstanding overrides ──────────────────────────────────────────────
@@ -870,6 +898,18 @@ TICKER_SECTOR_OVERRIDE: Dict[str, str] = {
     'CESC':      'Power Generation',
     'TORNTPOWER':'Power Generation',
     'JSWENERGY': 'Power Generation',
+    # Oil & Gas
+    'RELIANCE':  'Oil & Gas - Refining & Marketing',
+    'BPCL':      'Oil & Gas - Refining & Marketing',
+    'HPCL':      'Oil & Gas - Refining & Marketing',
+    'IOC':       'Oil & Gas - Refining & Marketing',
+    'IOCL':      'Oil & Gas - Refining & Marketing',
+    'ONGC':      'Oil & Gas - Exploration & Production',
+    'GAIL':      'Oil Gas & Consumable Fuels',
+    'MGL':       'Oil Gas & Consumable Fuels',
+    'IGL':       'Oil Gas & Consumable Fuels',
+    'PETRONET':  'Oil Gas & Consumable Fuels',
+    'CASTROLIND':'Oil & Gas - Refining & Marketing',
 }
 
 VALUATION_METHODS = {
