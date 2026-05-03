@@ -164,15 +164,19 @@ class LocalDBFetcher:
         dividends    = self._dividends(con, sym)
 
         return {
-            "ticker":       sym,
-            "url":          f"local://india_market.duckdb/{sym}",
-            "fetch_date":   datetime.now().strftime("%Y-%m-%d"),
-            "company_info": company_info,
-            "key_metrics":  key_metrics,
-            "profit_loss":  fin_tables["profit_loss"],
-            "balance_sheet":fin_tables["balance_sheet"],
-            "cash_flow":    fin_tables["cash_flow"],
-            "ratios":       fin_tables["ratios"],
+            "ticker":            sym,
+            "url":               f"local://india_market.duckdb/{sym}",
+            "fetch_date":        datetime.now().strftime("%Y-%m-%d"),
+            "company_info":      company_info,
+            "key_metrics":       key_metrics,
+            # Expose shares_outstanding at top level for shares_cr() to use directly.
+            # This avoids the face_value bug (Screener km often stores wrong face_value,
+            # e.g. Asian Paints: fv=₹0.05 instead of ₹1 → 20× inflated share count).
+            "shares_outstanding": key_metrics.get("shares_outstanding"),
+            "profit_loss":       fin_tables["profit_loss"],
+            "balance_sheet":     fin_tables["balance_sheet"],
+            "cash_flow":         fin_tables["cash_flow"],
+            "ratios":            fin_tables["ratios"],
             "shareholding": shareholding,
             "dividends":    dividends,   # { fiscal_year: declared_dps } from corporate_actions
         }
@@ -235,6 +239,8 @@ class LocalDBFetcher:
                 # book value per share = equity_crores * 1e7 / shares
                 if shares and shares > 0:
                     metrics["book_value"] = _sf(eq * 1e7 / shares)
+            if shares and shares > 0:
+                metrics["shares_outstanding"] = shares   # absolute count (not Crores)
             if shares and price and shares > 0:
                 metrics["market_cap_cr"] = _sf(shares * price / 1e7)
             elif pat and eps and eps > 0:

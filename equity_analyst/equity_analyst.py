@@ -1555,7 +1555,6 @@ class FinancialDataExtractor:
 
     def shares_cr(self) -> float:
         # ── 0. Explicit ticker-level override (known DB data errors) ─────────
-        # ticker lives at raw['ticker'] (LocalDBFetcher) or raw['company_info']['ticker']
         ticker = (self.raw.get('ticker')
                   or self.raw.get('company_info', {}).get('ticker', '')).upper()
         if ticker in TICKER_SHARES_OVERRIDE:
@@ -1563,21 +1562,47 @@ class FinancialDataExtractor:
             print(f"[shares_cr] Using manual override for {ticker}: {ov:.2f} Cr shares")
             return ov
 
+        # ── 1. DB shares_outstanding column (most reliable — populated from PAT/EPS) ──
+        # This is in the raw financials series as 'shares_outstanding' (absolute count).
+        # Priority over Share Capital / face_value because face_value from Screener km
+        # is frequently wrong (e.g. Asian Paints km has fv=₹0.05 instead of ₹1,
+        # giving 20× inflated share count).
+        db_shares = self.raw.get('shares_outstanding')   # LocalDBFetcher injects this
+        if db_shares and db_shares > 0:
+            val = db_shares / 1e7  # absolute count → Crores
+            if 0.1 <= val <= 5000:
+                print(f"[shares_cr] Using DB shares_outstanding for {ticker}: {val:.2f} Cr shares")
+                return val
+
+        # ── 2. Share Capital ÷ face_value (Screener balance sheet) ───────────
         sc = self.latest('balance_sheet', 'Share Capital')
         fv = self.km.get('face_value', 10) or 10
         if sc and fv:
-            computed = sc / fv   # (sc × 1e7) / fv / 1e7 simplifies to sc / fv
-            # Sanity check: no Indian listed company has more than 5,000 Cr shares
-            # (50 billion shares). Values above this indicate corrupted DB data
-            # (e.g. HDFCBANK post-merger where Screener stores wrong value in Share Capital).
-            if 1 <= computed <= 5000:
+            computed = sc / fv
+            # Cross-validate against market cap to catch face_value errors.
+            # If market cap is available, derived shares should be within 40% of
+            # market-cap-implied shares — otherwise face_value is likely wrong.
+            mkt = self.km.get('market_cap_cr')
+            px  = self.km.get('current_price')
+            mkt_shares = (mkt / px) if (mkt and px) else None
+            fv_ok = (mkt_shares is None or
+                     0.60 <= computed / mkt_shares <= 1.40)
+            if 0.1 <= computed <= 5000 and fv_ok:
+                print(f"[shares_cr] Share Capital/FV for {ticker}: {computed:.2f} Cr "
+                      f"(sc=₹{sc:.1f} Cr, fv=₹{fv})")
                 return computed
-            print(f"[shares_cr] Ignoring Share Capital derived value {computed:.0f} Cr "
-                  f"(unrealistic — likely DB data error). Falling back to market cap method.")
+            print(f"[shares_cr] Share Capital/FV rejected for {ticker}: "
+                  f"computed={computed:.1f} Cr vs mkt-cap-implied={mkt_shares:.1f} Cr "
+                  f"(face_value ₹{fv} likely wrong). Falling back to market cap method.")
+
+        # ── 3. Market cap ÷ price ─────────────────────────────────────────────
         mkt = self.km.get('market_cap_cr')
         px  = self.km.get('current_price')
         if mkt and px:
-            return mkt / px   # market_cap_cr ÷ price = shares in Crores
+            val = mkt / px
+            print(f"[shares_cr] Market cap method for {ticker}: {val:.2f} Cr shares")
+            return val
+
         return 100.0
 
     def fcf_series(self, n: int = 5) -> List[float]:
