@@ -491,10 +491,16 @@ _INFER_SECTOR_RULES = [
     ('Power Generation',      ['ntpc', 'adani power', 'tata power', 'torrent power',
                                 'cesc', 'nhpc', 'sjvn']),
     ('Renewable Energy',      ['adani green', 'renewable energy', 'solar energy']),
-    ('Capital Goods',         ['larsen & toubro', 'bhel', 'siemens india', 'abb india',
-                                'thermax', 'cummins india', 'bharat forge']),
+    ('Capital Goods',         ['larsen & toubro', 'bhel', 'thermax',
+                                'cummins india', 'bharat forge',
+                                'capital goods', 'heavy engineering']),
     ('Electrical Components & Equipments', ['polycab', 'havells', 'finolex cables',
-                                              'v-guard', 'orient electric', 'crompton']),
+                                              'v-guard', 'orient electric', 'crompton',
+                                              'cg power', 'abb india', 'siemens',
+                                              'schneider electric', 'voltamp',
+                                              'transformers and rectifiers',
+                                              'electrical equipment', 'switchgear',
+                                              'power electronics']),
     ('Realty',                ['dlf', 'godrej properties', 'oberoi realty', 'prestige',
                                 'brigade enterprises', 'sobha', 'macrotech', 'lodha',
                                 'mahindra lifespace', 'realty', 'real estate']),
@@ -590,6 +596,7 @@ _SECTOR_EV_EBITDA_STATIC: Dict[str, float] = {
     'Cement':                               17.0,   # DB: 16.9x n=11
     'Iron & Steel':                         8.0,
     'Capital Goods':                        25.0,
+    'Electrical Components & Equipments':   35.0,   # DB median 34.7x  (n=9, May 2026)
     'Power Generation':                     10.0,
     'Realty':                               18.0,   # DB: 18.4x n=12
     'Hotels, Resorts & Cruise Lines':       18.0,   # DB: 17.8x n=21
@@ -600,17 +607,22 @@ _SECTOR_EV_EBITDA_STATIC: Dict[str, float] = {
 
 
 def get_sector_pe_benchmark(screener_sector: str, ctype: str,
-                             company_name: str = '') -> float:
+                             company_name: str = '', ticker: str = '') -> float:
     """
     Return the data-driven median P/E for a company, using the most granular
     match available:
-      1. DB granular sector     (e.g. 'Automobiles' pe_median from sector_benchmarks)
-      2. Static sector fallback (e.g. 'Automobiles' → 29.0x from _SECTOR_PE_STATIC)
-      3. DB broad ctype         (e.g. 'Manufacturing' from sector_benchmarks)
-      4. DB market-wide         ('_MARKET' from sector_benchmarks)
+      0. TICKER_SECTOR_OVERRIDE   (explicit pin, beats everything)
+      1. DB granular sector       (e.g. 'Automobiles' pe_median from sector_benchmarks)
+      2. Static sector fallback   (e.g. 'Automobiles' → 29.0x from _SECTOR_PE_STATIC)
+      3. DB broad ctype           (e.g. 'Manufacturing' from sector_benchmarks)
+      4. DB market-wide           ('_MARKET' from sector_benchmarks)
       5. Hardcoded SECTOR_BENCHMARKS default
     """
-    sector = screener_sector or _infer_screener_sector(company_name)
+    # Level 0 — explicit ticker pin (most companies have NULL sector in companies table)
+    if ticker and ticker.upper() in TICKER_SECTOR_OVERRIDE:
+        sector = TICKER_SECTOR_OVERRIDE[ticker.upper()]
+    else:
+        sector = screener_sector or _infer_screener_sector(company_name)
 
     if sector:
         # Level 1 — live DB granular
@@ -635,9 +647,12 @@ def get_sector_pe_benchmark(screener_sector: str, ctype: str,
 
 
 def get_sector_ev_ebitda_benchmark(screener_sector: str, ctype: str,
-                                    company_name: str = '') -> float:
+                                    company_name: str = '', ticker: str = '') -> float:
     """Same 5-level fallback for EV/EBITDA."""
-    sector = screener_sector or _infer_screener_sector(company_name)
+    if ticker and ticker.upper() in TICKER_SECTOR_OVERRIDE:
+        sector = TICKER_SECTOR_OVERRIDE[ticker.upper()]
+    else:
+        sector = screener_sector or _infer_screener_sector(company_name)
     if sector:
         v = _SECTOR_BENCHMARKS_RAW.get(sector, {}).get('ev_ebitda_median')
         if v and 2 <= v <= 50:
@@ -828,6 +843,33 @@ TICKER_SHARES_OVERRIDE: Dict[str, float] = {
     # Pinned here because the DB value (derived from PAT/Screener EPS) drifts
     # slightly each year as small ESOP dilutions occur.
     'CGPOWER': 157.49,
+}
+
+# ── Screener sector overrides ──────────────────────────────────────────────────
+# Used when _infer_screener_sector() fails to resolve the correct granular
+# Screener.in sector from the company name (most companies have NULL sector in
+# the companies table — the NSE EQUITY_L.csv doesn't carry sector data).
+# Values must match keys in _SECTOR_PE_STATIC / _SECTOR_EV_EBITDA_STATIC exactly.
+TICKER_SECTOR_OVERRIDE: Dict[str, str] = {
+    # Electrical equipment makers — Screener.in sector "Electrical Components & Equipments"
+    'CGPOWER':   'Electrical Components & Equipments',
+    'ABB':       'Electrical Components & Equipments',
+    'SIEMENS':   'Electrical Components & Equipments',
+    'HAVELLS':   'Electrical Components & Equipments',
+    'SCHNEIDER': 'Electrical Components & Equipments',
+    'BHEL':      'Capital Goods',
+    'VOLTAMP':   'Electrical Components & Equipments',
+    'TRIL':      'Electrical Components & Equipments',
+    # Power utilities
+    'POWERGRID': 'Power Generation',
+    'NTPC':      'Power Generation',
+    'NHPC':      'Power Generation',
+    'SJVN':      'Power Generation',
+    'ADANIPOWER':'Power Generation',
+    'TATAPOWER': 'Power Generation',
+    'CESC':      'Power Generation',
+    'TORNTPOWER':'Power Generation',
+    'JSWENERGY': 'Power Generation',
 }
 
 VALUATION_METHODS = {
@@ -2324,8 +2366,9 @@ class EVEBITDAModel:
         _co_info      = self.ext.raw.get('company_info', {})
         _screener_sec = _co_info.get('sector') or _co_info.get('industry') or ''
         _co_name      = _co_info.get('name', '')
+        _ticker       = self.ext.raw.get('ticker', '')
         mult    = self.o.get('ev_ebitda',
-                             get_sector_ev_ebitda_benchmark(_screener_sec, self.ctype, _co_name))
+                             get_sector_ev_ebitda_benchmark(_screener_sec, self.ctype, _co_name, _ticker))
         mkt     = ext.km.get('market_cap_cr', 0)
 
         # ── Damodaran: cyclical sectors must use mid-cycle normalised EBITDA ──
@@ -2412,7 +2455,8 @@ class PEModel:
         _co_info2     = ext.raw.get('company_info', {})
         _screener_sec = _co_info2.get('sector') or _co_info2.get('industry') or ''
         _co_name2     = _co_info2.get('name', '')
-        mult  = self.o.get('pe', get_sector_pe_benchmark(_screener_sec, self.ctype, _co_name2))
+        _ticker2      = ext.raw.get('ticker', '')
+        mult  = self.o.get('pe', get_sector_pe_benchmark(_screener_sec, self.ctype, _co_name2, _ticker2))
         iv_ps = eps * mult
         px    = ext.km.get('current_price', 0)
         cur_pe = ext.km.get('pe_ratio', 0)
@@ -2455,8 +2499,9 @@ class EVEBITModel:
         # EV/EBIT multiple: typically ~15% above EV/EBITDA since it nets out D&A
         _co_info3      = ext.raw.get('company_info', {})
         _screener_sec2 = _co_info3.get('sector') or _co_info3.get('industry') or ''
+        _ticker3       = ext.raw.get('ticker', '')
         _ev_ebitda_bench = get_sector_ev_ebitda_benchmark(_screener_sec2, self.ctype,
-                                                           _co_info3.get('name', ''))
+                                                           _co_info3.get('name', ''), _ticker3)
         mult    = self.o.get('ev_ebit', round(_ev_ebitda_bench * 1.15, 1))
         mkt     = ext.km.get('market_cap_cr', 0)
         cur_ev  = mkt + debt - cash
