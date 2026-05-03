@@ -917,7 +917,7 @@ VALUATION_METHODS = {
     'Banks':             ['P/B + Excess Return', 'DDM', 'Bank FCFE DCF'],
     'SaaS':              ['DCF', 'EV/Revenue', 'EV/EBITDA', 'PEG'],
     'Real Estate':       ['NAV', 'EV/EBITDA'],
-    'Commodities':       ['EV/EBITDA', 'EV/EBIT', 'P/E Multiple'],
+    'Commodities':       ['DCF', 'EV/EBITDA', 'EV/EBIT', 'P/E Multiple'],
     'Infrastructure':    ['DCF', 'EV/EBITDA'],
     'Startups':          ['VC Method', 'EV/Revenue'],
     'Holding Companies': ['SOTP', 'P/B + Excess Return'],
@@ -3317,9 +3317,19 @@ def select_models_with_rationale(
 
     # ── STEP 8: Cyclical / Commodities ────────────────────────────────────────
     elif is_cyclical:
+        # Oil & gas integrated companies (Reliance, ONGC, BPCL etc.) have more
+        # predictable medium-term cash flows than pure metals/mining — DCF is
+        # standard practice for them (Damodaran uses DCF for integrated oil majors).
+        _ticker_upper = (ext.raw.get('ticker') or
+                         ext.raw.get('company_info', {}).get('ticker', '')).upper()
+        _is_oil_gas   = _ticker_upper in TICKER_SUBTYPE_OVERRIDES and \
+                        TICKER_SUBTYPE_OVERRIDES[_ticker_upper] == 'oil_gas'
+
         steps.append(
             "Step 8 ✅ Cyclical/Commodity sector: normalised (mid-cycle) EBITDA required. "
             "Trailing earnings are either peak or trough — use 5yr average."
+            + (" Oil & gas sub-type: DCF also applicable (predictable medium-term FCF)."
+               if _is_oil_gas else "")
         )
         if has_ebitda:
             selected['EV/EBITDA'] = ("Commodity: EV/EBITDA on 5yr average (mid-cycle "
@@ -3329,9 +3339,14 @@ def select_models_with_rationale(
         if has_eps_hist:
             selected['P/E Multiple'] = ("Normalised P/E as cross-check. Damodaran: "
                                          "use mid-cycle earnings, not trailing.")
-        excluded['DCF']  = ("Commodity DCF: FCF is highly cyclical — terminal value "
-                             "dominates and is extremely sensitive to g and WACC. "
-                             "Relative multiples with normalised EBITDA are more robust.")
+        if _is_oil_gas:
+            selected['DCF'] = ("Oil & gas DCF: integrated majors have predictable "
+                                "medium-term FCF from refining/distribution. "
+                                "Normalise over commodity price cycle.")
+        else:
+            excluded['DCF'] = ("Commodity DCF: FCF is highly cyclical — terminal value "
+                                "dominates and is extremely sensitive to g and WACC. "
+                                "Relative multiples with normalised EBITDA are more robust.")
 
     # ── STEP 9: Infrastructure ────────────────────────────────────────────────
     elif is_infra:
