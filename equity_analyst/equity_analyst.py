@@ -1976,12 +1976,48 @@ class DCFModel:
 
         fcf_h  = ext.fcf_series(5)
         if len(fcf_h) >= 3:
-            # Use MEDIAN (not mean) so that one exceptional year
-            # (e.g. demerger proceeds inflating a single year's FCF) is
-            # excluded automatically.  Median of 5 values discards the
-            # outlier; median of 3 values still gives a robust central estimate.
-            base = _stats.median(fcf_h)
-            fcf_method = f"Median of {len(fcf_h)} years"
+            # Base FCF selection (Damodaran):
+            #   - Pure median suits cyclical commodity companies (normalises price cycles)
+            #   - For structurally growing businesses, median understates current run-rate
+            #     because older (lower) years drag it down
+            #
+            # Logic:
+            #   latest  = most recent year FCF (best proxy for current business scale)
+            #   median  = mid-point of last 5yr (robust to one-off outliers)
+            #   mean    = 5yr average (smooths growth trajectory)
+            #
+            #   If latest ≤ 1.5× median → latest is representative; use it as base
+            #   If latest > 1.5× median → spike may be one-off; use mean to smooth
+            #   In both cases floor to median (never go below it for growing companies)
+            #
+            #   Exception: cyclical ctype (pure metals/mining) → always use median
+            #   to normalise across the commodity price cycle.
+            latest = fcf_h[-1]   # fcf_series returns oldest→newest; [-1] is most recent
+            median = _stats.median(fcf_h)
+            mean   = sum(fcf_h) / len(fcf_h)
+
+            if self.ctype == 'Commodities' and \
+               TICKER_SUBTYPE_OVERRIDES.get(
+                   (ext.raw.get('ticker') or
+                    ext.raw.get('company_info', {}).get('ticker', '')).upper()
+               ) != 'oil_gas':
+                # Pure cyclical (metals, mining, cement) — normalise across price cycle
+                base       = median
+                fcf_method = f"Median of {len(fcf_h)} yrs (cyclical normalisation)"
+            elif latest > 0 and latest <= median * 1.5:
+                # Latest is in range — use it; it reflects current scale best
+                base       = latest
+                fcf_method = f"Latest year FCF (within 1.5× median — representative)"
+            elif latest > 0:
+                # Latest is a spike (>1.5× median) — use mean to smooth but not discard growth
+                base       = max(mean, median)
+                fcf_method = (f"Mean of {len(fcf_h)} yrs (latest ₹{latest:,.0f} Cr "
+                               f"is >{latest/median:.1f}× median — smoothed)")
+            else:
+                # Latest FCF is negative — fall back to median of positive years
+                pos = [f for f in fcf_h if f > 0]
+                base       = _stats.median(pos) if pos else median
+                fcf_method = "Median of positive FCF years (latest year negative)"
         elif fcf_h:
             base = fcf_h[-1]
             fcf_method = "Latest year FCF"
@@ -2167,10 +2203,19 @@ def reverse_dcf_growth(ext: 'FinancialDataExtractor',
     if not px or not shares:
         return None
 
-    # Base FCF — same logic as DCFModel
+    # Base FCF — same logic as DCFModel (keep in sync)
     fcf_h = ext.fcf_series(5)
     if len(fcf_h) >= 3:
-        base = _stats.median(fcf_h)
+        latest = fcf_h[-1]
+        median = _stats.median(fcf_h)
+        mean   = sum(fcf_h) / len(fcf_h)
+        if latest > 0 and latest <= median * 1.5:
+            base = latest
+        elif latest > 0:
+            base = max(mean, median)
+        else:
+            pos  = [f for f in fcf_h if f > 0]
+            base = _stats.median(pos) if pos else median
     elif fcf_h:
         base = fcf_h[-1]
     else:
