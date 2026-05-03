@@ -816,16 +816,18 @@ TICKER_SUBTYPE_OVERRIDES: Dict[str, str] = {
 }
 
 # ── Shares outstanding overrides ──────────────────────────────────────────────
-# Used when the DB shares_outstanding is known to be wrong (e.g. Screener.in
-# reports fully-diluted EPS including warrants/convertibles from complex
-# restructurings, making PAT/EPS give an inflated share count).
+# Used when the DB shares_outstanding is known to be wrong.
 # Values are in CRORES (1 Cr = 10 million shares).
-# Update via: NSE/BSE official shareholding disclosures or Screener.in key metrics.
+# Update via: NSE/BSE official shareholding disclosures.
+#
+# NOTE on CGPOWER: DB has ~152.75 Cr shares; NSE filing (Apr 2026) confirms
+# 157.49 Cr shares of ₹2 face value. DB is within ~3% — no override needed.
 TICKER_SHARES_OVERRIDE: Dict[str, float] = {
-    # CG Power: ~152.7 Cr shares in DB (from PAT/diluted EPS) vs ~71.5 Cr actual
-    # basic shares. Screener uses fully-diluted EPS post-Murugappa restructuring.
-    # Source: NSE shareholding pattern / Screener key metrics (714.6 mn shares).
-    'CGPOWER': 71.46,
+    # CG Power: 1,57,49,36,749 shares of Rs.2 FV each.
+    # Source: NSE shareholding pattern filing, Apr 17 2026.
+    # Pinned here because the DB value (derived from PAT/Screener EPS) drifts
+    # slightly each year as small ESOP dilutions occur.
+    'CGPOWER': 157.49,
 }
 
 VALUATION_METHODS = {
