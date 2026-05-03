@@ -1004,7 +1004,7 @@ TICKER_SECTOR_OVERRIDE: Dict[str, str] = {
 VALUATION_METHODS = {
     'Manufacturing':     ['DCF', 'EV/EBITDA', 'P/E Multiple'],
     'Banks':             ['P/B + Excess Return', 'DDM', 'Bank FCFE DCF'],
-    'SaaS':              ['DCF', 'EV/Revenue', 'EV/EBITDA', 'PEG'],
+    'SaaS':              ['DCF', 'EV/Revenue', 'EV/EBITDA'],
     'Real Estate':       ['NAV', 'EV/EBITDA'],
     'Commodities':       ['DCF', 'EV/EBITDA', 'EV/EBIT', 'P/E Multiple'],
     'Infrastructure':    ['DCF', 'EV/EBITDA'],
@@ -2732,60 +2732,6 @@ class EVEBITModel:
         return ValuationResult('EV/EBIT', iv_ps, px, details)
 
 
-class PEGModel:
-    """
-    PEG Ratio model — Peter Lynch / Damodaran.
-
-    A stock is fairly priced when P/E ≈ EPS growth rate (in %). This gives a
-    "fair P/E" = CAGR of EPS (%). Used as secondary check for high-growth
-    SaaS / IT companies where absolute P/E may be misleading.
-
-    PEG < 1 → undervalued relative to growth; PEG > 1 → expensive relative to growth.
-    IV = EPS × (EPS growth % as a number) [Lynch's rule].
-    """
-    def __init__(self, ext: FinancialDataExtractor, ctype: str, overrides: Dict = None):
-        self.ext, self.ctype, self.o = ext, ctype, overrides or {}
-
-    def run(self) -> ValuationResult:
-        ext  = self.ext
-        eps  = ext.eps_for_pe()
-        px   = ext.km.get('current_price', 0)
-        eps_series = [v for v in ext.last_n('profit_loss', 'EPS in Rs', 5)
-                      if v is not None and v > 0]
-        if len(eps_series) < 2:
-            # Try net profit series as fallback
-            np_series  = [v for v in ext.last_n('profit_loss', 'Net Profit', 5)
-                          if v is not None and v > 0]
-            sh = ext.shares_cr() or 1
-            eps_series = [round(np_val / sh, 2) for np_val in np_series] if np_series else []
-        g_eps = ext.cagr(eps_series) if len(eps_series) >= 2 else None
-        if not g_eps or g_eps <= 0:
-            reason = (f"EPS CAGR unavailable or negative ({g_eps*100:.1f}% if available) — "
-                      "PEG model requires positive historical EPS growth.")
-            return ValuationResult('PEG', 0, px,
-                {'Note': reason, '_skipped': True, '_skip_reasons': [reason]})
-        # Lynch rule: fair P/E = growth rate in percent
-        target_pe = g_eps * 100    # e.g. 25% CAGR → fair P/E = 25x
-        iv_ps     = eps * target_pe
-        cur_pe    = px / eps if eps else 0
-        peg       = cur_pe / (g_eps * 100) if g_eps else 0
-        details = {
-            'EPS (₹) — normalized':   f"₹{eps:.2f}",
-            'EPS CAGR (%)':           f"{g_eps*100:.1f}%",
-            'Fair P/E (Lynch rule)':  f"{target_pe:.1f}x  (= EPS growth%)",
-            'Current P/E (x)':        f"{cur_pe:.1f}x",
-            'PEG Ratio':              f"{peg:.2f}x  (>1 = expensive vs. growth)",
-            'Intrinsic Value/Share':  f"₹{iv_ps:,.0f}",
-            '_eps':       eps,
-            '_g':         g_eps,
-            '_target_pe': target_pe,
-            '_cur_pe':    cur_pe,
-            '_peg':       peg,
-            '_iv':        iv_ps,
-        }
-        return ValuationResult('PEG', iv_ps, px, details)
-
-
 class PBExcessReturnModel:
     def __init__(self, ext: FinancialDataExtractor, overrides: Dict = None,
                  ctype: str = None):
@@ -3530,7 +3476,7 @@ def select_models_with_rationale(
     elif is_saas:
         steps.append(
             "Step 10 ✅ SaaS/IT: growth drives value. "
-            "DCF + EV/Revenue + PEG are the primary models."
+            "DCF + EV/Revenue + EV/EBITDA are the primary models."
         )
         if has_fcf:
             selected['DCF'] = ("SaaS DCF: positive FCF — discount at WACC with "
@@ -3542,9 +3488,6 @@ def select_models_with_rationale(
         if has_rev:
             selected['EV/Revenue'] = ("EV/Revenue: standard for pre-profit or "
                                        "high-growth SaaS where ARR is the anchor.")
-        if has_eps_hist:
-            selected['PEG'] = ("PEG ratio: validates growth-adjusted pricing. "
-                                "PEG < 1 suggests market under-pricing the growth.")
         excluded['EV/EBITDA'] = ("SaaS: EBITDA depressed by intentional R&D/sales spend. "
                                   "EV/Revenue is more appropriate in high-growth phase.")
         excluded['DDM']       = ("SaaS: Typically no/minimal dividends in growth phase.")
@@ -3616,7 +3559,6 @@ def run_all_models(ext: FinancialDataExtractor, ctype: str,
         'EV/EBITDA':         lambda: EVEBITDAModel(ext, ctype, overrides=o).run(),
         'EV/EBIT':           lambda: EVEBITModel(ext, ctype, overrides=o).run(),
         'P/E Multiple':      lambda: PEModel(ext, ctype, overrides=o).run(),
-        'PEG':               lambda: PEGModel(ext, ctype, overrides=o).run(),
         'P/B + Excess Return': lambda: PBExcessReturnModel(ext, overrides=o, ctype=ctype).run(),
         'DDM':               lambda: DDMModel(ext, overrides=o, ctype=ctype).run(),
         'Bank FCFE DCF':     lambda: BankFCFEModel(ext, overrides=o, ctype=ctype).run(),
@@ -3698,11 +3640,6 @@ METHOD_PLAIN = {
                           "Similar to the EV/EBITDA comparison, but we deduct depreciation "
                           "first — making this better for capital-intensive businesses (metals, "
                           "mining, heavy industry) where equipment wear-and-tear is a real cost."),
-    'PEG':               ("Growth-Adjusted Price Method",
-                          "A stock is fairly priced when its P/E equals its earnings growth "
-                          "rate in percent (Peter Lynch's rule). A PEG below 1 means you're "
-                          "paying less than the growth you're getting — often a positive signal "
-                          "for high-growth companies."),
 }
 
 
