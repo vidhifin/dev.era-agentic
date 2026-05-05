@@ -134,6 +134,7 @@ YFINANCE_SERIES = {
     "GC=F":          ("gold_usd",             "USD/oz",   "daily"),
     "^NSEI":         ("nifty50",              "index",    "daily"),
     "^BSESN":        ("bse_sensex",           "index",    "daily"),
+    "^INDIAVIX":     ("india_vix",            "index",    "daily"),
 }
 
 def fetch_prices(con, start="1990-01-01"):

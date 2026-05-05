@@ -26,14 +26,15 @@ from typing import Optional
 load_dotenv()
 
 # ── Sub-routers (new unified modules) ────────────────────────────────────────
-from db_routes        import router as db_router
-from zerodha_oauth    import router as zerodha_router
-from chat_route       import router as chat_router
-from valuation_route  import router as valuation_router
-from nse_ingest_route import router as nse_ingest_router
-from feedback_route   import router as feedback_router
-from screen_route     import router as screen_router
-from db_connection    import db_available, qry, get_sector
+from db_routes          import router as db_router
+from zerodha_oauth      import router as zerodha_router
+from chat_route         import router as chat_router
+from valuation_route    import router as valuation_router
+from nse_ingest_route   import router as nse_ingest_router
+from feedback_route     import router as feedback_router
+from screen_route       import router as screen_router
+from google_auth_route  import router as google_auth_router
+from db_connection      import db_available, qry, get_sector
 
 # ── Original agents ───────────────────────────────────────────────────────────
 from agents import news_agent, reddit_agent, market_agent, portfolio_agent, macro_agent
@@ -67,6 +68,7 @@ app.include_router(valuation_router)
 app.include_router(nse_ingest_router)
 app.include_router(feedback_router)
 app.include_router(screen_router)
+app.include_router(google_auth_router)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -83,13 +85,31 @@ def login_page():
 
 @app.get("/")
 def index(request: Request, key: str = None):
-    """Serve the Plotly stock analyzer dashboard, or redirect to login if no key."""
+    """
+    / with key   → stock dashboard (existing behaviour — ticker links use this)
+    / without key → landing page
+    """
+    if key:
+        p = _html("stock_analyzer.html")
+        if p.exists():
+            return FileResponse(str(p))
+        return JSONResponse({"error": "stock_analyzer.html not found"}, status_code=404)
+    # No key — show landing page
+    p = _html("landing.html")
+    if p.exists():
+        return FileResponse(str(p))
+    return RedirectResponse("/login")
+
+
+@app.get("/dashboard")
+def dashboard(request: Request, key: str = None):
+    """Explicit /dashboard route — same as / with key."""
     if not key:
         return RedirectResponse("/login")
     p = _html("stock_analyzer.html")
     if p.exists():
         return FileResponse(str(p))
-    return JSONResponse({"error": "stock_analyzer.html not found in project root"}, status_code=404)
+    return JSONResponse({"error": "stock_analyzer.html not found"}, status_code=404)
 
 
 @app.get("/era")

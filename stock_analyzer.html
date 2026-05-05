@@ -46,10 +46,9 @@
       box-shadow:var(--shadow-sm); position:sticky; top:0; z-index:200;
     }
     header .logo {
-      font-size:1.35rem; width:36px; height:36px; background:linear-gradient(135deg,var(--blue-l),#4f46e5);
-      border-radius:9px; display:flex; align-items:center; justify-content:center;
-      flex-shrink:0; box-shadow:0 2px 8px rgba(37,99,235,.3);
+      width:36px; height:36px; flex-shrink:0;
     }
+    header .logo svg { width:36px; height:36px; }
     .hdr-text h1 { font-size:.92rem; font-weight:700; color:var(--t1); letter-spacing:-.02em; }
     .hdr-text p  { font-size:.7rem; color:var(--t2); margin-top:1px; font-weight:400; }
     /* ── ZERODHA CONNECT BUTTON ──────────────────────────────────────────── */
@@ -1584,7 +1583,14 @@
 
 <header>
   <div class="hdr-brand">
-    <span class="logo">&#x1F4CA;</span>
+    <span class="logo">
+      <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect width="36" height="36" rx="8" fill="#0d1226"/>
+        <polyline points="4,26 10,18 16,22 24,10 32,14" stroke="#f0b429" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        <circle cx="32" cy="14" r="2.5" fill="#f0b429"/>
+        <line x1="4" y1="29" x2="32" y2="29" stroke="#f0b429" stroke-width="1" opacity="0.3"/>
+      </svg>
+    </span>
     <span class="brand-name">ERA</span>
     <div class="brand-sep"></div>
   </div>
@@ -2091,6 +2097,7 @@
       <button class="mx-chip" data-metric="__stock__"  data-unit="&#8377;"      data-axis="left"  onclick="macroToggleChip(this)">Current Stock</button>
       <button class="mx-chip" data-metric="nifty50"    data-unit="index"         data-axis="left"  onclick="macroToggleChip(this)">NIFTY 50</button>
       <button class="mx-chip" data-metric="bse_sensex" data-unit="index"         data-axis="left"  onclick="macroToggleChip(this)">SENSEX</button>
+      <button class="mx-chip" data-metric="india_vix"  data-unit="index"         data-axis="right" onclick="macroToggleChip(this)">India VIX</button>
       <button class="mx-chip" data-metric="usd_inr"    data-unit="INR/USD"       data-axis="right" onclick="macroToggleChip(this)">USD/INR</button>
       <span class="mx-group-label">&#x1F6E2; Commodities</span>
       <button class="mx-chip" data-metric="brent_crude_usd" data-unit="USD/bbl"  data-axis="right" onclick="macroToggleChip(this)">Brent Crude</button>

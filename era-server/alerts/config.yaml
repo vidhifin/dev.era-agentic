@@ -65,7 +65,7 @@ morning_brief:
 
 # ── Buy-the-Dip Monitor ────────────────────────────────────────────────
 dip_monitor:
-  enabled: true
+  enabled: false
   check_interval_minutes: 15
   market_open_ist:  "09:15"
   market_close_ist: "15:30"

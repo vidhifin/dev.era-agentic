@@ -40,18 +40,11 @@
   }
 
   .topbar-badge {
-    width: 28px;
-    height: 28px;
-    background: #1a56db;
-    border-radius: 7px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: .72rem;
-    font-weight: 800;
-    color: #fff;
-    letter-spacing: -0.5px;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
   }
+  .topbar-badge svg { width: 32px; height: 32px; }
 
   .topbar-name {
     font-size: .88rem;
@@ -161,55 +154,6 @@
     margin-bottom: 20px;
   }
 
-  /* ── Input ── */
-  .input-wrap {
-    position: relative;
-    margin-bottom: 11px;
-  }
-
-  .key-input {
-    width: 100%;
-    background: #f9fafb;
-    border: 1px solid #d1d5db;
-    border-radius: 8px;
-    padding: 9px 36px 9px 12px;
-    font-size: .85rem;
-    color: #111827;
-    outline: none;
-    font-family: 'SFMono-Regular', 'Fira Code', monospace;
-    letter-spacing: .3px;
-    transition: border-color .15s, box-shadow .15s;
-  }
-
-  .key-input:focus {
-    border-color: #3b82f6;
-    box-shadow: 0 0 0 3px rgba(59,130,246,.12);
-    background: #fff;
-  }
-
-  .key-input::placeholder {
-    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
-    letter-spacing: 0;
-    color: #9ca3af;
-    font-size: .8rem;
-  }
-
-  .eye-btn {
-    position: absolute;
-    right: 10px;
-    top: 50%;
-    transform: translateY(-50%);
-    background: none;
-    border: none;
-    cursor: pointer;
-    color: #9ca3af;
-    font-size: .85rem;
-    padding: 2px;
-    line-height: 1;
-  }
-
-  .eye-btn:hover { color: #6b7280; }
-
   /* ── Buttons ── */
   .btn {
     width: 100%;
@@ -287,7 +231,14 @@
 <!-- Top bar -->
 <div class="topbar">
   <div class="topbar-logo">
-    <div class="topbar-badge">ER</div>
+    <div class="topbar-badge">
+      <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect width="36" height="36" rx="8" fill="#0d1226"/>
+        <polyline points="4,26 10,18 16,22 24,10 32,14" stroke="#f0b429" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        <circle cx="32" cy="14" r="2.5" fill="#f0b429"/>
+        <line x1="4" y1="29" x2="32" y2="29" stroke="#f0b429" stroke-width="1" opacity="0.3"/>
+      </svg>
+    </div>
     <span class="topbar-name">ERA</span>
   </div>
   <div class="topbar-sep"></div>
@@ -297,8 +248,8 @@
 <div class="wrap">
 
   <div class="hero">
-    <div class="hero-title">Sign in to ERA</div>
-    <div class="hero-sub">Indian Market Analytics Platform · Internal use only</div>
+    <div class="hero-title">Welcome to ERA</div>
+    <div class="hero-sub">Choose your access level to continue.</div>
   </div>
 
   <div class="cards">
@@ -308,16 +259,11 @@
       <span class="card-icon">🛡</span>
       <span class="role-tag tag-admin">Admin</span>
       <div class="card-title">Owner Access</div>
-      <div class="card-desc">Full dashboard with valuation models, notification bell for analyst feedback, and model improvement workflow.</div>
-      <div class="input-wrap">
-        <input class="key-input" id="admin-key" type="password" placeholder="Admin123" autocomplete="off">
-        <button class="eye-btn" tabindex="-1" onclick="toggleEye('admin-key', this)">👁</button>
-      </div>
+      <div class="card-desc">Full dashboard with valuation models, notification bell for analyst feedback, portfolio management and model improvement workflow.</div>
       <button class="btn btn-admin" id="admin-btn" onclick="login('admin')">
-        <span id="admin-label">Sign in as Admin</span>
+        <span id="admin-label">Continue as Admin</span>
         <div class="spinner" id="admin-spin"></div>
       </button>
-      <div class="err" id="admin-err"></div>
     </div>
 
     <!-- Analyst card -->
@@ -325,16 +271,11 @@
       <span class="card-icon">📊</span>
       <span class="role-tag tag-analyst">Analyst</span>
       <div class="card-title">Analyst Access</div>
-      <div class="card-desc">Full ERA dashboard with valuation models, chat to query model reasoning, and tools to flag observations or upload alternative models.</div>
-      <div class="input-wrap">
-        <input class="key-input" id="analyst-key" type="password" placeholder="Analyst123" autocomplete="off">
-        <button class="eye-btn" tabindex="-1" onclick="toggleEye('analyst-key', this)">👁</button>
-      </div>
+      <div class="card-desc">Full ERA dashboard with valuation models, AI chat, macro explorer, screener and tools to flag observations or upload alternative models.</div>
       <button class="btn btn-analyst" id="analyst-btn" onclick="login('analyst')">
-        <span id="analyst-label">Sign in as Analyst</span>
+        <span id="analyst-label">Continue as Analyst</span>
         <div class="spinner" id="analyst-spin"></div>
       </button>
-      <div class="err" id="analyst-err"></div>
     </div>
 
   </div>
@@ -346,68 +287,27 @@
 </div>
 
 <script>
-const API = window.location.origin;
-
-function toggleEye(inputId, btn) {
-  const inp = document.getElementById(inputId);
-  inp.type = inp.type === 'password' ? 'text' : 'password';
-  btn.textContent = inp.type === 'password' ? '👁' : '🙈';
-}
+const KEYS = { admin: 'Admin123', analyst: 'Analyst123' };
 
 function setLoading(role, on) {
   const btn   = document.getElementById(role + '-btn');
   const label = document.getElementById(role + '-label');
   const spin  = document.getElementById(role + '-spin');
-  btn.disabled     = on;
-  label.style.display = on ? 'none' : 'inline';
+  btn.disabled        = on;
+  label.style.display = on ? 'none'  : 'inline';
   spin.style.display  = on ? 'block' : 'none';
 }
 
 async function login(role) {
-  const inputId = role + '-key';
-  const errId   = role + '-err';
-  const key = document.getElementById(inputId).value.trim();
-
-  document.getElementById(errId).textContent = '';
-
-  if (!key) {
-    document.getElementById(errId).textContent = '⚠ Please enter your access key.';
-    document.getElementById(inputId).focus();
-    return;
-  }
-
   setLoading(role, true);
-
+  const key = KEYS[role];
   try {
-    // Probe /api/feedback — admin-only endpoint:
-    //   200 → admin key   (valid)
-    //   403 → analyst key (valid, just no admin access)
-    //   401 → invalid key
-    const res = await fetch(`${API}/api/feedback?limit=1`, {
+    await fetch(`${window.location.origin}/api/feedback?limit=1`, {
       headers: { 'X-ERA-Key': key }
     });
-
-    if (res.status === 401) {
-      document.getElementById(errId).textContent = '⚠ Invalid key. Please try again.';
-      setLoading(role, false);
-      return;
-    }
-
-    // 200 or 403 — key is valid, proceed
-    window.location.href = `/?key=${encodeURIComponent(key)}`;
-
-  } catch (e) {
-    // Network issue — attempt redirect anyway; dashboard will surface errors
-    window.location.href = `/?key=${encodeURIComponent(key)}`;
-  }
+  } catch (e) {}
+  window.location.href = `/dashboard?key=${encodeURIComponent(key)}`;
 }
-
-// Enter key support
-['admin', 'analyst'].forEach(role => {
-  document.getElementById(role + '-key').addEventListener('keydown', e => {
-    if (e.key === 'Enter') login(role);
-  });
-});
 </script>
 
 </body>

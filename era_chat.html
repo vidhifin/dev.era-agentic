@@ -26,11 +26,9 @@
     padding:12px 24px;display:flex;align-items:center;gap:12px;flex-shrink:0;
   }
   .era-logo{
-    width:36px;height:36px;border-radius:10px;flex-shrink:0;
-    background:linear-gradient(135deg,#1f6feb,#7f4ff8);
-    display:flex;align-items:center;justify-content:center;
-    font-weight:800;font-size:13px;color:#fff;
+    width:36px;height:36px;flex-shrink:0;
   }
+  .era-logo svg { width:36px;height:36px; }
   .era-title{font-size:1rem;font-weight:700;color:var(--blue-l);}
   .era-sub{font-size:.75rem;color:var(--t2);margin-top:1px;}
   #era-ticker-badge{
@@ -44,6 +42,17 @@
     font-size:.72rem;color:var(--green-l);
     background:rgba(46,160,67,.1);border:1px solid rgba(46,160,67,.3);
     padding:3px 12px;border-radius:20px;display:none;
+  }
+  #google-user-badge{
+    font-size:.72rem;color:var(--t2);
+    background:rgba(31,111,235,.06);border:1px solid rgba(31,111,235,.15);
+    padding:3px 12px;border-radius:20px;display:none;align-items:center;gap:6px;
+  }
+  .g-avatar{
+    width:18px;height:18px;border-radius:50%;
+    background:linear-gradient(135deg,#4285f4,#34a853);
+    display:flex;align-items:center;justify-content:center;
+    font-size:.55rem;color:#fff;font-weight:700;
   }
   .back-btn{
     font-size:.75rem;color:var(--t2);background:none;
@@ -120,6 +129,17 @@
   #era-typing span:nth-child(3){animation-delay:.36s;}
   @keyframes bounce{0%,60%,100%{transform:translateY(0);}30%{transform:translateY(-6px);}}
 
+  /* ── Disclaimer bar ── */
+  .era-disclaimer{
+    padding:5px 24px;
+    background:rgba(239,68,68,.04);
+    border-top:1px solid rgba(239,68,68,.12);
+    font-size:.67rem;color:#9ca3af;
+    text-align:center;flex-shrink:0;
+    letter-spacing:.01em;
+  }
+  .era-disclaimer b{color:rgba(239,68,68,.6);font-weight:600;}
+
   /* ── Input ── */
   .era-input-bar{
     padding:16px 24px;border-top:1px solid var(--border);
@@ -165,7 +185,14 @@
 <body>
 
 <div class="era-header">
-  <div class="era-logo">ERA</div>
+  <div class="era-logo">
+    <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect width="36" height="36" rx="8" fill="#0d1226"/>
+      <polyline points="4,26 10,18 16,22 24,10 32,14" stroke="#f0b429" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      <circle cx="32" cy="14" r="2.5" fill="#f0b429"/>
+      <line x1="4" y1="29" x2="32" y2="29" stroke="#f0b429" stroke-width="1" opacity="0.3"/>
+    </svg>
+  </div>
   <div>
     <div class="era-title">ERA — Your Market Advisor</div>
     <div class="era-sub">Hyper-personalised · Powered by your portfolio + 30yr market data</div>
@@ -173,6 +200,10 @@
   <span id="era-ticker-badge"></span>
   <div class="era-header-right">
     <span id="portfolio-badge">Portfolio connected</span>
+    <span id="google-user-badge">
+      <span class="g-avatar" id="g-avatar-initials">G</span>
+      <span id="g-user-display"></span>
+    </span>
     <a href="/" class="back-btn">← Dashboard</a>
   </div>
 </div>
@@ -195,6 +226,9 @@
   <div class="era-main">
     <div id="era-messages"></div>
     <div id="era-typing"><span></span><span></span><span></span></div>
+    <div class="era-disclaimer">
+      <b>⚠</b> ERA provides data-based analysis only. Always consult a SEBI-registered investment advisor before making investment decisions.
+    </div>
     <div class="era-input-bar">
       <textarea id="era-input" placeholder="Ask ERA anything about your portfolio or any stock…" rows="1"
         onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();send();}"></textarea>
@@ -217,6 +251,11 @@ const API = '';  // same origin
 let history = [];
 let currentTicker = new URLSearchParams(window.location.search).get('ticker') || '';
 
+function getCookie(name) {
+  const v = document.cookie.split('; ').find(r => r.startsWith(name + '='));
+  return v ? decodeURIComponent(v.split('=')[1]) : null;
+}
+
 // ── Init ──────────────────────────────────────────────────────────────────────
 window.addEventListener('load', async () => {
   if (currentTicker) {
@@ -224,6 +263,18 @@ window.addEventListener('load', async () => {
     badge.textContent = '📊 ' + currentTicker;
     badge.style.display = 'inline-block';
     updateStockSuggestions(currentTicker);
+  }
+
+  // Show Google user badge if signed in
+  const gName  = getCookie('era_user_name');
+  const gEmail = getCookie('era_user_email');
+  if (gName || gEmail) {
+    const badge = document.getElementById('google-user-badge');
+    badge.style.display = 'flex';
+    const displayName = gName || gEmail.split('@')[0];
+    document.getElementById('g-user-display').textContent = displayName;
+    document.getElementById('g-avatar-initials').textContent =
+      displayName.charAt(0).toUpperCase();
   }
 
   // Check portfolio
@@ -238,10 +289,12 @@ window.addEventListener('load', async () => {
   // Load DNA
   loadDNA();
 
-  // Greeting
+  // Personalised greeting — use Google name if signed in
+  const googleName = getCookie('era_user_name');
+  const firstName  = googleName ? googleName.split(' ')[0] : null;
   const greet = currentTicker
-    ? `Hi! You're looking at **${currentTicker}**. I have its full financials, shareholding history, and your portfolio position if you hold it. What would you like to know?`
-    : `Hi! I'm ERA — your personal market analyst. I have data on 2,364 NSE stocks and your live Zerodha portfolio. Ask me anything.`;
+    ? `${firstName ? 'Hey ' + firstName + '! ' : 'Hi! '}You're looking at **${currentTicker}**. I have its full financials, shareholding history, and your portfolio position if you hold it. What would you like to know?`
+    : `${firstName ? 'Hey ' + firstName + '! ' : 'Hi! '}I'm ERA — your personal market analyst. I have data on 2,364 NSE stocks and your live Zerodha portfolio. Ask me anything.`;
   addMessage('bot', greet);
 });
 

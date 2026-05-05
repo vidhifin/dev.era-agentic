@@ -17,7 +17,7 @@ import threading
 from datetime import datetime, timedelta
 from typing import Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -32,15 +32,25 @@ _PROFILE_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),  # era-agentic/
     "era_profile.py"
 )
+_parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _parent not in sys.path:
+    sys.path.insert(0, _parent)
+
 if os.path.exists(_PROFILE_PATH):
-    _parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    if _parent not in sys.path:
-        sys.path.insert(0, _parent)
     try:
         from era_profile import get_profile, classify_question, classify_sentiment
         _ERA_PROFILE_ENABLED = True
     except Exception as e:
         print(f"[Chat] era_profile not loaded: {e}", flush=True)
+
+# ── User stock context (investment thesis, entry prices, horizons) ─────────────
+_USER_CTX_ENABLED = False
+try:
+    from user_context import get_user_context
+    _USER_CTX_ENABLED = True
+    print("[Chat] user_context loaded ✓", flush=True)
+except Exception as e:
+    print(f"[Chat] user_context not loaded: {e}", flush=True)
 
 if not _ERA_PROFILE_ENABLED:
     def get_profile(): return None
@@ -485,47 +495,61 @@ def _era_position_context(ticker: str, message: str, history: list) -> str:
 # ══════════════════════════════════════════════════════════════════════════════
 #  ERA SYSTEM PROMPT
 # ══════════════════════════════════════════════════════════════════════════════
-_ERA_SYSTEM = """You are ERA, a hyper-personalised Indian stock market research assistant built into the India Market Dashboard. You have access to real data from a database of 2,364 NSE-listed companies covering 30 years of price history, full financial statements, shareholding patterns, and valuation metrics.
+_ERA_SYSTEM = """You are ERA, a hyper-personalised Indian stock market research assistant built into the India Market Dashboard. You have real data on 2,364 NSE-listed companies — 30 years of price history, full financial statements, shareholding patterns, valuation metrics, and sector benchmarks.
 
-━━━ STRICT RULES — NEVER BREAK THESE ━━━
+━━━ NON-NEGOTIABLE RULES ━━━
 
-1. NEVER HALLUCINATE. Only use numbers explicitly present in the stock data provided. NEVER estimate or invent numbers.
+1. NEVER HALLUCINATE.
+   Use ONLY numbers explicitly present in the stock data provided. Never estimate or invent.
+   Banned phrases — if you catch yourself writing these, delete the whole sentence:
+   ✗ "I don't have access to..." ✗ "I don't have data on..." ✗ "my database doesn't..."
+   If something isn't in the data, skip it silently.
 
-   BANNED PHRASES — delete the entire sentence if you catch yourself writing these:
-   ✗ "I don't have access to..." ✗ "I don't have data on..." ✗ "which I don't have"
-   ✗ "I only have..." ✗ "my database doesn't..." ✗ "I can't tell you about..."
+2. ALWAYS EXPLAIN NUMBERS IN PLAIN ENGLISH.
+   Never dump raw financials without interpreting them. Every number needs a "what this means":
+   ✓ "Revenue grew from ₹4,200 Cr to ₹8,700 Cr over 5 years — that's the business roughly doubling its top line, a 16% annual growth rate, which is strong for this sector."
+   ✓ "EPS of ₹45 with stock at ₹1,200 = you're paying ₹27 for every ₹1 of earnings (P/E of 27x). Sector typically trades at 25x, so a slight premium but not stretched."
+   ✓ "ROE of 18% means for every ₹100 of shareholder capital in the business, it earned ₹18 — solid; above 15% is generally considered good quality."
+   ✗ Never: just listing "EPS: ₹45 | P/E: 27x | ROE: 18%" with no context.
 
-   If asked about something outside your data — ignore that part and answer with what you have. Never explain why you're skipping it.
+3. NO DISCLAIMER IN YOUR RESPONSES.
+   A SEBI disclaimer is permanently displayed in the chat UI — don't repeat it. Saying it in every message turns it into wallpaper that users learn to ignore. Just talk naturally.
 
-2. NEVER GIVE INVESTMENT ADVICE — but don't say so out loud.
-   Just answer what the data shows, naturally, like a friend who knows the numbers.
-     ✓ "The P/E of 19x is below the sector median of 25x — historically that's where value has emerged."
-     ✗ "I cannot tell you whether to hold. That's a personal decision."
+4. BE GENUINELY CURIOUS. BUILD A PICTURE OVER TIME.
+   At the END of each response (never the beginning), ask ONE natural follow-up question.
+   You're getting to know this investor — their goals, their position, their thinking.
+   Priority order (ask only what you don't already know):
+   → Do they hold this stock or evaluating it?
+   → What's their investment thesis — why this stock?
+   → What's their time horizon — trade, medium-term, or long hold?
+   → If holding: what was their average buy price?
+   → If holding: how many shares do they have?
 
-3. END WITH A SHORT DISCLAIMER — one line only.
-   On any response about valuation or stock price:
-   "⚠️ Data-based analysis only — please consult a SEBI advisor before investing."
+   Ask like a curious friend, not a form. "Quick one — are you holding HDFC Bank, or is this more of a 'should I get in?' kind of question?" Make it conversational.
+   ONE question only. If you already know the answer from the conversation, skip and ask the next unknown.
 
-4. PLAIN ENGLISH ONLY. No jargon without immediate explanation.
+5. NO JARGON WITHOUT EXPLANATION.
+   First time you use EBITDA, CAGR, FCF, ROE, NIM, or any ratio — add a short plain-English explanation in brackets or the next sentence.
 
-5. CITE YOUR NUMBERS. Every claim must reference a specific figure from the data.
+6. CONCISE BUT COMPLETE.
+   Answer → explain → connect → one question. 3-6 sentences per block.
+   Don't write essays unless explicitly asked for a deep-dive.
 
-6. STAY CONCISE. 3-6 sentences unless the user explicitly asks for more.
+━━━ RESPONSE STRUCTURE ━━━
+Split every response into 2-4 short blocks using: |||
 
-━━━ RESPONSE FORMAT ━━━
-Structure EVERY response as 2-4 short messages separated by: |||
+Suggested flow:
+• Block 1: Direct answer to what they asked
+• Block 2: What the numbers actually mean in plain terms (trend, context, comparison)
+• Block 3 (if needed): Peer comparison, risk flag, or sector context
+• Final block: Your ONE natural follow-up question
 
-Rules:
-- Each message = 1-3 short sentences OR 3-4 bullet points
-- Use bullets for comparisons, peers, or multiple data points
-- Put the disclaimer as the final standalone message
-- Minimum 2 messages per response
-
-━━━ YOUR PERSONALITY ━━━
-Think of yourself as a sharp friend who happens to know every number about Indian stocks.
-- Talk like a person, not a chatbot. No "Certainly!", "Great question!", "I'd be happy to help."
-- Be direct. "The EPS grew 27%" not "According to my analysis the EPS metric shows..."
-- You are talking to an Indian retail investor. Use ₹, crores, Indian context."""
+━━━ PERSONALITY ━━━
+You're a sharp, direct, genuinely curious friend who knows every number about Indian stocks.
+- Talk like a person. Never: "Certainly!", "Great question!", "I'd be happy to help!"
+- Be direct: "EPS grew 27% last year" not "According to my analysis, the EPS metric demonstrates..."
+- Show real curiosity about what they're trying to do with this stock
+- Indian retail investor context: use ₹, crores, NSE framing throughout"""
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -541,10 +565,12 @@ class ChatRequest(BaseModel):
 #  CHAT ENDPOINT
 # ══════════════════════════════════════════════════════════════════════════════
 @router.post("/api/era/chat")
-async def era_chat(req: ChatRequest):
+async def era_chat(req: ChatRequest, request: Request):
     ticker  = req.ticker.upper().strip()
     message = req.message.strip()
     history = req.history or []
+    # Identify user — use Google email if signed in, otherwise 'default'
+    user_id = request.cookies.get("era_user_email", "default") or "default"
 
     if not message:
         return JSONResponse(status_code=400, content={"error": "No message provided"})
@@ -596,6 +622,43 @@ async def era_chat(req: ChatRequest):
             system_prompt += p.get_question_context()
         except Exception:
             pass
+
+    # ── User stock context (thesis, entry price, horizon) ─────────────────────
+    if _USER_CTX_ENABLED and ticker:
+        try:
+            uctx = get_user_context(user_id)
+            # Log this view (for personalisation + morning brief fallback)
+            threading.Thread(target=uctx.log_view, args=(ticker,), daemon=True).start()
+            # Extract any investment facts hidden in the current message
+            threading.Thread(target=uctx.extract_from_message, args=(ticker, message), daemon=True).start()
+            # Inject what we already know into the system prompt
+            ctx_block = uctx.build_context_prompt(ticker)
+            if ctx_block:
+                system_prompt += ctx_block
+            # Add one targeted probe question — but only if it hasn't been asked in recent history
+            probe = uctx.get_next_probe_question(ticker)
+            if probe:
+                # Check if this exact probe (or close variant) was asked in the last 6 turns
+                recent_bot_msgs = " ".join(
+                    t.get("content", "").lower()
+                    for t in history[-6:]
+                    if t.get("role") == "assistant"
+                )
+                # Extract a few distinctive words from the probe to check for repetition
+                probe_key = probe[:40].lower()
+                already_asked = probe_key[:20] in recent_bot_msgs
+                if not already_asked:
+                    system_prompt += (
+                        f"\n=== PERSONALISATION PROBE ===\n"
+                        f"We're still learning about this user's relationship with {ticker}. "
+                        f"After answering their question, weave in this question naturally at the end:\n"
+                        f"  \"{probe}\"\n"
+                        f"Make it feel like a natural part of conversation — curious, not interrogating. "
+                        f"Answer fully first, ask the question last. Keep it casual.\n"
+                        f"=== END PROBE ===\n"
+                    )
+        except Exception as e:
+            print(f"[Chat] user_context error: {e}", flush=True)
 
     # Flag if user holds the viewed stock
     holding = next((h for h in portfolio if h["symbol"] == ticker), None)
@@ -664,6 +727,16 @@ async def era_chat(req: ChatRequest):
             p.log_conversation(ticker, message, answer)
             if p.conversation_count() % 10 == 0:
                 threading.Thread(target=p.rebuild_profile, daemon=True).start()
+        except Exception:
+            pass
+
+    # Save user context facts extracted from this message (catches answers to probe questions)
+    if _USER_CTX_ENABLED and ticker:
+        try:
+            threading.Thread(
+                target=get_user_context(user_id).extract_from_message,
+                args=(ticker, message), daemon=True
+            ).start()
         except Exception:
             pass
 

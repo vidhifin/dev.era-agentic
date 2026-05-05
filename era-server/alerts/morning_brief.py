@@ -2,12 +2,17 @@
 morning_brief.py — Assembles and sends the ERA Morning Brief.
 Covers: macro pulse, quality stock ideas, momentum compounders,
         yesterday's notable dips.
+        + "Your Radar" section: personalised snapshot of the user's
+          Zerodha holdings (if connected) or most-searched stocks from
+          the past 7 days (fallback when no portfolio is linked).
 """
 
 import os, sys, yaml
 from datetime import datetime, date
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+# era-server/ and era-agentic/ both need to be on the path
+sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))           # era-server/
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(__file__))))  # era-agentic/
 
 from alerts.stock_picker import (
     quality_at_reasonable_price,
@@ -51,7 +56,242 @@ def get_macro_pulse(indices: list[dict]) -> list[dict]:
     return results
 
 
+# ── Personalised radar: portfolio holdings OR top searched stocks ─────
+
+def _get_zerodha_portfolio() -> list:
+    """Return Zerodha holdings list, or [] if not connected / no token."""
+    try:
+        from data_sources.zerodha import get_holdings
+        holdings = get_holdings()
+        # Only return holdings with quantity > 0
+        return [h for h in holdings if h.get("quantity", 0) > 0]
+    except Exception as e:
+        print(f"[radar] Zerodha unavailable: {e}")
+        return []
+
+
+def _get_top_searched_tickers(days: int = 7, limit: int = 8) -> list[str]:
+    """Return most-searched tickers from user_context search history."""
+    try:
+        from user_context import get_user_context
+        results = get_user_context().get_top_searched(days=days, limit=limit)
+        return [r["ticker"] for r in results]
+    except Exception as e:
+        print(f"[radar] user_context unavailable: {e}")
+        return []
+
+
+def get_radar_snapshot(max_stocks: int = 8) -> dict:
+    """
+    Build the personalised radar section.
+    Returns:
+        {
+          "source":  "portfolio" | "search_history" | "none",
+          "stocks":  [ {symbol, company_name, price, day_chg_pct, pe, roe,
+                        pct_from_52w_high, sector, avg_price, pnl_pct} ]
+        }
+    """
+    import yfinance as yf
+
+    # ── 1. Try Zerodha portfolio first ────────────────────────────────
+    zerodha = _get_zerodha_portfolio()
+    if zerodha:
+        symbols = [h["tradingsymbol"] for h in zerodha[:max_stocks]]
+        source  = "portfolio"
+        avg_prices = {h["tradingsymbol"]: h.get("average_price", 0) for h in zerodha}
+    else:
+        # ── 2. Fall back to top searched tickers ──────────────────────
+        symbols = _get_top_searched_tickers(days=7, limit=max_stocks)
+        source  = "search_history" if symbols else "none"
+        avg_prices = {}
+
+    if not symbols:
+        return {"source": "none", "stocks": []}
+
+    # ── Fetch fundamentals from DuckDB ────────────────────────────────
+    try:
+        from db_connection import get_db
+        db = get_db()
+        ph  = ",".join(["?" for _ in symbols])
+        fin_rows = db.execute(f"""
+            SELECT f.symbol, c.company_name, c.sector,
+                   f.eps, f.net_profit, f.revenue, f.equity
+            FROM financials f
+            JOIN companies c ON c.symbol = f.symbol
+            WHERE f.symbol IN ({ph})
+              AND f.period = 'annual'
+              AND f.year = (
+                  SELECT MAX(year) FROM financials
+                  WHERE symbol = f.symbol AND period = 'annual'
+              )
+        """, symbols).fetchall()
+
+        w52_rows = db.execute(f"""
+            SELECT symbol, MAX(high), MIN(low)
+            FROM prices
+            WHERE symbol IN ({ph})
+              AND date >= date_trunc('year', current_date - INTERVAL '1 year')
+            GROUP BY symbol
+        """, symbols).fetchall()
+        db.close()
+    except Exception as e:
+        print(f"[radar] DB query failed: {e}")
+        fin_rows, w52_rows = [], []
+
+    fin_by_sym  = {r[0]: r for r in fin_rows}
+    w52_by_sym  = {r[0]: (r[1], r[2]) for r in w52_rows}
+
+    # ── Fetch live prices via yfinance ────────────────────────────────
+    tickers_yf = [s + ".NS" for s in symbols]
+    try:
+        raw = yf.download(tickers_yf, period="2d", interval="1d",
+                          progress=False, auto_adjust=True)
+        close_df = raw["Close"] if "Close" in raw.columns else raw
+    except Exception as e:
+        print(f"[radar] yfinance download failed: {e}")
+        close_df = None
+
+    stocks = []
+    for sym in symbols:
+        ticker_yf = sym + ".NS"
+        price, day_chg = None, None
+        try:
+            if close_df is not None:
+                if ticker_yf in close_df.columns:
+                    series = close_df[ticker_yf].dropna()
+                else:
+                    series = yf.download(ticker_yf, period="2d",
+                                         progress=False, auto_adjust=True)["Close"].dropna()
+                if len(series) >= 2:
+                    price   = round(float(series.iloc[-1]), 2)
+                    prev    = float(series.iloc[-2])
+                    day_chg = round((price - prev) / prev * 100, 2) if prev else None
+                elif len(series) == 1:
+                    price = round(float(series.iloc[-1]), 2)
+        except Exception:
+            pass
+
+        fin = fin_by_sym.get(sym)
+        company_name = fin[1] if fin else sym
+        sector       = fin[2] if fin else "—"
+        eps          = fin[3] if fin else None
+        pat          = fin[4] if fin else None
+        revenue      = fin[5] if fin else None
+        equity       = fin[6] if fin else None
+
+        pe  = round(price / eps, 1) if price and eps and eps > 0 else None
+        roe = round(pat / equity * 100, 1) if pat and equity and equity > 0 else None
+
+        w52 = w52_by_sym.get(sym)
+        pct_from_52w_high = None
+        if price and w52 and w52[0]:
+            pct_from_52w_high = round((price - w52[0]) / w52[0] * 100, 1)
+
+        avg_px  = avg_prices.get(sym, 0)
+        pnl_pct = round((price - avg_px) / avg_px * 100, 1) if avg_px and avg_px > 0 and price else None
+
+        stocks.append({
+            "symbol":           sym,
+            "company_name":     company_name,
+            "sector":           sector,
+            "price":            price,
+            "day_chg_pct":      day_chg,
+            "pe":               pe,
+            "roe":              roe,
+            "pct_from_52w_high": pct_from_52w_high,
+            "avg_price":        avg_px if avg_px else None,
+            "pnl_pct":          pnl_pct,
+        })
+
+    print(f"[radar] source={source} | {len(stocks)} stocks built", flush=True)
+    return {"source": source, "stocks": stocks}
+
+
 # ── HTML builder ──────────────────────────────────────────────────────
+
+def _build_radar_html(radar: dict) -> str:
+    """Build the 'Your Radar' section HTML for the email brief."""
+    source = radar.get("source", "none")
+    stocks = radar.get("stocks", [])
+    if source == "none" or not stocks:
+        return ""
+
+    if source == "portfolio":
+        title    = "📊 Your Portfolio — Morning Snapshot"
+        subtitle = "Live P&amp;L and key metrics for your Zerodha holdings"
+    else:
+        title    = "🔭 Your Radar — Most Searched This Week"
+        subtitle = "Stocks you've been watching on ERA · Connect Zerodha to see live P&amp;L"
+
+    rows = ""
+    for s in stocks:
+        sym      = s["symbol"]
+        name     = (s.get("company_name") or sym)[:22]
+        price    = f"₹{s['price']:,.2f}" if s.get("price") else "—"
+        day_chg  = s.get("day_chg_pct")
+        pe       = f"{s['pe']}x"   if s.get("pe")  else "—"
+        roe      = f"{s['roe']}%"  if s.get("roe") else "—"
+        w52      = f"{s['pct_from_52w_high']:+.1f}%" if s.get("pct_from_52w_high") is not None else "—"
+        pnl      = s.get("pnl_pct")
+
+        def _clr(v):
+            if v is None: return "#6b7280"
+            return "#16a34a" if float(v) >= 0 else "#dc2626"
+        def _sgn(v):
+            if v is None: return ""
+            return "+" if float(v) >= 0 else ""
+
+        day_cell = (
+            f'<span style="color:{_clr(day_chg)}">{_sgn(day_chg)}{day_chg}%</span>'
+            if day_chg is not None else "—"
+        )
+        pnl_cell = (
+            f'<span style="color:{_clr(pnl)}">{_sgn(pnl)}{pnl}%</span>'
+            if pnl is not None else "—"
+        )
+        avg_cell = f"₹{s['avg_price']:,.2f}" if s.get("avg_price") else "—"
+
+        rows += f"""<tr>
+          <td style="padding:7px 10px;border-bottom:1px solid #f3f4f6;font-weight:600;color:#111827;white-space:nowrap">{sym}</td>
+          <td style="padding:7px 10px;border-bottom:1px solid #f3f4f6;color:#6b7280;font-size:.78rem">{name}</td>
+          <td style="padding:7px 10px;border-bottom:1px solid #f3f4f6;text-align:right">{price}</td>
+          <td style="padding:7px 10px;border-bottom:1px solid #f3f4f6;text-align:right">{day_cell}</td>
+          {"<td style='padding:7px 10px;border-bottom:1px solid #f3f4f6;text-align:right'>" + avg_cell + "</td>" if source == "portfolio" else ""}
+          {"<td style='padding:7px 10px;border-bottom:1px solid #f3f4f6;text-align:right'>" + pnl_cell + "</td>" if source == "portfolio" else ""}
+          <td style="padding:7px 10px;border-bottom:1px solid #f3f4f6;text-align:right;color:#374151">{pe}</td>
+          <td style="padding:7px 10px;border-bottom:1px solid #f3f4f6;text-align:right;color:#374151">{roe}</td>
+          <td style="padding:7px 10px;border-bottom:1px solid #f3f4f6;text-align:right;color:#6b7280;font-size:.78rem">{w52}</td>
+        </tr>"""
+
+    if source == "portfolio":
+        header_extra = (
+            "<th style='padding:6px 10px;background:#f9fafb;font-size:.7rem;text-transform:uppercase;letter-spacing:.5px;color:#6b7280;border-bottom:2px solid #e5e7eb'>Avg Cost</th>"
+            "<th style='padding:6px 10px;background:#f9fafb;font-size:.7rem;text-transform:uppercase;letter-spacing:.5px;color:#6b7280;border-bottom:2px solid #e5e7eb'>P&L</th>"
+        )
+    else:
+        header_extra = ""
+
+    table = f"""<table style="width:100%;border-collapse:collapse;font-size:.82rem">
+      <thead><tr>
+        <th style="padding:6px 10px;background:#f9fafb;font-size:.7rem;text-transform:uppercase;letter-spacing:.5px;color:#6b7280;border-bottom:2px solid #e5e7eb;text-align:left">Symbol</th>
+        <th style="padding:6px 10px;background:#f9fafb;font-size:.7rem;text-transform:uppercase;letter-spacing:.5px;color:#6b7280;border-bottom:2px solid #e5e7eb;text-align:left">Company</th>
+        <th style="padding:6px 10px;background:#f9fafb;font-size:.7rem;text-transform:uppercase;letter-spacing:.5px;color:#6b7280;border-bottom:2px solid #e5e7eb;text-align:right">Price</th>
+        <th style="padding:6px 10px;background:#f9fafb;font-size:.7rem;text-transform:uppercase;letter-spacing:.5px;color:#6b7280;border-bottom:2px solid #e5e7eb;text-align:right">Today</th>
+        {header_extra}
+        <th style="padding:6px 10px;background:#f9fafb;font-size:.7rem;text-transform:uppercase;letter-spacing:.5px;color:#6b7280;border-bottom:2px solid #e5e7eb;text-align:right">P/E</th>
+        <th style="padding:6px 10px;background:#f9fafb;font-size:.7rem;text-transform:uppercase;letter-spacing:.5px;color:#6b7280;border-bottom:2px solid #e5e7eb;text-align:right">ROE</th>
+        <th style="padding:6px 10px;background:#f9fafb;font-size:.7rem;text-transform:uppercase;letter-spacing:.5px;color:#6b7280;border-bottom:2px solid #e5e7eb;text-align:right">vs 52W Hi</th>
+      </tr></thead>
+      <tbody>{rows}</tbody>
+    </table>"""
+
+    return (
+        f'<div style="margin-bottom:28px">'
+        f'<div style="font-size:.95rem;font-weight:700;color:#111827;margin-bottom:2px">{title}</div>'
+        f'<div style="font-size:.72rem;color:#6b7280;margin-bottom:10px">{subtitle}</div>'
+        f'{table}</div>'
+    )
+
 
 def _fmt_pct(v, suffix="%") -> str:
     if v is None:
@@ -119,7 +359,8 @@ def _stock_table(stocks: list[dict], cols: list[tuple]) -> str:
 
 
 def build_html(user_name: str, macro: list, qarp: list,
-               momentum: list, dips: list, cfg: dict) -> str:
+               momentum: list, dips: list, cfg: dict,
+               radar: dict = None) -> str:
 
     today_str = date.today().strftime("%A, %d %b %Y")
 
@@ -215,6 +456,8 @@ def build_html(user_name: str, macro: list, qarp: list,
 
     {"<!-- Macro -->" + macro_html if macro else ""}
 
+    {_build_radar_html(radar) if radar else ""}
+
     {section("🎯 Quality at Reasonable Price",
              "Strong fundamentals · Trading in value zone · Sorted by composite quality score",
              qarp_html)}
@@ -245,7 +488,7 @@ def build_html(user_name: str, macro: list, qarp: list,
 
 
 def build_whatsapp(user_name: str, macro: list,
-                   qarp: list, dips: list) -> str:
+                   qarp: list, dips: list, radar: dict = None) -> str:
     today_str = date.today().strftime("%d %b %Y")
     lines = [f"🌅 *ERA Morning Brief — {today_str}*", f"Good morning, {user_name}!", ""]
 
@@ -254,6 +497,25 @@ def build_whatsapp(user_name: str, macro: list,
         for m in macro[:4]:
             sign = "+" if m["chg"] >= 0 else ""
             lines.append(f"  {m['arrow']} {m['label']}: {sign}{m['chg']}%")
+        lines.append("")
+
+    # ── Personalised radar section ────────────────────────────────────
+    if radar and radar.get("stocks"):
+        source  = radar["source"]
+        stocks  = radar["stocks"]
+        if source == "portfolio":
+            lines.append("*📊 Your Portfolio*")
+        else:
+            lines.append("*🔭 Your Radar (Most Searched)*")
+        for s in stocks[:5]:
+            sym    = s["symbol"]
+            price  = f"₹{s['price']}" if s.get("price") else "—"
+            chg    = s.get("day_chg_pct")
+            chg_s  = f"{'+' if chg and chg >= 0 else ''}{chg}%" if chg is not None else ""
+            pe_s   = f"PE {s['pe']}x" if s.get("pe") else ""
+            pnl_s  = f"P&L {'+' if s.get('pnl_pct', 0) >= 0 else ''}{s['pnl_pct']}%" if s.get("pnl_pct") is not None else ""
+            parts  = [p for p in [price, chg_s, pe_s, pnl_s] if p]
+            lines.append(f"  • *{sym}* — {' · '.join(parts)}")
         lines.append("")
 
     if qarp:
@@ -313,10 +575,15 @@ def run():
         dips = yesterday_dip_candidates(mb["yesterday_dips"])
         print(f"[morning_brief] Dips: {len(dips)} candidates")
 
+    # Personalised radar — Zerodha portfolio OR top searched this week
+    print("[morning_brief] Building personalised radar…")
+    radar = get_radar_snapshot(max_stocks=8)
+    print(f"[morning_brief] Radar: source={radar['source']} | {len(radar['stocks'])} stocks")
+
     # Build & send
     subject  = f"ERA Morning Brief — {date.today().strftime('%d %b %Y')}"
-    html     = build_html(name, macro, qarp, momentum, dips, cfg)
-    wa_text  = build_whatsapp(name, macro, qarp, dips)
+    html     = build_html(name, macro, qarp, momentum, dips, cfg, radar=radar)
+    wa_text  = build_whatsapp(name, macro, qarp, dips, radar=radar)
 
     if mb["delivery"]["email"]:
         send_email(subject, html)
