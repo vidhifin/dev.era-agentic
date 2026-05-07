@@ -85,6 +85,36 @@ async def verify_google_credential(req: CredentialPayload, response: Response):
 
     print(f"[GoogleAuth] Signed in: {email} ({name})", flush=True)
 
+    # ── Persist user profile to era_user.duckdb for server-side use ───────────
+    # (e.g. morning brief uses this to personalise with the user's real name)
+    try:
+        import duckdb
+        from pathlib import Path
+        db_path = str(Path(__file__).parent.parent / "era_user.duckdb")
+        con = duckdb.connect(db_path)
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS user_profiles (
+                user_id    TEXT PRIMARY KEY,
+                email      TEXT,
+                name       TEXT,
+                sub        TEXT,
+                updated_at TEXT
+            )
+        """)
+        con.execute("""
+            INSERT INTO user_profiles (user_id, email, name, sub, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (user_id) DO UPDATE SET
+                email      = excluded.email,
+                name       = excluded.name,
+                sub        = excluded.sub,
+                updated_at = excluded.updated_at
+        """, [email, email, name, sub, __import__('datetime').datetime.now().isoformat()])
+        con.close()
+        print(f"[GoogleAuth] Profile saved to DB for {email}", flush=True)
+    except Exception as e:
+        print(f"[GoogleAuth] Profile DB save failed (non-fatal): {e}", flush=True)
+
     return {"ok": True, "email": email, "name": name}
 
 

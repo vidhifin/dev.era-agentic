@@ -6,6 +6,9 @@
 
 user:
   name: Mukul
+  # Set this to your Google login email so morning brief uses your chat history
+  # for personalisation. Leave as "default" if not using Google Sign-In.
+  email: "default"
 
 # ── Morning Briefing ───────────────────────────────────────────────────
 morning_brief:
