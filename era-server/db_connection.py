@@ -1,14 +1,16 @@
 """
 Shared DuckDB connection layer for era-server.
 
-Uses thread-local connections (read_only=True) so each uvicorn worker thread
-gets its own handle — avoids DuckDB's concurrency limitations while still
-being safe under FastAPI's default thread-pool execution.
+Uses thread-local connections so each uvicorn worker thread gets its own
+handle — avoids DuckDB's concurrency limitations while still being safe
+under FastAPI's default thread-pool execution.
 
-DB path resolution order:
-  1. LOCAL_DB_PATH env var (set in era-server/.env)
-  2. era-agentic/india_market.duckdb  (symlink or copy)
-  3. Desktop/ERA/india_market.duckdb  (original)
+Connection resolution order:
+  1. MotherDuck  — when MOTHERDUCK_TOKEN is set in .env
+                   DB name taken from MOTHERDUCK_DB (default: india_market_updated_07052026)
+  2. LOCAL_DB_PATH env var (explicit local override)
+  3. era-agentic/india_market.duckdb  (sibling)
+  4. Desktop/ERA/india_market.duckdb  (original location)
 """
 
 import os
@@ -16,51 +18,69 @@ import math
 import time
 import threading
 
-# ── Locate the DuckDB file ────────────────────────────────────────────────────
-_ERA_SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
+from dotenv import load_dotenv
 
-def _find_db() -> str:
-    """Return an absolute path to india_market.duckdb, or '' if not found."""
-    # 1. Explicit env var
+_ERA_SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(_ERA_SERVER_DIR, ".env"))
+
+# ── Connection mode detection ─────────────────────────────────────────────────
+
+_MOTHERDUCK_TOKEN = os.getenv("MOTHERDUCK_TOKEN", "").strip()
+_MOTHERDUCK_DB    = os.getenv("MOTHERDUCK_DB", "india_market_updated_07052026").strip()
+_USE_MOTHERDUCK   = bool(_MOTHERDUCK_TOKEN)
+
+
+def _find_local_db() -> str:
+    """Return an absolute path to a local india_market.duckdb, or '' if not found."""
     explicit = os.getenv("LOCAL_DB_PATH", "").strip()
     if explicit:
         p = explicit if os.path.isabs(explicit) else os.path.join(_ERA_SERVER_DIR, explicit)
         if os.path.exists(p):
             return p
 
-    # 2. Sibling directories — skip stubs (<1MB = empty schema placeholder)
     candidates = [
-        os.path.join(_ERA_SERVER_DIR, "india_market.duckdb"),           # era-server/
-        os.path.join(_ERA_SERVER_DIR, "..", "india_market.duckdb"),      # era-agentic/
-        os.path.join(_ERA_SERVER_DIR, "..", "..", "india_market.duckdb"),# Desktop/ERA/
+        os.path.join(_ERA_SERVER_DIR, "india_market.duckdb"),
+        os.path.join(_ERA_SERVER_DIR, "..", "india_market.duckdb"),
+        os.path.join(_ERA_SERVER_DIR, "..", "..", "india_market.duckdb"),
     ]
     for c in candidates:
         p = os.path.normpath(c)
         if os.path.exists(p) and os.path.getsize(p) > 1_000_000:
             return p
-
     return ""
 
-DB_PATH = _find_db()
 
-if DB_PATH:
-    print(f"[DB] Using database: {DB_PATH}", flush=True)
+# Resolved at startup
+if _USE_MOTHERDUCK:
+    DB_PATH      = f"md:{_MOTHERDUCK_DB}"
+    _IS_REMOTE   = True
+    print(f"[DB] MotherDuck mode — database: {_MOTHERDUCK_DB}", flush=True)
 else:
-    print("[DB] WARNING: india_market.duckdb not found. "
-          "Stock data routes will not work.", flush=True)
+    DB_PATH    = _find_local_db()
+    _IS_REMOTE = False
+    if DB_PATH:
+        print(f"[DB] Local mode — database: {DB_PATH}", flush=True)
+    else:
+        print("[DB] WARNING: no database found. Stock data routes will not work.", flush=True)
 
 
 # ── Thread-local connections ──────────────────────────────────────────────────
 _tls = threading.local()
 
+
 def get_db():
-    """Return a thread-local read-only DuckDB connection."""
+    """Return a thread-local DuckDB connection (MotherDuck or local)."""
     if not DB_PATH:
-        raise RuntimeError("india_market.duckdb not found")
+        raise RuntimeError("No DuckDB database found. Set MOTHERDUCK_TOKEN or LOCAL_DB_PATH.")
     conn = getattr(_tls, "conn", None)
     if conn is None:
         import duckdb
-        _tls.conn = duckdb.connect(DB_PATH, read_only=True)
+        if _IS_REMOTE:
+            # MotherDuck: token is picked up automatically from env
+            os.environ["MOTHERDUCK_TOKEN"] = _MOTHERDUCK_TOKEN
+            _tls.conn = duckdb.connect(DB_PATH)
+        else:
+            _tls.conn = duckdb.connect(DB_PATH, read_only=True)
     return _tls.conn
 
 
