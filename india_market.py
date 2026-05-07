@@ -308,9 +308,15 @@ def load_companies() -> list:
 
         con = get_db()
         con.executemany("""
-            INSERT OR REPLACE INTO companies
+            INSERT INTO companies
             (symbol, company_name, sector, industry, isin, listing_date)
             VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT (symbol) DO UPDATE SET
+                company_name = excluded.company_name,
+                isin         = COALESCE(excluded.isin,         companies.isin),
+                listing_date = COALESCE(excluded.listing_date, companies.listing_date)
+                -- sector and industry intentionally NOT updated here:
+                -- preserve any data filled by --sector / --fix-sectors / --enrich runs
         """, [(r["symbol"], r["company_name"], r["sector"], r["industry"],
                r["isin"], r["listing_date"]) for r in rows])
         con.close()
