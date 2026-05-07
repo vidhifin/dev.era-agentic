@@ -595,11 +595,21 @@ _WEB_SEARCH_KEYWORDS = [
     "announce", "quarterly result", "q1 result", "q2 result", "q3 result",
     "q4 result", "fy25", "fy26", "acquisition", "merger", "lawsuit",
     "penalty", "approval", "rejection", "inspection", "warning letter",
-    "recall", "ban", "management change", "ceo change", "new product",
-    "deal", "contract", "order win", "launch", "plant", "facility",
-    "regulatory", "npa", "ncd", "rights issue", "buyback", "dividend",
+    "recall", "ban", "new product", "deal", "contract", "order win",
+    "launch", "plant", "facility", "regulatory", "npa", "ncd",
+    "rights issue", "buyback", "dividend",
     "what happened", "why is", "why did", "why has", "what's happening",
     "what is happening", "current", "today", "this year", "this quarter",
+    # leadership / management events
+    "leadership", "management", "ceo", "md ", "managing director",
+    "chairman", "exit", "exits", "resign", "resigned", "resignation",
+    "fired", "replaced", "appointed", "new head", "new ceo", "stepped down",
+    "scandal", "fraud", "scam", "fine", "penalised", "investigation",
+    "whistle", "governance", "board",
+    # generic "check external" triggers
+    "check external", "external source", "check online", "verify",
+    "confirm", "check if", "look up", "search for", "find out",
+    "red flag", "any news", "anything happening",
 ]
 
 
@@ -610,19 +620,35 @@ def _needs_web_search(message: str) -> bool:
 
 
 def _build_search_query(ticker: str, message: str) -> str:
-    """Construct a focused search query from ticker + the user's message."""
+    """
+    Construct a focused search query using the company's real name (not just
+    the NSE ticker symbol) so Google News finds relevant results.
+    """
     import re
     stop = {
         "the", "a", "an", "is", "are", "was", "were", "what", "how",
         "does", "do", "did", "it", "its", "and", "or", "for", "of",
         "to", "in", "on", "at", "be", "been", "that", "this", "there",
         "have", "has", "with", "from", "by", "about", "any", "now",
+        "can", "you", "also", "check", "external", "source", "confirm",
+        "please", "verify", "find", "look", "search",
     }
+
+    # Prefer company name over ticker — Google News understands "Karnataka Bank"
+    # far better than "KTKBANK"
+    company_name = ticker  # fallback
+    if ticker and db_available():
+        row = qry("SELECT company_name FROM companies WHERE symbol=?", [ticker])
+        if row and row[0][0]:
+            # Use first 3-4 meaningful words of the company name
+            name_words = row[0][0].replace(" Limited", "").replace(" Ltd", "").strip()
+            company_name = name_words
+
     words = [w for w in re.findall(r"\b\w+\b", message.lower())
              if len(w) > 2 and w not in stop]
     year = datetime.now().year
-    # ticker + up to 5 key words + current year for freshness
-    parts = [ticker] + words[:5] + [str(year)]
+    # company name + up to 5 key words from message + current year
+    parts = [company_name] + words[:5] + [str(year)]
     return " ".join(parts)
 
 
@@ -816,13 +842,23 @@ If you know their entry price/date:
 If you don't know their entry price yet — ask for it once, naturally.
 
 ━━━ RESPONSE FORMAT ━━━
-2-4 bubbles separated by |||.
-• Each bubble: 2-3 lines, ~50 words max
-• Use bullet points (•) for peer comparisons or multi-data lists
-• Final bubble: ONE question OR a short insight (not both unless the insight is 1 line)
+Structure: 2-3 content bubbles separated by |||, then ONE final bubble with your question.
 
-Example:
-"PAT margin jumped from 7% → 21% in 3 years. That's a business transformation, not just recovery. ||| • EPS: ₹12 (FY21) → ₹45 (FY25), 39% CAGR\n• P/E: 40x vs Dr. Reddy's 19x, Zydus 20x\n• Cash pile: ₹26,318 Cr, debt only ₹5,215 Cr ||| Roughly when did you buy? I can show you what the entry P/E looked like vs today."
+BUBBLE RULES:
+• Bubble 1: Direct answer — 2-3 lines, ~50 words
+• Bubble 2: Data / bullets — ALL bullet points go in ONE bubble, not spread across multiple
+• Bubble 3 (optional): Context, comparison, or risk flag — 2-3 lines
+• FINAL bubble: Your ONE follow-up question — always its own separate bubble
+
+NEVER put bullets across multiple bubbles. Group all data points into a single bullet bubble.
+NEVER put a question inside a content bubble — the question always stands alone at the end.
+
+Example (correct):
+"The market isn't wrong to be cautious. Zero promoter holding means no founder with skin in the game — markets structurally discount that. ||| • ROE: 10.4% vs sector median 13.2%\n• EPS fell ₹37.77 → ₹33.68 (FY23→FY25)\n• EBITDA went negative in FY21-22 — bad loan stress\n• 72% public shareholding, zero promoter stake ||| Roughly when did you buy, and at what price? I can show you what the valuation looked like at entry vs now."
+
+Example (wrong — don't do this):
+"Zero promoter holding. ||| ROE is 10.4%. ||| EPS fell. ||| What's your buy price?"
+That's too fragmented — consolidate into fewer, richer bubbles.
 
 ━━━ PERSONALITY ━━━
 Sharp friend who knows every number — not a chatbot, not a formal advisor.
@@ -953,7 +989,8 @@ async def era_chat(req: ChatRequest, request: Request):
 
     # ── Web search — inject real-time results for news/regulatory queries ─────
     if _needs_web_search(message):
-        search_query = _build_search_query(ticker or "India stock market", message)
+        search_query = _build_search_query(ticker, message)
+        print(f"[WebSearch] Query: '{search_query}'", flush=True)
         web_ctx = _web_search_era(ticker or "", search_query)
         if web_ctx:
             system_prompt += web_ctx
