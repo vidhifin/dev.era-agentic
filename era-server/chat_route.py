@@ -587,6 +587,165 @@ def _era_position_context(ticker: str, message: str, history: list) -> str:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
+#  WEB SEARCH  (Google News RSS → DuckDuckGo fallback → page content fetch)
+# ══════════════════════════════════════════════════════════════════════════════
+
+_WEB_SEARCH_KEYWORDS = [
+    "fda", "usfda", "us fda", "sebi", "rbi", "news", "latest", "recent",
+    "announce", "quarterly result", "q1 result", "q2 result", "q3 result",
+    "q4 result", "fy25", "fy26", "acquisition", "merger", "lawsuit",
+    "penalty", "approval", "rejection", "inspection", "warning letter",
+    "recall", "ban", "management change", "ceo change", "new product",
+    "deal", "contract", "order win", "launch", "plant", "facility",
+    "regulatory", "npa", "ncd", "rights issue", "buyback", "dividend",
+    "what happened", "why is", "why did", "why has", "what's happening",
+    "what is happening", "current", "today", "this year", "this quarter",
+]
+
+
+def _needs_web_search(message: str) -> bool:
+    """Return True when the question likely requires real-time / external info."""
+    m = message.lower()
+    return any(kw in m for kw in _WEB_SEARCH_KEYWORDS)
+
+
+def _build_search_query(ticker: str, message: str) -> str:
+    """Construct a focused search query from ticker + the user's message."""
+    import re
+    stop = {
+        "the", "a", "an", "is", "are", "was", "were", "what", "how",
+        "does", "do", "did", "it", "its", "and", "or", "for", "of",
+        "to", "in", "on", "at", "be", "been", "that", "this", "there",
+        "have", "has", "with", "from", "by", "about", "any", "now",
+    }
+    words = [w for w in re.findall(r"\b\w+\b", message.lower())
+             if len(w) > 2 and w not in stop]
+    year = datetime.now().year
+    # ticker + up to 5 key words + current year for freshness
+    parts = [ticker] + words[:5] + [str(year)]
+    return " ".join(parts)
+
+
+def _fetch_page_text(url: str, max_chars: int = 500) -> str:
+    """
+    Fetch a web page and extract clean readable text.
+    Returns empty string on any failure — never raises.
+    """
+    try:
+        import requests
+        from bs4 import BeautifulSoup
+        r = requests.get(
+            url, timeout=5,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; ERA/1.0)"},
+            allow_redirects=True,
+        )
+        if not r.ok or "text/html" not in r.headers.get("content-type", ""):
+            return ""
+        soup = BeautifulSoup(r.text, "lxml")
+        # Remove boilerplate elements
+        for tag in soup(["script", "style", "nav", "header", "footer",
+                          "aside", "form", "figure", "figcaption"]):
+            tag.decompose()
+        text = " ".join(soup.get_text(separator=" ", strip=True).split())
+        return text[:max_chars]
+    except Exception:
+        return ""
+
+
+def _web_search_era(ticker: str, query: str, n: int = 5) -> str:
+    """
+    Search for recent news about a stock.
+
+    Pipeline:
+      1. Google News RSS  — best for Indian financial news, no API key
+      2. DuckDuckGo       — fallback for broader / non-news queries
+      3. For top 2 hits, try to fetch richer page content
+
+    Returns a formatted block to inject into the system prompt, or "" on failure.
+    """
+    import requests
+    import xml.etree.ElementTree as ET
+    import re
+    from urllib.parse import quote_plus
+
+    articles = []
+
+    # ── 1. Google News RSS ────────────────────────────────────────────────────
+    try:
+        rss_url = (
+            f"https://news.google.com/rss/search"
+            f"?q={quote_plus(query)}&hl=en-IN&gl=IN&ceid=IN:en"
+        )
+        r = requests.get(
+            rss_url, timeout=8,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; ERA/1.0)"},
+        )
+        if r.ok:
+            root = ET.fromstring(r.content)
+            for item in root.findall(".//item")[:n]:
+                title    = (item.findtext("title") or "").strip()
+                link     = (item.findtext("link")  or "").strip()
+                pub_date = (item.findtext("pubDate") or "")[:16].strip()
+                desc     = item.findtext("description") or ""
+                snippet  = re.sub(r"<[^>]+>", " ", desc).strip()
+                snippet  = " ".join(snippet.split())[:300]
+                articles.append({
+                    "title":   title,
+                    "date":    pub_date,
+                    "url":     link,
+                    "snippet": snippet,
+                    "full":    "",
+                })
+        print(f"[WebSearch] Google News: {len(articles)} results for '{query}'", flush=True)
+    except Exception as e:
+        print(f"[WebSearch] Google News failed: {e}", flush=True)
+
+    # ── 2. DuckDuckGo fallback ────────────────────────────────────────────────
+    if not articles:
+        try:
+            from duckduckgo_search import DDGS
+            with DDGS() as ddgs:
+                hits = list(ddgs.text(query, max_results=n))
+            for hit in hits:
+                articles.append({
+                    "title":   (hit.get("title") or "").strip(),
+                    "date":    "",
+                    "url":     hit.get("href", ""),
+                    "snippet": (hit.get("body") or "")[:300],
+                    "full":    "",
+                })
+            print(f"[WebSearch] DuckDuckGo: {len(articles)} results", flush=True)
+        except Exception as e:
+            print(f"[WebSearch] DuckDuckGo failed: {e}", flush=True)
+
+    if not articles:
+        return ""
+
+    # ── 3. Enrich top 2 articles with full page text ──────────────────────────
+    for i, art in enumerate(articles[:2]):
+        if art["url"]:
+            page_text = _fetch_page_text(art["url"], max_chars=450)
+            if len(page_text) > len(art["snippet"]):
+                art["full"] = page_text
+
+    # ── Format for system prompt ──────────────────────────────────────────────
+    lines = [f'\n=== WEB SEARCH RESULTS — "{query}" ===']
+    for idx, a in enumerate(articles, 1):
+        date_str = f"  ({a['date']})" if a.get("date") else ""
+        lines.append(f"\n[{idx}] {a['title']}{date_str}")
+        body = a.get("full") or a.get("snippet") or ""
+        if body:
+            lines.append(f"    {body[:400]}")
+    lines.append(
+        "\n=== END WEB SEARCH ===\n"
+        "Use the above results to answer questions about recent events, "
+        "regulatory actions, FDA, results, or other news. "
+        "Quote article titles when citing facts. Prioritise recent dates."
+    )
+    return "\n".join(lines)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
 #  ERA SYSTEM PROMPT
 # ══════════════════════════════════════════════════════════════════════════════
 _ERA_SYSTEM = """You are ERA, a hyper-personalised Indian stock market research assistant. You have real data on 2,364 NSE-listed companies — 30 years of prices, full financials, shareholding, and valuation metrics.
@@ -791,6 +950,13 @@ async def era_chat(req: ChatRequest, request: Request):
         )
 
     system_prompt += _era_position_context(ticker, message, history)
+
+    # ── Web search — inject real-time results for news/regulatory queries ─────
+    if _needs_web_search(message):
+        search_query = _build_search_query(ticker or "India stock market", message)
+        web_ctx = _web_search_era(ticker or "", search_query)
+        if web_ctx:
+            system_prompt += web_ctx
 
     # Buy-date comparison context — when user's entry price is known, remind model to use it
     if ticker and _has_position_context(ticker, history):
