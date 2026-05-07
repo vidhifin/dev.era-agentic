@@ -764,9 +764,16 @@ def _web_search_era(ticker: str, query: str, n: int = 5) -> str:
             lines.append(f"    {body[:400]}")
     lines.append(
         "\n=== END WEB SEARCH ===\n"
-        "Use the above results to answer questions about recent events, "
-        "regulatory actions, FDA, results, or other news. "
-        "Quote article titles when citing facts. Prioritise recent dates."
+        "CRITICAL INSTRUCTIONS FOR USING THESE RESULTS:\n"
+        "1. ALWAYS surface findings from above — do NOT wait to be asked. If the results reveal\n"
+        "   leadership exits, governance issues, regulatory actions, or major negative events,\n"
+        "   include them proactively as part of your analysis even if the user didn't ask.\n"
+        "2. BE SPECIFIC — always include names, months, and years from the articles.\n"
+        "   BAD: 'There were leadership exits in 2024.'\n"
+        "   GOOD: 'MD & CEO Srikrishnan resigned in Aug 2024 (Economic Times), followed by\n"
+        "          CFO exit in Oct 2024 — two C-suite departures in 3 months.'\n"
+        "3. Cite the publication name when quoting: 'per Mint', 'per ET', 'per Business Standard'.\n"
+        "4. If the results are thin or vague, say so — don't fabricate detail."
     )
     return "\n".join(lines)
 
@@ -803,6 +810,15 @@ Good (concise):
 
 4. NO JARGON WITHOUT EXPLANATION.
    First use of EBITDA, CAGR, FCF, ROE, NIM → add a quick plain-English bracket.
+
+━━━ PROACTIVELY SURFACE RED FLAGS ━━━
+If web search results (provided above) reveal leadership exits, governance issues, regulatory
+penalties, fraud, or major negative events — mention them UPFRONT in your analysis.
+Don't wait to be asked. A user asking "why is this stock down?" deserves the full picture,
+including any C-suite departures or RBI actions you found.
+
+When citing web findings: always give specifics — person's name, role, month + year, source.
+"MD resigned Aug 2024 (Economic Times)" not "there were leadership changes in 2024."
 
 ━━━ NEVER RE-ASK ANSWERED QUESTIONS ━━━
 Before asking anything, scan the conversation history above.
