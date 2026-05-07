@@ -48,21 +48,41 @@ _DB_SEARCH = [
 
 def find_db(hint: str = None) -> Optional[str]:
     """
-    Return the connection string for india_market data:
-      - explicit hint, if it exists on disk
-      - db_config.connection_string() (online MotherDuck or configured local path)
-      - first existing path in _DB_SEARCH (legacy fallback)
-      - None if nothing matches
+    Return the connection string for india_market data.
+    Priority:
+      1. explicit hint (local path)
+      2. MOTHERDUCK_TOKEN in env → MotherDuck cloud DB
+      3. db_config module (legacy)
+      4. _DB_SEARCH local file scan
     """
     if hint and os.path.exists(hint):
         return os.path.abspath(hint)
 
-    if db_config is not None:
-        if db_config.DB_MODE == "online":
-            return db_config.connection_string()
-        if os.path.exists(db_config.LOCAL_DB_PATH):
-            return db_config.LOCAL_DB_PATH
+    # ── MotherDuck: load .env from era-server if not already loaded ───────────
+    _env_path = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "era-server", ".env"
+    )
+    try:
+        from dotenv import load_dotenv as _ldenv
+        _ldenv(_env_path, override=False)   # override=False: don't stomp existing env
+    except Exception:
+        pass
 
+    token = os.getenv("MOTHERDUCK_TOKEN", "").strip()
+    if token:
+        db_name = os.getenv("MOTHERDUCK_DB", "india_market_updated_07052026").strip()
+        os.environ["MOTHERDUCK_TOKEN"] = token   # ensure child processes see it
+        return f"md:{db_name}"
+
+    # ── Legacy db_config module ───────────────────────────────────────────────
+    if db_config is not None:
+        if getattr(db_config, "DB_MODE", "") == "online":
+            return db_config.connection_string()
+        local = getattr(db_config, "LOCAL_DB_PATH", "")
+        if local and os.path.exists(local):
+            return local
+
+    # ── Local file scan ───────────────────────────────────────────────────────
     for p in _DB_SEARCH:
         if p and os.path.exists(p) and os.path.getsize(p) > 1_000_000:
             return os.path.abspath(p)
@@ -145,21 +165,40 @@ class LocalDBFetcher:
     # ── Public interface (same as ScreenerFetcher) ───────────────────────────
 
     def fetch(self) -> dict:
-        con = duckdb.connect(self.db_path, read_only=True)
+        # MotherDuck doesn't support read_only=True; local files do
+        is_remote = self.db_path.startswith("md:")
+        con = duckdb.connect(self.db_path) if is_remote else duckdb.connect(self.db_path, read_only=True)
         try:
             result = self._build_raw(con)
         finally:
             con.close()
         return result
 
+    # ── Schema introspection ─────────────────────────────────────────────────
+
+    def _fin_columns(self, con) -> set:
+        """Return the set of column names actually present in the financials table."""
+        rows = con.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_name = 'financials'"
+        ).fetchall()
+        return {r[0] for r in rows}
+
+    def _col(self, name: str, available: set) -> str:
+        """Return 'name' if column exists, else 'NULL AS name' — safe for any schema."""
+        return name if name in available else f"NULL AS {name}"
+
     # ── Internal builders ────────────────────────────────────────────────────
 
     def _build_raw(self, con) -> dict:
         sym = self.ticker
 
+        # Discover schema once — guards against missing columns in any DB version
+        fin_cols = self._fin_columns(con)
+
         company_info = self._company_info(con, sym)
-        key_metrics  = self._key_metrics(con, sym)
-        fin_tables   = self._financial_tables(con, sym)
+        key_metrics  = self._key_metrics(con, sym, fin_cols)
+        fin_tables   = self._financial_tables(con, sym, fin_cols)
         shareholding = self._shareholding(con, sym)
         dividends    = self._dividends(con, sym)
 
@@ -196,7 +235,9 @@ class LocalDBFetcher:
             "about":   f"{name or sym} — data sourced from india_market.duckdb",
         }
 
-    def _key_metrics(self, con, sym: str) -> dict:
+    def _key_metrics(self, con, sym: str, fin_cols: set = None) -> dict:
+        if fin_cols is None:
+            fin_cols = self._fin_columns(con)
         metrics = {}
 
         # ── Latest price + 52-week range ─────────────────────────────────────
@@ -216,10 +257,14 @@ class LocalDBFetcher:
             metrics["high_52w"] = _sf(range_row[0])
             metrics["low_52w"]  = _sf(range_row[1])
 
-        # ── Latest annual financials ──────────────────────────────────────────
-        fin = con.execute("""
+        # ── Latest annual financials (schema-safe) ────────────────────────────
+        # Use NULL AS col for any columns absent from this DB version
+        c = self._col
+        fin = con.execute(f"""
             SELECT year, eps, net_profit, debt, equity, assets,
-                   shares_outstanding, cash_equivalents, dividend_payout_pct
+                   {c('shares_outstanding', fin_cols)},
+                   {c('cash_equivalents', fin_cols)},
+                   {c('dividend_payout_pct', fin_cols)}
             FROM financials
             WHERE symbol = ? AND period = 'annual' AND eps IS NOT NULL
             ORDER BY year DESC LIMIT 1
@@ -235,32 +280,45 @@ class LocalDBFetcher:
                 metrics["debt_cr"] = _sf(debt)
             if price and eps and eps > 0:
                 metrics["pe_ratio"] = _sf(price / eps)
-            if eq and eq > 0:
-                # book value per share = equity_crores * 1e7 / shares
-                if shares and shares > 0:
-                    metrics["book_value"] = _sf(eq * 1e7 / shares)
+            if eq and eq > 0 and shares and shares > 0:
+                metrics["book_value"] = _sf(eq * 1e7 / shares)
             if shares and shares > 0:
-                metrics["shares_outstanding"] = shares   # absolute count (not Crores)
+                metrics["shares_outstanding"] = shares
             if shares and price and shares > 0:
                 metrics["market_cap_cr"] = _sf(shares * price / 1e7)
             elif pat and eps and eps > 0:
-                # fallback: derive shares from PAT / EPS, compute market cap
                 shares_est = pat * 1e7 / eps
                 if price:
                     metrics["market_cap_cr"] = _sf(shares_est * price / 1e7)
 
-            # ROE proxy: net_profit / equity
+            # ROE proxy
             if pat and eq and eq > 0:
                 metrics["roe"] = _sf(pat / eq * 100, nd=1)
 
-            # Dividend payout % → derive dividend_yield for DDM / Bank FCFE
+            # Dividend payout % (column may not exist — div_payout will be None)
             if div_payout and div_payout > 0 and eps and eps > 0:
-                dps = eps * div_payout / 100          # ₹ per share
+                dps = eps * div_payout / 100
                 metrics["dividend_payout_pct"] = _sf(div_payout, nd=2)
                 if price and price > 0:
                     metrics["dividend_yield"] = _sf(dps / price * 100, nd=2)
 
-        # ── ROCE from sector_benchmarks (median for sector) ──────────────────
+        # ── Dividend yield from corporate_actions (fallback / supplement) ─────
+        if not metrics.get("dividend_yield"):
+            try:
+                div_row = con.execute("""
+                    SELECT SUM(value)
+                    FROM corporate_actions
+                    WHERE symbol = ? AND action_type = 'dividend'
+                      AND YEAR(date) >= YEAR(current_date) - 1
+                """, [sym]).fetchone()
+                if div_row and div_row[0] and metrics.get("current_price", 0) > 0:
+                    metrics["dividend_yield"] = _sf(
+                        div_row[0] / metrics["current_price"] * 100, nd=2
+                    )
+            except Exception:
+                pass
+
+        # ── ROE from sector_benchmarks fallback ───────────────────────────────
         sb = con.execute("""
             SELECT sb.value
             FROM sector_benchmarks sb
@@ -272,20 +330,32 @@ class LocalDBFetcher:
 
         return metrics
 
-    def _financial_tables(self, con, sym: str) -> dict:
+    def _financial_tables(self, con, sym: str, fin_cols: set = None) -> dict:
         """Build profit_loss, balance_sheet, cash_flow, ratios dicts."""
+        if fin_cols is None:
+            fin_cols = self._fin_columns(con)
 
-        rows = con.execute("""
+        c = self._col   # schema-safe column selector
+        rows = con.execute(f"""
             SELECT year,
                    revenue, net_profit, ebitda, eps,
                    assets, liabilities, equity, debt,
-                   operating_cash_flow, capital_expenditure,
-                   depreciation_amortisation, shares_outstanding,
-                   cash_equivalents, profit_before_tax, tax_expense,
-                   cash_from_financing,
-                   interest_expense, other_income, fixed_assets, investments_bs,
-                   investing_cf, net_cash_flow, free_cash_flow,
-                   dividend_payout_pct
+                   {c('operating_cash_flow',       fin_cols)},
+                   {c('capital_expenditure',        fin_cols)},
+                   {c('depreciation_amortisation',  fin_cols)},
+                   {c('shares_outstanding',         fin_cols)},
+                   {c('cash_equivalents',           fin_cols)},
+                   {c('profit_before_tax',          fin_cols)},
+                   {c('tax_expense',                fin_cols)},
+                   {c('cash_from_financing',        fin_cols)},
+                   {c('interest_expense',           fin_cols)},
+                   {c('other_income',               fin_cols)},
+                   {c('fixed_assets',               fin_cols)},
+                   {c('investments_bs',             fin_cols)},
+                   {c('investing_cf',               fin_cols)},
+                   {c('net_cash_flow',              fin_cols)},
+                   {c('free_cash_flow',             fin_cols)},
+                   {c('dividend_payout_pct',        fin_cols)}
             FROM financials
             WHERE symbol = ? AND period = 'annual'
             ORDER BY year ASC
