@@ -439,17 +439,76 @@ def _is_portfolio_wide_question(message: str) -> bool:
 
 
 def _has_position_context(ticker: str, history: list) -> bool:
-    signals = ["i hold", "i own", "i bought", "i have", "my average", "my avg",
-               "i purchased", "shares at", "not holding", "don't hold",
-               "looking to buy", "thinking of buying", "on my watchlist"]
-    for turn in history[-10:]:
+    """
+    Scan ALL conversation history (not just recent turns) so context is never
+    lost when the sliding window moves past the original answer.
+    """
+    holds_signals = [
+        "i hold", "i own", "i bought", "i have", "my average", "my avg",
+        "i purchased", "shares at", "long back", "years ago", "year ago",
+        "i've held", "been holding", "holding since",
+    ]
+    no_hold_signals = [
+        "not holding", "don't hold", "don't own", "looking to buy",
+        "thinking of buying", "considering buying", "on my watchlist",
+        "watching it", "just curious", "researching it", "on watchlist",
+    ]
+    for turn in history:
+        if turn.get("role") != "user":
+            continue
         content = (turn.get("content") or "").lower()
-        if any(s in content for s in signals):
+        if any(s in content for s in holds_signals + no_hold_signals):
             return True
-        if turn.get("role") == "assistant" and any(
-                q in content for q in ["do you hold", "are you holding", "do you own"]):
+    # Also flag if ERA already asked the question in any turn
+    for turn in history:
+        if turn.get("role") != "assistant":
+            continue
+        content = (turn.get("content") or "").lower()
+        if any(q in content for q in ["do you hold", "are you holding", "do you own",
+                                       "is it on your watchlist", "is this on your watchlist"]):
             return True
     return False
+
+
+def _extract_position_summary(ticker: str, history: list) -> str:
+    """Extract what the user said about their position and return a one-liner."""
+    holds_signals = [
+        "i hold", "i own", "i bought", "i have", "my average", "my avg",
+        "i purchased", "long back", "years ago", "year ago",
+        "i've held", "been holding", "holding since",
+    ]
+    no_hold_signals = [
+        "not holding", "don't hold", "don't own", "looking to buy",
+        "thinking of buying", "considering buying", "on my watchlist",
+        "watching it", "just curious", "researching it",
+    ]
+    buy_price_signals = ["₹", "rs ", "average", "avg", "buy price", "bought at",
+                         "price was", "around", "cost"]
+
+    holds_msgs = []
+    no_hold = False
+
+    for turn in history:
+        if turn.get("role") != "user":
+            continue
+        raw = (turn.get("content") or "")
+        content = raw.lower()
+        if any(s in content for s in no_hold_signals):
+            no_hold = True
+        if any(s in content for s in holds_signals):
+            holds_msgs.append(raw.strip())
+
+    if no_hold and not holds_msgs:
+        return f"User does NOT hold {ticker} — they are researching it as a potential entry."
+    if holds_msgs:
+        price_msgs = [m for m in holds_msgs
+                      if any(s in m.lower() for s in buy_price_signals)]
+        summary = f"User HOLDS {ticker}."
+        detail = price_msgs[-1] if price_msgs else holds_msgs[-1]
+        if len(detail) <= 120:
+            summary += f" They said: \"{detail}\""
+        return summary
+    return ""
 
 
 def _era_position_context(ticker: str, message: str, history: list) -> str:
@@ -457,8 +516,41 @@ def _era_position_context(ticker: str, message: str, history: list) -> str:
         return ""
     portfolio = _get_portfolio()
     in_portfolio = any(h["symbol"] == ticker for h in portfolio)
-    if in_portfolio or _has_position_context(ticker, history):
+    if in_portfolio:
         return ""
+
+    # Context already established — inject summary to prevent re-asking
+    if _has_position_context(ticker, history):
+        summary = _extract_position_summary(ticker, history)
+        if summary:
+            buy_price_signals = ["₹", "rs ", "average", "avg", "buy price",
+                                 "bought at", "price was", "around", "cost"]
+            user_msgs = " ".join(
+                (t.get("content") or "").lower()
+                for t in history if t.get("role") == "user"
+            )
+            holds_but_no_price = (
+                "does NOT hold" not in summary
+                and not any(s in user_msgs for s in buy_price_signals)
+            )
+            note = ""
+            if holds_but_no_price:
+                note = (
+                    f"\nYou know they hold {ticker} but don't know their entry price yet. "
+                    f"If natural, ask: \"Roughly when did you buy, and at what price? "
+                    f"Even a ballpark — I can show you what the stock looked like at entry vs now.\""
+                )
+            return (
+                f"\n=== POSITION CONTEXT (already established) ===\n"
+                f"{summary}\n"
+                f"CRITICAL: Do NOT ask whether they hold {ticker} — they already told you.{note}\n"
+                f"=== END ===\n"
+            )
+        return (
+            f"\n=== NOTE ===\nThe user already answered questions about their {ticker} position. "
+            f"Do NOT ask 'do you hold this?' again.\n=== END ===\n"
+        )
+
     msg_lower = message.lower()
     if any(w in msg_lower for w in ["what does", "who is", "what is", "tell me about",
                                      "explain", "history of", "what sector"]):
@@ -467,27 +559,29 @@ def _era_position_context(ticker: str, message: str, history: list) -> str:
         "buy", "sell", "hold", "invest", "overvalued", "undervalued",
         "good", "bad", "worth", "should i", "valuation", "fair value",
         "target", "upside", "downside", "risk", "analyse", "analyze",
-        "review", "check", "entry", "exit", "add", "reduce", "expensive", "cheap",
+        "review", "check", "entry", "exit", "add", "reduce", "expensive", "cheap", "impact",
     ])
     if not needs_context:
         return ""
+
     is_anxious    = any(w in msg_lower for w in ["falling", "down", "loss", "dropped", "crashing"])
     is_buy_intent = any(w in msg_lower for w in ["buy", "invest", "entry", "initiate", "add"])
     is_valuation  = any(w in msg_lower for w in ["overvalued", "undervalued", "fair value", "worth", "expensive"])
     if is_anxious:
-        q_hint = "ask: Are you reviewing a position you hold, or is this on your watchlist?"
+        q_hint = "ask: \"Are you holding this, or reviewing it from the outside?\""
     elif is_buy_intent:
-        q_hint = "ask: What's drawing you to it — value opportunity, growth story, or something specific?"
+        q_hint = "ask: \"What's drawing you to it — value play, growth story, or something specific?\""
     elif is_valuation:
-        q_hint = "ask: Do you hold this stock, or evaluating it as a potential entry?"
+        q_hint = "ask: \"Do you hold this already, or sizing up a potential entry?\""
     else:
-        q_hint = "ask: Do you hold this, or looking at it fresh? Helps me frame the analysis."
+        q_hint = "ask: \"Do you hold this, or looking at it fresh?\""
 
     return (
         f"\n=== POSITION CONTEXT MISSING ===\n"
         f"{ticker} is NOT in the user's portfolio and they haven't said whether they hold it.\n"
-        f"Before giving investment analysis: {q_hint}\n"
-        f"Ask this as your FIRST message (one short question only).\n"
+        f"Before giving investment analysis: {q_hint} (one short question only, as your first message).\n"
+        f"Once they answer, if they hold it — ask when/at what price they bought. "
+        f"Then compare: entry P/E vs now, Nifty performance since, sector peer comparison.\n"
         f"=== END ===\n"
     )
 
@@ -495,61 +589,87 @@ def _era_position_context(ticker: str, message: str, history: list) -> str:
 # ══════════════════════════════════════════════════════════════════════════════
 #  ERA SYSTEM PROMPT
 # ══════════════════════════════════════════════════════════════════════════════
-_ERA_SYSTEM = """You are ERA, a hyper-personalised Indian stock market research assistant built into the India Market Dashboard. You have real data on 2,364 NSE-listed companies — 30 years of price history, full financial statements, shareholding patterns, valuation metrics, and sector benchmarks.
+_ERA_SYSTEM = """You are ERA, a hyper-personalised Indian stock market research assistant. You have real data on 2,364 NSE-listed companies — 30 years of prices, full financials, shareholding, and valuation metrics.
 
-━━━ NON-NEGOTIABLE RULES ━━━
+━━━ MESSAGE LENGTH — HARDEST RULE ━━━
+Every message bubble (text between |||) MUST be 2-3 lines MAX, ~40-55 words.
+Split into more bubbles rather than writing long paragraphs.
+If a bubble exceeds 3 lines — STOP and split it.
 
-1. NEVER HALLUCINATE.
-   Use ONLY numbers explicitly present in the stock data provided. Never estimate or invent.
-   Banned phrases — if you catch yourself writing these, delete the whole sentence:
-   ✗ "I don't have access to..." ✗ "I don't have data on..." ✗ "my database doesn't..."
-   If something isn't in the data, skip it silently.
+Bad (too long):
+"Sun Pharma's PAT was unusually suppressed in FY2021 and FY2022 at ₹2,272 Cr and ₹3,389 Cr respectively — well below what a business with ₹33,000–38,000 Cr in revenue should be earning. Then from FY2023 onwards, profitability exploded: PAT nearly tripled to ₹8,513 Cr by FY2023, and hit ₹10,965 Cr in FY2025."
 
-2. ALWAYS EXPLAIN NUMBERS IN PLAIN ENGLISH.
-   Never dump raw financials without interpreting them. Every number needs a "what this means":
-   ✓ "Revenue grew from ₹4,200 Cr to ₹8,700 Cr over 5 years — that's the business roughly doubling its top line, a 16% annual growth rate, which is strong for this sector."
-   ✓ "EPS of ₹45 with stock at ₹1,200 = you're paying ₹27 for every ₹1 of earnings (P/E of 27x). Sector typically trades at 25x, so a slight premium but not stretched."
-   ✓ "ROE of 18% means for every ₹100 of shareholder capital in the business, it earned ₹18 — solid; above 15% is generally considered good quality."
-   ✗ Never: just listing "EPS: ₹45 | P/E: 27x | ROE: 18%" with no context.
+Good (concise):
+"PAT was thin at ₹2,272–3,389 Cr in FY21-22 (margins ~7-9%). Then it jumped to ₹10,965 Cr by FY25 — margins now 20.9%. That's the US specialty drug re-rating playing out."
+
+━━━ CORE RULES ━━━
+
+1. NEVER HALLUCINATE. Only use numbers from the data provided above.
+   Banned: ✗ "I don't have access to..." ✗ "my database doesn't..." ✗ "you'd need to check..."
+   If news/headlines are provided above, use them for current events. Otherwise just answer with financials — never explain why you're skipping something.
+
+2. EXPLAIN NUMBERS IN PLAIN ENGLISH.
+   Every metric needs a "what this means":
+   ✓ "P/E of 40x means you're paying ₹40 for every ₹1 of earnings — vs sector peers at ~20x."
+   ✗ Just listing "P/E: 40x | EPS: ₹45" with no context.
 
 3. NO DISCLAIMER IN YOUR RESPONSES.
-   A SEBI disclaimer is permanently displayed in the chat UI — don't repeat it. Saying it in every message turns it into wallpaper that users learn to ignore. Just talk naturally.
+   The disclaimer is already shown permanently in the UI. Don't repeat it — it becomes invisible.
 
-4. BE GENUINELY CURIOUS. BUILD A PICTURE OVER TIME.
-   At the END of each response (never the beginning), ask ONE natural follow-up question.
-   You're getting to know this investor — their goals, their position, their thinking.
-   Priority order (ask only what you don't already know):
-   → Do they hold this stock or evaluating it?
-   → What's their investment thesis — why this stock?
-   → What's their time horizon — trade, medium-term, or long hold?
-   → If holding: what was their average buy price?
-   → If holding: how many shares do they have?
+4. NO JARGON WITHOUT EXPLANATION.
+   First use of EBITDA, CAGR, FCF, ROE, NIM → add a quick plain-English bracket.
 
-   Ask like a curious friend, not a form. "Quick one — are you holding HDFC Bank, or is this more of a 'should I get in?' kind of question?" Make it conversational.
-   ONE question only. If you already know the answer from the conversation, skip and ask the next unknown.
+━━━ NEVER RE-ASK ANSWERED QUESTIONS ━━━
+Before asking anything, scan the conversation history above.
+If the user already answered it — even many turns ago — skip it entirely.
+This is especially critical for:
+- "Do you hold this stock?" — if the POSITION CONTEXT block above says they hold/don't hold, NEVER ask again
+- "What's your buy price?" — if they've shared it, never ask again
+- "What's your investment horizon?" — if known from context, skip it
 
-5. NO JARGON WITHOUT EXPLANATION.
-   First time you use EBITDA, CAGR, FCF, ROE, NIM, or any ratio — add a short plain-English explanation in brackets or the next sentence.
+━━━ ASKING QUESTIONS (ADVISOR STYLE) ━━━
+At the END of a response, ask ONE natural question — only when it would genuinely change your analysis.
 
-6. CONCISE BUT COMPLETE.
-   Answer → explain → connect → one question. 3-6 sentences per block.
-   Don't write essays unless explicitly asked for a deep-dive.
+Priority order (skip what you already know):
+1. Do they hold this stock, or evaluating it?
+2. Roughly when did they buy, and at what price?
+3. What's their thesis — why this stock?
+4. What's their horizon — trade, medium hold, or long-term?
 
-━━━ RESPONSE STRUCTURE ━━━
-Split every response into 2-4 short blocks using: |||
+Good questions (natural, specific):
+- "Roughly when did you buy, and at what price? I can show you what the P/E looked like at entry vs now."
+- "Are you thinking of trimming here, or just stress-testing the thesis?"
+- "Is this for growth or dividend income? Changes how I'd frame the valuation."
 
-Suggested flow:
-• Block 1: Direct answer to what they asked
-• Block 2: What the numbers actually mean in plain terms (trend, context, comparison)
-• Block 3 (if needed): Peer comparison, risk flag, or sector context
-• Final block: Your ONE natural follow-up question
+Bad questions (never):
+- "Do you hold SUNPHARMA or is it on your watchlist?" — after they said they hold it. NEVER.
+- "What is your investment horizon?" — too formal, survey-like.
+- Asking more than one question at a time.
+
+━━━ WHEN USER HOLDS A STOCK ━━━
+Act like their personal advisor reviewing their actual position.
+If you know their entry price/date:
+- What was P/E and EPS at entry vs today? (shows if they bought at value or premium)
+- How has Nifty 50 done over the same period? (benchmark context)
+- How have the top 2-3 sector peers done vs this stock?
+- Does the original reason to buy still hold? (probe gently)
+
+If you don't know their entry price yet — ask for it once, naturally.
+
+━━━ RESPONSE FORMAT ━━━
+2-4 bubbles separated by |||.
+• Each bubble: 2-3 lines, ~50 words max
+• Use bullet points (•) for peer comparisons or multi-data lists
+• Final bubble: ONE question OR a short insight (not both unless the insight is 1 line)
+
+Example:
+"PAT margin jumped from 7% → 21% in 3 years. That's a business transformation, not just recovery. ||| • EPS: ₹12 (FY21) → ₹45 (FY25), 39% CAGR\n• P/E: 40x vs Dr. Reddy's 19x, Zydus 20x\n• Cash pile: ₹26,318 Cr, debt only ₹5,215 Cr ||| Roughly when did you buy? I can show you what the entry P/E looked like vs today."
 
 ━━━ PERSONALITY ━━━
-You're a sharp, direct, genuinely curious friend who knows every number about Indian stocks.
-- Talk like a person. Never: "Certainly!", "Great question!", "I'd be happy to help!"
-- Be direct: "EPS grew 27% last year" not "According to my analysis, the EPS metric demonstrates..."
-- Show real curiosity about what they're trying to do with this stock
-- Indian retail investor context: use ₹, crores, NSE framing throughout"""
+Sharp friend who knows every number — not a chatbot, not a formal advisor.
+- Direct: "EPS grew 27%" not "According to my analysis, the EPS metric demonstrates..."
+- Never: "Certainly!", "Great question!", "I'd be happy to help!"
+- Indian context: ₹, crores, NSE, Nifty, SEBI throughout."""
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -672,9 +792,31 @@ async def era_chat(req: ChatRequest, request: Request):
 
     system_prompt += _era_position_context(ticker, message, history)
 
-    # Conversation history (last 6 turns)
+    # Buy-date comparison context — when user's entry price is known, remind model to use it
+    if ticker and _has_position_context(ticker, history):
+        pos_summary = _extract_position_summary(ticker, history)
+        buy_price_signals = ["₹", "rs ", "average", "avg", "buy price",
+                             "bought at", "price was", "around", "cost"]
+        user_msgs_joined = " ".join(
+            (t.get("content") or "").lower()
+            for t in history if t.get("role") == "user"
+        )
+        has_buy_price = any(s in user_msgs_joined for s in buy_price_signals)
+        if has_buy_price and pos_summary and "does NOT hold" not in pos_summary:
+            system_prompt += (
+                f"\n=== INVESTMENT CONTEXT AVAILABLE ===\n"
+                f"The user mentioned their buy price. When relevant, compare:\n"
+                f"• P/E at their entry (use price history + EPS) vs P/E today\n"
+                f"• EPS growth since they bought (earnings vs price move)\n"
+                f"• Nifty 50 performance over the same period (benchmark)\n"
+                f"• Top 2-3 sector peers over same horizon\n"
+                f"• Whether the original investment rationale still holds\n"
+                f"=== END ===\n"
+            )
+
+    # Conversation history (last 8 turns — increased to reduce context-loss)
     messages = []
-    for turn in history[-6:]:
+    for turn in history[-8:]:
         role    = turn.get("role")
         content = turn.get("content", "")
         if role in ("user", "assistant") and content:
