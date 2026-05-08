@@ -4,18 +4,15 @@ SQLite-based waitlist with:
   - Registration (name, email, phone, reason, heard_from, referral)
   - Position tracking (order + bonus points)
   - Action claiming: WhatsApp / email / LinkedIn share → +5 each (once per platform)
-  - Confirmation email via Gmail SMTP (optional, needs GMAIL_USER + GMAIL_APP_PASSWORD)
+  - Confirmation email via Resend (uses RESEND_API_KEY from .env)
   - Auth logout (clears era_* cookies)
 """
 
 import os
 import sqlite3
-import smtplib
 import string
 import random
 from datetime import datetime
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
 from pathlib import Path
 from typing import Optional
 
@@ -116,18 +113,17 @@ def _position_info(email: str) -> dict:
 
 
 def _send_email(name: str, email: str, code: str, position: int):
-    gmail_user = os.getenv("GMAIL_USER")
-    gmail_pass = os.getenv("GMAIL_APP_PASSWORD")
-    if not gmail_user or not gmail_pass:
-        print("[Waitlist] Gmail not configured — skipping confirmation email", flush=True)
+    """Send confirmation email via Resend (uses RESEND_API_KEY from .env)."""
+    api_key = os.getenv("RESEND_API_KEY", "")
+    if not api_key:
+        print("[Waitlist] RESEND_API_KEY not set — skipping confirmation email", flush=True)
         return
 
     first        = name.split()[0]
     status_url   = f"http://localhost:5050/waitlist/status?email={email}"
     referral_url = f"http://localhost:5050/waitlist?ref={code}"
 
-    html = f"""
-<!DOCTYPE html>
+    html = f"""<!DOCTYPE html>
 <html>
 <body style="margin:0;padding:0;background:#07091a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
 <div style="max-width:520px;margin:40px auto;background:#111827;border:1px solid rgba(240,180,41,0.2);border-radius:16px;padding:40px;">
@@ -140,47 +136,53 @@ def _send_email(name: str, email: str, code: str, position: int):
     You're currently <strong style="color:#f0b429;">#{position}</strong> on the ERA early access waitlist.
     Move up by sharing ERA with people who care about investing as much as you do.
   </p>
-
   <div style="background:#07091a;border:1px solid rgba(240,180,41,0.12);border-radius:12px;padding:18px;margin-bottom:24px;">
     <div style="font-size:.72rem;text-transform:uppercase;letter-spacing:.1em;color:#556070;margin-bottom:8px;">Your unique referral link</div>
     <div style="font-family:monospace;color:#f0b429;font-size:.88rem;word-break:break-all;">{referral_url}</div>
   </div>
-
   <div style="margin-bottom:28px;">
     <div style="font-size:.82rem;font-weight:700;color:#e8eaf0;margin-bottom:12px;">Jump the queue:</div>
-    <div style="display:flex;flex-wrap:wrap;gap:8px;">
-      <span style="background:rgba(34,197,94,.12);color:#22c55e;border-radius:20px;padding:5px 14px;font-size:.78rem;font-weight:600;">📱 WhatsApp 5 people → +5 spots</span>
-      <span style="background:rgba(34,197,94,.12);color:#22c55e;border-radius:20px;padding:5px 14px;font-size:.78rem;font-weight:600;">✉️ Email 5 people → +5 spots</span>
-      <span style="background:rgba(34,197,94,.12);color:#22c55e;border-radius:20px;padding:5px 14px;font-size:.78rem;font-weight:600;">💼 Share on LinkedIn → +5 spots</span>
-    </div>
+    <table cellpadding="0" cellspacing="0" style="width:100%;">
+      <tr>
+        <td style="padding:4px 6px 4px 0;">
+          <span style="background:rgba(34,197,94,.12);color:#22c55e;border-radius:20px;padding:5px 12px;font-size:.78rem;font-weight:600;white-space:nowrap;">📱 WhatsApp 5 people → +5 spots</span>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:4px 6px 4px 0;">
+          <span style="background:rgba(34,197,94,.12);color:#22c55e;border-radius:20px;padding:5px 12px;font-size:.78rem;font-weight:600;white-space:nowrap;">✉️ Email 5 people → +5 spots</span>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:4px 0 4px 0;">
+          <span style="background:rgba(34,197,94,.12);color:#22c55e;border-radius:20px;padding:5px 12px;font-size:.78rem;font-weight:600;white-space:nowrap;">💼 Share on LinkedIn → +5 spots</span>
+        </td>
+      </tr>
+    </table>
   </div>
-
   <a href="{status_url}" style="display:block;text-align:center;background:#f0b429;color:#07091a;font-weight:800;padding:15px;border-radius:10px;text-decoration:none;font-size:.95rem;letter-spacing:.02em;">
     Track your position →
   </a>
-
   <p style="font-size:.7rem;color:#556070;text-align:center;margin-top:24px;line-height:1.6;">
     ERA is for informational purposes only. Not financial advice.<br>
-    You signed up at era.fintervue.com · <a href="mailto:fintervue.dev@gmail.com" style="color:#556070;">Unsubscribe</a>
+    You signed up at era.fintervue.com
   </p>
 </div>
 </body>
-</html>
-"""
-
-    msg = MIMEMultipart("alternative")
-    msg["Subject"] = f"You're #{position} on the ERA waitlist 🚀"
-    msg["From"]    = f"ERA Early Access <{gmail_user}>"
-    msg["To"]      = email
-    msg.attach(MIMEText(html, "html"))
+</html>"""
 
     try:
-        with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
-            smtp.login(gmail_user, gmail_pass)
-            smtp.send_message(msg)
+        import resend
+        resend.api_key = api_key
+        resend.Emails.send({
+            "from":    "ERA Early Access <onboarding@resend.dev>",
+            "to":      [email],
+            "subject": f"You're #{position} on the ERA waitlist 🚀",
+            "html":    html,
+        })
         print(f"[Waitlist] Confirmation email → {email}", flush=True)
     except Exception as exc:
-        print(f"[Waitlist] Email failed: {exc}", flush=True)
+        print(f"[Waitlist] Resend email failed: {exc}", flush=True)
 
 
 # ── Request models ────────────────────────────────────────────────────────────
