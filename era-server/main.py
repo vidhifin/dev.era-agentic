@@ -34,6 +34,7 @@ from nse_ingest_route   import router as nse_ingest_router
 from feedback_route     import router as feedback_router
 from screen_route       import router as screen_router
 from google_auth_route  import router as google_auth_router
+from waitlist_route     import router as waitlist_router
 from db_connection      import db_available, qry, get_sector
 
 # ── Original agents ───────────────────────────────────────────────────────────
@@ -69,6 +70,7 @@ app.include_router(nse_ingest_router)
 app.include_router(feedback_router)
 app.include_router(screen_router)
 app.include_router(google_auth_router)
+app.include_router(waitlist_router)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -119,6 +121,24 @@ def era_chat_page():
     if p.exists():
         return FileResponse(str(p))
     return JSONResponse({"error": "era_chat.html not found in project root"}, status_code=404)
+
+
+@app.get("/waitlist")
+def waitlist_page():
+    """Serve the ERA waitlist registration page."""
+    p = _html("waitlist.html")
+    if p.exists():
+        return FileResponse(str(p))
+    return JSONResponse({"error": "waitlist.html not found in project root"}, status_code=404)
+
+
+@app.get("/waitlist/status")
+def waitlist_status_page():
+    """Serve the ERA waitlist live-tracker page."""
+    p = _html("waitlist_status.html")
+    if p.exists():
+        return FileResponse(str(p))
+    return JSONResponse({"error": "waitlist_status.html not found in project root"}, status_code=404)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
