@@ -20,3 +20,21 @@ Tonight's scheduled Q4 FY26 results-monitor run (7:30 PM IST). One new watchlist
 ### Cross-session notes
 
 Both sessions revolve around the same India-equity data stack: one strengthened the operational scaffolding (scheduled context logging, DB completeness audit) while the other captured fresh fundamentals (SBIN FY26) into the watchlist state. Together they confirm that the FY2026 reporting season is still rolling in — DB FY2026 nulls will steadily drop as more watchlist tickers (BPCL, DRREDDY, TATAMOTORS, CIPLA, ONGC, HAL, SUNPHARMA) report over the next two weeks.
+
+---
+
+## [2026-05-09] End-of-Day Context Log
+
+### Sessions active today: 2
+
+#### Session: Stock analysis extension bugs and features
+
+This session continued today with deep iteration on `era-agentic/build_nse_db.py`, the alternative database builder that pulls everything directly from NSE for an apples-to-apples comparison against the existing Screener.in-backed `india_market.duckdb`. Mukul started a fresh build run in the morning; by mid-afternoon the `--status` snapshot reported `companies ✅ DONE (completed: 2026-05-09T16:34:37)` but the prices phase had only confirmed 398 trading days after roughly four hours, scanning up to 2001-08-01 and ~0 rows ingested — a pace that would have taken days to reach the ~9.5M-row mark of the original DB. Root cause: `build_nse_db.py` uses a single download thread with a 1-second delay (≈1 req/sec), versus the original `india_market.py` which fanned out 3 parallel workers at 0.3s each (≈10 req/sec, 10× faster). Rather than re-engineer the threading, the right call was to skip re-downloading prices entirely: the old DB's price table is already 100% NSE bhavcopy data (the only exception is the small yfinance gap-fill from Jul 2024 onwards, <5% of rows). A new `--copy-prices` code path was added to `build_nse_db.py` — DuckDB-attaches `india_market.duckdb` and bulk-copies all 9.5M price rows in ~30 seconds — and `main()` was rewired so the default full run uses this fast path automatically. The plan: stop the slow run, restart, and let it skip companies, copy prices fast, then proceed to the meaningful comparison phases (financials, corporate actions, shareholding from NSE APIs vs Screener.in). Pending item: actually run `build_nse_db.py` end-to-end and surface the financials-side discrepancies between NSE's results API and Screener.in's scraped P&L/balance sheet.
+
+#### Session: Q4 results monitor
+
+Today's scheduled Q4 FY26 results-monitor run executed on Saturday 9 May 2026 — a non-trading day, so no new watchlist results were expected and none were found. WebSearch sweeps across the unlogged watchlist tickers (ONGC, BPCL, SUNPHARMA, CIPLA, DRREDDY, DIVISLAB, TATAMOTORS, DLF, INDIGO, HAL) confirmed all are still scheduled for next week or later, with the calendar reading: DRREDDY on 12 May, CIPLA / DLF / TATAMOTORS on 13 May, HAL on 14 May, BPCL and SUNPHARMA on 19 May, and ONGC on 26 May. INDIGO's 28-April announcement was again deliberately skipped — search results continue to conflate Q4 FY26 with FY25 figures, so per the "metrics must be extracted from search results" rule it stays out of `seen_results.json`. State changes this run: `seen_results.json` left untouched at 33 entries; `results_monitor.py --once` exited 0 with the usual non-fatal NSE/BSE proxy 403 warnings (sandbox network limitation, not a real failure); `monitor_log.txt` got a fresh timestamped entry summarising NONE-found and listing the pending tickers. No notifications were dispatched, no S3 sync (handled separately by `update_daily.sh`).
+
+### Cross-session notes
+
+A quiet Saturday: the stock-extension session made the more meaningful change of the day by adding a fast `--copy-prices` shortcut so the NSE-vs-Screener.in comparison build can finally make progress, while the Q4 monitor confirmed there is no new fundamentals ingest to act on until next week's heavy batch (DRREDDY, CIPLA, DLF, TATAMOTORS, HAL all between 12–14 May). Both threads converge on the same near-term action: rerun `build_nse_db.py` so the financials and shareholding comparison is ready before the next reporting wave lands.
