@@ -486,12 +486,25 @@ def stock(ticker: str):
         # so historical P/E values are meaningful rather than inflated.
         adjclose = None
         if _YF_OK:
-            try:
-                yf_df = _yf.download(
+            import concurrent.futures as _cf
+
+            def _fetch_adjclose():
+                df = _yf.download(
                     f"{sym}.NS", period="max",
                     auto_adjust=True, progress=False, threads=False
                 )
-                if not yf_df.empty:
+                return df
+
+            try:
+                with _cf.ThreadPoolExecutor(max_workers=1) as _ex:
+                    _fut = _ex.submit(_fetch_adjclose)
+                    try:
+                        yf_df = _fut.result(timeout=20)   # hard 20 s cap
+                    except _cf.TimeoutError:
+                        print(f"[adjclose] yfinance timeout for {sym} — skipping")
+                        yf_df = None
+
+                if yf_df is not None and not yf_df.empty:
                     # Flatten MultiIndex columns if present
                     if isinstance(yf_df.columns, _pd.MultiIndex):
                         yf_df.columns = yf_df.columns.get_level_values(0)
