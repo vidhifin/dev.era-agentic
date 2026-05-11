@@ -157,45 +157,80 @@ def portfolio_status():
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  HEALTH
+#  HEALTH  — stats cached at startup so /health always returns instantly
+#  (MotherDuck COUNT queries over 9.5M rows can take 10-30s, exceeding the
+#   JS fetch timeout and making the dashboard think the server is down)
 # ══════════════════════════════════════════════════════════════════════════════
-@app.get("/health")
-def health():
-    from db_connection import DB_PATH
-    db_ok = db_available()
-    db_rows = companies = fin_records = 0
-    newest_date = None
-    if db_ok:
+_health_cache: dict = {
+    "db_rows":     0,
+    "companies":   0,
+    "fin_records": 0,
+    "newest_date": None,
+    "loaded":      False,
+}
+
+def _warm_health_cache():
+    """Run once in a background thread at startup — fills _health_cache."""
+    import threading
+    def _run():
+        if not db_available():
+            return
         try:
             r = qry("SELECT COUNT(*) FROM prices")
-            db_rows = r[0][0] if r else 0
+            _health_cache["db_rows"] = r[0][0] if r else 0
         except Exception:
             pass
         try:
             r = qry("SELECT COUNT(*) FROM companies")
-            companies = r[0][0] if r else 0
+            _health_cache["companies"] = r[0][0] if r else 0
         except Exception:
             pass
         try:
             r = qry("SELECT COUNT(*) FROM financials")
-            fin_records = r[0][0] if r else 0
+            _health_cache["fin_records"] = r[0][0] if r else 0
         except Exception:
             pass
         try:
             r = qry("SELECT MAX(date) FROM prices")
-            newest_date = str(r[0][0]) if r and r[0][0] else None
+            _health_cache["newest_date"] = str(r[0][0]) if r and r[0][0] else None
         except Exception:
             pass
+        _health_cache["loaded"] = True
+        print(f"[health] cache warmed — {_health_cache['db_rows']:,} price rows, "
+              f"newest: {_health_cache['newest_date']}", flush=True)
+    threading.Thread(target=_run, daemon=True).start()
+
+# Kick off cache warming as soon as the module loads
+_warm_health_cache()
+
+
+@app.get("/health")
+def health():
+    from db_connection import DB_PATH
+    db_ok = db_available()
+
+    # Fast connectivity ping (SELECT 1 is instant even on MotherDuck)
+    db_live = False
+    if db_ok:
+        try:
+            qry("SELECT 1")
+            db_live = True
+        except Exception:
+            db_live = False
+
     return {
-        "status":       "ok",
-        "anthropic_key": bool(os.getenv("ANTHROPIC_API_KEY")),
-        "zerodha_key":   bool(os.getenv("KITE_API_KEY")),
-        "db_available":  db_ok,
-        "db_path":       DB_PATH or "not found",
-        "db_rows":       db_rows,
-        "companies":     companies,
-        "fin_records":   fin_records,
-        "newest_date":   newest_date,
+        "status":        "ok",
+        "anthropic_key":  bool(os.getenv("ANTHROPIC_API_KEY")),
+        "zerodha_key":    bool(os.getenv("KITE_API_KEY")),
+        "db_available":   db_ok,
+        "db_live":        db_live,
+        "db_path":        DB_PATH or "not found",
+        # Serve cached stats (populated by background thread at startup)
+        "db_rows":        _health_cache["db_rows"],
+        "companies":      _health_cache["companies"],
+        "fin_records":    _health_cache["fin_records"],
+        "newest_date":    _health_cache["newest_date"],
+        "stats_ready":    _health_cache["loaded"],
     }
 
 
