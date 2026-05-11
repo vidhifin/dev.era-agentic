@@ -469,7 +469,12 @@ class LocalDBFetcher:
                      if (l is not None) else None)
                     for l, d, e in zip(liab, debt, eq)
                 ],
-                "Total Liabilities": liab,
+                # Total Liabilities = non-equity liabilities = debt + other liabilities
+                # = Total Assets - Equity  (NOT equal to Total Assets)
+                "Total Liabilities": [
+                    (_sf((l or 0) - (e or 0)) if (l is not None) else None)
+                    for l, e in zip(liab, eq)
+                ],
                 "Fixed Assets":      fixed_ast,     # from DB
                 "Investments":       inv_bs,         # from DB
                 "Other Assets":      [

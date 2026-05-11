@@ -78,3 +78,8 @@ equity_analyst_eval_review.html
 equity-analyst.skill
 .ipynb_checkpoints/
 *.lock.*
+
+# ── NSE DB build artefacts (runtime/generated) ───────────────────
+.nse_db_progress.json
+sector_benchmarks.csv
+synthetic_index_prices.csv

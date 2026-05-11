@@ -259,11 +259,20 @@ def _try_fetch_csv(url: str) -> pd.DataFrame | None:
 
 
 def _compute_weights(con, symbols: list) -> dict:
-    """Return {symbol: weight_pct} based on DB market-cap proxy."""
+    """
+    Return {symbol: weight_pct} based on a 3-tier market-cap proxy.
+
+    Tier 1 (positive EPS): (close / eps) * net_profit  — most accurate
+    Tier 2 (loss-making):  close * shares_outstanding  — for -ve EPS companies with shares data
+    Tier 3 (no financials): close alone                — last resort for newly listed / unscraped
+    All tiers are normalised together so the total sums to 100%.
+    """
     if not symbols:
         return {}
     ph = ",".join([f"'{s}'" for s in symbols])
-    rows = con.execute(f"""
+
+    # Tier 1: positive-EPS companies
+    rows_t1 = con.execute(f"""
         WITH latest_fin AS (
             SELECT f.symbol,
                    arg_max(f.net_profit, f.year) AS net_profit,
@@ -277,18 +286,54 @@ def _compute_weights(con, symbols: list) -> dict:
         ),
         latest_px AS (
             SELECT symbol, arg_max(close, date) AS close
-            FROM   prices
-            WHERE  symbol IN ({ph})
-            GROUP  BY symbol
+            FROM   prices WHERE symbol IN ({ph}) GROUP BY symbol
         )
-        SELECT f.symbol,
-               (lp.close / f.eps) * f.net_profit AS mktcap_proxy
+        SELECT f.symbol, (lp.close / f.eps) * f.net_profit AS mktcap_proxy
         FROM   latest_fin f
         JOIN   latest_px  lp ON lp.symbol = f.symbol
         WHERE  lp.close > 0
     """).fetchall()
-    total = sum(r[1] for r in rows if r[1] and r[1] > 0)
-    return {r[0]: round(r[1] / total * 100, 3) if total else None for r in rows}
+    covered = {r[0] for r in rows_t1}
+
+    # Tier 2: loss-making companies — use shares_outstanding × price
+    remaining_t2 = [s for s in symbols if s not in covered]
+    rows_t2 = []
+    if remaining_t2:
+        ph2 = ",".join([f"'{s}'" for s in remaining_t2])
+        rows_t2 = con.execute(f"""
+            WITH latest_shares AS (
+                SELECT f.symbol, arg_max(f.shares_outstanding, f.year) AS shares
+                FROM   financials f
+                WHERE  f.symbol IN ({ph2})
+                  AND  f.period='annual' AND f.quarter=0
+                  AND  f.shares_outstanding IS NOT NULL AND f.shares_outstanding > 0
+                GROUP  BY f.symbol
+            ),
+            latest_px AS (
+                SELECT symbol, arg_max(close, date) AS close
+                FROM   prices WHERE symbol IN ({ph2}) GROUP BY symbol
+            )
+            SELECT s.symbol, (s.shares * lp.close) / 1e7 AS mktcap_proxy
+            FROM   latest_shares s
+            JOIN   latest_px lp ON lp.symbol = s.symbol
+            WHERE  lp.close > 0
+        """).fetchall()
+        covered |= {r[0] for r in rows_t2}
+
+    # Tier 3: no financials at all — price only (equal-weight proxy among unknowns)
+    # Scale by a typical midcap P/E (~25) so Tier-3 values are roughly in ₹ Cr ballpark.
+    remaining_t3 = [s for s in symbols if s not in covered]
+    rows_t3 = []
+    if remaining_t3:
+        ph3 = ",".join([f"'{s}'" for s in remaining_t3])
+        rows_t3 = con.execute(f"""
+            SELECT symbol, arg_max(close, date) * 25 AS mktcap_proxy
+            FROM   prices WHERE symbol IN ({ph3}) GROUP BY symbol
+        """).fetchall()
+
+    all_rows = rows_t1 + rows_t2 + rows_t3
+    total = sum(r[1] for r in all_rows if r[1] and r[1] > 0)
+    return {r[0]: round(r[1] / total * 100, 3) if total else None for r in all_rows}
 
 
 def _store_constituents(con, idx_sym: str, display_name: str,
