@@ -26,16 +26,19 @@ from typing import Optional
 load_dotenv()
 
 # ── Sub-routers (new unified modules) ────────────────────────────────────────
-from db_routes          import router as db_router
-from zerodha_oauth      import router as zerodha_router
-from chat_route         import router as chat_router
-from valuation_route    import router as valuation_router
-from nse_ingest_route   import router as nse_ingest_router
-from feedback_route     import router as feedback_router
-from screen_route       import router as screen_router
-from google_auth_route  import router as google_auth_router
-from waitlist_route     import router as waitlist_router
-from db_connection      import db_available, qry, get_sector
+from db_routes            import router as db_router
+from zerodha_oauth        import router as zerodha_router
+from chat_route           import router as chat_router
+from valuation_route      import router as valuation_router
+from nse_ingest_route     import router as nse_ingest_router
+from feedback_route       import router as feedback_router
+from screen_route         import router as screen_router
+from google_auth_route    import router as google_auth_router
+from waitlist_route       import router as waitlist_router
+from broker_connect_route  import router as broker_connect_router
+from analyst_friend_route  import router as analyst_friend_router
+from recommendations_route import router as recommendations_router
+from db_connection         import db_available, qry, get_sector
 
 # ── Original agents ───────────────────────────────────────────────────────────
 from agents import news_agent, reddit_agent, market_agent, portfolio_agent, macro_agent
@@ -71,6 +74,9 @@ app.include_router(feedback_router)
 app.include_router(screen_router)
 app.include_router(google_auth_router)
 app.include_router(waitlist_router)
+app.include_router(broker_connect_router)
+app.include_router(analyst_friend_router)
+app.include_router(recommendations_router)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -121,6 +127,15 @@ def era_chat_page():
     if p.exists():
         return FileResponse(str(p))
     return JSONResponse({"error": "era_chat.html not found in project root"}, status_code=404)
+
+
+@app.get("/brokers-page")
+def brokers_html_page():
+    """Serve the broker connection management page (alias — /brokers is handled by router)."""
+    p = _html("broker_connect.html")
+    if p.exists():
+        return FileResponse(str(p))
+    return JSONResponse({"error": "broker_connect.html not found in project root"}, status_code=404)
 
 
 @app.get("/waitlist")
@@ -202,6 +217,18 @@ def _warm_health_cache():
 
 # Kick off cache warming as soon as the module loads
 _warm_health_cache()
+
+# ── Broker DB: migrate existing KITE_ACCESS_TOKEN from .env → DB ─────────────
+def _migrate_broker_tokens():
+    """One-time: copy KITE_ACCESS_TOKEN from .env to era_broker.db for admin user."""
+    try:
+        from broker_auth import migrate_kite_env_token
+        admin_email = os.getenv("ERA_ADMIN_EMAIL", "era-local-user")
+        migrate_kite_env_token(admin_email=admin_email)
+    except Exception as e:
+        print(f"[broker] Migration skipped: {e}", flush=True)
+
+_migrate_broker_tokens()
 
 
 @app.get("/health")

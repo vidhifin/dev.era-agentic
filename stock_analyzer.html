@@ -571,6 +571,9 @@
 
     /* ERA Intelligence pane */
     #btab-pane-era { padding:0; overflow:hidden; }
+    /* AI Analyst Friend pane */
+    #btab-pane-analyst { padding:0; overflow:hidden; }
+    #btab-pane-analyst .af-wrap { height:calc(100vh - 56px - 50px - 38px); }
 
     /* ── NL Screener tab ─────────────────────────────────────────── */
     #scr-input-wrap {
@@ -593,6 +596,65 @@
     }
     #scr-submit:hover { opacity:.88; }
     #scr-submit:disabled { opacity:.45; cursor:not-allowed; }
+    /* ── AI Analyst Friend ───────────────────────────────────────── */
+    .af-wrap { display:flex; flex-direction:column; height:calc(100vh - 56px); overflow:hidden; }
+    .af-topbar { padding:14px 24px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:12px; flex-shrink:0; background:var(--card); }
+    .af-ticker-inp { border:1px solid var(--border); border-radius:8px; padding:7px 14px; font-family:inherit; font-size:.83rem; width:160px; text-transform:uppercase; outline:none; }
+    .af-ticker-inp:focus { border-color:var(--blue-l); }
+    .af-start-btn { padding:8px 20px; background:var(--blue-l); color:#fff; border:none; border-radius:8px; cursor:pointer; font-weight:700; font-size:.82rem; font-family:inherit; }
+    .af-start-btn:disabled { opacity:.5; cursor:not-allowed; }
+    .af-messages { flex:1; overflow-y:auto; padding:20px 28px; display:flex; flex-direction:column; gap:14px; }
+    .af-bubble { max-width:72%; padding:13px 16px; border-radius:12px; font-size:.83rem; line-height:1.6; word-wrap:break-word; }
+    .af-bubble.user { align-self:flex-end; background:var(--blue-l); color:#fff; border-radius:12px 12px 2px 12px; }
+    .af-bubble.assistant { align-self:flex-start; background:var(--card); border:1px solid var(--border); border-radius:2px 12px 12px 12px; color:var(--t1); white-space:normal; max-width:82%; }
+    .af-bubble.system { align-self:center; background:var(--bg); border:1px dashed var(--border); color:var(--t2); font-size:.73rem; border-radius:8px; padding:8px 16px; max-width:90%; text-align:center; }
+    /* Markdown rendered inside chat bubbles */
+    .af-bubble .af-md-h3 { font-size:.95rem; font-weight:700; color:var(--t1); margin:10px 0 5px; padding-bottom:4px; border-bottom:1px solid var(--border); }
+    .af-bubble .af-md-h4 { font-size:.87rem; font-weight:700; color:var(--t1); margin:9px 0 4px; }
+    .af-bubble .af-md-h5 { font-size:.82rem; font-weight:600; color:var(--t2); margin:7px 0 3px; }
+    .af-bubble .af-md-p  { margin:0 0 6px; line-height:1.6; }
+    .af-bubble .af-md-spacer { height:5px; }
+    .af-bubble .af-md-hr { border:none; border-top:1px solid var(--border); margin:10px 0; }
+    .af-bubble .af-md-ul { margin:3px 0 8px 18px; padding:0; }
+    .af-bubble .af-md-ul li { margin-bottom:3px; line-height:1.55; }
+    .af-bubble .af-md-table { border-collapse:collapse; width:100%; margin:8px 0 10px; font-size:.78rem; }
+    .af-bubble .af-md-table th { background:var(--bg); font-weight:600; text-align:left; padding:5px 10px; border:1px solid var(--border); color:var(--t2); font-size:.72rem; text-transform:uppercase; letter-spacing:.3px; }
+    .af-bubble .af-md-table td { padding:5px 10px; border:1px solid var(--border); color:var(--t1); }
+    .af-bubble .af-md-table tr:nth-child(even) td { background:var(--bg); }
+    .af-bubble .af-md-code { background:var(--bg); border-radius:3px; padding:1px 5px; font-size:.8em; font-family:monospace; border:1px solid var(--border); }
+    /* AF ticker autocomplete */
+    .af-ticker-wrap { position:relative; display:inline-block; }
+    .af-ticker-dd { position:absolute; top:calc(100% + 4px); left:0; z-index:999; background:var(--card); border:1px solid var(--border); border-radius:8px; min-width:280px; max-height:220px; overflow-y:auto; display:none; box-shadow:0 8px 24px rgba(0,0,0,.14); }
+    .af-typing { display:flex; gap:5px; padding:13px 16px; align-items:center; align-self:flex-start; background:var(--card); border:1px solid var(--border); border-radius:2px 12px 12px 12px; }
+    .af-typing span { width:7px; height:7px; border-radius:50%; background:var(--t3); animation:af-bounce .9s infinite ease-in-out; }
+    .af-typing span:nth-child(2) { animation-delay:.18s; }
+    .af-typing span:nth-child(3) { animation-delay:.36s; }
+    @keyframes af-bounce { 0%,80%,100%{transform:translateY(0)} 40%{transform:translateY(-7px)} }
+    .af-inputrow { padding:12px 20px; border-top:1px solid var(--border); display:flex; gap:10px; align-items:flex-end; flex-shrink:0; background:var(--card); }
+    .af-inp { flex:1; resize:none; border:1px solid var(--border); border-radius:8px; padding:10px 14px; font-family:inherit; font-size:.83rem; outline:none; max-height:120px; }
+    .af-inp:focus { border-color:var(--blue-l); }
+    .af-send-btn { padding:10px 20px; background:var(--blue-l); color:#fff; border:none; border-radius:8px; cursor:pointer; font-weight:700; font-size:.82rem; flex-shrink:0; font-family:inherit; }
+    .af-actions { display:flex; gap:8px; flex-wrap:wrap; padding:10px 24px; border-top:1px solid var(--border); background:var(--bg); flex-shrink:0; }
+    .af-action-btn { padding:6px 14px; background:var(--card); border:1px solid var(--border); border-radius:20px; font-size:.73rem; font-weight:600; color:var(--t2); cursor:pointer; }
+    .af-action-btn:hover { border-color:var(--blue-l); color:var(--blue-l); }
+
+    /* ── Recommendations ─────────────────────────────────────────── */
+    .recs-wrap { height:calc(100vh - 56px); overflow-y:auto; }
+    .rec-badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:.68rem; font-weight:700; }
+    .rec-badge.morning_brief { background:#fff7ed; color:#c2410c; }
+    .rec-badge.manual        { background:#f0f9ff; color:#0369a1; }
+    .rec-badge.ai_analyst    { background:#f5f3ff; color:#7c3aed; }
+    .rec-badge.screener      { background:#f0fdf4; color:#15803d; }
+    .rec-badge.chat          { background:#fdf4ff; color:#9333ea; }
+    #recs-tbl td, #recs-tbl th { border-bottom:1px solid var(--border); }
+    .recs-add-form { padding:16px 24px; border-bottom:1px solid var(--border); background:#f9faff; display:none; }
+    .recs-add-grid { display:grid; grid-template-columns:130px 130px 130px 1fr; gap:12px; margin-bottom:12px; }
+    .recs-field label { font-size:.68rem; color:var(--t2); display:block; margin-bottom:4px; font-weight:600; letter-spacing:.04em; }
+    .recs-field input, .recs-field select, .recs-field textarea { width:100%; border:1px solid var(--border); border-radius:6px; padding:7px 10px; font-size:.82rem; font-family:inherit; outline:none; }
+    .recs-field input:focus, .recs-field select:focus, .recs-field textarea:focus { border-color:var(--blue-l); }
+    .recs-stat-val { font-size:1.15rem; font-weight:700; }
+    .recs-stat-lbl { font-size:.68rem; color:var(--t2); margin-top:2px; font-weight:600; letter-spacing:.04em; }
+
     .scr-chips { display:flex; flex-wrap:wrap; gap:6px; padding:10px 24px 0; }
     .scr-chip {
       background:var(--card); border:1px solid var(--border); border-radius:20px;
@@ -1611,6 +1673,7 @@
     <button id="nav-signals"   class="hdr-nav-btn"        onclick="switchMainTab('signals')">&#x1F4E1; Market Signals</button>
     <button id="nav-learn"     class="hdr-nav-btn"        onclick="switchMainTab('learn')">&#x1F4DA; Learning</button>
     <button id="nav-screener"  class="hdr-nav-btn"        onclick="switchMainTab('screener')">&#x1F50D; Screener</button>
+    <button id="nav-recs"      class="hdr-nav-btn"        onclick="switchMainTab('recs')">&#x1F4CC; Recommendations</button>
   </nav>
   <div class="hdr-right">
     <button id="finding-btn" onclick="openFindingModal()" style="display:none">&#x1F4DD; Feedback</button>
@@ -1618,6 +1681,16 @@
       &#x1F514;<span class="notif-badge" id="notif-badge"></span>
     </button>
     <button id="zerodha-btn" class="disconnected" onclick="zerodhaConnect()">&#x1F517; Zerodha</button>
+    <!-- User pill — shown when Google-signed-in -->
+    <div id="user-pill" style="display:none;align-items:center;gap:8px;padding:4px 10px 4px 6px;
+         border:1px solid var(--border);border-radius:20px;background:var(--bg);">
+      <div id="user-avatar" style="width:24px;height:24px;border-radius:50%;background:var(--blue-l);
+           color:#fff;font-size:.72rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;"></div>
+      <span id="user-name-txt" style="font-size:.72rem;font-weight:600;color:var(--t1);max-width:100px;
+            overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+      <button onclick="eraLogout()" style="background:var(--blue-l);color:#fff;border:none;cursor:pointer;
+              font-size:.7rem;font-weight:600;padding:3px 10px;border-radius:12px;font-family:inherit;flex-shrink:0;" title="Sign out">Sign out</button>
+    </div>
   </div>
 </header>
 
@@ -1704,7 +1777,6 @@
           style="width:100%;padding:11px 16px;border:2px solid var(--border);border-radius:10px;font-size:.88rem;background:var(--card);color:var(--t1);font-family:inherit;box-sizing:border-box;outline:none;transition:border-color .2s;"
           onfocus="this.style.borderColor='var(--blue-l)'"
           onblur="this.style.borderColor='var(--border)'"
-          oninput="document.getElementById('ticker').value=this.value.toUpperCase();this.value=this.value.toUpperCase();if(typeof populateAC==='function')populateAC(this.value);"
           onkeydown="if(event.key==='Enter'){inPageSearch();}"/>
         <div id="in-page-ac" style="position:absolute;top:100%;left:0;right:0;z-index:200;background:var(--card);border:1px solid var(--border);border-radius:10px;margin-top:4px;max-height:260px;overflow-y:auto;display:none;box-shadow:0 4px 16px rgba(0,0,0,.12);"></div>
       </div>
@@ -1835,6 +1907,7 @@
     <div class="btab-bar">
       <button id="btab-valuation" class="btab-btn active" onclick="switchBottomTab('valuation')">&#x1F4CA; Valuation Analysis</button>
       <button id="btab-era"       class="btab-btn"        onclick="switchBottomTab('era')">&#x1F52E; ERA Intelligence</button>
+      <button id="btab-analyst"   class="btab-btn"        onclick="switchBottomTab('analyst')">&#x1F916; AI Analyst Friend</button>
     </div>
 <!-- ── Pane 1: Equity Valuation ─────────────────────────────── -->
   <div id="btab-pane-valuation" class="btab-pane">
@@ -2046,6 +2119,64 @@
     </div>
   </div>
     </div>
+<!-- ── Pane: AI Analyst Friend ──────────────────────────────── -->
+  <div id="btab-pane-analyst" class="btab-pane" style="display:none;">
+    <div class="af-wrap">
+
+      <!-- Top bar: ticker entry + start button -->
+      <div class="af-topbar">
+        <div>
+          <div style="font-weight:700;font-size:.9rem;">&#x1F916; AI Analyst Friend</div>
+          <div style="font-size:.68rem;color:var(--t2);margin-top:2px;">Step-by-step conversational valuation &middot; Damodaran framework &middot; Claude</div>
+        </div>
+        <div class="af-ticker-wrap">
+          <input id="af-ticker" class="af-ticker-inp" placeholder="e.g. KOTAKBANK" maxlength="20"
+                 oninput="afTickerAC(this.value)" onkeydown="afTickerKeydown(event)"
+                 autocomplete="off" spellcheck="false"/>
+          <div id="af-ticker-dd" class="af-ticker-dd"></div>
+        </div>
+        <button class="af-start-btn" id="af-start-btn" onclick="afStart()">Analyse &rarr;</button>
+        <div id="af-session-info" style="display:none;margin-left:auto;font-size:.71rem;color:var(--t2);text-align:right;line-height:1.6;"></div>
+        <!-- Upload own model / notes -->
+        <label id="af-upload-btn" title="Upload your own model/Excel/notes"
+               style="display:none;padding:6px 12px;border:1px solid var(--border);background:var(--card);border-radius:8px;cursor:pointer;font-size:.73rem;font-weight:600;color:var(--t2);">
+          &#x1F4CE; Upload Model
+          <input type="file" id="af-upload-input" accept=".xlsx,.xls,.csv,.txt,.pdf,.md"
+                 style="display:none;" onchange="afHandleUpload(this)"/>
+        </label>
+        <button id="af-download-btn" style="display:none;padding:6px 14px;border:1px solid var(--border);background:var(--card);border-radius:8px;cursor:pointer;font-size:.73rem;font-weight:600;color:var(--t2);"
+                onclick="afDownloadExcel()">&#x2193; Excel</button>
+        <button id="af-send-btn" style="display:none;padding:6px 14px;background:var(--blue-l);color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:.73rem;font-weight:700;"
+                onclick="afSendReport()">&#x2709; Send Report</button>
+      </div>
+
+      <!-- Chat messages -->
+      <div id="af-messages" class="af-messages">
+        <div class="af-bubble system">
+          Enter a ticker above and click <strong>Analyse</strong> to start a step-by-step valuation walkthrough.<br>
+          The analyst will walk you through beta, WACC, FCF assumptions, model results and intrinsic value &mdash; pausing for your input at each step.
+        </div>
+      </div>
+
+      <!-- Quick-reply chips -->
+      <div class="af-actions" id="af-chips" style="display:none;">
+        <span class="af-action-btn" onclick="afQuickReply('Yes, proceed to the next step.')">&#x2714; Proceed</span>
+        <span class="af-action-btn" onclick="afQuickReply('Can you walk me through the WACC calculation in more detail?')">WACC detail</span>
+        <span class="af-action-btn" onclick="afQuickReply('How sensitive is the IV to the terminal growth rate assumption?')">Sensitivity</span>
+        <span class="af-action-btn" onclick="afQuickReply('What are the key risks to this valuation?')">Key risks</span>
+        <span class="af-action-btn" onclick="afQuickReply('What growth rate does the current market price imply?')">Implied growth</span>
+        <span class="af-action-btn" onclick="afQuickReply('Please summarise the investment thesis in 3 sentences.')">Summarise</span>
+      </div>
+
+      <!-- Input row -->
+      <div class="af-inputrow" id="af-inputrow" style="display:none;">
+        <textarea id="af-inp" class="af-inp" rows="2" placeholder="Reply to your analyst friend…"
+                  onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();afSend();}"></textarea>
+        <button class="af-send-btn" onclick="afSend()">Send</button>
+      </div>
+    </div>
+  </div><!-- /#btab-pane-analyst -->
+
   </div><!-- /#bottom-tabs-wrap -->
   </div><!-- /#ve-content-wrap -->
 </div><!-- /#main-tab-ve -->
@@ -2260,6 +2391,112 @@
 </div>
 
 <div id="era-analysis-wrap" style="display:none;"></div>
+
+<!-- ══════════════════════════════════════════════════════════════════
+     AI ANALYST FRIEND TAB
+═══════════════════════════════════════════════════════════════════ -->
+<!-- ══════════════════════════════════════════════════════════════════
+     RECOMMENDATIONS DASHBOARD TAB
+═══════════════════════════════════════════════════════════════════ -->
+<div id="main-tab-recs" class="main-tab-pane" style="display:none;">
+  <div class="recs-wrap">
+
+    <!-- Header -->
+    <div style="padding:16px 24px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;background:var(--card);position:sticky;top:0;z-index:10;">
+      <div>
+        <div style="font-weight:700;font-size:.95rem;">&#x1F4CC; Recommendation Tracker</div>
+        <div style="font-size:.7rem;color:var(--t2);margin-top:2px;">Track stocks ERA suggested &mdash; price when recommended vs now, return %, reason</div>
+      </div>
+      <button onclick="recsSyncPicks()" id="recs-sync-btn" style="margin-left:auto;padding:7px 14px;background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;border-radius:8px;cursor:pointer;font-size:.8rem;font-weight:700;font-family:inherit;">&#x26A1; Sync Today's Picks</button>
+      <button onclick="recsOpenAdd()" style="padding:7px 16px;background:var(--blue-l);color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:.8rem;font-weight:700;font-family:inherit;">+ Add</button>
+      <button onclick="recsLoad()" style="padding:7px 12px;border:1px solid var(--border);background:var(--card);border-radius:8px;cursor:pointer;font-size:.8rem;font-family:inherit;">&#x21BB; Refresh</button>
+    </div>
+
+    <!-- Add form -->
+    <div class="recs-add-form" id="recs-add-form">
+      <div class="recs-add-grid">
+        <div class="recs-field">
+          <label>TICKER</label>
+          <input id="rec-ticker" placeholder="KOTAKBANK" style="text-transform:uppercase;"/>
+        </div>
+        <div class="recs-field">
+          <label>PRICE AT REC. (₹)</label>
+          <input id="rec-price" type="number" placeholder="Auto-fill" step="0.01"/>
+        </div>
+        <div class="recs-field">
+          <label>IV ESTIMATE (₹)</label>
+          <input id="rec-iv" type="number" placeholder="Optional" step="0.01"/>
+        </div>
+        <div class="recs-field">
+          <label>REASON</label>
+          <input id="rec-reason" placeholder="Strong FCF, near 52W low, ROE>20%"/>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:flex-start;">
+        <div class="recs-field" style="width:140px;">
+          <label>SOURCE</label>
+          <select id="rec-source">
+            <option value="manual">Manual</option>
+            <option value="morning_brief">Morning Brief</option>
+            <option value="ai_analyst">AI Analyst</option>
+            <option value="screener">Screener</option>
+            <option value="chat">ERA Chat</option>
+          </select>
+        </div>
+        <div class="recs-field" style="flex:1;">
+          <label>ANALYST NOTE</label>
+          <textarea id="rec-note" rows="1" placeholder="Optional additional note…" style="resize:none;"></textarea>
+        </div>
+        <div style="display:flex;gap:8px;padding-top:20px;">
+          <button onclick="recsSave()" style="padding:7px 18px;background:var(--blue-l);color:#fff;border:none;border-radius:6px;font-weight:700;cursor:pointer;font-size:.82rem;font-family:inherit;">Save</button>
+          <button onclick="recsCloseAdd()" style="padding:7px 14px;border:1px solid var(--border);background:var(--card);border-radius:6px;cursor:pointer;font-size:.82rem;font-family:inherit;">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stats strip -->
+    <div id="recs-stats-bar" style="display:none;padding:14px 24px;border-bottom:1px solid var(--border);display:flex;gap:32px;background:var(--card);">
+      <div><div class="recs-stat-val" id="recs-s-total">—</div><div class="recs-stat-lbl">TRACKED</div></div>
+      <div><div class="recs-stat-val" style="color:var(--green);" id="recs-s-pos">—</div><div class="recs-stat-lbl">POSITIVE</div></div>
+      <div><div class="recs-stat-val" id="recs-s-avg">—</div><div class="recs-stat-lbl">AVG RETURN</div></div>
+      <div><div class="recs-stat-val" style="color:var(--green);" id="recs-s-best">—</div><div class="recs-stat-lbl">BEST PICK</div></div>
+      <div><div class="recs-stat-val" style="color:var(--red);" id="recs-s-worst">—</div><div class="recs-stat-lbl">WORST PICK</div></div>
+    </div>
+
+    <!-- Empty state -->
+    <div id="recs-empty" style="padding:56px 24px;text-align:center;color:var(--t2);font-size:.85rem;">
+      <div style="font-size:2.2rem;margin-bottom:14px;">📌</div>
+      <div style="font-weight:700;font-size:.95rem;color:var(--t1);margin-bottom:8px;">No recommendations yet</div>
+      <div style="font-size:.8rem;color:var(--t2);margin-bottom:20px;line-height:1.7;">
+        Click <strong>⚡ Sync Today's Picks</strong> to pull in today's Morning Brief suggestions<br>
+        (QARP · Momentum · Dips) — or use <strong>+ Add</strong> to log a stock manually.
+      </div>
+      <button onclick="recsSyncPicks()" style="padding:10px 24px;background:var(--blue-l);color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:.85rem;font-weight:700;font-family:inherit;">⚡ Sync Today's Picks</button>
+    </div>
+
+    <!-- Table -->
+    <div style="overflow-x:auto;">
+      <table id="recs-tbl" style="display:none;width:100%;border-collapse:collapse;font-size:.8rem;">
+        <thead>
+          <tr style="background:var(--bg);">
+            <th style="padding:10px 14px;font-size:.67rem;color:var(--t2);text-align:left;white-space:nowrap;font-weight:700;letter-spacing:.04em;">TICKER</th>
+            <th style="padding:10px 14px;font-size:.67rem;color:var(--t2);text-align:left;font-weight:700;letter-spacing:.04em;">COMPANY</th>
+            <th style="padding:10px 14px;font-size:.67rem;color:var(--t2);text-align:left;white-space:nowrap;font-weight:700;letter-spacing:.04em;">DATE</th>
+            <th style="padding:10px 14px;font-size:.67rem;color:var(--t2);text-align:right;white-space:nowrap;font-weight:700;letter-spacing:.04em;">THEN ₹</th>
+            <th style="padding:10px 14px;font-size:.67rem;color:var(--t2);text-align:right;white-space:nowrap;font-weight:700;letter-spacing:.04em;">NOW ₹</th>
+            <th style="padding:10px 14px;font-size:.67rem;color:var(--t2);text-align:right;white-space:nowrap;font-weight:700;letter-spacing:.04em;">RETURN</th>
+            <th style="padding:10px 14px;font-size:.67rem;color:var(--t2);text-align:right;white-space:nowrap;font-weight:700;letter-spacing:.04em;">IV ₹</th>
+            <th style="padding:10px 14px;font-size:.67rem;color:var(--t2);text-align:right;white-space:nowrap;font-weight:700;letter-spacing:.04em;">MOS</th>
+            <th style="padding:10px 14px;font-size:.67rem;color:var(--t2);text-align:left;font-weight:700;letter-spacing:.04em;">REASON</th>
+            <th style="padding:10px 14px;font-size:.67rem;color:var(--t2);text-align:left;font-weight:700;letter-spacing:.04em;">SOURCE</th>
+            <th style="padding:10px 14px;font-size:.67rem;color:var(--t2);text-align:center;font-weight:700;letter-spacing:.04em;"></th>
+          </tr>
+        </thead>
+        <tbody id="recs-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
 
 
 <script>
@@ -2527,8 +2764,8 @@ let _deepTabTicker = '';
 let _reportsLoaded = false;
 
 function switchBottomTab(tab) {
-  const tabs  = ['valuation', 'reports', 'era', 'macro', 'signals'];
-  const panes = ['btab-pane-valuation', 'btab-pane-reports', 'btab-pane-era', 'btab-pane-macro', 'btab-pane-signals'];
+  const tabs  = ['valuation', 'reports', 'era', 'analyst', 'macro', 'signals'];
+  const panes = ['btab-pane-valuation', 'btab-pane-reports', 'btab-pane-era', 'btab-pane-analyst', 'btab-pane-macro', 'btab-pane-signals'];
 
   tabs.forEach((t, i) => {
     const btn  = $('btab-' + t);
@@ -8040,13 +8277,19 @@ let _activeMainTab = 'valuation';
 
 function switchMainTab(tab) {
   _activeMainTab = tab;
-  const tabs = ['valuation','ve','reports','macro','signals','learn','screener'];
+  const tabs = ['valuation','ve','reports','macro','signals','learn','screener','recs'];
   tabs.forEach(t => {
     const btn  = document.getElementById('nav-' + t);
     const pane = document.getElementById('main-tab-' + t);
     if (btn)  btn.classList.toggle('active', t === tab);
     if (pane) pane.style.display = (t === tab) ? 'block' : 'none';
   });
+  // Always show ERA FAB when navigating away from Valuation Engine
+  // (it may have been hidden by analyst sub-tab); the btab switch handles hiding
+  if (tab !== 've') {
+    var eraFab = document.getElementById('era-btn');
+    if (eraFab) eraFab.style.display = 'flex';
+  }
 
   // Resolve current ticker (from _deepTabTicker or URL)
   var _curTicker = (typeof _deepTabTicker !== 'undefined' && _deepTabTicker)
@@ -8119,19 +8362,27 @@ function switchMainTab(tab) {
     if (tab === 'macro')   { switchMainTab('macro');   return; }
     if (tab === 'signals') { switchMainTab('signals'); return; }
     if (tab === 'reports') { switchMainTab('reports'); return; }
-    // valuation / era: stay in valuation main tab
+    // valuation / era / analyst: stay in Valuation Engine main tab
     if (typeof _orig === 'function') {
       _orig(tab);
     } else {
-      ['btab-pane-valuation','btab-pane-era'].forEach(function(id) {
+      ['btab-pane-valuation','btab-pane-era','btab-pane-analyst'].forEach(function(id) {
         var el = document.getElementById(id);
         if (el) el.style.display = id === 'btab-pane-' + tab ? 'block' : 'none';
       });
-      ['btab-valuation','btab-era'].forEach(function(id) {
+      ['btab-valuation','btab-era','btab-analyst'].forEach(function(id) {
         var btn = document.getElementById(id);
         if (btn) btn.classList.toggle('active', id === 'btab-' + tab);
       });
     }
+    // Auto-fill ticker from currently loaded stock when switching to AI Analyst
+    if (tab === 'analyst' && typeof _deepTabTicker === 'string' && _deepTabTicker) {
+      var inp = document.getElementById('af-ticker');
+      if (inp && !inp.value) inp.value = _deepTabTicker;
+    }
+    // Hide ERA chat FAB on analyst tab — it overlaps the Send button
+    var eraFab = document.getElementById('era-btn');
+    if (eraFab) eraFab.style.display = (tab === 'analyst') ? 'none' : 'flex';
   };
 })();
 
@@ -8652,20 +8903,63 @@ function _renderFullValuation(d, sym, results) {
   var ipq = document.getElementById('in-page-q');
   var ipacd = document.getElementById('in-page-ac');
   if (!ipq || !ipacd) return;
-  ipq.addEventListener('input', function() {
-    var v = this.value.trim().toUpperCase();
-    if (!v || typeof _symbols === 'undefined') { ipacd.style.display='none'; return; }
-    var matches = _symbols.filter(function(s){ return s.symbol.startsWith(v) || s.name.toUpperCase().includes(v); }).slice(0,10);
+
+  function _ipacSearch(v) {
+    if (!v || v.length < 1) { ipacd.style.display='none'; return; }
+    // Use allSymbols (loaded by loadSymbols()) — fallback to empty array
+    var syms = (typeof allSymbols !== 'undefined' && allSymbols.length) ? allSymbols : [];
+    if (!syms.length) { ipacd.style.display='none'; return; }
+    var matches = syms.filter(function(s){ return s.symbol.startsWith(v) || (s.name||'').toUpperCase().includes(v); }).slice(0,12);
     if (!matches.length) { ipacd.style.display='none'; return; }
     ipacd.innerHTML = matches.map(function(s){
-      return '<div onclick="document.getElementById(\'in-page-q\').value=\''+s.symbol+'\';document.getElementById(\'ticker\').value=\''+s.symbol+'\';run();document.getElementById(\'in-page-ac\').style.display=\'none\';" style="padding:9px 14px;cursor:pointer;font-size:.83rem;font-weight:500;border-bottom:1px solid var(--border);" onmouseover="this.style.background=\'var(--bg)\'" onmouseout="this.style.background=\'\'">'
-        +'<span style="font-weight:700;color:var(--t1);">'+s.symbol+'</span>'
-        +(s.name?' <span style="color:var(--t2);font-size:.75rem;">'+s.name+'</span>':'')
+      var sym  = s.symbol;
+      var name = (s.name || '');
+      return '<div class="ac-item" data-sym="'+sym+'" onclick="_ipacPick(\''+sym+'\')">'
+        +'<span class="ac-sym">'+sym+'</span>'
+        +'<span class="ac-name">'+name+'</span>'
         +'</div>';
     }).join('');
     ipacd.style.display = 'block';
+  }
+
+  window._ipacPick = function(sym) {
+    ipq.value = sym;
+    document.getElementById('ticker').value = sym;
+    ipacd.style.display = 'none';
+    if (typeof run === 'function') run();
+  };
+
+  ipq.addEventListener('input', function() {
+    this.value = this.value.toUpperCase();
+    _ipacSearch(this.value.trim());
   });
-  document.addEventListener('click', function(e){ if(!ipq.contains(e.target)&&!ipacd.contains(e.target)) ipacd.style.display='none'; });
+
+  var _ipacFocus = -1;
+  ipq.addEventListener('keydown', function(e) {
+    var items = ipacd.querySelectorAll('.ac-item');
+    if (e.key === 'ArrowDown') {
+      _ipacFocus = Math.min(_ipacFocus+1, items.length-1);
+      items.forEach(function(el,i){ el.classList.toggle('focused', i===_ipacFocus); });
+      e.preventDefault();
+    } else if (e.key === 'ArrowUp') {
+      _ipacFocus = Math.max(_ipacFocus-1, -1);
+      items.forEach(function(el,i){ el.classList.toggle('focused', i===_ipacFocus); });
+      e.preventDefault();
+    } else if (e.key === 'Enter') {
+      if (_ipacFocus >= 0 && items[_ipacFocus]) {
+        _ipacPick(items[_ipacFocus].dataset.sym || items[_ipacFocus].querySelector('.ac-sym').textContent);
+      } else {
+        ipacd.style.display='none';
+        inPageSearch();
+      }
+    } else if (e.key === 'Escape') {
+      ipacd.style.display='none';
+    }
+  });
+
+  document.addEventListener('click', function(e){
+    if(!ipq.contains(e.target)&&!ipacd.contains(e.target)) ipacd.style.display='none';
+  });
 })();
 
 // ── valGenerateIV — triggered by "Generate Intrinsic Value" button ──────────
@@ -8955,7 +9249,852 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 });
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  AI ANALYST FRIEND
+// ══════════════════════════════════════════════════════════════════════════════
+
+var _afSessionId  = null;
+var _afBusy       = false;
+var _AF_MAX_SILENT = 3;   // max silent retries before showing any message
+
+// Helper: is this response an overload/temporary error?
+function _afIsOverload(errStr) {
+  var s = (errStr || '').toLowerCase();
+  return s.indexOf('overload') !== -1 || s.indexOf('529') !== -1
+      || s.indexOf('try again') !== -1 || s.indexOf('busy') !== -1;
+}
+
+function afStart() {
+  var ticker = ($('af-ticker').value || '').trim().toUpperCase();
+  if (!ticker) { $('af-ticker').focus(); return; }
+  if (_afBusy) return;
+
+  _afBusy = true;
+  $('af-start-btn').disabled = true;
+  $('af-start-btn').textContent = 'Analysing…';
+  $('af-download-btn').style.display = 'none';
+  $('af-send-btn').style.display     = 'none';
+  $('af-session-info').style.display = 'none';
+
+  // Clear previous conversation
+  var msgs = $('af-messages');
+  msgs.innerHTML = '';
+  afAddBubble('system', '⏳ Running full valuation for <strong>' + ticker + '</strong>…');
+  $('af-chips').style.display   = 'none';
+  $('af-inputrow').style.display = 'none';
+
+  fetch(API + '/api/analyst-friend/start', {
+    method:  'POST',
+    headers: _adminHeaders(),
+    body:    JSON.stringify({ ticker: ticker }),
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(d) {
+    _afBusy = false;
+    $('af-start-btn').disabled = false;
+    $('af-start-btn').textContent = 'Analyse →';
+
+    if (d.error) {
+      if (_afIsOverload(d.error)) {
+        // Valuation may have completed (session_id returned); silently retry opening message
+        if (d.session_id) {
+          _afSessionId = d.session_id;
+          msgs.innerHTML = '';
+          afAddBubble('system', '⏳ Almost there, preparing your analysis…');
+          _afSilentRetryOpen(0);
+        } else {
+          // Valuation itself failed — retry whole start after short delay
+          msgs.innerHTML = '';
+          afAddBubble('system', '⏳ Running full valuation for <strong>' + ticker + '</strong>…');
+          _afBusy = true;
+          $('af-start-btn').disabled = true;
+          $('af-start-btn').textContent = 'Analysing…';
+          setTimeout(function() {
+            _afBusy = false;
+            afStart();
+          }, 3000);
+        }
+      } else {
+        afAddBubble('system', '❌ ' + d.error);
+      }
+      return;
+    }
+
+    _afSessionId = d.session_id;
+    _afRenderSessionInfo(d, ticker);
+
+    // Clear placeholder, show analyst's first message
+    msgs.innerHTML = '';
+    afAddBubble('assistant', d.message);
+
+    // Show input row, chips, action buttons
+    $('af-inputrow').style.display     = 'flex';
+    $('af-chips').style.display        = 'flex';
+    $('af-upload-btn').style.display   = 'inline-flex';
+    $('af-download-btn').style.display = 'inline-block';
+    $('af-send-btn').style.display     = 'inline-block';
+    $('af-inp').focus();
+  })
+  .catch(function(e) {
+    _afBusy = false;
+    $('af-start-btn').disabled = false;
+    $('af-start-btn').textContent = 'Analyse →';
+    // Network errors: silently retry once, then show minimal message
+    var msgs = $('af-messages');
+    msgs.innerHTML = '';
+    afAddBubble('system', '⏳ Running full valuation for <strong>' + ticker + '</strong>…');
+    _afBusy = true;
+    $('af-start-btn').disabled = true;
+    $('af-start-btn').textContent = 'Analysing…';
+    setTimeout(function() { _afBusy = false; afStart(); }, 4000);
+  });
+}
+
+// Render the session info strip with per-model IVs
+function _afRenderSessionInfo(d, ticker) {
+  var info = $('af-session-info');
+  info.style.display = 'block';
+  var upsideColor = (d.upside || 0) >= 0 ? '#15803d' : '#dc2626';
+  var upsideSign  = (d.upside || 0) >= 0 ? '+' : '';
+  var ivLine = '';
+  if (d.model_ivs && d.model_ivs.length > 1) {
+    ivLine = d.model_ivs.map(function(m) {
+      var s = m.upside >= 0 ? '+' : '';
+      return '<span style="color:var(--t2);">' + m.method.replace('Bank FCFE DCF','FCFE DCF').replace('P/B + Excess Return','P/B') + ':</span> <strong>₹' + m.iv.toLocaleString('en-IN') + '</strong> <span style="color:' + (m.upside >= 0 ? '#15803d' : '#dc2626') + '">(' + s + m.upside + '%)</span>';
+    }).join('<br>');
+  } else if (d.iv_low && d.iv_high && d.iv_low !== d.iv_high) {
+    ivLine = 'IV range: <strong>₹' + (d.iv_low||0).toLocaleString('en-IN') + ' – ₹' + (d.iv_high||0).toLocaleString('en-IN') + '</strong>';
+  } else {
+    ivLine = 'IV avg: <strong>₹' + (d.iv_avg || '—') + '</strong> <span style="color:' + upsideColor + '">(' + upsideSign + (d.upside || 0).toFixed(1) + '%)</span>';
+  }
+  info.innerHTML = '<strong style="color:var(--t1);">' + (d.company_name || ticker) + '</strong><br>' + ivLine;
+}
+
+// Silent retry for just the opening Claude message (after valuation already ran)
+function _afSilentRetryOpen(attempt) {
+  if (!_afSessionId) return;
+  _afBusy = true;
+
+  fetch(API + '/api/analyst-friend/chat', {
+    method:  'POST',
+    headers: _adminHeaders(),
+    body:    JSON.stringify({
+      session_id: _afSessionId,
+      message:    'Please start the valuation walkthrough now.',
+    }),
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(d) {
+    if (d.error) {
+      if (_afIsOverload(d.error) && attempt < _AF_MAX_SILENT) {
+        // Still overloaded — wait and try again silently
+        var delay = (attempt + 1) * 3000;
+        setTimeout(function() { _afSilentRetryOpen(attempt + 1); }, delay);
+      } else {
+        // Exhausted retries — show a calm, minimal message with manual retry
+        _afBusy = false;
+        var msgs = $('af-messages');
+        msgs.innerHTML = '';
+        afAddBubble('system',
+          'Taking a moment — please tap Retry to continue.' +
+          ' <button onclick="afRetryOpen()" style="margin-left:8px;padding:5px 14px;background:var(--blue-l);color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:.78rem;font-family:inherit;">Retry</button>');
+      }
+    } else {
+      _afBusy = false;
+      var msgs = $('af-messages');
+      msgs.innerHTML = '';
+      afAddBubble('assistant', d.message);
+      $('af-inputrow').style.display     = 'flex';
+      $('af-chips').style.display        = 'flex';
+      $('af-upload-btn').style.display   = 'inline-flex';
+      $('af-download-btn').style.display = 'inline-block';
+      $('af-send-btn').style.display     = 'inline-block';
+      $('af-inp').focus();
+    }
+  })
+  .catch(function() {
+    if (attempt < _AF_MAX_SILENT) {
+      setTimeout(function() { _afSilentRetryOpen(attempt + 1); }, (attempt + 1) * 3000);
+    } else {
+      _afBusy = false;
+      var msgs = $('af-messages');
+      msgs.innerHTML = '';
+      afAddBubble('system',
+        'Taking a moment — please tap Retry to continue.' +
+        ' <button onclick="afRetryOpen()" style="margin-left:8px;padding:5px 14px;background:var(--blue-l);color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:.78rem;font-family:inherit;">Retry</button>');
+    }
+  });
+}
+
+// Public retry (called from the "Retry" button if silent retries exhausted)
+function afRetryOpen() {
+  if (!_afSessionId || _afBusy) return;
+  var msgs = $('af-messages');
+  msgs.innerHTML = '';
+  afAddBubble('system', '⏳ Almost there…');
+  _afSilentRetryOpen(0);
+}
+
+function afSend(attempt) {
+  if (!_afSessionId) return;
+  attempt = attempt || 0;
+
+  // First call — capture the message from input
+  if (attempt === 0) {
+    if (_afBusy) return;
+    var msg = ($('af-inp').value || '').trim();
+    if (!msg) return;
+    $('af-inp').value = '';
+    afAddBubble('user', msg);
+    afShowTyping();
+    _afBusy = true;
+    _afLastMsg = msg;   // remember for silent retries
+  } else {
+    // Retry: typing indicator already visible
+    afShowTyping();
+  }
+
+  var msgToSend = _afLastMsg;
+
+  fetch(API + '/api/analyst-friend/chat', {
+    method:  'POST',
+    headers: _adminHeaders(),
+    body:    JSON.stringify({ session_id: _afSessionId, message: msgToSend }),
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(d) {
+    if (d.error) {
+      if (_afIsOverload(d.error) && attempt < _AF_MAX_SILENT) {
+        // Overloaded — keep typing indicator visible, wait silently, then retry
+        var delay = (attempt + 1) * 2500;
+        setTimeout(function() { afSend(attempt + 1); }, delay);
+      } else {
+        afRemoveTyping();
+        _afBusy = false;
+        if (_afIsOverload(d.error)) {
+          // Exhausted retries — calm, minimal prompt (no alarming ❌ or error text)
+          afAddBubble('system',
+            'Taking a moment — tap Retry to resend.' +
+            ' <button onclick="afQuickRetry()" style="margin-left:8px;padding:4px 12px;background:var(--blue-l);color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:.78rem;font-family:inherit;">Retry</button>');
+        } else {
+          afAddBubble('system', '❌ ' + d.error);
+        }
+        $('af-inp').focus();
+      }
+    } else {
+      afRemoveTyping();
+      _afBusy = false;
+      afAddBubble('assistant', d.message);
+      $('af-inp').focus();
+    }
+  })
+  .catch(function() {
+    if (attempt < _AF_MAX_SILENT) {
+      // Network hiccup — keep typing, wait silently, retry
+      var delay = (attempt + 1) * 2500;
+      setTimeout(function() { afSend(attempt + 1); }, delay);
+    } else {
+      afRemoveTyping();
+      _afBusy = false;
+      afAddBubble('system',
+        'Taking a moment — tap Retry to resend.' +
+        ' <button onclick="afQuickRetry()" style="margin-left:8px;padding:4px 12px;background:var(--blue-l);color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:.78rem;font-family:inherit;">Retry</button>');
+      $('af-inp').focus();
+    }
+  });
+}
+
+var _afLastMsg = '';
+
+// Retry last message (called from Retry button after silent retries exhausted)
+function afQuickRetry() {
+  if (!_afSessionId || _afBusy || !_afLastMsg) return;
+  _afBusy = true;
+  afSend(1);  // skip input capture; afSend handles typing indicator for attempt > 0
+}
+
+function afQuickReply(text) {
+  if (!_afSessionId || _afBusy) return;
+  $('af-inp').value = text;
+  afSend();
+}
+
+// ── Markdown-to-HTML converter for chat bubbles ───────────────────────────
+function mdInline(text) {
+  text = text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  text = text.replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>');
+  text = text.replace(/\*([^*\n]+)\*/g,'<em>$1</em>');
+  text = text.replace(/`([^`\n]+)`/g,'<code class="af-md-code">$1</code>');
+  return text;
+}
+
+function mdToHtml(text) {
+  if (!text) return '';
+  var lines = text.split('\n');
+  var html = '';
+  var inTable = false, tableHeaderDone = false, inUl = false;
+
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i];
+    var trimmed = line.trim();
+
+    // ── Table rows ────────────────────────────────────────────────────────
+    if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+      if (!inTable) {
+        if (inUl) { html += '</ul>'; inUl = false; }
+        html += '<table class="af-md-table"><tbody>';
+        inTable = true; tableHeaderDone = false;
+      }
+      // Separator row (|---|---|)
+      if (/^\|[\s\-:|]+\|$/.test(trimmed)) { tableHeaderDone = true; continue; }
+      var cells = trimmed.slice(1,-1).split('|');
+      var tag = (!tableHeaderDone && i < 3) ? 'th' : 'td';
+      html += '<tr>' + cells.map(function(c){ return '<'+tag+'>'+mdInline(c.trim())+'</'+tag+'>'; }).join('') + '</tr>';
+      continue;
+    }
+    if (inTable) { html += '</tbody></table>'; inTable = false; }
+
+    // ── HR ────────────────────────────────────────────────────────────────
+    if (/^---+$/.test(trimmed)) {
+      if (inUl) { html += '</ul>'; inUl = false; }
+      html += '<hr class="af-md-hr">'; continue;
+    }
+
+    // ── Headers ───────────────────────────────────────────────────────────
+    if (trimmed.startsWith('### ')) {
+      if (inUl) { html += '</ul>'; inUl = false; }
+      html += '<h5 class="af-md-h5">' + mdInline(trimmed.slice(4)) + '</h5>'; continue;
+    }
+    if (trimmed.startsWith('## ')) {
+      if (inUl) { html += '</ul>'; inUl = false; }
+      html += '<h4 class="af-md-h4">' + mdInline(trimmed.slice(3)) + '</h4>'; continue;
+    }
+    if (trimmed.startsWith('# ')) {
+      if (inUl) { html += '</ul>'; inUl = false; }
+      html += '<h3 class="af-md-h3">' + mdInline(trimmed.slice(2)) + '</h3>'; continue;
+    }
+
+    // ── Bullets ───────────────────────────────────────────────────────────
+    if (/^[-*] /.test(trimmed)) {
+      if (!inUl) { html += '<ul class="af-md-ul">'; inUl = true; }
+      html += '<li>' + mdInline(trimmed.slice(2)) + '</li>'; continue;
+    }
+    if (/^\d+\. /.test(trimmed)) {
+      if (!inUl) { html += '<ul class="af-md-ul">'; inUl = true; }
+      html += '<li>' + mdInline(trimmed.replace(/^\d+\. /, '')) + '</li>'; continue;
+    }
+    if (inUl) { html += '</ul>'; inUl = false; }
+
+    // ── Empty line ────────────────────────────────────────────────────────
+    if (trimmed === '') { html += '<div class="af-md-spacer"></div>'; continue; }
+
+    // ── Regular paragraph ─────────────────────────────────────────────────
+    html += '<p class="af-md-p">' + mdInline(trimmed) + '</p>';
+  }
+
+  if (inTable) html += '</tbody></table>';
+  if (inUl) html += '</ul>';
+  return html;
+}
+
+function afAddBubble(role, content) {
+  var msgs = $('af-messages');
+  var div  = document.createElement('div');
+  div.className = 'af-bubble ' + role;
+  if (role === 'assistant') {
+    div.innerHTML = mdToHtml(content);
+  } else if (role === 'user') {
+    // User text: escape and show as plain
+    div.textContent = content;
+  } else {
+    // system: allow HTML (used for status messages with <strong> etc.)
+    div.innerHTML = content;
+  }
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function afShowTyping() {
+  afRemoveTyping();   // ensure only one at a time
+  var msgs = $('af-messages');
+  var t = document.createElement('div');
+  t.id = 'af-typing';
+  t.className = 'af-typing';
+  t.innerHTML = '<span></span><span></span><span></span>';
+  msgs.appendChild(t);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function afRemoveTyping() {
+  var t = document.getElementById('af-typing');
+  if (t) t.remove();
+}
+
+function afDownloadExcel() {
+  if (!_afSessionId) return;
+  window.location.href = API + '/api/analyst-friend/excel/' + _afSessionId + _adminKP();
+}
+
+function afSendReport() {
+  if (!_afSessionId) return;
+  // Pre-fill subtitle with company name
+  var sess = $('af-session-info');
+  var subtitle = $('af-modal-subtitle');
+  if (subtitle && sess) subtitle.textContent = sess.textContent.split('\n')[0] || '';
+  // Pre-fill email from logged-in user if available
+  var emailInp = $('af-modal-email');
+  if (emailInp && !emailInp.value) {
+    var nameEl = document.getElementById('user-name-txt');
+    // try to use stored email from page load (set by checkLoginState)
+    if (window._eraUserEmail) emailInp.value = window._eraUserEmail;
+  }
+  var modal = $('af-send-modal');
+  if (modal) { modal.style.display = 'flex'; $('af-modal-status').style.display = 'none'; }
+}
+
+function afCloseSendModal() {
+  var modal = $('af-send-modal');
+  if (modal) modal.style.display = 'none';
+}
+
+function afDoSendReport() {
+  if (!_afSessionId) return;
+  var email    = ($('af-modal-email').value || '').trim();
+  var waRaw    = ($('af-modal-whatsapp').value || '').trim();
+  var phone    = waRaw ? ('+91' + waRaw.replace(/^\+91/, '')) : null;
+
+  var statusEl = $('af-modal-status');
+  statusEl.style.display = 'block';
+  statusEl.style.color   = 'var(--t2)';
+  statusEl.textContent   = '⏳ Sending report…';
+
+  fetch(API + '/api/analyst-friend/send', {
+    method:  'POST',
+    headers: _adminHeaders(),
+    body:    JSON.stringify({
+      session_id: _afSessionId,
+      email: email || null,
+      phone: phone || null,
+    }),
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(d) {
+    if (d.ok) {
+      statusEl.style.color = '#15803d';
+      statusEl.textContent = '✅ ' + (d.results || ['Report sent']).join(' · ');
+      setTimeout(afCloseSendModal, 2000);
+      afAddBubble('system', '✅ Report sent — ' + (d.results || []).join(', '));
+    } else {
+      statusEl.style.color = '#dc2626';
+      statusEl.textContent = '❌ ' + (d.error || 'Send failed');
+    }
+  })
+  .catch(function(e) {
+    statusEl.style.color = '#dc2626';
+    statusEl.textContent = '❌ ' + e.message;
+  });
+}
+
+// Close modal on backdrop click
+document.addEventListener('click', function(e) {
+  var modal = $('af-send-modal');
+  if (modal && e.target === modal) afCloseSendModal();
+});
+
+// ── Upload own model / Excel / notes ─────────────────────────────────────────
+function afHandleUpload(input) {
+  var file = input.files && input.files[0];
+  if (!file) return;
+  var name = file.name;
+  var sizeMB = (file.size / 1048576).toFixed(1);
+
+  afAddBubble('system', '📎 Uploading <strong>' + name + '</strong> (' + sizeMB + ' MB)…');
+
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    var content = '';
+    if (file.type.includes('text') || name.match(/\.(csv|txt|md)$/i)) {
+      content = e.target.result;
+    } else {
+      // For binary files (xlsx, pdf) we can only read metadata in browser
+      // Signal to the analyst that a file was uploaded
+      content = '[Binary file uploaded: ' + name + ', ' + sizeMB + ' MB. ' +
+                'Please describe its structure or paste key data as text so I can work with it.]';
+    }
+
+    var msg = '📎 I\'ve uploaded my own model/notes: **' + name + '**\n\n' +
+              (content.length < 4000 ? content : content.slice(0, 4000) + '\n\n[...truncated]') +
+              '\n\nPlease review this and compare with the ERA valuation. Where do our numbers agree or diverge?';
+
+    $('af-inp').value = msg;
+    afAddBubble('system', '✅ File ready — click Send or press Enter to share with your analyst.');
+    $('af-inp').focus();
+  };
+
+  if (file.type.includes('text') || name.match(/\.(csv|txt|md)$/i)) {
+    reader.readAsText(file);
+  } else {
+    // For xlsx/pdf: just note the filename and ask user to paste key data
+    reader.readAsArrayBuffer(file);
+    $('af-inp').value = '📎 I\'ve uploaded **' + name + '** — here are my key assumptions/findings from it:\n\n';
+    afAddBubble('system', '📎 Binary file detected (' + name + '). Paste the key data or assumptions from it into the message box below, then click Send.');
+    $('af-inp').focus();
+  }
+
+  // Reset input so same file can be re-uploaded
+  input.value = '';
+}
+
+
+// ── AI Analyst ticker autocomplete ───────────────────────────────────────────
+var _afAcFocus = -1;
+
+function afTickerAC(q) {
+  var dd = $('af-ticker-dd');
+  if (!dd) return;
+  var v = (q || '').trim().toUpperCase();
+  if (!v || v.length < 1) { dd.style.display = 'none'; return; }
+  var syms = (typeof allSymbols !== 'undefined' ? allSymbols : (typeof _symbols !== 'undefined' ? _symbols : []));
+  var matches = syms.filter(function(s){ return s.symbol.startsWith(v) || (s.name||'').toUpperCase().includes(v); }).slice(0,10);
+  if (!matches.length) { dd.style.display = 'none'; return; }
+  dd.innerHTML = matches.map(function(s){
+    return '<div class="ac-item" data-sym="'+s.symbol+'" onclick="afPickTicker(\''+s.symbol+'\')">'
+      +'<span class="ac-sym">'+s.symbol+'</span>'
+      +'<span class="ac-name">'+(s.name||s.company_name||'')+'</span>'
+      +'</div>';
+  }).join('');
+  dd.style.display = 'block';
+  _afAcFocus = -1;
+}
+
+function afPickTicker(sym) {
+  var inp = $('af-ticker');
+  if (inp) { inp.value = sym; inp.dispatchEvent(new Event('input')); }
+  var dd = $('af-ticker-dd');
+  if (dd) dd.style.display = 'none';
+  afStart();
+}
+
+function afTickerKeydown(e) {
+  var dd = $('af-ticker-dd');
+  var items = dd ? dd.querySelectorAll('.ac-item') : [];
+  if (e.key === 'ArrowDown') {
+    _afAcFocus = Math.min(_afAcFocus + 1, items.length - 1);
+    items.forEach(function(el, i){ el.classList.toggle('focused', i === _afAcFocus); });
+    e.preventDefault();
+  } else if (e.key === 'ArrowUp') {
+    _afAcFocus = Math.max(_afAcFocus - 1, -1);
+    items.forEach(function(el, i){ el.classList.toggle('focused', i === _afAcFocus); });
+    e.preventDefault();
+  } else if (e.key === 'Enter') {
+    if (_afAcFocus >= 0 && items[_afAcFocus]) {
+      afPickTicker(items[_afAcFocus].dataset.sym);
+    } else {
+      if (dd) dd.style.display = 'none';
+      afStart();
+    }
+  } else if (e.key === 'Escape') {
+    if (dd) dd.style.display = 'none';
+  }
+}
+
+// Close dropdown when clicking outside
+document.addEventListener('click', function(e) {
+  var wrap = document.querySelector('.af-ticker-wrap');
+  var dd   = $('af-ticker-dd');
+  if (dd && wrap && !wrap.contains(e.target)) dd.style.display = 'none';
+});
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  RECOMMENDATIONS DASHBOARD
+// ══════════════════════════════════════════════════════════════════════════════
+
+var _recsData = [];
+
+function recsLoad() {
+  fetch(API + '/api/recommendations', { headers: _adminHeaders() })
+  .then(function(r) { return r.json(); })
+  .then(function(d) {
+    _recsData = d.recommendations || [];
+    recsRenderStats(d.stats || {});
+    recsRenderTable(_recsData);
+  })
+  .catch(function(e) { console.warn('recsLoad error', e); });
+}
+
+function recsSyncPicks() {
+  var btn = document.getElementById('recs-sync-btn');
+  if (btn) { btn.textContent = '⏳ Syncing…'; btn.disabled = true; }
+
+  fetch(API + '/api/recommendations/sync-picks', {
+    method: 'POST',
+    headers: _adminHeaders(),
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(d) {
+    if (btn) { btn.textContent = '⚡ Sync Today\'s Picks'; btn.disabled = false; }
+    if (d.ok) {
+      var total = d.total || 0;
+      if (total > 0) {
+        recsLoad();  // refresh the table
+      } else {
+        // Show feedback even if 0 new (all already logged today)
+        $('recs-empty').innerHTML = '<div style="font-size:2rem;margin-bottom:12px;">✅</div>'
+          + '<div style="font-weight:700;font-size:.9rem;color:var(--t1);margin-bottom:6px;">All up to date</div>'
+          + '<div style="font-size:.78rem;color:var(--t2);">Today\'s picks are already logged. Check back tomorrow for fresh suggestions,<br>or use + Add to manually log a pick.</div>';
+      }
+    } else {
+      alert('Sync failed: ' + (d.error || 'unknown error'));
+    }
+  })
+  .catch(function(e) {
+    if (btn) { btn.textContent = '⚡ Sync Today\'s Picks'; btn.disabled = false; }
+    alert('Sync error: ' + e.message);
+  });
+}
+
+function recsRenderStats(s) {
+  if (!s || s.total === 0) {
+    $('recs-stats-bar').style.display = 'none';
+    return;
+  }
+  $('recs-stats-bar').style.display = 'flex';
+  $('recs-s-total').textContent = s.total || 0;
+  $('recs-s-pos').textContent   = s.positive || 0;
+  var avg = s.avg_return_pct;
+  $('recs-s-avg').textContent   = avg != null ? (avg > 0 ? '+' : '') + avg.toFixed(1) + '%' : '—';
+  $('recs-s-avg').style.color   = avg > 0 ? 'var(--green)' : avg < 0 ? 'var(--red)' : '';
+  var best  = s.best;
+  var worst = s.worst;
+  $('recs-s-best').textContent  = best  ? best.ticker  + ' ' + (best.return_pct  > 0 ? '+' : '') + best.return_pct.toFixed(1)  + '%' : '—';
+  $('recs-s-worst').textContent = worst ? worst.ticker + ' ' + (worst.return_pct > 0 ? '+' : '') + worst.return_pct.toFixed(1) + '%' : '—';
+}
+
+function recsRenderTable(recs) {
+  $('recs-empty').style.display = recs.length ? 'none' : 'block';
+  $('recs-tbl').style.display   = recs.length ? 'table' : 'none';
+  if (!recs.length) return;
+
+  var tbody = $('recs-tbody');
+  tbody.innerHTML = '';
+  recs.forEach(function(r) {
+    var ret   = r.return_pct;
+    var retStr = ret != null ? (ret > 0 ? '+' : '') + ret.toFixed(1) + '%' : '—';
+    var retColor = ret == null ? '' : ret > 5 ? 'var(--green)' : ret < -5 ? 'var(--red)' : 'var(--yellow)';
+
+    var mos = r.upside_to_iv;
+    var mosStr = mos != null ? (mos > 0 ? '+' : '') + mos.toFixed(1) + '%' : '—';
+    var mosColor = mos == null ? '' : mos > 15 ? 'var(--green)' : mos < 0 ? 'var(--red)' : '';
+
+    var days  = r.days_held != null ? r.days_held + 'd' : '';
+    var date  = (r.recommended_date || '').substring(0, 10);
+    var src   = r.source || 'manual';
+    var badge = '<span class="rec-badge ' + src + '">' + src.replace('_', ' ') + '</span>';
+
+    var tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td style="padding:10px 14px;font-weight:700;white-space:nowrap;">' +
+        '<a href="/?ticker=' + r.ticker + (_ERA_KEY ? '&key=' + encodeURIComponent(_ERA_KEY) : '') +
+        '" style="color:var(--blue-l);text-decoration:none;">' + r.ticker + '</a>' +
+      '</td>' +
+      '<td style="padding:10px 14px;color:var(--t2);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + (r.company_name||'') + '">' + (r.company_name||'') + '</td>' +
+      '<td style="padding:10px 14px;white-space:nowrap;color:var(--t2);">' + date + '<br><span style="font-size:.68rem;">' + days + '</span></td>' +
+      '<td style="padding:10px 14px;text-align:right;white-space:nowrap;">₹' + (r.recommended_at_price ? r.recommended_at_price.toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}) : '—') + '</td>' +
+      '<td style="padding:10px 14px;text-align:right;white-space:nowrap;">₹' + (r.price_now ? r.price_now.toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}) : '—') + '</td>' +
+      '<td style="padding:10px 14px;text-align:right;white-space:nowrap;font-weight:700;color:' + retColor + ';">' + retStr + '</td>' +
+      '<td style="padding:10px 14px;text-align:right;white-space:nowrap;">₹' + (r.iv_estimate ? r.iv_estimate.toLocaleString('en-IN', {minimumFractionDigits:0, maximumFractionDigits:0}) : '—') + '</td>' +
+      '<td style="padding:10px 14px;text-align:right;white-space:nowrap;color:' + mosColor + ';">' + mosStr + '</td>' +
+      '<td style="padding:10px 14px;max-width:220px;color:var(--t2);font-size:.76rem;">' + (r.reason || '') + (r.analyst_note ? '<br><em>' + r.analyst_note + '</em>' : '') + '</td>' +
+      '<td style="padding:10px 14px;">' + badge + '</td>' +
+      '<td style="padding:10px 14px;text-align:center;">' +
+        '<button onclick="recsDelete(\'' + r.id + '\')" style="background:none;border:none;cursor:pointer;color:var(--t3);font-size:.8rem;" title="Remove">&times;</button>' +
+      '</td>';
+    tbody.appendChild(tr);
+  });
+}
+
+function recsOpenAdd() {
+  $('recs-add-form').style.display = 'block';
+  $('rec-ticker').focus();
+}
+
+function recsCloseAdd() {
+  $('recs-add-form').style.display = 'none';
+  ['rec-ticker','rec-price','rec-iv','rec-reason','rec-note'].forEach(function(id) {
+    $(id).value = '';
+  });
+}
+
+function recsSave() {
+  var ticker = ($('rec-ticker').value || '').trim().toUpperCase();
+  if (!ticker) { $('rec-ticker').focus(); return; }
+
+  var payload = {
+    ticker:               ticker,
+    recommended_at_price: parseFloat($('rec-price').value) || null,
+    iv_estimate:          parseFloat($('rec-iv').value) || null,
+    reason:               $('rec-reason').value.trim() || null,
+    source:               $('rec-source').value,
+    analyst_note:         $('rec-note').value.trim() || null,
+  };
+
+  fetch(API + '/api/recommendations', {
+    method:  'POST',
+    headers: _adminHeaders(),
+    body:    JSON.stringify(payload),
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(d) {
+    if (d.ok) {
+      recsCloseAdd();
+      recsLoad();
+    } else {
+      alert('Error: ' + (d.error || 'Unknown error'));
+    }
+  })
+  .catch(function(e) { alert('Save failed: ' + e.message); });
+}
+
+function recsDelete(id) {
+  if (!confirm('Remove this recommendation?')) return;
+  fetch(API + '/api/recommendations/' + id, {
+    method:  'DELETE',
+    headers: _adminHeaders(),
+  })
+  .then(function() { recsLoad(); })
+  .catch(function(e) { alert('Delete failed: ' + e.message); });
+}
+
+// Auto-load recommendations when switching to the tab
+var _recsLoaded = false;
+var _origSwitchMainTab = switchMainTab;
+switchMainTab = function(tab) {
+  _origSwitchMainTab(tab);
+  if (tab === 'recs' && !_recsLoaded) {
+    _recsLoaded = true;
+    recsLoad();
+  }
+};
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  USER AUTH / LOGOUT  (Google Sign-in + ERA key session)
+// ══════════════════════════════════════════════════════════════════════════════
+
+function eraShowUser(name, email) {
+  if (!name) return;
+  window._eraUserEmail = email || '';  // cache for send-report modal pre-fill
+  var pill   = document.getElementById('user-pill');
+  var avatar = document.getElementById('user-avatar');
+  var nameEl = document.getElementById('user-name-txt');
+  if (!pill) return;
+  var initials = name.trim().split(/\s+/).map(function(w){ return w[0]; }).join('').substring(0, 2).toUpperCase();
+  avatar.textContent  = initials;
+  nameEl.textContent  = name.split(' ')[0];
+  nameEl.title        = email || name;
+  pill.style.display  = 'flex';
+}
+
+function eraHideUser() {
+  var pill = document.getElementById('user-pill');
+  if (pill) pill.style.display = 'none';
+}
+
+function eraLogout() {
+  // Fire both logouts in parallel — Google session + Zerodha token
+  // We don't wait on Zerodha to finish; Google logout is the blocker.
+  fetch(API + '/brokers/zerodha/disconnect', { method: 'POST', credentials: 'include' })
+    .catch(function() {});  // best-effort — don't block if Zerodha isn't connected
+
+  fetch(API + '/auth/google/logout', { method: 'POST', credentials: 'include' })
+    .then(function() {
+      eraHideUser();
+      window.location.reload();
+    })
+    .catch(function() { window.location.reload(); });
+}
+
+// Check login state on page load
+(function checkLoginState() {
+  fetch(API + '/auth/google/user', { credentials: 'include' })
+    .then(function(r) { return r.ok ? r.json() : null; })
+    .then(function(d) {
+      if (d && d.name) {
+        eraShowUser(d.name, d.email);
+      }
+    })
+    .catch(function() {});  // silently ignore if not logged in
+})();
 </script>
+
+<!-- ══ Send Report Modal ══════════════════════════════════════════════════ -->
+<div id="af-send-modal" style="display:none;position:fixed;inset:0;z-index:2000;
+     background:rgba(0,0,0,.45);backdrop-filter:blur(4px);
+     align-items:center;justify-content:center;">
+  <div style="background:var(--card);border-radius:16px;width:100%;max-width:460px;
+              box-shadow:0 20px 60px rgba(0,0,0,.25);overflow:hidden;margin:20px;">
+    <!-- Header -->
+    <div style="background:linear-gradient(135deg,#1e3a8a,#4f46e5);padding:20px 24px;
+                display:flex;align-items:center;justify-content:space-between;">
+      <div>
+        <div style="font-size:1rem;font-weight:800;color:#fff;">✉ Send Valuation Report</div>
+        <div id="af-modal-subtitle" style="font-size:.72rem;color:#bfdbfe;margin-top:3px;"></div>
+      </div>
+      <button onclick="afCloseSendModal()"
+              style="background:rgba(255,255,255,.15);border:none;color:#fff;
+                     width:28px;height:28px;border-radius:50%;cursor:pointer;font-size:1rem;
+                     display:flex;align-items:center;justify-content:center;">×</button>
+    </div>
+    <!-- Body -->
+    <div style="padding:24px;">
+      <!-- Email -->
+      <div style="margin-bottom:16px;">
+        <label style="display:block;font-size:.72rem;font-weight:700;text-transform:uppercase;
+                      letter-spacing:.5px;color:var(--t2);margin-bottom:6px;">Email Address</label>
+        <input id="af-modal-email" type="email" placeholder="Leave blank for default (from .env)"
+               style="width:100%;padding:10px 14px;border:1.5px solid var(--border);border-radius:8px;
+                      background:var(--bg);color:var(--t1);font-size:.85rem;font-family:inherit;
+                      outline:none;box-sizing:border-box;transition:border-color .2s;"
+               onfocus="this.style.borderColor='var(--blue-l)'"
+               onblur="this.style.borderColor='var(--border)'"/>
+        <div style="font-size:.7rem;color:var(--t2);margin-top:4px;">
+          Sends a full-page HTML report with valuation tables, IV range, and analyst narrative.
+        </div>
+      </div>
+      <!-- WhatsApp -->
+      <div style="margin-bottom:20px;">
+        <label style="display:block;font-size:.72rem;font-weight:700;text-transform:uppercase;
+                      letter-spacing:.5px;color:var(--t2);margin-bottom:6px;">WhatsApp Number</label>
+        <div style="display:flex;gap:8px;">
+          <span style="padding:10px 12px;border:1.5px solid var(--border);border-radius:8px;
+                       background:var(--bg);color:var(--t2);font-size:.85rem;flex-shrink:0;">+91</span>
+          <input id="af-modal-whatsapp" type="tel" placeholder="Leave blank for default (from .env)"
+                 style="flex:1;padding:10px 14px;border:1.5px solid var(--border);border-radius:8px;
+                        background:var(--bg);color:var(--t1);font-size:.85rem;font-family:inherit;
+                        outline:none;box-sizing:border-box;transition:border-color .2s;"
+                 onfocus="this.style.borderColor='var(--blue-l)'"
+                 onblur="this.style.borderColor='var(--border)'"/>
+        </div>
+        <div style="font-size:.7rem;color:var(--t2);margin-top:4px;">
+          Sends a concise summary with IV, upside %, and key thesis. Leave blank to use default from config.
+        </div>
+      </div>
+      <!-- Buttons -->
+      <div style="display:flex;gap:10px;">
+        <button onclick="afDoSendReport()"
+                style="flex:1;padding:12px;background:linear-gradient(135deg,#1e3a8a,#4f46e5);
+                       color:#fff;border:none;border-radius:10px;font-size:.88rem;font-weight:700;
+                       cursor:pointer;font-family:inherit;">Send Report</button>
+        <button onclick="afCloseSendModal()"
+                style="padding:12px 20px;border:1px solid var(--border);background:var(--card);
+                       color:var(--t2);border-radius:10px;font-size:.88rem;cursor:pointer;
+                       font-family:inherit;">Cancel</button>
+      </div>
+      <div id="af-modal-status" style="margin-top:12px;font-size:.78rem;text-align:center;color:var(--t2);display:none;"></div>
+    </div>
+  </div>
+</div>
 
 </body>
 </html>

@@ -29,6 +29,64 @@ from alerts.stock_picker import (
 )
 from alerts.notifier import send_email, send_whatsapp
 
+def _log_picks_to_db(qarp, momentum, dips):
+    """Silently log all morning brief picks to the recommendations DB."""
+    try:
+        from recommendations_route import log_recommendation
+        for s in qarp:
+            sym = s.get('symbol', '')
+            if not sym: continue
+            reason = (
+                f"QARP pick — Quality at Reasonable Price. "
+                f"Sector: {s.get('sector','?')}, P/E: {s.get('pe','?')}x, "
+                f"ROE: {s.get('roe','?')}%, PAT margin: {s.get('pat_margin','?')}%, "
+                f"D/E: {s.get('de_ratio','?')}x"
+            )
+            log_recommendation(
+                ticker=sym,
+                company_name=s.get('company_name', ''),
+                reason=reason,
+                price=s.get('price'),
+                source='morning_brief',
+                sector=s.get('sector', ''),
+            )
+        for s in momentum:
+            sym = s.get('symbol', '')
+            if not sym: continue
+            reason = (
+                f"Momentum compounder — consistent growth & strong balance sheet. "
+                f"EPS growth: {s.get('eps_growth','?')}%, Rev growth: {s.get('rev_growth','?')}%, "
+                f"ROE: {s.get('roe','?')}%"
+            )
+            log_recommendation(
+                ticker=sym,
+                company_name=s.get('company_name', ''),
+                reason=reason,
+                price=s.get('price'),
+                source='morning_brief',
+                sector=s.get('sector', ''),
+            )
+        for s in dips:
+            sym = s.get('symbol', '')
+            if not sym: continue
+            reason = (
+                f"Yesterday's dip opportunity — quality stock pulled back. "
+                f"Day change: {s.get('day_change_pct','?')}%, P/E: {s.get('pe','?')}x, "
+                f"ROE: {s.get('roe','?')}%"
+            )
+            log_recommendation(
+                ticker=sym,
+                company_name=s.get('company_name', ''),
+                reason=reason,
+                price=s.get('price'),
+                source='morning_brief',
+                sector=s.get('sector', ''),
+            )
+        total = len(qarp) + len(momentum) + len(dips)
+        print(f"[morning_brief] Logged {total} picks to recommendations DB", flush=True)
+    except Exception as e:
+        print(f"[morning_brief] Warning: could not log picks to recommendations DB: {e}", flush=True)
+
 _CFG_PATH = os.path.join(os.path.dirname(__file__), "config.yaml")
 
 
@@ -906,6 +964,10 @@ def run():
         print("[morning_brief] Fetching yesterday's dips…")
         dips = yesterday_dip_candidates(mb["yesterday_dips"])
         print(f"[morning_brief] Dips: {len(dips)} candidates")
+
+    # ── Log picks to recommendations DB ──────────────────────────────────────
+    print("[morning_brief] Logging picks to recommendations DB…")
+    _log_picks_to_db(qarp, momentum, dips)
 
     # ── Radar ─────────────────────────────────────────────────────────────────
     print("[morning_brief] Building personalised radar…")
