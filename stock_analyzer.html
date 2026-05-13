@@ -214,26 +214,37 @@
     .c-pe     { color:var(--blue-l); } .c-hi { color:var(--green-l); }
     .c-lo     { color:var(--red); }    .c-rev{ color:var(--purple); }
 
-    /* ── PERIOD BUTTONS ───────────────────────────────────────────────────── */
-    .period-row { display:none; gap:6px; padding:0 28px 10px; max-width:1400px; margin:0 auto; align-items:center; }
-    .period-row.on { display:flex; }
-    .period-lbl  { font-size:.75rem; color:var(--t2); margin-right:4px; }
-    .period-btn {
-      background:var(--card); border:1px solid var(--border); color:var(--t2);
-      padding:5px 14px; border-radius:20px; font-size:.76rem; font-weight:500; cursor:pointer; transition:all .18s;
-      font-family:inherit;
+    /* ── PERIOD BUTTONS (embedded inside chart, top-right) ───────────────── */
+    .period-row {
+      display:none; position:absolute; top:10px; right:10px; z-index:10;
+      gap:2px; align-items:center;
+      background:rgba(255,255,255,0.94); border:1px solid rgba(0,0,0,0.07);
+      border-radius:8px; padding:4px 6px;
+      box-shadow:0 1px 6px rgba(0,0,0,0.07);
+      backdrop-filter:blur(6px);
     }
-    .period-btn:hover  { border-color:var(--blue-l); color:var(--blue-l); }
-    .period-btn.active { background:var(--blue-l); border-color:var(--blue-l); color:#fff; box-shadow:0 2px 6px rgba(37,99,235,.25); }
-    #log-scale-btn { color:var(--t2); font-size:.72rem; }
-    #log-scale-btn.active { background:#1d4ed8; border-color:#1d4ed8; color:#fff; }
+    .period-row.on { display:flex; }
+    .period-btn {
+      background:transparent; border:none; color:#64748b;
+      padding:3px 8px; border-radius:5px; font-size:.72rem; font-weight:500;
+      cursor:pointer; transition:all .14s; font-family:inherit; white-space:nowrap;
+    }
+    .period-btn:hover  { background:#f1f5f9; color:#1e40af; }
+    .period-btn.active { background:#2563eb; color:#fff; box-shadow:0 1px 4px rgba(37,99,235,.3); }
+    #log-scale-btn { color:#64748b; font-size:.68rem; border-left:1px solid #e2e8f0; margin-left:2px; padding-left:8px; border-radius:0; }
+    #log-scale-btn:hover { background:#f1f5f9; color:#1e40af; border-left:1px solid #e2e8f0; }
+    #log-scale-btn.active { background:#1d4ed8; color:#fff; }
+    #period-return-badge {
+      margin-left:6px; font-size:.72rem; font-weight:700;
+      padding:2px 8px; border-radius:5px; white-space:nowrap;
+    }
 
     /* ── CHART ────────────────────────────────────────────────────────────── */
-    .chart-wrap { padding:0 28px 24px; max-width:1400px; margin:0 auto; }
+    .chart-wrap { padding:0 28px 24px; max-width:1400px; margin:0 auto; position:relative; }
     #chart {
-      background:var(--card); border:1px solid var(--border);
-      border-radius:var(--radius); overflow:hidden; min-height:180px;
-      box-shadow:var(--shadow);
+      background:#fff; border:1px solid #e8edf3;
+      border-radius:12px; overflow:hidden; min-height:180px;
+      box-shadow:0 1px 4px rgba(0,0,0,0.06), 0 4px 16px rgba(0,0,0,0.04);
     }
     .welcome { text-align:center; padding:72px 20px; color:var(--t2); }
     .welcome h2 { font-size:1.1rem; color:var(--t1); margin-bottom:8px; font-weight:700; letter-spacing:-.02em; }
@@ -1236,9 +1247,10 @@
       #quarterly-strip { padding:0 14px 6px; }
       #quarterly-chips { gap:5px; }
 
-      /* Period buttons */
-      .period-row { padding:0 14px 8px; gap:4px; flex-wrap:wrap; }
-      .period-btn { padding:4px 10px; font-size:.74rem; }
+      /* Period buttons — keep embedded on mobile but smaller */
+      .period-row { top:6px; right:6px; padding:3px 4px; gap:1px; }
+      .period-btn { padding:2px 5px; font-size:.65rem; }
+      #log-scale-btn { display:none; } /* hide log on mobile — too cramped */
 
       /* Chart */
       .chart-wrap { padding:0 14px 16px; }
@@ -1757,17 +1769,6 @@
         <div id="quarterly-chips" style="display:flex;gap:7px;flex-wrap:wrap;"></div>
       </div>
     </div>
-    <div class="period-row" id="periods">
-      <span class="period-lbl">Period:</span>
-      <button class="period-btn"        onclick="setPeriod(this,'1y')">1Y</button>
-      <button class="period-btn"        onclick="setPeriod(this,'3y')">3Y</button>
-      <button class="period-btn"        onclick="setPeriod(this,'5y')">5Y</button>
-      <button class="period-btn active" onclick="setPeriod(this,'10y')">10Y</button>
-      <button class="period-btn"        onclick="setPeriod(this,'20y')">20Y</button>
-      <button class="period-btn"        onclick="setPeriod(this,'max')">MAX</button>
-      <span style="width:1px;background:var(--border);align-self:stretch;margin:4px 6px;"></span>
-      <button class="period-btn" id="log-scale-btn" onclick="toggleLogScale(this)" title="Log scale">Log Scale</button>
-    </div>
     <!-- ── In-page search bar (before chart) ──────────────────────── -->
     <div id="in-page-search-wrap" style="max-width:700px;margin:6px auto 14px;padding:0 20px;display:flex;gap:8px;align-items:center;">
       <div style="flex:1;position:relative;">
@@ -1802,7 +1803,22 @@
       <h2>Enter any NSE ticker above to get started</h2>
       <p>Price history from 1996 &middot; EPS bars per fiscal year &middot; Historical P/E ratio</p>
     </div>
-    <div class="chart-wrap"><div id="chart"></div></div>
+    <div class="chart-wrap">
+      <div class="period-row" id="periods">
+        <button class="period-btn"        onclick="setPeriod(this,'1d')">1D</button>
+        <button class="period-btn"        onclick="setPeriod(this,'5d')">5D</button>
+        <button class="period-btn"        onclick="setPeriod(this,'1m')">1M</button>
+        <button class="period-btn"        onclick="setPeriod(this,'6m')">6M</button>
+        <button class="period-btn"        onclick="setPeriod(this,'ytd')">YTD</button>
+        <button class="period-btn"        onclick="setPeriod(this,'1y')">1Y</button>
+        <button class="period-btn active" onclick="setPeriod(this,'5y')">5Y</button>
+        <button class="period-btn"        onclick="setPeriod(this,'10y')">10Y</button>
+        <button class="period-btn"        onclick="setPeriod(this,'all')">ALL</button>
+        <button class="period-btn" id="log-scale-btn" onclick="toggleLogScale(this)" title="Log scale">Log</button>
+        <span id="period-return-badge" style="display:none;"></span>
+      </div>
+      <div id="chart"></div>
+    </div>
   </div><!-- /#stock-content -->
 
   <!-- ── FAQ + Footer: outside #landing and #stock-content so always visible ── -->
@@ -5923,8 +5939,30 @@ function doPlot(payload, peArr) {
           annual_data: annualData, symbol,
           splits: splitEvents = [] } = payload;
 
-  const CG = '#e8eaed', CL = '#d1d5db';
-  const TF = { size: 10, color: '#6b7280' };
+  const CG = 'rgba(0,0,0,0.04)', CL = 'rgba(0,0,0,0.06)';
+  const TF = { size: 10.5, color: '#94a3b8', family: 'Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif' };
+
+  // ── Dynamic colour: green if up over current period, red if down ──────────
+  const _periodPrices = (payload.adjclose || closes);
+  const _periodDates  = dates;
+  const _pd = new Date();
+  if (_currentPeriod === '1d')  _pd.setDate(_pd.getDate() - 1);
+  else if (_currentPeriod === '5d')  _pd.setDate(_pd.getDate() - 5);
+  else if (_currentPeriod === '1m')  _pd.setMonth(_pd.getMonth() - 1);
+  else if (_currentPeriod === '6m')  _pd.setMonth(_pd.getMonth() - 6);
+  else if (_currentPeriod === 'ytd') { _pd.setMonth(0); _pd.setDate(1); }
+  else if (_currentPeriod === '1y')  _pd.setFullYear(_pd.getFullYear() - 1);
+  else if (_currentPeriod === '5y')  _pd.setFullYear(_pd.getFullYear() - 5);
+  else if (_currentPeriod === '10y') _pd.setFullYear(_pd.getFullYear() - 10);
+  const _pStart = _currentPeriod === 'all' ? '1996-01-01' : _pd.toISOString().slice(0,10);
+  let _pStartIdx = _periodDates.findIndex(dt => dt >= _pStart);
+  if (_pStartIdx < 0) _pStartIdx = 0;
+  const _pStartPx = _periodPrices[_pStartIdx];
+  const _pEndPx   = _periodPrices[_periodPrices.length - 1];
+  const _isUp     = !_pStartPx || !_pEndPx || _pEndPx >= _pStartPx;
+  const PRICE_COLOR = _isUp ? 'rgba(22,163,74,0.9)'  : 'rgba(220,38,38,0.9)';
+  const FILL_COLOR  = _isUp ? 'rgba(22,163,74,0.08)' : 'rgba(220,38,38,0.08)';
+  const BAND_COLOR  = _isUp ? 'rgba(22,163,74,0.04)' : 'rgba(220,38,38,0.04)';
 
   // EPS bar data (one bar per fiscal year)
   const epsYears = annualData.filter(a => a.eps != null).map(a => a.fy_date);
@@ -5960,70 +5998,83 @@ function doPlot(payload, peArr) {
 
   const layout = {
     paper_bgcolor: '#ffffff',
-    plot_bgcolor:  '#f9fafb',
-    font: { color: '#111827', family: 'Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif' },
-    margin: { l: 72, r: hasPE ? 64 : 20, t: 36, b: 44 },
+    plot_bgcolor:  '#ffffff',
+    font: { color: '#334155', family: 'Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif' },
+    margin: { l: 60, r: hasPE ? 56 : 16, t: 28, b: 36 },
     hovermode: 'x unified',
+    hoverlabel: {
+      bgcolor: '#1e293b', bordercolor: '#334155',
+      font: { color: '#f1f5f9', size: 11, family: 'Inter,sans-serif' },
+    },
     showlegend: true,
     legend: {
-      orientation: 'h', x: 0.01, y: 1.02, xanchor: 'left', yanchor: 'bottom',
-      bgcolor: 'rgba(255,255,255,0.85)', bordercolor: '#e1e4e8', borderwidth: 1,
-      font: { size: 10 },
+      orientation: 'h', x: 0.01, y: 1.04, xanchor: 'left', yanchor: 'bottom',
+      bgcolor: 'rgba(255,255,255,0)', borderwidth: 0,
+      font: { size: 11, color: '#475569' },
     },
 
-    // ── Shared x-axis (main panel) — default to last 10 years ──────────────
+    // ── Shared x-axis (main panel) — default to last 5 years ───────────────
     xaxis: {
       domain: [0, 1], anchor: 'y',
-      gridcolor: CG, linecolor: CL, tickfont: TF,
+      showgrid: false, linecolor: CL,          // NO vertical grid lines
+      tickfont: TF, tickcolor: 'transparent',
       rangeslider: { visible: false },
-      showspikes: true, spikecolor: '#58a6ff', spikewidth: 1,
-      spikesnap: 'cursor', spikemode: 'across',
-      showticklabels: !hasEPS,   // only show dates on main panel when no EPS strip
-      dtick: 'M24', tickformat: '%Y',
+      showspikes: true, spikecolor: 'rgba(0,0,0,0.15)', spikewidth: 1,
+      spikesnap: 'cursor', spikemode: 'across', spikethickness: 1, spikedash: 'solid',
+      showticklabels: !hasEPS,
+      dtick: 'M12', tickformat: '%b %Y',
+      showline: true, zeroline: false,
       range: (() => {
         const now = new Date();
-        const d10 = new Date(); d10.setFullYear(d10.getFullYear() - 10);
-        return [d10.toISOString().slice(0,10), now.toISOString().slice(0,10)];
+        const d5 = new Date(); d5.setFullYear(d5.getFullYear() - 5);
+        return [d5.toISOString().slice(0,10), now.toISOString().slice(0,10)];
       })(),
     },
 
     // ── Price axis (left) ───────────────────────────────────────────────────
     yaxis: {
       domain: mainDomain, anchor: 'x',
-      title: { text: 'Price (₹)', font: TF, standoff: 6 },
-      gridcolor: CG, linecolor: CL,
-      tickfont: TF, zeroline: false, tickformat: ',.0f',
-      side: 'left',
+      title: { text: '', font: TF, standoff: 4 },
+      gridcolor: CG, linecolor: 'transparent',
+      tickfont: { ...TF, size: 10 },
+      tickprefix: '₹', zeroline: false, tickformat: ',.0f',
+      side: 'right', showline: false,    // price axis on RIGHT like Yahoo Finance
+      tickcolor: 'transparent',
     },
 
-    // ── P/E axis (right, overlaying price) ─────────────────────────────────
+    // ── P/E axis (overlaying price, left side) ─────────────────────────────
     yaxis2: {
-      title: { text: 'P/E', font: { ...TF, color: 'rgba(150,100,240,0.85)' }, standoff: 6 },
-      overlaying: 'y', side: 'right',
-      showgrid: false, zeroline: false,
-      tickfont: { ...TF, color: 'rgba(150,100,240,0.85)' },
+      title: { text: '', font: TF, standoff: 4 },
+      overlaying: 'y', side: 'left',
+      showgrid: false, zeroline: false, showline: false,
+      tickfont: { ...TF, color: 'rgba(124,58,237,0.65)', size: 9.5 },
+      ticksuffix: 'x',
+      tickcolor: 'transparent',
     },
 
     // ── EPS x-axis (bottom strip) ───────────────────────────────────────────
     xaxis2: {
       domain: [0, 1], anchor: 'y3', matches: 'x',
-      gridcolor: CG, linecolor: CL, tickfont: TF,
-      showticklabels: hasEPS,   // show years on EPS strip
-      dtick: 'M24', tickformat: '%Y',
+      showgrid: false, linecolor: CL, tickfont: TF,
+      showticklabels: hasEPS,
+      dtick: 'M12', tickformat: '%Y',
+      showline: true, zeroline: false,
+      tickcolor: 'transparent',
       range: (() => {
         const now = new Date();
-        const d10 = new Date(); d10.setFullYear(d10.getFullYear() - 10);
-        return [d10.toISOString().slice(0,10), now.toISOString().slice(0,10)];
+        const d5 = new Date(); d5.setFullYear(d5.getFullYear() - 5);
+        return [d5.toISOString().slice(0,10), now.toISOString().slice(0,10)];
       })(),
     },
 
     // ── EPS axis (bottom strip, left) ──────────────────────────────────────
     yaxis3: {
       domain: epsDomain, anchor: 'x2',
-      title: { text: 'EPS (₹)', font: TF, standoff: 6 },
-      gridcolor: CG, linecolor: CL,
-      tickfont: TF, zeroline: true, zerolinecolor: '#aaa',
-      nticks: 3,
+      title: { text: '', font: TF, standoff: 4 },
+      gridcolor: CG, linecolor: 'transparent',
+      tickfont: { ...TF, size: 9.5 },
+      tickprefix: '₹', zeroline: true, zerolinecolor: 'rgba(0,0,0,0.06)', zerolinewidth: 1,
+      nticks: 3, showline: false, tickcolor: 'transparent',
     },
 
     annotations: [],
@@ -6033,13 +6084,13 @@ function doPlot(payload, peArr) {
   // Panel labels
   layout.annotations.push({
     text: hasAdj
-      ? 'PRICE (split/bonus adjusted — continuous history)'
+      ? 'split/bonus adjusted — continuous history'
       : hasSplits
-        ? 'PRICE (unadjusted raw — split/bonus events marked ✂)'
-        : 'PRICE (unadjusted)',
+        ? 'unadjusted — split/bonus events marked ✂'
+        : 'unadjusted',
     xref: 'paper', yref: 'y domain',
     x: 0.01, y: 1.0, xanchor: 'left', yanchor: 'top',
-    font: { size: 10, color: '#6b7280' }, showarrow: false,
+    font: { size: 9.5, color: '#94a3b8', family: 'Inter,sans-serif' }, showarrow: false,
   });
 
   // ── Split / bonus event markers on price chart ──────────────────────────
@@ -6068,7 +6119,7 @@ function doPlot(payload, peArr) {
       text: 'EPS — Annual',
       xref: 'paper', yref: 'y3 domain',
       x: 0.01, y: 1.0, xanchor: 'left', yanchor: 'top',
-      font: { size: 9, color: '#6b7280' }, showarrow: false,
+      font: { size: 9.5, color: '#94a3b8', family: 'Inter,sans-serif' }, showarrow: false,
     });
   }
 
@@ -6082,7 +6133,7 @@ function doPlot(payload, peArr) {
       x: [...dates, ...dates.slice().reverse()],
       y: [...bandHighs, ...bandLows.slice().reverse()],
       fill: 'toself', type: 'scatter', mode: 'none',
-      fillcolor: 'rgba(13,110,253,0.05)',
+      fillcolor: BAND_COLOR,
       hoverinfo: 'skip', showlegend: false,
       xaxis: 'x', yaxis: 'y',
     });
@@ -6121,8 +6172,8 @@ function doPlot(payload, peArr) {
     type: 'scattergl', mode: 'lines',
     name: symbol,
     fill: 'tozeroy',
-    fillcolor: 'rgba(13,110,253,0.08)',
-    line: { color: '#2563eb', width: 1.8 },
+    fillcolor: FILL_COLOR,
+    line: { color: PRICE_COLOR, width: 2, shape: 'spline', smoothing: 0.3 },
     customdata,
     hovertemplate:
       '<b>%{x|%d %b %Y}</b><br>' +
@@ -6147,7 +6198,7 @@ function doPlot(payload, peArr) {
       x: dates, y: peArr,
       type: 'scattergl', mode: 'lines',
       name: 'P/E (trailing)',
-      line: { color: 'rgba(150,100,240,0.75)', width: 1.4, dash: 'solid' },
+      line: { color: 'rgba(124,58,237,0.7)', width: 1.5, dash: 'solid', shape: 'spline', smoothing: 0.3 },
       hoverinfo: 'skip',
       connectgaps: false,
       xaxis: 'x', yaxis: 'y2',
@@ -6171,14 +6222,14 @@ function doPlot(payload, peArr) {
         type: 'line', xref: 'x', yref: 'y2',
         x0: dates[0], x1: dates.at(-1),
         y0: medPE, y1: medPE,
-        line: { color: 'rgba(150,100,240,0.25)', width: 1, dash: 'dot' },
+        line: { color: 'rgba(124,58,237,0.18)', width: 1, dash: 'dot' },
       });
       layout.annotations.push({
         text: `Med P/E ${medPE.toFixed(0)}x`,
         xref: 'paper', yref: 'y2',
-        x: 0.995, y: medPE,
+        x: 0.998, y: medPE,
         xanchor: 'right', yanchor: 'bottom',
-        font: { size: 9, color: 'rgba(150,100,240,0.65)' },
+        font: { size: 9, color: 'rgba(124,58,237,0.55)', family: 'Inter,sans-serif' },
         showarrow: false,
       });
     }
@@ -6186,13 +6237,16 @@ function doPlot(payload, peArr) {
 
   // ── 4. EPS bars (bottom strip, like volume) ────────────────────────────────
   if (hasEPS) {
+    const _epsPos = _isUp ? 'rgba(22,163,74,0.2)'  : 'rgba(220,38,38,0.2)';
+    const _epsNeg = 'rgba(220,38,38,0.25)';
+    const _epsBrd = _isUp ? 'rgba(22,163,74,0.5)'  : 'rgba(220,38,38,0.5)';
     traces.push({
       x: epsYears, y: epsVals,
       type: 'bar',
       name: 'Annual EPS',
       marker: {
-        color: epsVals.map(v => v >= 0 ? 'rgba(240,136,62,0.7)' : 'rgba(248,81,73,0.7)'),
-        line: { color: epsVals.map(v => v >= 0 ? '#f0883e' : '#f85149'), width: 1 },
+        color: epsVals.map(v => v >= 0 ? _epsPos : _epsNeg),
+        line: { color: epsVals.map(v => v >= 0 ? _epsBrd : 'rgba(220,38,38,0.5)'), width: 1 },
       },
       hovertemplate: '<b>FY%{x|%Y}</b><br>EPS ₹%{y:.2f}<extra></extra>',
       xaxis: 'x2', yaxis: 'y3',
@@ -6206,7 +6260,7 @@ function doPlot(payload, peArr) {
     displayModeBar: true,
     scrollZoom: false,
     displaylogo: false,
-    modeBarButtonsToRemove: ['lasso2d', 'select2d', 'autoScale2d'],
+    modeBarButtonsToRemove: ['lasso2d', 'select2d', 'autoScale2d', 'resetScale2d'],
     toImageButtonOptions: {
       format: 'png', filename: `${symbol}_dashboard`,
       width: 1400, height: 620, scale: 2,
@@ -6295,26 +6349,59 @@ function showStats(payload, peArr) {
 // ── Period filter ──────────────────────────────────────────────────────────
 function setPeriod(btn, p) {
   _currentPeriod = p;
-  // Only remove active from period buttons, not the log-scale button
   document.querySelectorAll('.period-btn:not(#log-scale-btn)').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
-  const now  = new Date().toISOString().slice(0, 10);
-  const d    = new Date();
+
+  const now = new Date().toISOString().slice(0, 10);
+  const d   = new Date();
+  if (p === '1d')  d.setDate(d.getDate() - 1);
+  if (p === '5d')  d.setDate(d.getDate() - 5);
+  if (p === '1m')  d.setMonth(d.getMonth() - 1);
+  if (p === '6m')  d.setMonth(d.getMonth() - 6);
+  if (p === 'ytd') { d.setMonth(0); d.setDate(1); }
   if (p === '1y')  d.setFullYear(d.getFullYear() - 1);
-  if (p === '3y')  d.setFullYear(d.getFullYear() - 3);
   if (p === '5y')  d.setFullYear(d.getFullYear() - 5);
   if (p === '10y') d.setFullYear(d.getFullYear() - 10);
-  if (p === '20y') d.setFullYear(d.getFullYear() - 20);
-  const start = p === 'max' ? '1996-01-01' : d.toISOString().slice(0, 10);
+  const start = p === 'all' ? '1996-01-01' : d.toISOString().slice(0, 10);
+
   Plotly.relayout('chart', {
     'xaxis.range':  [start, now],
     'xaxis2.range': [start, now],
   }).catch(() => {});
+
+  // ── % return badge + dynamic line colour ─────────────────────────────────
+  const badge = document.getElementById('period-return-badge');
+  if (_lastStockPayload && badge) {
+    const dates  = _lastStockPayload.dates  || [];
+    const prices = (_lastStockPayload.adjclose || _lastStockPayload.close) || [];
+    // Find first price on or after start date
+    let startIdx = dates.findIndex(dt => dt >= start);
+    if (startIdx < 0) startIdx = 0;
+    const startPx = prices[startIdx];
+    const endPx   = prices[prices.length - 1];
+    if (startPx && endPx && startPx > 0) {
+      const pct   = ((endPx - startPx) / startPx * 100).toFixed(2);
+      const up    = parseFloat(pct) >= 0;
+      const color = up ? '#16a34a' : '#dc2626';
+      const bg    = up ? 'rgba(22,163,74,0.09)' : 'rgba(220,38,38,0.09)';
+      badge.textContent = `${up ? '+' : ''}${pct}%`;
+      badge.style.color      = color;
+      badge.style.background = bg;
+      badge.style.display    = 'inline-block';
+      // Update chart line + fill colour to match up/down
+      const lineCol = up ? 'rgba(22,163,74,0.9)' : 'rgba(220,38,38,0.9)';
+      const fillCol = up ? 'rgba(22,163,74,0.08)' : 'rgba(220,38,38,0.08)';
+      // price trace is index 1 (index 0 = H/L band)
+      Plotly.restyle('chart', { 'line.color': [lineCol], 'fillcolor': [fillCol] }, [1]).catch(() => {});
+    } else {
+      badge.style.display = 'none';
+    }
+  }
 }
 
 // ── Chart mode state ──────────────────────────────────────────────────────
 let _logScale      = false;
-let _currentPeriod = '10y';
+let _currentPeriod = '5y';
 
 // ── Sector comparison state ────────────────────────────────────────────────
 let _currentValSym   = null;   // symbol currently loaded in valuation section
@@ -6408,6 +6495,9 @@ async function run() {
 
     showStats(payload, peArr);
     doPlot(payload, peArr);
+    // Trigger badge + colour update for the default period after chart renders
+    const _activePerBtn = document.querySelector('.period-btn.active:not(#log-scale-btn)');
+    if (_activePerBtn) setTimeout(() => setPeriod(_activePerBtn, _currentPeriod), 50);
     fetchQuarterly(sym);   // async, non-blocking
 
     // Feed price data to Macro Explorer

@@ -298,7 +298,7 @@ DAMODARAN_SECTOR_MAP: Dict[str, tuple] = {
     'oil_gas':       ('Oil/Gas (Integrated)',                   False),
     'it_software':   ('Software (System & Application)',        False),
     'it_services':   ('Computer Services',                      False),
-    'telecom':       ('Telecom (Wireless)',                      False),
+    'telecom':       ('Telecom. Services',                      False),
     'power':         ('Power',                                  False),
     'elec_equip':    ('Electrical Equipment',                   False),
     'real_estate':   ('Real Estate (Development)',               False),
@@ -307,12 +307,22 @@ DAMODARAN_SECTOR_MAP: Dict[str, tuple] = {
     'textile':       ('Apparel',                                False),
     'retail':        ('Retail (General)',                        False),
     'food':          ('Food Processing',                        False),
-    'defence':       ('Aerospace/Defense',                      False),
-    'general':       ('Business & Consumer Services',           False),  # catch-all
+    'defence':         ('Aerospace/Defense',                      False),
+    # Additional sub-types for NSE sector direct mapping
+    'consumer_dur':    ('Electronics (Consumer & Office)',        False),
+    'fmcg_food':       ('Food Processing',                        False),
+    'media_ent':       ('Entertainment',                          False),
+    'forest_mat':      ('Paper/Forest Products',                  False),
+    'build_mat':       ('Building Materials',                     False),
+    'utility':         ('Utility (General)',                      False),
+    'diversified_fin': ('Diversified',                            False),
+    'general':         ('Business & Consumer Services',           False),  # catch-all
 }
 
-# ── Keywords to resolve sub-type within a broad sector ──────────────────────
-# Checked in order; first match wins. Used by _resolve_damodaran_sub_type().
+# ── Legacy keyword table — NO LONGER used by _resolve_damodaran_sub_type() ──
+# Primary resolution is now companies.sector → NSE_SECTOR_TO_SUBTYPE.
+# Within-sector overrides (hospital/gas_utility) are inlined directly in
+# _resolve_damodaran_sub_type(). Kept here as documentation only.
 _SUB_TYPE_KEYWORDS: List[tuple] = [
     # Deposit-taking banks — must come BEFORE the generic 'finance' catch below
     (' bank ',              'deposit_bank'), ('banking corporation', 'deposit_bank'),
@@ -374,19 +384,39 @@ _SUB_TYPE_KEYWORDS: List[tuple] = [
     ('defence',             'defence'), ('aerospace',      'defence'),
 ]
 
-# ── Fallback broad sector → sub-type when keywords don't match ───────────────
-_CTYPE_DEFAULT_SUBTYPE: Dict[str, str] = {
-    'Banks':             'nbfc',       # safe fallback: NBFCs are relevered; pure banks hit ' bank ' keyword above
-    'SaaS':              'it_software',
-    'Real Estate':       'real_estate',
-    'Commodities':       'metals',
-    'Infrastructure':    'infra',
-    'Holding Companies': 'general',
-    'Startups':          'it_software',
-    'Manufacturing':     'general',
-    'Insurance':         'ins_life',   # default to life insurance sub-type beta
-    'AssetMgmt':         'asset_mgmt',
+# ── NSE sector → Damodaran sub-type — PRIMARY lookup in _resolve_damodaran_sub_type ─
+# Keyed on companies.sector (24 values, aligned with sector_benchmarks).
+# Exceptions: Healthcare adds hospital override, Oil & Gas adds gas_utility override
+# (both inlined in _resolve_damodaran_sub_type, not via keyword scan).
+NSE_SECTOR_TO_SUBTYPE: Dict[str, str] = {
+    'Banks':                             'deposit_bank',   # Bank (Money Center), levered direct
+    'Finance':                           'nbfc',           # Financial Svcs. (Non-bank & Insurance)
+    'Insurance':                         'ins_life',       # Insurance (Life)
+    'Information Technology':            'it_software',    # Software (System & Application)
+    'Healthcare':                        'pharma',         # Drugs (Pharmaceutical)
+    'Automobile and Auto Components':    'auto',           # Auto & Truck
+    'Chemicals':                         'chemical',       # Chemical (Specialty)
+    'Capital Goods':                     'elec_equip',     # Electrical Equipment
+    'Metals & Mining':                   'metals',         # Metals & Mining
+    'Oil, Gas & Consumable Fuels':       'oil_gas',        # Oil/Gas (Integrated)
+    'Realty':                            'real_estate',    # Real Estate (Development)
+    'Construction':                      'infra',          # Engineering/Construction
+    'Construction Materials':            'build_mat',      # Building Materials
+    'Consumer Durables':                 'consumer_dur',   # Electronics (Consumer & Office)
+    'Fast Moving Consumer Goods':        'fmcg_food',      # Food Processing
+    'Consumer Services':                 'general',        # Business & Consumer Services
+    'Telecommunication':                 'telecom',        # Telecom. Services
+    'Power':                             'power',          # Power
+    'Textiles':                          'textile',        # Apparel
+    'Media, Entertainment & Publication':'media_ent',      # Entertainment
+    'Forest Materials':                  'forest_mat',     # Paper/Forest Products
+    'Diversified':                       'diversified_fin',# Diversified
+    'Services':                          'general',        # Business & Consumer Services
+    'Utilities':                         'utility',        # Utility (General)
 }
+
+# Keep for import compatibility only — no longer used in logic
+_CTYPE_DEFAULT_SUBTYPE: Dict[str, str] = {}
 
 # ── Keep SECTOR_BETAS as absolute last-resort fallback only ─────────────────
 SECTOR_BETAS: Dict[str, float] = {
@@ -416,6 +446,10 @@ SECTOR_BENCHMARKS = {
 # Populated at import time by _load_sector_benchmarks_from_db; holds raw
 # sector_benchmarks rows for granular per-sector P/E lookups at analysis time.
 _SECTOR_BENCHMARKS_RAW: Dict = {}
+
+# Populated at import time: maps NSE ticker → companies.sector.
+# companies.sector is the direct key into sector_benchmarks.
+_COMPANIES_SECTOR_MAP: Dict[str, str] = {}
 
 # ── Keyword rules for granular Screener.in sector inference ───────────────────
 # These must stay in sync with india_market._SCREENER_SECTOR_RULES.
@@ -527,150 +561,50 @@ def _infer_screener_sector(company_name: str, sector: str = '', industry: str = 
     return ''
 
 
-# ── Static Indian-market sector P/E fallbacks ─────────────────────────────────
-# Used when the sector_benchmarks DB table doesn't yet have a granular entry
-# (i.e. before --benchmarks has been re-run with the new granular logic).
-# These are NSE-calibrated approximate medians as of FY2025.
-# DB-computed values always take priority over these.
-_SECTOR_PE_STATIC: Dict[str, float] = {
-    # Autos & components
-    'Automobiles':                          29.0,
-    'Auto Parts':                           26.0,
-    'Tires & Rubber':                       22.0,
-    # Technology
-    'IT Services & Consulting':             30.0,
-    # Healthcare
-    'Pharmaceuticals':                      30.0,
-    'Hospitals & Diagnostic Centres':       55.0,
-    # Financials
-    'Private Banks':                        20.0,
-    'Public Banks':                         12.0,
-    'Home Financing':                       18.0,
-    'Consumer Finance':                     28.0,
-    'Specialized Finance':                  10.0,
-    'Insurance':                            35.0,
-    'Asset Management':                     40.0,
-    'Investment Banking & Brokerage':       25.0,
-    # Consumer
-    'FMCG - Personal Products':             55.0,
-    'FMCG - Foods':                         55.0,
-    'Fast Moving Consumer Goods':           26.0,
-    'Consumer Durables':                    42.0,
-    'Retail - Department Stores':           80.0,
-    'Hotels, Resorts & Cruise Lines':       50.0,
-    # Chemicals & Materials
-    'Specialty Chemicals':                  38.0,
-    'Paints':                               60.0,
-    'Fertilizers & Agro Chemicals':         18.0,
-    'Cement':                               28.0,
-    'Iron & Steel':                         12.0,
-    'Metals - Aluminium':                   14.0,
-    # Energy & Utilities
-    'Mining - Coal':                        10.0,
-    'Oil & Gas - Exploration & Production': 10.0,
-    'Oil & Gas - Refining & Marketing':     12.0,
-    'Oil Gas & Consumable Fuels':           20.0,
-    'Power Generation':                     18.0,
-    'Renewable Energy':                     30.0,
-    # Industrials
-    'Capital Goods':                        38.0,
-    'Electrical Components & Equipments':   40.0,
-    'Logistics':                            30.0,
-    'Airlines':                             12.0,
-    # Real estate & Telecom
-    'Realty':                               28.0,
-    'Telecom Services':                     25.0,
-}
-
-_SECTOR_EV_EBITDA_STATIC: Dict[str, float] = {
-    # Values calibrated against NSE median EV/EBITDA (india_market.duckdb, May 2026)
-    'Automobiles':                          24.0,   # DB: 24.2x n=11
-    'Auto Parts':                           16.0,
-    'IT Services & Consulting':             14.0,   # DB: 14.0x n=16
-    'Pharmaceuticals':                      23.0,   # DB: 22.8x n=34
-    'Hospitals & Diagnostic Centres':       26.0,   # DB: 26.3x n=13
-    'FMCG - Personal Products':             40.0,
-    'FMCG - Foods':                         20.0,   # DB: 19.7x n=12
-    'Specialty Chemicals':                  25.0,
-    'Paints':                               40.0,
-    'Cement':                               17.0,   # DB: 16.9x n=11
-    'Iron & Steel':                         8.0,
-    'Capital Goods':                        25.0,
-    'Electrical Components & Equipments':   35.0,   # DB median 34.7x  (n=9, May 2026)
-    'Power Generation':                     10.0,
-    'Realty':                               18.0,   # DB: 18.4x n=12
-    'Hotels, Resorts & Cruise Lines':       18.0,   # DB: 17.8x n=21
-    'Logistics':                            11.0,   # DB: 11.4x n=16
-    'Media Entertainment & Publication':    12.0,   # DB: 11.5x n=9
-    'Fertilizers & Agro Chemicals':          9.0,   # DB: 9.2x n=10
-    # Oil & Gas (Damodaran Emerging Markets Jan 2026; Indian integrated refiners trade lower)
-    'Oil & Gas - Refining & Marketing':      8.0,   # Reliance/BPCL/HPCL/IOC median ~7-9x
-    'Oil & Gas - Exploration & Production':  6.0,   # ONGC/Oil India ~5-7x
-    'Oil Gas & Consumable Fuels':           10.0,   # GAIL/IGL/MGL ~9-11x
-    # Telecom (Bharti Airtel, Idea — high CapEx, EBITDA-based valuation standard)
-    'Telecom Services':                     8.0,    # Indian telcos ~7-10x; Bharti ~9x
-    # Renewable Energy (Suzlon, Adani Green — high EV/EBITDA due to growth premium)
-    'Renewable Energy':                     20.0,   # Adani Green/Suzlon ~18-25x
-}
 
 
 def get_sector_pe_benchmark(screener_sector: str, ctype: str,
                              company_name: str = '', ticker: str = '') -> float:
     """
-    Return the data-driven median P/E for a company, using the most granular
-    match available:
-      0. TICKER_SECTOR_OVERRIDE   (explicit pin, beats everything)
-      1. DB granular sector       (e.g. 'Automobiles' pe_median from sector_benchmarks)
-      2. Static sector fallback   (e.g. 'Automobiles' → 29.0x from _SECTOR_PE_STATIC)
-      3. DB broad ctype           (e.g. 'Manufacturing' from sector_benchmarks)
-      4. DB market-wide           ('_MARKET' from sector_benchmarks)
-      5. Hardcoded SECTOR_BENCHMARKS default
+    Return the data-driven median P/E for a company.
+
+    Lookup order (stops at first hit):
+      1. companies.sector from DB  → sector_benchmarks pe_median  (primary, data-driven)
+      2. _MARKET sentinel          → market-wide median fallback
+      3. Hardcoded SECTOR_BENCHMARKS default                       (last resort)
+
+    The companies.sector values (e.g. 'Financial Services', 'Information Technology')
+    match sector_benchmarks.sector exactly — no name inference or ctype mapping needed.
     """
-    # Level 0 — explicit ticker pin (most companies have NULL sector in companies table)
-    if ticker and ticker.upper() in TICKER_SECTOR_OVERRIDE:
-        sector = TICKER_SECTOR_OVERRIDE[ticker.upper()]
-    else:
-        sector = screener_sector or _infer_screener_sector(company_name)
-
-    if sector:
-        # Level 1 — live DB granular
-        v = _SECTOR_BENCHMARKS_RAW.get(sector, {}).get('pe_median')
-        if v and 5 <= v <= 100:
-            return round(v, 1)
-        # Level 2 — static fallback for granular sector
-        v = _SECTOR_PE_STATIC.get(sector)
+    # Step 1 — look up this ticker's sector from the companies table
+    nse_sector = _COMPANIES_SECTOR_MAP.get((ticker or '').upper())
+    if nse_sector:
+        v = _SECTOR_BENCHMARKS_RAW.get(nse_sector, {}).get('pe_median')
         if v and 5 <= v <= 100:
             return round(v, 1)
 
-    # Level 3 — DB broad ctype
-    v = _SECTOR_BENCHMARKS_RAW.get(ctype, {}).get('pe_median')
-    if v and 5 <= v <= 100:
-        return round(v, 1)
-    # Level 4 — DB market-wide
+    # Step 2 — market-wide sentinel
     v = _SECTOR_BENCHMARKS_RAW.get('_MARKET', {}).get('pe_median')
     if v and 5 <= v <= 100:
         return round(v, 1)
-    # Level 5 — hardcoded broad default
+
+    # Step 3 — absolute last resort: hardcoded ctype default
     return SECTOR_BENCHMARKS.get(ctype, {}).get('pe', 22.0)
 
 
 def get_sector_ev_ebitda_benchmark(screener_sector: str, ctype: str,
                                     company_name: str = '', ticker: str = '') -> float:
-    """Same 5-level fallback for EV/EBITDA."""
-    if ticker and ticker.upper() in TICKER_SECTOR_OVERRIDE:
-        sector = TICKER_SECTOR_OVERRIDE[ticker.upper()]
-    else:
-        sector = screener_sector or _infer_screener_sector(company_name)
-    if sector:
-        v = _SECTOR_BENCHMARKS_RAW.get(sector, {}).get('ev_ebitda_median')
+    """
+    Return the data-driven median EV/EBITDA for a company.
+    Same 3-level lookup as get_sector_pe_benchmark.
+    """
+    nse_sector = _COMPANIES_SECTOR_MAP.get((ticker or '').upper())
+    if nse_sector:
+        v = _SECTOR_BENCHMARKS_RAW.get(nse_sector, {}).get('ev_ebitda_median')
         if v and 2 <= v <= 50:
             return round(v, 1)
-        v = _SECTOR_EV_EBITDA_STATIC.get(sector)
-        if v and 2 <= v <= 50:
-            return round(v, 1)
-    v = _SECTOR_BENCHMARKS_RAW.get(ctype, {}).get('ev_ebitda_median')
-    if v and 2 <= v <= 50:
-        return round(v, 1)
+
+    # Fallback to hardcoded ctype default (no _MARKET sentinel for EV/EBITDA)
     return SECTOR_BENCHMARKS.get(ctype, {}).get('ev_ebitda', 12.0)
 
 
@@ -915,89 +849,6 @@ TICKER_TYPE_OVERRIDES: Dict[str, str] = {
     'MEDANTA':      'Pharma',
 }
 
-# ── Ticker-level Damodaran sub-type overrides ────────────────────────────────
-# Use when keyword matching gives the wrong sector (e.g. "CG Power" hits 'power'
-# but the company is an electrical equipment maker, not a power utility).
-# Maps NSE ticker → sub-type key in DAMODARAN_SECTOR_MAP.
-TICKER_SUBTYPE_OVERRIDES: Dict[str, str] = {
-    # Electrical equipment manufacturers — not power utilities
-    'CGPOWER':      'elec_equip',   # CG Power: transformers, motors, switchgear
-    'ABB':          'elec_equip',
-    'SIEMENS':      'elec_equip',
-    'HAVELLS':      'elec_equip',
-    'SCHNEIDER':    'elec_equip',
-    'BHEL':         'elec_equip',   # Heavy electrical equipment
-    'VOLTAMP':      'elec_equip',
-    'TRIL':         'elec_equip',   # Transformers & Rectifiers
-    'POWERGRID':    'power',        # Transmission utility — correctly 'power'
-    'NTPC':         'power',
-    'NHPC':         'power',
-    'SJVN':         'power',
-    'TORNTPOWER':   'power',
-    'ADANIPOWER':   'power',
-    'TATAPOWER':    'power',
-    'CESC':         'power',
-    'JSWENERGY':    'power',
-    # Telecom — Infrastructure ctype default is 'infra'; override to telecom for correct β
-    'BHARTIARTL':   'telecom',
-    'IDEA':         'telecom',
-    'MTNL':         'telecom',
-    'TATACOMM':     'telecom',
-    # Renewable energy — use 'power' sub-type (same Damodaran sector as power utilities)
-    'SUZLON':       'power',
-    'ADANIGREEN':   'power',
-    'INDIGRID':     'power',
-    'KPIGREEN':     'power',
-    'WAAREEENR':    'power',
-    # Ports / airports / roads — use 'infra' sub-type (Damodaran Engineering/Construction)
-    'ADANIPORTS':   'infra',
-    'GMRINFRA':     'infra',
-    'IRB':          'infra',
-    'ASHOKA':       'infra',
-    'KNRCON':       'infra',
-    # Oil & Gas — Commodities ctype default sub-type is 'metals'; override to oil_gas
-    'RELIANCE':     'oil_gas',   # Integrated oil & gas (O2C + refining + petrochemicals)
-    'ONGC':         'oil_gas',   # E&P — Oil/Gas Production and Exploration
-    'BPCL':         'oil_gas',
-    'HPCL':         'oil_gas',
-    'IOC':          'oil_gas',
-    'IOCL':         'oil_gas',
-    'MGL':          'oil_gas',
-    'IGL':          'oil_gas',
-    'GAIL':         'oil_gas',
-    'PETRONET':     'oil_gas',
-    'CASTROLIND':   'oil_gas',
-    # Pharma — Damodaran 'Drugs (Pharmaceutical)' beta
-    'SUNPHARMA':    'pharma',
-    'CIPLA':        'pharma',
-    'DRREDDY':      'pharma',
-    'LUPIN':        'pharma',
-    'TORNTPHARM':   'pharma',
-    'DIVISLAB':     'pharma',
-    'AUROPHARMA':   'pharma',
-    'BIOCON':       'pharma',
-    'ABBOTINDIA':   'pharma',
-    'IPCALAB':      'pharma',
-    'ALKEM':        'pharma',
-    'GLENMARK':     'pharma',
-    'NATCOPHARM':   'pharma',
-    'AJANTPHARM':   'pharma',
-    'GRANULES':     'pharma',
-    'ZYDUSLIFE':    'pharma',
-    'LAURUSLABS':   'pharma',
-    'JUBLPHARMA':   'pharma',
-    # Hospitals — Damodaran 'Hospitals/Healthcare Facilities' beta
-    'APOLLOHOSP':   'healthcare',
-    'MAXHEALTH':    'healthcare',
-    'FORTIS':       'healthcare',
-    'METROPOLIS':   'healthcare',
-    'DRLAPATH':     'healthcare',
-    'THYROCARE':    'healthcare',
-    'HCG':          'healthcare',
-    'KIMS':         'healthcare',
-    'RAINBOW':      'healthcare',
-    'MEDANTA':      'healthcare',
-}
 
 # ── Shares outstanding overrides ──────────────────────────────────────────────
 # Used when the DB shares_outstanding is known to be wrong.
@@ -1014,91 +865,6 @@ TICKER_SHARES_OVERRIDE: Dict[str, float] = {
     'CGPOWER': 157.49,
 }
 
-# ── Screener sector overrides ──────────────────────────────────────────────────
-# Used when _infer_screener_sector() fails to resolve the correct granular
-# Screener.in sector from the company name (most companies have NULL sector in
-# the companies table — the NSE EQUITY_L.csv doesn't carry sector data).
-# Values must match keys in _SECTOR_PE_STATIC / _SECTOR_EV_EBITDA_STATIC exactly.
-TICKER_SECTOR_OVERRIDE: Dict[str, str] = {
-    # Electrical equipment makers — Screener.in sector "Electrical Components & Equipments"
-    'CGPOWER':   'Electrical Components & Equipments',
-    'ABB':       'Electrical Components & Equipments',
-    'SIEMENS':   'Electrical Components & Equipments',
-    'HAVELLS':   'Electrical Components & Equipments',
-    'SCHNEIDER': 'Electrical Components & Equipments',
-    'BHEL':      'Capital Goods',
-    'VOLTAMP':   'Electrical Components & Equipments',
-    'TRIL':      'Electrical Components & Equipments',
-    # Power utilities
-    'POWERGRID': 'Power Generation',
-    'NTPC':      'Power Generation',
-    'NHPC':      'Power Generation',
-    'SJVN':      'Power Generation',
-    'ADANIPOWER':'Power Generation',
-    'TATAPOWER': 'Power Generation',
-    'CESC':      'Power Generation',
-    'TORNTPOWER':'Power Generation',
-    'JSWENERGY': 'Power Generation',
-    # Telecom (must match _SECTOR_PE_STATIC key exactly)
-    'BHARTIARTL':'Telecom Services',
-    'IDEA':      'Telecom Services',
-    'MTNL':      'Telecom Services',
-    'TATACOMM':  'Telecom Services',
-    # Renewable energy
-    'SUZLON':    'Renewable Energy',
-    'ADANIGREEN':'Renewable Energy',
-    'INDIGRID':  'Renewable Energy',
-    'KPIGREEN':  'Renewable Energy',
-    'WAAREEENR': 'Renewable Energy',
-    # Ports & airports & roads
-    'ADANIPORTS':'Logistics',          # closest proxy with P/E data
-    'GMRINFRA':  'Logistics',
-    'IRB':       'Capital Goods',      # road developer — capital goods proxy
-    'ASHOKA':    'Capital Goods',
-    'KNRCON':    'Capital Goods',
-    # Oil & Gas
-    'RELIANCE':  'Oil & Gas - Refining & Marketing',
-    'BPCL':      'Oil & Gas - Refining & Marketing',
-    'HPCL':      'Oil & Gas - Refining & Marketing',
-    'IOC':       'Oil & Gas - Refining & Marketing',
-    'IOCL':      'Oil & Gas - Refining & Marketing',
-    'ONGC':      'Oil & Gas - Exploration & Production',
-    'GAIL':      'Oil Gas & Consumable Fuels',
-    'MGL':       'Oil Gas & Consumable Fuels',
-    'IGL':       'Oil Gas & Consumable Fuels',
-    'PETRONET':  'Oil Gas & Consumable Fuels',
-    'CASTROLIND':'Oil & Gas - Refining & Marketing',
-    # Pharma manufacturers
-    'SUNPHARMA':  'Pharmaceuticals',
-    'CIPLA':      'Pharmaceuticals',
-    'DRREDDY':    'Pharmaceuticals',
-    'LUPIN':      'Pharmaceuticals',
-    'TORNTPHARM': 'Pharmaceuticals',
-    'DIVISLAB':   'Pharmaceuticals',
-    'AUROPHARMA': 'Pharmaceuticals',
-    'BIOCON':     'Pharmaceuticals',
-    'ABBOTINDIA': 'Pharmaceuticals',
-    'IPCALAB':    'Pharmaceuticals',
-    'ALKEM':      'Pharmaceuticals',
-    'GLENMARK':   'Pharmaceuticals',
-    'NATCOPHARM': 'Pharmaceuticals',
-    'AJANTPHARM': 'Pharmaceuticals',
-    'GRANULES':   'Pharmaceuticals',
-    'ZYDUSLIFE':  'Pharmaceuticals',
-    'LAURUSLABS': 'Pharmaceuticals',
-    'JUBLPHARMA': 'Pharmaceuticals',
-    # Hospitals & diagnostics
-    'APOLLOHOSP': 'Hospitals & Diagnostic Centres',
-    'MAXHEALTH':  'Hospitals & Diagnostic Centres',
-    'FORTIS':     'Hospitals & Diagnostic Centres',
-    'METROPOLIS': 'Hospitals & Diagnostic Centres',
-    'DRLAPATH':   'Hospitals & Diagnostic Centres',
-    'THYROCARE':  'Hospitals & Diagnostic Centres',
-    'HCG':        'Hospitals & Diagnostic Centres',
-    'KIMS':       'Hospitals & Diagnostic Centres',
-    'RAINBOW':    'Hospitals & Diagnostic Centres',
-    'MEDANTA':    'Hospitals & Diagnostic Centres',
-}
 
 VALUATION_METHODS = {
     'Pharma':            ['DCF', 'EV/EBITDA', 'P/E Multiple'],
@@ -1833,31 +1599,52 @@ class FinancialDataExtractor:
 
     def _resolve_damodaran_sub_type(self, ctype: str) -> str:
         """
-        Map a company to one of the DAMODARAN_SECTOR_MAP keys using
-        sector/industry/name text. Falls back to the ctype default.
+        Map a company to one of the DAMODARAN_SECTOR_MAP keys.
 
         Priority:
-          1. TICKER_SUBTYPE_OVERRIDES — explicit pin, highest priority
-          2. _SUB_TYPE_KEYWORDS      — keyword scan of sector/industry/name
-          3. _CTYPE_DEFAULT_SUBTYPE  — broad ctype fallback
+          1. NSE_SECTOR_TO_SUBTYPE   — direct lookup on companies.sector (primary, data-driven)
+          2. Within-sector keyword refinement — only for broad sectors where one sector
+             covers meaningfully different Damodaran rows:
+               • Healthcare  → hospital vs pharma
+               • Oil & Gas   → gas distribution vs integrated oil
+             All other sectors are fully determined by step 1.
+          3. 'general' — catch-all fallback (ticker not in companies table)
         """
-        # 1. Ticker-level pin (catches misclassifications like CGPOWER → elec_equip)
         ticker = self.raw.get('company_info', {}).get('ticker', '').upper()
-        if ticker in TICKER_SUBTYPE_OVERRIDES:
-            return TICKER_SUBTYPE_OVERRIDES[ticker]
 
-        text = (
-            self.km.get('sector',   '') + ' ' +
-            self.km.get('industry', '') + ' ' +
-            self.raw.get('company_info', {}).get('name', '') + ' ' +
-            self.raw.get('company_info', {}).get('about', '')[:200]
-        ).lower()
+        # 1. NSE sector direct lookup (companies.sector → Damodaran sub-type)
+        nse_sector = _COMPANIES_SECTOR_MAP.get(ticker)
+        if nse_sector and nse_sector in NSE_SECTOR_TO_SUBTYPE:
+            base_sub = NSE_SECTOR_TO_SUBTYPE[nse_sector]
 
-        for kw, sub in _SUB_TYPE_KEYWORDS:
-            if kw in text:
-                return sub
+            # 3. Within-sector keyword refinement (only for ambiguous sectors)
+            if nse_sector == 'Healthcare':
+                # Sector default → pharma; override to hospital if company runs hospitals
+                text = (
+                    self.km.get('industry', '') + ' ' +
+                    self.raw.get('company_info', {}).get('name', '') + ' ' +
+                    self.raw.get('company_info', {}).get('about', '')[:200]
+                ).lower()
+                hospital_kws = ('hospital', 'healthcare services', 'diagnostic',
+                                'clinic', 'medical centre', 'nursing home')
+                if any(kw in text for kw in hospital_kws):
+                    return 'hospital'
 
-        return _CTYPE_DEFAULT_SUBTYPE.get(ctype, 'general')
+            elif nse_sector == 'Oil, Gas & Consumable Fuels':
+                # Sector default → oil_gas; override to gas_utility for distributors
+                text = (
+                    self.km.get('industry', '') + ' ' +
+                    self.raw.get('company_info', {}).get('name', '') + ' ' +
+                    self.raw.get('company_info', {}).get('about', '')[:200]
+                ).lower()
+                gas_kws = ('gas distribution', 'city gas', 'natural gas distribution',
+                           'pipeline', 'gas transmission')
+                if any(kw in text for kw in gas_kws):
+                    return 'gas_utility'
+
+            return base_sub
+
+        return 'general'
 
     def infer_beta(self, ctype: str = None) -> float:
         """
@@ -2210,11 +1997,10 @@ class DCFModel:
             median = _stats.median(fcf_h)
             mean   = sum(fcf_h) / len(fcf_h)
 
+            _fcf_ticker = (ext.raw.get('ticker') or
+                           ext.raw.get('company_info', {}).get('ticker', '')).upper()
             if self.ctype == 'Commodities' and \
-               TICKER_SUBTYPE_OVERRIDES.get(
-                   (ext.raw.get('ticker') or
-                    ext.raw.get('company_info', {}).get('ticker', '')).upper()
-               ) != 'oil_gas':
+               _COMPANIES_SECTOR_MAP.get(_fcf_ticker) != 'Oil, Gas & Consumable Fuels':
                 # Pure cyclical (metals, mining, cement) — normalise across price cycle
                 base       = median
                 fcf_method = f"Median of {len(fcf_h)} yrs (cyclical normalisation)"
@@ -3528,8 +3314,7 @@ def select_models_with_rationale(
         # standard practice for them (Damodaran uses DCF for integrated oil majors).
         _ticker_upper = (ext.raw.get('ticker') or
                          ext.raw.get('company_info', {}).get('ticker', '')).upper()
-        _is_oil_gas   = _ticker_upper in TICKER_SUBTYPE_OVERRIDES and \
-                        TICKER_SUBTYPE_OVERRIDES[_ticker_upper] == 'oil_gas'
+        _is_oil_gas   = _COMPANIES_SECTOR_MAP.get(_ticker_upper) == 'Oil, Gas & Consumable Fuels'
 
         steps.append(
             "Step 8 ✅ Cyclical/Commodity sector: normalised (mid-cycle) EBITDA required. "
@@ -6020,24 +5805,30 @@ def generate_excel(raw: Dict, ctype: str, results: List[ValuationResult],
 
 def _load_sector_benchmarks_from_db(db_path: str) -> Dict:
     """
-    Read sector_benchmarks table and:
-      1. Populate SECTOR_BENCHMARKS[ctype]['pe'] and ['ev_ebitda'] from granular
-         Screener.in sector medians or broad ctype medians (data-driven, from DB).
-      2. Expose the full raw dict for per-sector lookups at analysis time via
-         get_sector_pe_benchmark() below.
+    Load sector_benchmarks and companies.sector from DB at import time.
 
-    Row types in sector_benchmarks:
-      - Granular Screener.in sector  (e.g. 'Automobiles', 'Pharmaceuticals') → pe_median
-      - Broad ctype fallback          (e.g. 'Manufacturing', 'Banks')          → pe_median
-      - '_MARKET'                                                               → pe_median
+    Populates:
+      _SECTOR_BENCHMARKS_RAW  — {sector: {metric: value}} for all sector_benchmarks rows
+      _COMPANIES_SECTOR_MAP   — {ticker: companies.sector} for direct benchmark lookup
+
+    sector_benchmarks.sector values now match companies.sector exactly (22 NSE broad
+    sectors + '_MARKET' sentinel). No ctype aliases remain in the table.
     """
     try:
         import duckdb as _duckdb
         con = _duckdb.connect(db_path, read_only=True)
+
+        # ── Load sector_benchmarks ─────────────────────────────────────────────
         rows = con.execute(
             "SELECT sector, metric, value FROM sector_benchmarks"
         ).fetchall()
+
+        # ── Load companies.sector (direct benchmark key) ───────────────────────
+        co_rows = con.execute(
+            "SELECT symbol, sector FROM companies WHERE sector IS NOT NULL"
+        ).fetchall()
         con.close()
+
         if not rows:
             return {}
 
@@ -6047,22 +5838,10 @@ def _load_sector_benchmarks_from_db(db_path: str) -> Dict:
                 raw[sector] = {}
             raw[sector][metric] = value
 
-        # ── Store full raw dict globally for per-sector lookups ────────────────
-        global _SECTOR_BENCHMARKS_RAW
+        # ── Store globally ─────────────────────────────────────────────────────
+        global _SECTOR_BENCHMARKS_RAW, _COMPANIES_SECTOR_MAP
         _SECTOR_BENCHMARKS_RAW = raw
-
-        # ── Update broad SECTOR_BENCHMARKS[ctype] with DB data ─────────────────
-        known_ctypes = set(SECTOR_BENCHMARKS.keys())
-        market_pe    = raw.get('_MARKET', {}).get('pe_median')
-
-        for ctype in known_ctypes:
-            db_pe    = raw.get(ctype, {}).get('pe_median')
-            db_ev_eb = raw.get(ctype, {}).get('ev_ebitda_median')
-            eff_pe   = db_pe if db_pe else market_pe
-            if eff_pe and 5 <= eff_pe <= 100:
-                SECTOR_BENCHMARKS[ctype]['pe'] = round(eff_pe, 1)
-            if db_ev_eb and 2 <= db_ev_eb <= 35:
-                SECTOR_BENCHMARKS[ctype]['ev_ebitda'] = round(db_ev_eb, 1)
+        _COMPANIES_SECTOR_MAP  = {sym.upper(): sec for sym, sec in co_rows}
 
         return raw
 
