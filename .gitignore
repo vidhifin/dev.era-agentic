@@ -83,3 +83,7 @@ equity-analyst.skill
 .nse_db_progress.json
 sector_benchmarks.csv
 synthetic_index_prices.csv
+
+# ── Downloaded PDFs (reproduced by ingest scripts) ──────────────────────────
+docs/
+era_docs_tmp/

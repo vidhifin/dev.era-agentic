@@ -51,16 +51,19 @@ def _init_db():
                 source               TEXT DEFAULT 'manual',
                 recommended_at_price REAL,
                 iv_estimate          REAL,
+                iv_low               REAL,
+                iv_high              REAL,
                 recommended_date     TEXT,
                 analyst_note         TEXT,
                 created_at           TEXT DEFAULT CURRENT_TIMESTAMP
             )
         """)
-        # Migration: add analyst_note if missing (for older DBs)
-        try:
-            c.execute("ALTER TABLE recommendations ADD COLUMN analyst_note TEXT")
-        except Exception:
-            pass
+        # Migrations for older DBs
+        for col, typ in [("analyst_note", "TEXT"), ("iv_low", "REAL"), ("iv_high", "REAL")]:
+            try:
+                c.execute(f"ALTER TABLE recommendations ADD COLUMN {col} {typ}")
+            except Exception:
+                pass
         c.commit()
 
 
@@ -77,6 +80,8 @@ class RecCreate(BaseModel):
     source:               Optional[str] = "manual"
     recommended_at_price: Optional[float] = None
     iv_estimate:          Optional[float] = None
+    iv_low:               Optional[float] = None
+    iv_high:              Optional[float] = None
     recommended_date:     Optional[str]  = None   # YYYY-MM-DD; defaults to today
     analyst_note:         Optional[str] = None
 
@@ -232,11 +237,12 @@ async def add_recommendation(req: RecCreate):
         c.execute(
             """INSERT INTO recommendations
                (id, ticker, company_name, sector, reason, source,
-                recommended_at_price, iv_estimate, recommended_date, analyst_note, created_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                recommended_at_price, iv_estimate, iv_low, iv_high,
+                recommended_date, analyst_note, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (rec_id, ticker, company_name, sector, req.reason, req.source or "manual",
-             price, req.iv_estimate, rec_date, req.analyst_note,
-             datetime.utcnow().isoformat()),
+             price, req.iv_estimate, req.iv_low, req.iv_high,
+             rec_date, req.analyst_note, datetime.utcnow().isoformat()),
         )
         c.commit()
 
@@ -277,19 +283,100 @@ async def delete_recommendation(rec_id: str):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  POST /api/recommendations/sync-picks
-#  Run today's stock pickers and log all results to the DB (idempotent)
+#  VALUATION HELPER  — run equity models for a ticker, return IV range
 # ══════════════════════════════════════════════════════════════════════════════
 
+def _run_valuation(ticker: str) -> dict:
+    """
+    Run valuation models for ticker using LocalDBFetcher.
+    Returns {"iv_avg": float, "iv_low": float, "iv_high": float} or empty dict on failure.
+    """
+    try:
+        import sys
+        _ea_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "equity_analyst")
+        if _ea_dir not in sys.path:
+            sys.path.insert(0, _ea_dir)
+
+        from equity_analyst import (
+            FinancialDataExtractor, classify_company,
+            run_all_models, select_models_with_rationale, generate_explanation,
+        )
+        from local_db_fetcher import LocalDBFetcher
+
+        raw = LocalDBFetcher(ticker).fetch()
+        raw["company_info"]["ticker"] = ticker
+        ctype     = classify_company(raw["company_info"])
+        ext       = FinancialDataExtractor(raw)
+        selection = select_models_with_rationale(ext, ctype, raw)
+        methods   = selection["selected"] or ["DCF"]
+        results   = run_all_models(ext, ctype, methods)
+        expl      = generate_explanation(
+            raw["company_info"].get("name", ticker), ctype, results,
+            raw.get("key_metrics", {})
+        )
+        return {
+            "iv_avg":  round(expl.get("iv_avg", 0), 0),
+            "iv_low":  round(expl.get("iv_low", 0), 0),
+            "iv_high": round(expl.get("iv_high", 0), 0),
+        }
+    except Exception as e:
+        print(f"[sync-picks] Valuation failed for {ticker}: {e}", flush=True)
+        return {}
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  POST /api/recommendations/sync-picks
+#  Weekly picks — max 4 companies, with valuation IV range. Weekly cadence.
+# ══════════════════════════════════════════════════════════════════════════════
+
+PICKS_PER_WEEK = 4   # hard cap on total recommendations per weekly sync
+
 @router.post("/api/recommendations/sync-picks")
-async def sync_picks():
+async def sync_picks(force: bool = False):
     """
-    Runs quality_at_reasonable_price, momentum_compounders, yesterday_dip_candidates
-    and logs each result to the recommendations DB.
-    Idempotent — won't create duplicates for today's date.
+    Runs stock pickers and logs up to PICKS_PER_WEEK results to the DB.
+    Weekly cadence — won't re-run if picks already exist for this Mon–Sun week,
+    unless force=true (clears this week's picks and re-runs from scratch).
+
+    Filters applied before logging:
+    • FCF > 0  (via stock_picker query)
+    • Benjamin Graham rule: CMP ≤ min(25×7yr_avg_EPS, 20×TTM_EPS)  (via stock_picker query)
+    • Model IV check: only log if iv_avg >= current_price (model agrees it's not overvalued)
     """
-    import sys, os
-    # Make sure alerts/ dir is on path
+    import sys
+
+    # ── Weekly gate: find Monday of the current week ──────────────────────────
+    from datetime import timedelta
+    today  = date.today()
+    monday = today - timedelta(days=today.weekday())   # Monday 00:00 of this week
+    next_monday = monday + timedelta(days=7)
+
+    with _conn() as c:
+        week_count = c.execute(
+            "SELECT COUNT(*) FROM recommendations WHERE source='morning_brief' AND recommended_date >= ?",
+            [monday.isoformat()]
+        ).fetchone()[0]
+
+    if week_count > 0 and not force:
+        return {
+            "ok": True,
+            "already_synced_this_week": True,
+            "week_start": monday.isoformat(),
+            "next_sync":  next_monday.isoformat(),
+            "total": 0,
+        }
+
+    # When forced, clear this week's auto-picks and start fresh
+    if week_count > 0 and force:
+        with _conn() as c:
+            c.execute(
+                "DELETE FROM recommendations WHERE source='morning_brief' AND recommended_date >= ?",
+                [monday.isoformat()]
+            )
+            c.commit()
+        print(f"[sync-picks] Force-cleared {week_count} existing pick(s) for week of {monday}", flush=True)
+
+    # ── Load pickers ──────────────────────────────────────────────────────────
     _alerts_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "alerts")
     if _alerts_dir not in sys.path:
         sys.path.insert(0, _alerts_dir)
@@ -306,76 +393,119 @@ async def sync_picks():
             momentum_compounders,
             yesterday_dip_candidates,
         )
-
-        logged = {"qarp": 0, "momentum": 0, "dips": 0, "errors": []}
-
-        # QARP
-        try:
-            qarp = quality_at_reasonable_price(mb.get("quality_ideas", {}).get("criteria", {}))
-            for s in qarp:
-                sym = s.get("symbol", "")
-                if not sym: continue
-                reason = (
-                    f"QARP pick — Quality at Reasonable Price. "
-                    f"Sector: {s.get('sector','?')}, P/E: {s.get('pe','?')}x, "
-                    f"ROE: {s.get('roe','?')}%, PAT margin: {s.get('pat_margin','?')}%, "
-                    f"D/E: {s.get('de_ratio','?')}x"
-                )
-                log_recommendation(
-                    ticker=sym, company_name=s.get("company_name",""),
-                    reason=reason, price=s.get("price"),
-                    source="morning_brief", sector=s.get("sector",""),
-                )
-                logged["qarp"] += 1
-        except Exception as e:
-            logged["errors"].append(f"QARP: {e}")
-
-        # Momentum
-        try:
-            momentum = momentum_compounders(mb.get("momentum_ideas", {}).get("criteria", {}))
-            for s in momentum:
-                sym = s.get("symbol", "")
-                if not sym: continue
-                reason = (
-                    f"Momentum compounder — consistent growth & strong balance sheet. "
-                    f"EPS growth: {s.get('eps_growth','?')}%, "
-                    f"Rev growth: {s.get('rev_growth','?')}%, ROE: {s.get('roe','?')}%"
-                )
-                log_recommendation(
-                    ticker=sym, company_name=s.get("company_name",""),
-                    reason=reason, price=s.get("price"),
-                    source="morning_brief", sector=s.get("sector",""),
-                )
-                logged["momentum"] += 1
-        except Exception as e:
-            logged["errors"].append(f"Momentum: {e}")
-
-        # Dips
-        try:
-            dips = yesterday_dip_candidates(mb.get("yesterday_dips", {}))
-            for s in dips:
-                sym = s.get("symbol", "")
-                if not sym: continue
-                reason = (
-                    f"Yesterday's dip opportunity — quality stock pulled back. "
-                    f"Day change: {s.get('day_change_pct','?')}%, "
-                    f"P/E: {s.get('pe','?')}x, ROE: {s.get('roe','?')}%"
-                )
-                log_recommendation(
-                    ticker=sym, company_name=s.get("company_name",""),
-                    reason=reason, price=s.get("price"),
-                    source="morning_brief", sector=s.get("sector",""),
-                )
-                logged["dips"] += 1
-        except Exception as e:
-            logged["errors"].append(f"Dips: {e}")
-
-        total = logged["qarp"] + logged["momentum"] + logged["dips"]
-        print(f"[sync-picks] Logged {total} picks (QARP:{logged['qarp']} MOM:{logged['momentum']} DIPS:{logged['dips']})", flush=True)
-        return {"ok": True, "logged": logged, "total": total}
-
     except Exception as e:
-        return JSONResponse(status_code=500, content={"error": str(e)})
+        return JSONResponse(status_code=500, content={"error": f"Picker load failed: {e}"})
+
+    # ── Gather candidates — take top 2 from each bucket ──────────────────────
+    # Each candidate: (sym, company_name, sector, price, reason, div_yield)
+    candidates = []
+
+    def _div_flag(row: dict) -> str:
+        dy = row.get("div_yield") or 0
+        return f" | 💰 Dividend yield: {dy:.1f}%" if dy >= 2.0 else ""
+
+    try:
+        qarp = quality_at_reasonable_price(mb.get("quality_ideas", {}).get("criteria", {}))
+        for s in (qarp or [])[:2]:
+            sym = s.get("symbol", "")
+            if not sym: continue
+            gv = s.get("graham_value")
+            gv_str = f", Graham value: ₹{gv:,.0f}" if gv else ""
+            candidates.append((
+                sym, s.get("company_name",""), s.get("sector",""), s.get("price"),
+                (f"Quality at Reasonable Price — "
+                 f"P/E: {s.get('pe','?')}x, ROE: {s.get('roe','?')}%, "
+                 f"PAT margin: {s.get('pat_margin','?')}%, D/E: {s.get('de_ratio','?')}x"
+                 f"{gv_str}"
+                 f"{_div_flag(s)}"),
+                s.get("div_yield") or 0,
+            ))
+    except Exception as e:
+        print(f"[sync-picks] QARP error: {e}", flush=True)
+
+    try:
+        momentum = momentum_compounders(mb.get("momentum_ideas", {}).get("criteria", {}))
+        for s in (momentum or [])[:2]:
+            sym = s.get("symbol", "")
+            if not sym: continue
+            candidates.append((
+                sym, s.get("company_name",""), s.get("sector",""), s.get("price"),
+                (f"Momentum compounder — consistent growth & strong balance sheet. "
+                 f"EPS growth: {s.get('eps_growth','?')}%, "
+                 f"Rev growth: {s.get('rev_growth','?')}%, ROE: {s.get('roe','?')}%"
+                 f"{_div_flag(s)}"),
+                s.get("div_yield") or 0,
+            ))
+    except Exception as e:
+        print(f"[sync-picks] Momentum error: {e}", flush=True)
+
+    try:
+        dips = yesterday_dip_candidates(mb.get("yesterday_dips", {}))
+        for s in (dips or [])[:1]:
+            sym = s.get("symbol", "")
+            if not sym: continue
+            candidates.append((
+                sym, s.get("company_name",""), s.get("sector",""), s.get("price"),
+                (f"Dip opportunity — quality stock pulled back. "
+                 f"Day change: {s.get('day_change_pct','?')}%, "
+                 f"P/E: {s.get('pe','?')}x, ROE: {s.get('roe','?')}%"),
+                0,
+            ))
+    except Exception as e:
+        print(f"[sync-picks] Dips error: {e}", flush=True)
+
+    # Deduplicate by ticker, cap at PICKS_PER_WEEK
+    seen   = set()
+    picks  = []
+    for cand in candidates:
+        sym = cand[0]
+        if sym not in seen:
+            seen.add(sym)
+            picks.append(cand)
+        if len(picks) >= PICKS_PER_WEEK:
+            break
+
+    # ── For each pick: run valuation, skip if model says overvalued ───────────
+    logged = 0
+    errors = []
+    for sym, company_name, sector, price, reason, div_yield in picks:
+        try:
+            print(f"[sync-picks] Running valuation for {sym}…", flush=True)
+            val = _run_valuation(sym)
+            iv_avg = val.get("iv_avg", 0)
+
+            # Overvaluation guard: skip if our model IV average is below the CMP.
+            # This catches stocks that pass the Graham rule on raw EPS but whose
+            # full DCF/EV model still shows them as overvalued (e.g. high-growth
+            # companies priced for perfection).
+            if price and iv_avg and iv_avg < price:
+                print(
+                    f"[sync-picks] Skipping {sym} — model IV ₹{iv_avg:,.0f} < "
+                    f"CMP ₹{price:,.0f} (overvalued per our models)",
+                    flush=True,
+                )
+                continue
+
+            log_recommendation(
+                ticker=sym, company_name=company_name,
+                reason=reason, price=price,
+                source="morning_brief", sector=sector,
+                iv_estimate=val.get("iv_avg"),
+                iv_low=val.get("iv_low"),
+                iv_high=val.get("iv_high"),
+            )
+            logged += 1
+        except Exception as e:
+            errors.append(f"{sym}: {e}")
+
+    print(f"[sync-picks] Week of {monday} — logged {logged}/{len(picks)} picks", flush=True)
+    return {
+        "ok":        True,
+        "total":     logged,
+        "week_start": monday.isoformat(),
+        "next_sync": next_monday.isoformat(),
+        "errors":    errors,
+    }
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -389,19 +519,23 @@ def log_recommendation(
     price: float = None,
     source: str = "morning_brief",
     iv_estimate: float = None,
+    iv_low: float = None,
+    iv_high: float = None,
     sector: str = "",
 ) -> str:
     """
-    Idempotent: won't add a duplicate if ticker was already recommended today.
+    Idempotent: won't add a duplicate if ticker was already recommended this week.
     Returns the rec_id (new or existing).
     """
+    from datetime import timedelta
     ticker = ticker.upper().strip()
-    today  = date.today().isoformat()
+    today  = date.today()
+    monday = today - timedelta(days=today.weekday())
 
     with _conn() as c:
         existing = c.execute(
-            "SELECT id FROM recommendations WHERE ticker = ? AND recommended_date = ?",
-            [ticker, today]
+            "SELECT id FROM recommendations WHERE ticker = ? AND recommended_date >= ?",
+            [ticker, monday.isoformat()]
         ).fetchone()
         if existing:
             return existing["id"]
@@ -419,10 +553,12 @@ def log_recommendation(
         c.execute(
             """INSERT INTO recommendations
                (id, ticker, company_name, sector, reason, source,
-                recommended_at_price, iv_estimate, recommended_date, created_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                recommended_at_price, iv_estimate, iv_low, iv_high,
+                recommended_date, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
             (rec_id, ticker, company_name, sector, reason, source,
-             price, iv_estimate, today, datetime.utcnow().isoformat()),
+             price, iv_estimate, iv_low, iv_high,
+             today.isoformat(), datetime.utcnow().isoformat()),
         )
         c.commit()
         return rec_id

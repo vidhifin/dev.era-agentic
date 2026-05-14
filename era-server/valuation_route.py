@@ -221,12 +221,20 @@ def _result_to_dict(r) -> dict:
         }
     elif r.method == "EV/Revenue":
         model_trace = {
-            "rev": round(_raw("_rev"), 0), "mult": round(_raw("_mult"), 1),
-            "cur_mult": round(_raw("_cur_mult"), 1), "tgt_ev": round(_raw("_tgt_ev"), 0),
-            "cur_ev": round(_raw("_cur_ev"), 0), "debt": round(_raw("_debt"), 0),
-            "cash": round(_raw("_cash"), 0), "mkt": round(_raw("_mkt"), 0),
-            "sh": round(_raw("_sh"), 2), "eq_cr": round(_raw("_eq_cr"), 0),
-            "iv": round(_raw("_iv"), 0),
+            "rev":            round(_raw("_rev"), 0),
+            "ebitda":         round(_raw("_ebitda"), 0),
+            "ebitda_margin":  round(_raw("_ebitda_margin") * 100, 1),  # as %
+            "ev_ebitda_bmark":round(_raw("_ev_ebitda_bmark"), 1),
+            "mult":           round(_raw("_mult"), 1),
+            "cur_mult":       round(_raw("_cur_mult"), 1),
+            "tgt_ev":         round(_raw("_tgt_ev"), 0),
+            "cur_ev":         round(_raw("_cur_ev"), 0),
+            "debt":           round(_raw("_debt"), 0),
+            "cash":           round(_raw("_cash"), 0),
+            "mkt":            round(_raw("_mkt"), 0),
+            "sh":             round(_raw("_sh"), 2),
+            "eq_cr":          round(_raw("_eq_cr"), 0),
+            "iv":             round(_raw("_iv"), 0),
         }
     elif r.method == "Bank FCFE DCF" and bank_fcfe_projections is not None:
         d = r.details

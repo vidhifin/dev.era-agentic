@@ -26,6 +26,11 @@ python3 india_market.py --enrich-gaps     # targeted gap-fill: re-scrape + yfina
 python3 india_market.py --fix-cash        # yfinance fallback for still-null cash rows (~25 min)
 python3 india_market.py --benchmarks      # recompute sector benchmarks (fast, always last)
 
+# Annual FY refresh (run every April-May after companies publish March-year results)
+# --update-latest finds companies whose latest annual year < current FY and re-scrapes them.
+# Equivalent to --financials but skips companies that already have current-year data.
+python3 india_market.py --update-latest   # re-scrape stale companies + recompute benchmarks (~2-4 hrs)
+
 # Full re-scrape (slow, use only when major Screener.in data has changed)
 python3 india_market.py --financials      # re-scrape all financials (2-4 hrs)
 python3 india_market.py --fill-gap --gap-from 2024-07-06

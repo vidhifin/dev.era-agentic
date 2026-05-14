@@ -1,0 +1,63 @@
+=================================================================
+  NSE DOCUMENT AVAILABILITY REPORT
+  Sampled 5 of 2374 companies
+  Generated: 2026-05-14 09:39
+=================================================================
+
+OVERALL (all tiers):
+  Annual report PDFs (FY24+FY25):  0/5 (0%)
+  Quarterly results XBRL (2yr):    0/5 (0%)  ← 8 quarters, structured XML only
+  Quarterly results PDF (2yr):     0/5 (0%)  ← expected ~0, NSE is XBRL-only
+  Concall transcripts (2yr):       0/5 (0%)  ← PDF filed on NSE
+  Investor presentations (2yr):    0/5 (0%)
+  Corp announcement PDFs (2yr):    0/5 (0%)
+  API errors / blocked:            5/5 (100%)
+
+TIER: LARGE (1 companies sampled)
+  Annual report PDFs:       0/1 (0%)
+  Quarterly XBRL (XML):     0/1 (0%)
+  Quarterly PDFs:           0/1 (0%)
+  Concall PDFs (NSE):       0/1 (0%)
+  Investor PPTs:            0/1 (0%)
+  Corp announcement PDFs:   0/1 (0%)
+  Avg XBRL filings/co:      0.0
+  Avg concall PDFs/co:      0.0
+  Avg corp ann PDFs/co:     0.0
+
+TIER: SMALL (2 companies sampled)
+  Annual report PDFs:       0/2 (0%)
+  Quarterly XBRL (XML):     0/2 (0%)
+  Quarterly PDFs:           0/2 (0%)
+  Concall PDFs (NSE):       0/2 (0%)
+  Investor PPTs:            0/2 (0%)
+  Corp announcement PDFs:   0/2 (0%)
+  Avg XBRL filings/co:      0.0
+  Avg concall PDFs/co:      0.0
+  Avg corp ann PDFs/co:     0.0
+
+TIER: MICRO (2 companies sampled)
+  Annual report PDFs:       0/2 (0%)
+  Quarterly XBRL (XML):     0/2 (0%)
+  Quarterly PDFs:           0/2 (0%)
+  Concall PDFs (NSE):       0/2 (0%)
+  Investor PPTs:            0/2 (0%)
+  Corp announcement PDFs:   0/2 (0%)
+  Avg XBRL filings/co:      0.0
+  Avg concall PDFs/co:      0.0
+  Avg corp ann PDFs/co:     0.0
+
+=================================================================
+EXTRAPOLATED TO FULL 2,374 COMPANIES:
+=================================================================
+  Annual report PDFs    — 0 cos, ~0 PDFs (RAG ✅)
+  Quarterly XBRL        — 0 cos, ~0 files (structured data, not RAG)
+  Concall transcripts   — 0 cos, ~0 PDFs (RAG ✅, NSE-filed only)
+  Investor PPTs         — 0 cos, ~0 PDFs (RAG ✅)
+  Corp announcements    — 0 cos, ~0 PDFs (RAG ✅)
+  ─────────────────────────────────────────────
+  TOTAL RAG-ready PDFs  — ~0
+
+  Embedding cost (512-dim, $0.02/1M tok): ~$0
+  + Haiku on-demand chat budget:          ~$50
+  TOTAL estimated cost:                   ~$50
+=================================================================

@@ -23,7 +23,17 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from typing import Optional
 
-load_dotenv()
+# Load .env — search era-server/, era-agentic/, ERA/ and load ALL levels.
+# Keys are spread across files (e.g. OPENAI_API_KEY in ERA/.env,
+# ANTHROPIC_API_KEY in era-server/.env), so we must not stop at the first hit.
+_HERE = Path(__file__).parent
+_loaded_any = False
+for _env_candidate in [_HERE / ".env", _HERE.parent / ".env", _HERE.parent.parent / ".env"]:
+    if _env_candidate.exists():
+        load_dotenv(_env_candidate, override=False)  # nearest file wins
+        _loaded_any = True
+if not _loaded_any:
+    load_dotenv()  # fallback: search from cwd
 
 # ── Sub-routers (new unified modules) ────────────────────────────────────────
 from db_routes            import router as db_router
@@ -38,6 +48,7 @@ from waitlist_route       import router as waitlist_router
 from broker_connect_route  import router as broker_connect_router
 from analyst_friend_route  import router as analyst_friend_router
 from recommendations_route import router as recommendations_router
+from doc_chat_route        import router as doc_chat_router
 from db_connection         import db_available, qry, get_sector
 
 # ── Original agents ───────────────────────────────────────────────────────────
@@ -77,6 +88,7 @@ app.include_router(waitlist_router)
 app.include_router(broker_connect_router)
 app.include_router(analyst_friend_router)
 app.include_router(recommendations_router)
+app.include_router(doc_chat_router)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -299,8 +311,19 @@ async def synthesize_ticker(req: SynthesizeRequest):
 
     company_name = req.company_name or profile.get("name") or ticker
 
-    # ── Sector: try NSE profile → FALLBACK_SECTORS dict → empty ─────────────
-    nse_sector = profile.get("sector", "") or get_sector(ticker, None) or ""
+    # ── Sector: companies table (authoritative) → FALLBACK_SECTORS → NSE profile ──
+    # NSE profile returns industry strings ("Computers - Software & Consulting"),
+    # not the sector strings our KB understands. Always prefer the DB companies table.
+    nse_sector = ""
+    if db_available():
+        try:
+            _sec_rows = qry("SELECT sector FROM companies WHERE symbol=?", [ticker])
+            if _sec_rows and _sec_rows[0][0]:
+                nse_sector = _sec_rows[0][0]
+        except Exception:
+            pass
+    if not nse_sector:
+        nse_sector = get_sector(ticker, None) or profile.get("sector", "") or ""
 
     # ── Market price fallback: if yfinance returned ₹0, use last DuckDB price ─
     # market_result is a Pydantic MarketContext object — use attribute access

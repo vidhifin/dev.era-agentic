@@ -2984,34 +2984,67 @@ class EVRevenueModel:
         debt  = ext.debt()
         cash  = ext.cash()
         sh    = ext.shares_cr()
-        mult  = self.o.get('ev_rev', SECTOR_BENCHMARKS[self.ctype]['ev_rev'])
         mkt   = ext.km.get('market_cap_cr', 0)
         cur_ev = mkt + debt - cash
         cur_m  = cur_ev / rev if rev else 0
+
+        # ── EV/Revenue multiple: derived, not hardcoded ────────────────────
+        # Approach: sector EV/EBITDA benchmark × this company's EBITDA margin.
+        # Rationale: EV/Rev = EV/EBITDA × (EBITDA / Revenue).  Using the company's
+        # own margin ensures capital-heavy and capital-light businesses in the same
+        # sector get different multiples, reflecting their actual profitability.
+        if 'ev_rev' in self.o:
+            mult = self.o['ev_rev']   # explicit override always wins
+        else:
+            ticker  = ext.raw.get('company_info', {}).get('ticker', '').upper()
+            ev_ebitda_bmark = get_sector_ev_ebitda_benchmark('', self.ctype, ticker=ticker)
+            ebitda  = ext.km.get('ebitda') or ext.latest('profit_loss', 'OPM %')
+            rev_val = rev or 1
+            # Compute EBITDA margin: prefer km.ebitda / rev, else OPM % directly
+            raw_ebitda_cr = ext.km.get('ebitda')
+            if raw_ebitda_cr and rev_val:
+                ebitda_margin = raw_ebitda_cr / rev_val
+            else:
+                opm_pct = ext.latest('profit_loss', 'OPM %') or ext.latest('ratios', 'OPM %')
+                ebitda_margin = (opm_pct / 100) if opm_pct else 0.20  # fallback 20%
+            ebitda_margin = max(0.05, min(ebitda_margin, 0.60))  # clip to [5%, 60%]
+            mult = round(ev_ebitda_bmark * ebitda_margin, 1)
+            mult = max(1.5, mult)   # floor at 1.5x
+
         tgt_ev = rev * mult
         eq_cr  = tgt_ev - debt + cash
         iv_ps  = eq_cr / sh if sh else 0
         px     = ext.km.get('current_price', 0)
+        if 'ev_rev' in self.o:
+            mult_note = "Manual override"
+        else:
+            mult_note = f"Derived: sector EV/EBITDA × EBITDA margin ({ebitda_margin*100:.1f}%)"
         details = {
             'Revenue (₹ Cr)':          f"₹{rev:,.0f}",
-            'Target EV/Revenue (x)':   f"{mult:.1f}x",
+            'EBITDA (₹ Cr)':           f"₹{raw_ebitda_cr:,.0f}",
+            'EBITDA Margin':           f"{ebitda_margin*100:.1f}%",
+            'Sector EV/EBITDA (x)':    f"{ev_ebitda_bmark:.1f}x",
+            'Target EV/Revenue (x)':   f"{mult:.1f}x  [{mult_note}]",
             'Current EV/Revenue (x)':  f"{cur_m:.1f}x",
             'Target EV (₹ Cr)':        f"₹{tgt_ev:,.0f}",
             'Less: Debt (₹ Cr)':       f"₹{debt:,.0f}",
             'Add: Cash (₹ Cr)':        f"₹{cash:,.0f}",
             'Equity Value (₹ Cr)':     f"₹{eq_cr:,.0f}",
             'Intrinsic Value/Share':    f"₹{iv_ps:,.0f}",
-            '_rev':      rev,
-            '_mult':     mult,
-            '_cur_mult': cur_m,
-            '_tgt_ev':   tgt_ev,
-            '_cur_ev':   cur_ev,
-            '_debt':     debt,
-            '_cash':     cash,
-            '_mkt':      mkt,
-            '_sh':       sh,
-            '_eq_cr':    eq_cr,
-            '_iv':       iv_ps,
+            '_rev':            rev,
+            '_ebitda':         raw_ebitda_cr,
+            '_ebitda_margin':  ebitda_margin,
+            '_ev_ebitda_bmark':ev_ebitda_bmark,
+            '_mult':           mult,
+            '_cur_mult':       cur_m,
+            '_tgt_ev':         tgt_ev,
+            '_cur_ev':         cur_ev,
+            '_debt':           debt,
+            '_cash':           cash,
+            '_mkt':            mkt,
+            '_sh':             sh,
+            '_eq_cr':          eq_cr,
+            '_iv':             iv_ps,
         }
         return ValuationResult('EV/Revenue', iv_ps, px, details)
 
@@ -3395,9 +3428,17 @@ def select_models_with_rationale(
         if has_rev:
             selected['EV/Revenue'] = ("EV/Revenue: standard for pre-profit or "
                                        "high-growth SaaS where ARR is the anchor.")
-        excluded['EV/EBITDA'] = ("SaaS: EBITDA depressed by intentional R&D/sales spend. "
-                                  "EV/Revenue is more appropriate in high-growth phase.")
-        excluded['DDM']       = ("SaaS: Typically no/minimal dividends in growth phase.")
+        if has_ebitda:
+            selected['EV/EBITDA'] = ("EV/EBITDA: applicable for mature IT services firms "
+                                      "(Infosys, TCS, Wipro) with stable EBITDA margins. "
+                                      "Cross-checks EV/Revenue via EBITDA margin bridge.")
+        if has_dps:
+            selected['DDM'] = (
+                "DDM applicable — mature IT/SaaS firm with consistent dividend track record. "
+                "Gordon Growth Model gives a dividend-capacity floor valuation."
+            )
+        else:
+            excluded['DDM'] = ("SaaS: No/minimal dividends — growth firms retain earnings.")
         excluded['P/B + Excess Return'] = (
             "SaaS: Book value is minimal (capital-light); P/B is not meaningful."
         )
@@ -3566,6 +3607,17 @@ def generate_explanation(cname: str, ctype: str, results: List[ValuationResult],
         votes[r.verdict] = votes.get(r.verdict, 0) + 1
 
     overall = max(votes, key=votes.get) if votes else 'Insufficient Data'
+
+    # Trim outlier IVs: if 3+ models, drop any whose value is more than 4× or
+    # less than ¼ of the median — prevents DDM/P&L-mismatch outliers (e.g.
+    # DDM ₹19 alongside DCF ₹3,400) from blowing up the reported range.
+    if len(ivs) >= 3:
+        sorted_ivs = sorted(ivs)
+        median_iv  = sorted_ivs[len(sorted_ivs) // 2]
+        trimmed    = [iv for iv in ivs if median_iv / 4 <= iv <= median_iv * 4]
+        if len(trimmed) >= 2:
+            ivs = trimmed
+
     low_iv  = min(ivs) if ivs else px
     high_iv = max(ivs) if ivs else px
     avg_iv  = sum(ivs) / len(ivs) if ivs else px
@@ -5335,15 +5387,32 @@ def build_ev_revenue_trace(wb, result: ValuationResult, ext: FinancialDataExtrac
     _sheet_title(ws, "EV/REVENUE VALUATION — FORMULA TRACE",
                  "Revenue Multiple | SaaS, IT Services, High-Growth", result)
     km = ext.km; R = 6; _blank(ws, R-1)
-    _step_hdr(ws, R, "  STEP 1 — INPUTS", span=3); R += 1
-    rev  = ext.revenue() or 0
-    debt = ext.debt() or 0
-    cash = ext.cash() or 0
-    sh   = ext.shares_cr() or 100
-    mkt  = km.get('market_cap_cr', 0) or 0
-    bmark = SECTOR_BENCHMARKS.get(ctype, {}).get('ev_rev', 5.0)
 
+    # ── Derive the EV/Revenue multiple the same way as EVRevenueModel.run() ──
+    rev   = ext.revenue() or 0
+    debt  = ext.debt() or 0
+    cash  = ext.cash() or 0
+    sh    = ext.shares_cr() or 100
+    mkt   = km.get('market_cap_cr', 0) or 0
+
+    ticker = ext.raw.get('company_info', {}).get('ticker', '').upper()
+    ev_ebitda_bmark = get_sector_ev_ebitda_benchmark('', ctype, ticker=ticker)
+
+    raw_ebitda_cr = km.get('ebitda') or 0
+    rev_val = rev or 1
+    if raw_ebitda_cr:
+        ebitda_margin = raw_ebitda_cr / rev_val
+    else:
+        opm_pct = ext.latest('profit_loss', 'OPM %') or ext.latest('ratios', 'OPM %')
+        raw_ebitda_cr = (opm_pct / 100 * rev) if opm_pct else (0.20 * rev)
+        ebitda_margin = (opm_pct / 100) if opm_pct else 0.20
+    ebitda_margin = max(0.05, min(ebitda_margin, 0.60))
+    derived_mult   = max(1.5, round(ev_ebitda_bmark * ebitda_margin, 1))
+
+    _step_hdr(ws, R, "  STEP 1 — INPUTS", span=3); R += 1
     _inp(ws, R, 1, "Revenue (₹ Crores)", rev, "#,##0"); REV_R = R; R += 1
+    _inp(ws, R, 1, "EBITDA (₹ Crores)", round(raw_ebitda_cr, 0), "#,##0",
+         note="From financials (km.ebitda) or estimated via OPM%"); EBITDA_R = R; R += 1
     _inp(ws, R, 1, "Total Debt (₹ Crores)", debt, "#,##0"); DR = R; R += 1
     _inp(ws, R, 1, "Cash (₹ Crores)", cash, "#,##0"); CR = R; R += 1
     _inp(ws, R, 1, "Market Cap (₹ Crores)", mkt, "#,##0"); MCR = R; R += 1
@@ -5354,10 +5423,20 @@ def build_ev_revenue_trace(wb, result: ValuationResult, ext: FinancialDataExtrac
     _fml(ws, R, 1, "Current EV/Revenue Multiple",
          f"=IF(B{REV_R}>0,B{CUR_EV_R}/B{REV_R},0)", "0.0x"); R += 1
 
-    R += 1; _step_hdr(ws, R, "  STEP 3 — TARGET MULTIPLE & VALUATION", span=3); R += 1
-    _inp(ws, R, 1, f"Target EV/Revenue Multiple ({ctype})", bmark, "0.0x",
-         note="Sector median; update to current peer comps"); TMULT_R = R; R += 1
-    _fml(ws, R, 1, "Target EV", f"=B{REV_R}*B{TMULT_R}", "#,##0",
+    R += 1; _step_hdr(ws, R, "  STEP 3 — DERIVING EV/REVENUE TARGET MULTIPLE", span=3); R += 1
+    _inp(ws, R, 1, "Sector EV/EBITDA Benchmark (x)", ev_ebitda_bmark, "0.0x",
+         note=f"Sector median EV/EBITDA from DB benchmarks for {ctype}"); EV_EBITDA_R = R; R += 1
+    _fml(ws, R, 1, "EBITDA Margin  [EBITDA ÷ Revenue]",
+         f"=IF(B{REV_R}>0,B{EBITDA_R}/B{REV_R},0)", "0.0%",
+         note="Company's own margin — capital-light vs capital-heavy get different multiples"); MARGIN_R = R; R += 1
+    _fml(ws, R, 1, "★  Derived EV/Revenue Multiple  [EV/EBITDA × EBITDA Margin]",
+         f"=MAX(1.5,ROUND(B{EV_EBITDA_R}*B{MARGIN_R},1))", "0.0x",
+         bold=True, highlight=True,
+         note="EV/Rev = EV/EBITDA × (EBITDA/Revenue). Floored at 1.5x."); TMULT_R = R; R += 1
+
+    R += 1; _step_hdr(ws, R, "  STEP 4 — TARGET VALUATION", span=3); R += 1
+    _fml(ws, R, 1, "Target EV  [Revenue × Target Multiple]",
+         f"=B{REV_R}*B{TMULT_R}", "#,##0",
          bold=True, highlight=True); TEV_R = R; R += 1
     _fml(ws, R, 1, "Equity Value  [Target EV − Debt + Cash]",
          f"=B{TEV_R}-B{DR}+B{CR}", "#,##0"); EQ_R = R; R += 1

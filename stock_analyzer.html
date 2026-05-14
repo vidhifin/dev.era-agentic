@@ -2423,7 +2423,7 @@
         <div style="font-weight:700;font-size:.95rem;">&#x1F4CC; Recommendation Tracker</div>
         <div style="font-size:.7rem;color:var(--t2);margin-top:2px;">Track stocks ERA suggested &mdash; price when recommended vs now, return %, reason</div>
       </div>
-      <button onclick="recsSyncPicks()" id="recs-sync-btn" style="margin-left:auto;padding:7px 14px;background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;border-radius:8px;cursor:pointer;font-size:.8rem;font-weight:700;font-family:inherit;">&#x26A1; Sync Today's Picks</button>
+      <button onclick="recsSyncPicks()" id="recs-sync-btn" style="margin-left:auto;padding:7px 14px;background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;border-radius:8px;cursor:pointer;font-size:.8rem;font-weight:700;font-family:inherit;">&#x26A1; Refresh Picks</button>
       <button onclick="recsOpenAdd()" style="padding:7px 16px;background:var(--blue-l);color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:.8rem;font-weight:700;font-family:inherit;">+ Add</button>
       <button onclick="recsLoad()" style="padding:7px 12px;border:1px solid var(--border);background:var(--card);border-radius:8px;cursor:pointer;font-size:.8rem;font-family:inherit;">&#x21BB; Refresh</button>
     </div>
@@ -2484,10 +2484,11 @@
       <div style="font-size:2.2rem;margin-bottom:14px;">📌</div>
       <div style="font-weight:700;font-size:.95rem;color:var(--t1);margin-bottom:8px;">No recommendations yet</div>
       <div style="font-size:.8rem;color:var(--t2);margin-bottom:20px;line-height:1.7;">
-        Click <strong>⚡ Sync Today's Picks</strong> to pull in today's Morning Brief suggestions<br>
-        (QARP · Momentum · Dips) — or use <strong>+ Add</strong> to log a stock manually.
+        Click <strong>⚡ Refresh Picks</strong> to get 3–4 curated picks with valuation.<br>
+        Filters: positive FCF · Benjamin Graham undervaluation rule · model IV ≥ CMP.<br>
+        Use <strong>+ Add</strong> to track any stock manually.
       </div>
-      <button onclick="recsSyncPicks()" style="padding:10px 24px;background:var(--blue-l);color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:.85rem;font-weight:700;font-family:inherit;">⚡ Sync Today's Picks</button>
+      <button onclick="recsSyncPicks()" style="padding:10px 24px;background:var(--blue-l);color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:.85rem;font-weight:700;font-family:inherit;">⚡ Refresh Picks</button>
     </div>
 
     <!-- Table -->
@@ -3997,9 +3998,41 @@ function _renderValFinancials(d) {
     <b>Free Cash Flow</b> = OCF − CapEx.
   </div>`;
 
+  // ── Inject EBITDA rows into P&L ──────────────────────────────────────────
+  // "Operating Profit" in Screener.in = EBITDA (before D&A, Interest, Tax).
+  // We clone the P&L and insert explicit "EBITDA (₹ Cr)" + "EBITDA Margin %" rows
+  // after OPM % so users can reference them without having to know the alias.
+  const pl = fin.profit_loss;
+  let enrichedPL = pl;
+  if (pl && pl.rows && pl.rows['Operating Profit']) {
+    const opRows  = pl.rows['Operating Profit'];
+    const salesRows = pl.rows['Sales'] || pl.rows['Revenue'] || [];
+    // EBITDA Margin % = Operating Profit / Sales * 100
+    const ebitdaMargRows = opRows.map((op, i) => {
+      const s = salesRows[i];
+      return (op != null && s != null && s > 0) ? parseFloat((op / s * 100).toFixed(1)) : null;
+    });
+    // Clone rows and insert after 'OPM %' (or after 'Operating Profit' if OPM% absent)
+    const clonedRows = {};
+    let inserted = false;
+    for (const [key, vals] of Object.entries(pl.rows)) {
+      clonedRows[key] = vals;
+      if ((key === 'OPM %' || (!inserted && key === 'Operating Profit')) && !inserted) {
+        clonedRows['EBITDA (₹ Cr)']    = opRows;
+        clonedRows['EBITDA Margin %']   = ebitdaMargRows;
+        inserted = true;
+      }
+    }
+    if (!inserted) {
+      clonedRows['EBITDA (₹ Cr)']  = opRows;
+      clonedRows['EBITDA Margin %'] = ebitdaMargRows;
+    }
+    enrichedPL = { headers: pl.headers, rows: clonedRows };
+  }
+
   $('val-tab-financials').innerHTML =
     dbNote
-    + _renderFinTable(fin.profit_loss,   '📋 Profit & Loss (₹ Cr)')
+    + _renderFinTable(enrichedPL,        '📋 Profit & Loss (₹ Cr)')
     + _renderFinTable(fin.balance_sheet, '🏦 Balance Sheet (₹ Cr)')
     + cfNote
     + _renderFinTable(fin.cash_flow,     '💸 Cash Flow (₹ Cr)');
@@ -4447,17 +4480,20 @@ function _renderValEVRevenue(d) {
   const t   = evrM.model_trace || {};
   const px  = d.current_price || 0;
 
-  const rev    = t.rev      || safeNum(det['Revenue (₹ Cr)']);
-  const tgtM   = t.mult     || safeNum(det['Target EV/Revenue (x)']);
-  const curM   = t.cur_mult || safeNum(det['Current EV/Revenue (x)']);
-  const tgtEV  = t.tgt_ev   || safeNum(det['Target EV (₹ Cr)']);
-  const curEV  = t.cur_ev   || 0;
-  const mkt    = t.mkt      || 0;
-  const dbt    = t.debt     || safeNum(det['Less: Debt (₹ Cr)']);
-  const csh    = t.cash     || safeNum(det['Add: Cash (₹ Cr)']);
-  const shrs   = t.sh       || safeNum(det['Shares (Cr)']) || safeNum(((d.models||[]).find(m=>m.method==='DCF')||{details:{}}).details['Shares (Cr)']);
-  const eqCr   = t.eq_cr    || safeNum(det['Equity Value (₹ Cr)']);
-  const iv     = t.iv       || safeNum(evrM.iv);
+  const rev          = t.rev            || safeNum(det['Revenue (₹ Cr)']);
+  const ebitda       = t.ebitda         || safeNum(det['EBITDA (₹ Cr)']);
+  const ebitdaMargin = t.ebitda_margin  || 0;   // already in %
+  const evEbitdaBmark= t.ev_ebitda_bmark|| 0;
+  const tgtM         = t.mult           || safeNum(det['Target EV/Revenue (x)']);
+  const curM         = t.cur_mult       || safeNum(det['Current EV/Revenue (x)']);
+  const tgtEV        = t.tgt_ev         || safeNum(det['Target EV (₹ Cr)']);
+  const curEV        = t.cur_ev         || 0;
+  const mkt          = t.mkt            || 0;
+  const dbt          = t.debt           || safeNum(det['Less: Debt (₹ Cr)']);
+  const csh          = t.cash           || safeNum(det['Add: Cash (₹ Cr)']);
+  const shrs         = t.sh             || safeNum(det['Shares (Cr)']) || safeNum(((d.models||[]).find(m=>m.method==='DCF')||{details:{}}).details['Shares (Cr)']);
+  const eqCr         = t.eq_cr          || safeNum(det['Equity Value (₹ Cr)']);
+  const iv           = t.iv             || safeNum(evrM.iv);
 
   const pl     = (d.financials||{}).profit_loss || {};
   const revVals = (pl.rows||{})['Sales'] || (pl.rows||{})['Revenue'] || [];
@@ -4497,14 +4533,22 @@ function _renderValEVRevenue(d) {
       ${row('Current EV / Revenue', curM > 0 ? curM.toFixed(1)+'x' : '—')}
     </table>
 
-    <div class="dcf-step-hd">STEP 3 — Target EV (Sector Multiple)</div>
+    <div class="dcf-step-hd">STEP 3 — Deriving EV/Revenue Target Multiple</div>
     <table class="dcf-tbl">
-      ${row('Revenue', rev > 0 ? '₹'+n0(rev)+' Cr' : '—')}
-      ${row('Sector Benchmark EV/Revenue', tgtM > 0 ? tgtM.toFixed(1)+'x' : '—')}
-      ${rowHL('★ Target EV = Revenue × Sector Multiple', tgtEV > 0 ? '₹'+n0(tgtEV)+' Cr' : '—')}
+      ${row('EBITDA (₹ Cr)', ebitda > 0 ? '₹'+n0(ebitda)+' Cr' : '—')}
+      ${row('EBITDA Margin  [EBITDA ÷ Revenue]', ebitdaMargin > 0 ? ebitdaMargin.toFixed(1)+'%' : '—')}
+      ${row('Sector EV/EBITDA Benchmark', evEbitdaBmark > 0 ? evEbitdaBmark.toFixed(1)+'x' : '—')}
+      ${rowHL('★ Derived EV/Revenue  [EV/EBITDA × EBITDA Margin]', tgtM > 0 ? tgtM.toFixed(1)+'x' : '—')}
     </table>
 
-    <div class="dcf-step-hd">STEP 4 — Equity Bridge &amp; IV/Share</div>
+    <div class="dcf-step-hd">STEP 4 — Target EV</div>
+    <table class="dcf-tbl">
+      ${row('Revenue', rev > 0 ? '₹'+n0(rev)+' Cr' : '—')}
+      ${row('Target EV/Revenue Multiple', tgtM > 0 ? tgtM.toFixed(1)+'x' : '—')}
+      ${rowHL('★ Target EV = Revenue × Multiple', tgtEV > 0 ? '₹'+n0(tgtEV)+' Cr' : '—')}
+    </table>
+
+    <div class="dcf-step-hd">STEP 5 — Equity Bridge &amp; IV/Share</div>
     <table class="dcf-tbl">
       ${row('Target EV', tgtEV > 0 ? '₹'+n0(tgtEV)+' Cr' : '—')}
       <tr style="color:#dc2626"><td>Less: Total Debt</td><td>=</td><td>− ₹${n0(dbt)} Cr</td></tr>
@@ -4514,7 +4558,7 @@ function _renderValEVRevenue(d) {
       ${rowHL('★★ IV / Share = Equity Value ÷ Shares', iv > 0 ? '₹'+Math.round(iv).toLocaleString('en-IN') : '—', true)}
     </table>
 
-    <div class="dcf-step-hd">STEP 5 — Verdict</div>
+    <div class="dcf-step-hd">STEP 6 — Verdict</div>
     <table class="dcf-tbl">
       ${row('Current Market Price (CMP)', px ? '₹'+n0(px) : '—')}
       ${row('Intrinsic Value / Share', iv > 0 ? '₹'+Math.round(iv).toLocaleString('en-IN') : '—')}
@@ -5926,8 +5970,10 @@ function computePE(dates, closes, annualData, adjcloses) {
     const price = (hasAdj && adjcloses[i] != null) ? adjcloses[i] : closes[i];
     if (!price || !eps || eps <= 0) return null;
     const pe = price / eps;
-    // Clip absurd outliers (e.g. near-zero EPS or pre-data noise)
-    return pe > 0 && pe < 500 ? +pe.toFixed(1) : null;
+    // Clip absurd outliers — cap at 150x.  Anything higher (near-zero EPS
+    // turnaround periods, pre-profit years) is treated as non-meaningful and
+    // hidden so it doesn't compress the meaningful part of the chart.
+    return pe > 0 && pe <= 150 ? +pe.toFixed(1) : null;
   });
 }
 
@@ -6192,7 +6238,18 @@ function doPlot(payload, peArr) {
   // ── 3. P/E line (WebGL, right axis, overlaying price) ─────────────────────
   if (hasPE) {
     const validPE = peArr.filter(v => v != null).sort((a, b) => a - b);
-    const medPE   = validPE[Math.floor(validPE.length / 2)];
+
+    // Use the 75th-percentile P/E as the "normal" anchor for median reference
+    // (trimmed so turnaround spikes don't inflate the median misleadingly).
+    const p75idx  = Math.floor(validPE.length * 0.75);
+    const trimmed = validPE.slice(0, p75idx + 1);
+    const medPE   = trimmed.length ? trimmed[Math.floor(trimmed.length / 2)] : null;
+
+    // Axis cap: show up to 1.5× the 90th-percentile value, min 40x, max 150x.
+    // This keeps turnaround-stock charts readable without losing context.
+    const p90PE   = validPE[Math.floor(validPE.length * 0.90)] || 60;
+    const peAxisMax = Math.max(40, Math.min(150, Math.ceil(p90PE * 1.5 / 10) * 10));
+    layout.yaxis2.range = [0, peAxisMax];
 
     traces.push({
       x: dates, y: peArr,
@@ -6216,8 +6273,8 @@ function doPlot(payload, peArr) {
       });
     }
 
-    // Median P/E reference — on yaxis2
-    if (medPE) {
+    // Median P/E reference — on yaxis2 (use trimmed median so outliers don't skew it)
+    if (medPE && medPE <= peAxisMax) {
       layout.shapes.push({
         type: 'line', xref: 'x', yref: 'y2',
         x0: dates[0], x1: dates.at(-1),
@@ -6301,6 +6358,7 @@ function showStats(payload, peArr) {
   const validPE = peArr.filter(v => v != null);
   const curPE   = validPE.at(-1);
   const avgPE   = validPE.length ? (validPE.reduce((a, b) => a + b, 0) / validPE.length).toFixed(1) : null;
+  // peMin/peMax from the clipped array (max 150x) — no more "24x – 500x" noise
   const peMin   = validPE.length ? Math.min(...validPE).toFixed(0) : null;
   const peMax   = validPE.length ? Math.max(...validPE).toFixed(0) : null;
 
@@ -6676,8 +6734,11 @@ function _renderEraAnalysis(d) {
       const sntCls  = impact === 'positive' ? 'pos' : impact === 'negative' ? 'neg' : 'neu';
       const sntLbl  = impact.toUpperCase();
       const theme   = (n.theme || '').replace(/_/g, ' ').toUpperCase();
+      const headlineHtml = n.url
+        ? `<a href="${n.url}" target="_blank" rel="noopener" style="font-size:.79rem;font-weight:600;color:var(--t1);text-decoration:none;border-bottom:1px solid var(--border);" onmouseover="this.style.color='var(--blue-l)'" onmouseout="this.style.color='var(--t1)'">${n.headline || ''}</a>`
+        : `<strong style="font-size:.79rem;">${n.headline || ''}</strong>`;
       return `<div class="era-news-item">
-        <strong style="font-size:.79rem;">${n.headline || ''}</strong>
+        ${headlineHtml}
         <div style="font-size:.76rem;color:var(--t2);margin-top:2px;line-height:1.4;">${n.insight || ''}</div>
         <div class="era-news-meta">
           <span class="era-news-sent ${sntCls}">${sntLbl}</span>
@@ -9916,31 +9977,30 @@ function recsLoad() {
 
 function recsSyncPicks() {
   var btn = document.getElementById('recs-sync-btn');
-  if (btn) { btn.textContent = '⏳ Syncing…'; btn.disabled = true; }
+  if (btn) { btn.textContent = '⏳ Running valuations…'; btn.disabled = true; }
 
-  fetch(API + '/api/recommendations/sync-picks', {
+  // Always pass force=true so the button refreshes picks even mid-week
+  fetch(API + '/api/recommendations/sync-picks?force=true', {
     method: 'POST',
     headers: _adminHeaders(),
   })
   .then(function(r) { return r.json(); })
   .then(function(d) {
-    if (btn) { btn.textContent = '⚡ Sync Today\'s Picks'; btn.disabled = false; }
+    if (btn) { btn.textContent = '⚡ Refresh Picks'; btn.disabled = false; }
     if (d.ok) {
-      var total = d.total || 0;
-      if (total > 0) {
-        recsLoad();  // refresh the table
+      if ((d.total || 0) > 0) {
+        recsLoad();
       } else {
-        // Show feedback even if 0 new (all already logged today)
-        $('recs-empty').innerHTML = '<div style="font-size:2rem;margin-bottom:12px;">✅</div>'
-          + '<div style="font-weight:700;font-size:.9rem;color:var(--t1);margin-bottom:6px;">All up to date</div>'
-          + '<div style="font-size:.78rem;color:var(--t2);">Today\'s picks are already logged. Check back tomorrow for fresh suggestions,<br>or use + Add to manually log a pick.</div>';
+        $('recs-empty').innerHTML = '<div style="font-size:2rem;margin-bottom:12px;">🔍</div>'
+          + '<div style="font-weight:700;font-size:.9rem;color:var(--t1);margin-bottom:6px;">No picks found this week</div>'
+          + '<div style="font-size:.78rem;color:var(--t2);">No stocks passed all filters (FCF>0, Benjamin Graham rule, model not overvalued).<br>Try again later or use + Add to manually track a stock.</div>';
       }
     } else {
       alert('Sync failed: ' + (d.error || 'unknown error'));
     }
   })
   .catch(function(e) {
-    if (btn) { btn.textContent = '⚡ Sync Today\'s Picks'; btn.disabled = false; }
+    if (btn) { btn.textContent = '⚡ Refresh Picks'; btn.disabled = false; }
     alert('Sync error: ' + e.message);
   });
 }
@@ -9978,8 +10038,24 @@ function recsRenderTable(recs) {
     var mosStr = mos != null ? (mos > 0 ? '+' : '') + mos.toFixed(1) + '%' : '—';
     var mosColor = mos == null ? '' : mos > 15 ? 'var(--green)' : mos < 0 ? 'var(--red)' : '';
 
-    var days  = r.days_held != null ? r.days_held + 'd' : '';
-    var date  = (r.recommended_date || '').substring(0, 10);
+    // Date display — "13 May 2026" + "5d ago"
+    var recDateStr = (r.recommended_date || '').substring(0, 10);
+    var recDateFmt = recDateStr ? new Date(recDateStr).toLocaleDateString('en-IN', {day:'numeric',month:'short',year:'numeric'}) : '—';
+    var days  = r.days_held != null ? (r.days_held === 0 ? 'today' : r.days_held + 'd ago') : '';
+
+    // IV range display
+    var ivLow  = r.iv_low;
+    var ivHigh = r.iv_high;
+    var ivAvg  = r.iv_estimate;
+    var ivStr;
+    if (ivLow && ivHigh && ivLow > 0 && ivHigh > 0) {
+      ivStr = '₹' + Math.round(ivLow).toLocaleString('en-IN') + ' – ₹' + Math.round(ivHigh).toLocaleString('en-IN');
+    } else if (ivAvg && ivAvg > 0) {
+      ivStr = '₹' + Math.round(ivAvg).toLocaleString('en-IN');
+    } else {
+      ivStr = '—';
+    }
+
     var src   = r.source || 'manual';
     var badge = '<span class="rec-badge ' + src + '">' + src.replace('_', ' ') + '</span>';
 
@@ -9990,12 +10066,15 @@ function recsRenderTable(recs) {
         '" style="color:var(--blue-l);text-decoration:none;">' + r.ticker + '</a>' +
       '</td>' +
       '<td style="padding:10px 14px;color:var(--t2);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + (r.company_name||'') + '">' + (r.company_name||'') + '</td>' +
-      '<td style="padding:10px 14px;white-space:nowrap;color:var(--t2);">' + date + '<br><span style="font-size:.68rem;">' + days + '</span></td>' +
+      '<td style="padding:10px 14px;white-space:nowrap;">' +
+        '<div style="font-weight:600;font-size:.82rem;">' + recDateFmt + '</div>' +
+        '<div style="font-size:.68rem;color:var(--t3);">' + days + '</div>' +
+      '</td>' +
       '<td style="padding:10px 14px;text-align:right;white-space:nowrap;">₹' + (r.recommended_at_price ? r.recommended_at_price.toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}) : '—') + '</td>' +
       '<td style="padding:10px 14px;text-align:right;white-space:nowrap;">₹' + (r.price_now ? r.price_now.toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2}) : '—') + '</td>' +
       '<td style="padding:10px 14px;text-align:right;white-space:nowrap;font-weight:700;color:' + retColor + ';">' + retStr + '</td>' +
-      '<td style="padding:10px 14px;text-align:right;white-space:nowrap;">₹' + (r.iv_estimate ? r.iv_estimate.toLocaleString('en-IN', {minimumFractionDigits:0, maximumFractionDigits:0}) : '—') + '</td>' +
-      '<td style="padding:10px 14px;text-align:right;white-space:nowrap;color:' + mosColor + ';">' + mosStr + '</td>' +
+      '<td style="padding:10px 14px;text-align:right;white-space:nowrap;font-size:.8rem;color:var(--t1);">' + ivStr + '</td>' +
+      '<td style="padding:10px 14px;text-align:right;white-space:nowrap;font-weight:600;color:' + mosColor + ';">' + mosStr + '</td>' +
       '<td style="padding:10px 14px;max-width:220px;color:var(--t2);font-size:.76rem;">' + (r.reason || '') + (r.analyst_note ? '<br><em>' + r.analyst_note + '</em>' : '') + '</td>' +
       '<td style="padding:10px 14px;">' + badge + '</td>' +
       '<td style="padding:10px 14px;text-align:center;">' +

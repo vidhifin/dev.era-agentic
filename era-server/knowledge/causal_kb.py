@@ -186,8 +186,13 @@ EVENTS = {
     "inflation_rise": {
         "label":    "Inflation rise",
         "category": "macro",
-        "positive": _impacts([COMMODITIES, ENERGY, METALS], "rising prices boost producer revenues per unit", HIGH, IMM),
-        "negative": _impacts([FMCG, CONSUMER, PAINTS],      "higher input costs squeeze profit margins",      HIGH, IMM),
+        "positive": _impacts([COMMODITIES, ENERGY, METALS, BANKS],
+                             "rising prices boost producer revenues; RBI typically hikes repo rate "
+                             "in response → widens bank NIMs (lending rates reprice faster than deposits)",
+                             HIGH, IMM),
+        "negative": _impacts([FMCG, CONSUMER, PAINTS, REAL_ESTATE, NBFCS],
+                             "higher input costs / borrowing costs squeeze margins and slow loan demand",
+                             HIGH, IMM),
     },
     "inflation_fall": {
         "label":    "Inflation fall",
