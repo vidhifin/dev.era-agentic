@@ -79,21 +79,76 @@ else
 fi
 
 # ── Step 3: Full DB backup → AWS S3 ──────────────────────────────
-S3_PATH="s3://era-market-db/india_market.duckdb"
-DB_PATH="$SCRIPT_DIR/india_market.duckdb"
+# Uploads all three databases in parallel, waits for all to finish.
+S3_BUCKET="s3://era-market-db"
 
-echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] Syncing DB to S3 ($S3_PATH)…" >> "$LOG_FILE"
+echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] Syncing DBs to S3 ($S3_BUCKET)…" >> "$LOG_FILE"
 
 if [ -n "$AWS" ]; then
-    "$AWS" s3 cp "$DB_PATH" "$S3_PATH" \
+
+    # ── india_market.duckdb (prices + financials) ─────────────────
+    "$AWS" s3 cp "$SCRIPT_DIR/india_market.duckdb" \
+        "$S3_BUCKET/india_market.duckdb" \
         --storage-class STANDARD_IA \
-        >> "$LOG_FILE" 2>&1
-    S3_CODE=$?
-    if [ $S3_CODE -eq 0 ]; then
-        echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] S3 backup done ✅" >> "$LOG_FILE"
+        >> "$LOG_FILE" 2>&1 &
+    PID_MARKET=$!
+
+    # ── era_docs.duckdb (RAG vector store — NIFTY 50 filings) ──────
+    ERA_DOCS="$SCRIPT_DIR/era-agentic/era_docs.duckdb"
+    if [ -f "$ERA_DOCS" ]; then
+        "$AWS" s3 cp "$ERA_DOCS" \
+            "$S3_BUCKET/era_docs.duckdb" \
+            --storage-class STANDARD_IA \
+            >> "$LOG_FILE" 2>&1 &
+        PID_DOCS=$!
     else
-        echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] S3 backup FAILED (exit $S3_CODE) ⚠️" >> "$LOG_FILE"
+        PID_DOCS=""
+        echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] era_docs.duckdb not found — skipping" >> "$LOG_FILE"
     fi
+
+    # ── era_user.duckdb (user + broker data) ──────────────────────
+    ERA_USER="$SCRIPT_DIR/era-agentic/era_user.duckdb"
+    if [ -f "$ERA_USER" ]; then
+        "$AWS" s3 cp "$ERA_USER" \
+            "$S3_BUCKET/era_user.duckdb" \
+            --storage-class STANDARD_IA \
+            >> "$LOG_FILE" 2>&1 &
+        PID_USER=$!
+    else
+        PID_USER=""
+    fi
+
+    # ── Wait for all uploads ───────────────────────────────────────
+    S3_OK=true
+
+    wait $PID_MARKET
+    if [ $? -ne 0 ]; then
+        echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] india_market.duckdb upload FAILED ⚠️" >> "$LOG_FILE"
+        S3_OK=false
+    fi
+
+    if [ -n "$PID_DOCS" ]; then
+        wait $PID_DOCS
+        if [ $? -ne 0 ]; then
+            echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] era_docs.duckdb upload FAILED ⚠️" >> "$LOG_FILE"
+            S3_OK=false
+        fi
+    fi
+
+    if [ -n "$PID_USER" ]; then
+        wait $PID_USER
+        if [ $? -ne 0 ]; then
+            echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] era_user.duckdb upload FAILED ⚠️" >> "$LOG_FILE"
+            S3_OK=false
+        fi
+    fi
+
+    if [ "$S3_OK" = true ]; then
+        echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] All S3 uploads done ✅" >> "$LOG_FILE"
+    else
+        echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] One or more S3 uploads failed ⚠️" >> "$LOG_FILE"
+    fi
+
 else
     echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] aws CLI not found — skipping S3 backup" >> "$LOG_FILE"
 fi
