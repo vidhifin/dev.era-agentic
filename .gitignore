@@ -67,7 +67,7 @@ diagnose_*.py
 seen_results.json
 
 # ── Nested git repos (each is its own project / repo) ────────────
-Newsanalyser/NewsImpactAnalyser/
+Newsanalyser/
 era.ai/
 Networthaggregator/
 Finrptanalyser/FinReportAnalyser/

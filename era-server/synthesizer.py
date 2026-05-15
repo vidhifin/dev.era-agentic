@@ -132,6 +132,9 @@ def run(
     synthesis      = "Analysis unavailable — Claude API key not configured."
     overall_signal = "neutral"
 
+    if not api_key:
+        print("[Synthesizer] ⚠  ANTHROPIC_API_KEY not set — skipping synthesis.", flush=True)
+
     if api_key:
         client = anthropic.Anthropic(api_key=api_key)
 
@@ -207,7 +210,8 @@ def run(
             synthesis      = parsed.get("synthesis", synthesis)
             overall_signal = parsed.get("overall_signal", "neutral")
         except Exception as e:
-            print(f"[Synthesizer] Claude Sonnet error: {e}")
+            print(f"[Synthesizer] Claude Sonnet error: {e}", flush=True)
+            synthesis = f"Analysis unavailable — Claude API call failed: {e}"
 
     return CardPayload(
         ticker        = ticker,

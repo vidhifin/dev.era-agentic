@@ -164,7 +164,7 @@ async def nl_screen(body: ScreenRequest):
         import anthropic
         client = anthropic.Anthropic(api_key=api_key)
         resp = client.messages.create(
-            model      = "claude-haiku-4-5",
+            model      = "claude-haiku-4-5-20251001",
             max_tokens = 300,           # JSON output is ~100-150 tokens
             system     = _SYSTEM,
             messages   = [{"role": "user", "content": query}],
