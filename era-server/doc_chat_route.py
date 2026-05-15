@@ -54,6 +54,7 @@ for _env in [_SERVER_DIR/".env", _AGENT_DIR/".env", _AGENT_DIR.parent/".env"]:
     if _env.exists():
         load_dotenv(_env, override=False)  # do NOT break — load all levels
 
+
 # ── Model config ──────────────────────────────────────────────────────────────
 EMBED_MODEL        = "text-embedding-3-small"
 EMBED_DIM          = 512
