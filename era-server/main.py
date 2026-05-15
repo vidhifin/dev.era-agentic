@@ -19,7 +19,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from typing import Optional
 
@@ -67,11 +67,31 @@ def _html(name: str) -> Path:
     return _PROJECT_DIR / name
 
 
+# ── Production config (injected into HTML at serve time) ─────────────────────
+# Set these in .env for production:
+#   FINRPT_BASE_URL  = https://era.fintervue.com/report   (or your Vercel URL)
+#   ALLOWED_ORIGIN   = https://era.fintervue.com
+_FINRPT_BASE = os.getenv("FINRPT_BASE_URL", "http://localhost:3000")
+
+
+def _serve_html(path: Path) -> HTMLResponse:
+    """
+    Serve an HTML file with ERA runtime config injected just before </head>.
+    This lets us configure reportBase without hardcoding localhost in the HTML.
+    """
+    html = path.read_text(encoding="utf-8")
+    cfg  = (
+        f'<script>window._ERA_CFG=({{"reportBase":"{_FINRPT_BASE}"}});</script>\n'
+    )
+    html = html.replace("</head>", cfg + "</head>", 1)
+    return HTMLResponse(content=html)
+
+
 app = FastAPI(title="ERA Unified Server", version="3.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=([os.getenv("ALLOWED_ORIGIN", "*")] if os.getenv("ALLOWED_ORIGIN") else ["*"]),
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
@@ -114,7 +134,7 @@ def index(request: Request, key: str = None):
     if key:
         p = _html("stock_analyzer.html")
         if p.exists():
-            return FileResponse(str(p))
+            return _serve_html(p)
         return JSONResponse({"error": "stock_analyzer.html not found"}, status_code=404)
     # No key — show landing page
     p = _html("landing.html")
@@ -130,7 +150,7 @@ def dashboard(request: Request, key: str = None):
         return RedirectResponse("/login")
     p = _html("stock_analyzer.html")
     if p.exists():
-        return FileResponse(str(p))
+        return _serve_html(p)
     return JSONResponse({"error": "stock_analyzer.html not found"}, status_code=404)
 
 

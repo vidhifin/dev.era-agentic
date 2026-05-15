@@ -2223,14 +2223,13 @@
 <div id="main-tab-reports" class="main-tab-pane">
   <div style="padding:18px 24px 14px;border-bottom:1px solid var(--border);">
     <div style="font-size:1rem;font-weight:700;color:var(--t1);">&#x1F4CB; Report Analysis</div>
-    <div style="font-size:.73rem;color:var(--t2);margin-top:3px;">AI-powered annual report &amp; earnings call analysis &middot; Powered by Finrptanalyser on localhost:3000</div>
+    <div style="font-size:.73rem;color:var(--t2);margin-top:3px;">AI-powered annual report &amp; earnings call analysis &middot; Powered by Finrptanalyser</div>
   </div>
   <div id="rpt-placeholder" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:320px;gap:14px;color:#6e7891;text-align:center;padding:20px;">
     <div style="font-size:2.4rem;">&#x1F4CB;</div>
     <div style="font-size:.95rem;font-weight:700;color:var(--t1);">Report Analysis</div>
     <div style="font-size:.82rem;max-width:400px;line-height:1.6;color:var(--t2);">
-      Load a stock in the <strong>Markets</strong> tab first, then return here.<br>
-      Requires <code style="background:#f0f2f5;padding:2px 6px;border-radius:4px;">Finrptanalyser</code> on <code style="background:#f0f2f5;padding:2px 6px;border-radius:4px;">localhost:3000</code>
+      Load a stock in the <strong>Markets</strong> tab first, then return here.
     </div>
     <button onclick="switchMainTab('valuation')" style="padding:9px 20px;background:var(--blue-l);color:#fff;border:none;border-radius:8px;font-size:.82rem;font-weight:700;cursor:pointer;font-family:inherit;">&larr; Go to Markets</button>
   </div>
@@ -2241,7 +2240,7 @@
     </div>
     <iframe id="deep-frame-reports" src="" title="Report Analysis"
       style="width:100%;height:calc(100vh - 165px);border:none;"
-      onload="document.getElementById('rpt-content-wrap').style.display='block';document.getElementById('rpt-placeholder').style.display='none';document.getElementById('rpt-frame-status').textContent='Finrptanalyser · localhost:3000';"></iframe>
+      onload="document.getElementById('rpt-content-wrap').style.display='block';document.getElementById('rpt-placeholder').style.display='none';document.getElementById('rpt-frame-status').textContent='Finrptanalyser · ' + ((window._ERA_CFG&&window._ERA_CFG.reportBase)||'localhost:3000');"></iframe>
   </div>
 </div>
 
@@ -2825,7 +2824,7 @@ function switchBottomTab(tab) {
   if (tab === 'reports' && !_reportsLoaded && _deepTabTicker) {
     const rptFrm = $('deep-frame-reports');
     if (rptFrm) {
-      rptFrm.src = `http://localhost:3000/promise-tracker?symbol=${_deepTabTicker}`;
+      rptFrm.src = `${(window._ERA_CFG&&window._ERA_CFG.reportBase)||'http://localhost:3000'}/promise-tracker?symbol=${_deepTabTicker}`;
       _reportsLoaded = true;
     }
   }
@@ -8504,7 +8503,7 @@ function switchMainTab(tab) {
     var rptTicker = _curTicker;
     if (rptTicker && !_reportsLoaded) {
       var rptFrm = document.getElementById('deep-frame-reports');
-      if (rptFrm) { rptFrm.src = 'http://localhost:3000/promise-tracker?symbol=' + rptTicker; _reportsLoaded = true; }
+      if (rptFrm) { rptFrm.src = ((window._ERA_CFG&&window._ERA_CFG.reportBase)||'http://localhost:3000') + '/promise-tracker?symbol=' + rptTicker; _reportsLoaded = true; }
     } else if (!rptTicker) {
       // Show placeholder
       var ph = document.getElementById('rpt-placeholder');
