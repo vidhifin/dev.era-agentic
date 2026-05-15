@@ -140,3 +140,25 @@ Heaviest single-day capture of the FY26 reporting season so far for the watchlis
 ### Cross-session notes
 
 Both threads continue the same underlying push toward a SEBI ER Analyst-ready research stack: the RAG document layer is being expanded from 1 → 50 companies overnight (unlocking the equity-research chat experience for the full NIFTY 50), while the Q4 monitor keeps adding fresh fundamental prints (DLF and HAL today) into the watchlist that will eventually feed alerts. No `era-agentic` repo code changes converged today other than the new `ingest_nifty50.py` batch driver and the source-card UI tweak earlier in the day.
+
+---
+
+## [2026-05-15] End-of-Day Context Log
+
+### Sessions active today: 3
+
+#### Session: Stock Analysis extension bugs and features - India
+
+Today's session centred on reviewing and preparing to merge a collaborator's (keertiam8) five commits from `origin/master` into Mukul's local `main`. The primary addition is a brand-new `era-server/promise_score_route.py` (355 lines) implementing a `GET /promise-score/{symbol}` API endpoint for the Promise vs Delivery scoring tab. The route queries `era_docs.duckdb` for annual-report chunks from a specified promise year, uses Claude Haiku to extract management promises from those chunks, then runs cosine-similarity search against the delivery year's chunks to score each promise as MET / MISSED / UNMEASURED. An aggregate delivery-rate percentage and a label (Excellent / Good / Below Expectations) are returned. Two lines were also added to `era-server/main.py` to import and register the new router; `era-server/doc_chat_route.py` received only a blank-line change. Mukul asked Claude to review before merging. The code was found to be clean — correct model string (`claude-haiku-4-5-20251001`), uses the existing embedding infrastructure and `era_docs.duckdb`, no new external dependencies. Claude confirmed it is safe to merge and suggested testing with `GET /promise-score/RELIANCE?promise_year=2024&delivery_year=2025` after restarting `main.py`. Rollback hash was identified as `f8be7ab`. Pending: Mukul still needs to run `git merge origin/master`, restart `main.py`, and validate the endpoint against real annual-report data.
+
+#### Session: Stock analysis extension bugs and features - US
+
+Completed the US stock-server migration from the original `us_market.duckdb` dataset to the higher-quality EDGAR-sourced `us_market_edgar.duckdb`. Two new functions were added to `us_market_edgar.py`: `patch_debt()` applies a yfinance fallback for 228 null debt rows (reducing the null rate from 19.1% to 16.4%) and `compute_benchmarks()` replicates the sector-benchmark aggregation already present in `us_market.py` against the EDGAR data. Both are invoked automatically by `--financials` and can also be run standalone via `--patch-debt` / `--benchmarks`. In `us_stock_server.py`, four line edits updated `DB_PATH` to `us_market_edgar.duckdb` and aligned the docstring, Excel source label, and startup error message. A live end-to-end resolution check confirmed the server starts cleanly. Mukul confirmed the swap looked good and stepped away, noting two follow-up items when he returns: test the live server against representative tickers (AAPL, BA, MSFT, and a REIT such as EQR) to verify the dashboard renders correctly with EDGAR data, and resume task #12 — the `us_dashboard.html` upgrade that adds step-by-step VE tabs and eight new analysis tabs.
+
+#### Session: Q4 results monitor
+
+Tonight's scheduled run (19:30 IST, 15 May 2026) found no new Q4 FY26 results from the watchlist. The monitoring script exited cleanly (exit code 0) with no new entries added to `seen_results.json`. The remaining tickers still pending announcement are: BPCL (rescheduled to 19 May 2026), SUNPHARMA (22 May 2026), DIVISLAB (23 May 2026), ONGC (26 May 2026), and INDIGO (whose 28 April announcement remains unverifiable via WebSearch due to persistent conflation of Q4 FY26 actuals with FY25 figures). The `monitor_log.txt` received a new timestamped run entry confirming the clean pass.
+
+### Cross-session notes
+
+All three sessions today advance the same research-platform stack. The US server migration and the India Promise Score route review both expand the analytical surface area of the ERA platform — one broadening the geographic scope (US EDGAR data), the other deepening the qualitative layer (management accountability scoring). The Q4 monitor confirms the watchlist is in a quiet stretch until BPCL reports on 19 May, after which SUNPHARMA, DIVISLAB, and ONGC follow in quick succession through month-end.
