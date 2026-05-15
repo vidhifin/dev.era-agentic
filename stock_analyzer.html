@@ -607,6 +607,28 @@
     }
     #scr-submit:hover { opacity:.88; }
     #scr-submit:disabled { opacity:.45; cursor:not-allowed; }
+    /* ── Screener Autocomplete ───────────────────────────────────── */
+    #scr-ac-wrap { position:relative; flex:1; min-width:0; }
+    #scr-ac-wrap #scr-input { width:100%; box-sizing:border-box; }
+    #scr-ac-drop {
+      position:absolute; top:100%; left:0; right:0; z-index:200;
+      background:var(--card); border:1.5px solid var(--blue-l);
+      border-radius:10px; margin-top:4px; max-height:260px; overflow-y:auto;
+      box-shadow:0 8px 24px rgba(0,0,0,.13); display:none;
+    }
+    #scr-ac-drop.open { display:block; }
+    .scr-ac-section { padding:6px 12px 2px; font-size:.67rem; font-weight:700;
+      color:var(--t2); text-transform:uppercase; letter-spacing:.06em; }
+    .scr-ac-item {
+      padding:8px 14px; font-size:.82rem; cursor:pointer; color:var(--t1);
+      display:flex; align-items:center; gap:8px; border-radius:6px; margin:1px 4px;
+    }
+    .scr-ac-item:hover, .scr-ac-item.active { background:rgba(37,99,235,.08); }
+    .scr-ac-tag {
+      font-size:.65rem; font-weight:700; padding:1px 5px; border-radius:4px;
+      background:rgba(37,99,235,.12); color:var(--blue-l); flex-shrink:0;
+    }
+    .scr-ac-item mark { background:rgba(250,204,21,.4); border-radius:2px; font-style:normal; }
     /* ── AI Analyst Friend ───────────────────────────────────────── */
     .af-wrap { display:flex; flex-direction:column; height:calc(100vh - 56px); overflow:hidden; }
     .af-topbar { padding:14px 24px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:12px; flex-shrink:0; background:var(--card); }
@@ -2370,21 +2392,28 @@
 
   <!-- Input row -->
   <div id="scr-input-wrap">
-    <textarea id="scr-input" rows="2"
-      placeholder="e.g. IT companies with ROE above 20% and PE below 25, sorted by market cap"></textarea>
+    <div id="scr-ac-wrap">
+      <textarea id="scr-input" rows="2"
+        placeholder="e.g. IT companies with ROE above 20% and PE below 25, sorted by market cap"
+        oninput="scrAcInput()" onkeydown="scrAcKey(event)" onblur="scrAcBlur()"></textarea>
+      <div id="scr-ac-drop"></div>
+    </div>
     <button id="scr-submit" onclick="scrRun()">Screen &rarr;</button>
   </div>
 
   <!-- Suggested queries -->
   <div class="scr-chips">
-    <span class="scr-chip" onclick="scrSetQuery(this)">High ROE, low debt IT companies</span>
-    <span class="scr-chip" onclick="scrSetQuery(this)">Pharma stocks with PE below 25</span>
-    <span class="scr-chip" onclick="scrSetQuery(this)">Banks with ROE above 15%</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">Pharma companies that quadrupled in last 10 years</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">Best private banks by ROE</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">PSU banks with low PE and improving profits</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">IT companies with ROE above 25% and PE below 30</span>
     <span class="scr-chip" onclick="scrSetQuery(this)">Large cap FMCG with strong profit margins</span>
-    <span class="scr-chip" onclick="scrSetQuery(this)">Near 52-week low, profitable and debt-free</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">Microfinance companies with strong ROE</span>
     <span class="scr-chip" onclick="scrSetQuery(this)">Mid cap with EPS growth above 20%</span>
-    <span class="scr-chip" onclick="scrSetQuery(this)">EBITDA margin above 30%, low capex</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">EBITDA margin above 30%, debt-free</span>
     <span class="scr-chip" onclick="scrSetQuery(this)">Undervalued vs book value, positive FCF</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">Stocks that doubled in last 3 years, ROE above 15%</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">Top capital goods companies by revenue growth</span>
   </div>
 
   <!-- Status / error -->
@@ -9194,6 +9223,176 @@ var _scrData     = null;   // last result {columns, rows}
 var _scrSortCol  = -1;
 var _scrSortDir  = 1;      // 1 = asc, -1 = desc
 
+// ── Screener Autocomplete ─────────────────────────────────────────────────────
+var _AC_IDX = -1;  // keyboard-selected item index
+
+var _AC_SUGGESTIONS = [
+  // Sectors
+  { text:'Healthcare',                      tag:'sector', hint:'pharma, hospitals, biotech' },
+  { text:'Information Technology',          tag:'sector', hint:'IT, software, outsourcing' },
+  { text:'Banks',                           tag:'sector', hint:'PSU + private banks' },
+  { text:'Finance',                         tag:'sector', hint:'NBFCs, housing finance, microfinance' },
+  { text:'Insurance',                       tag:'sector', hint:'life & general insurance' },
+  { text:'Fast Moving Consumer Goods',      tag:'sector', hint:'FMCG, consumer staples' },
+  { text:'Capital Goods',                   tag:'sector', hint:'engineering, defense, machinery' },
+  { text:'Automobile and Auto Components',  tag:'sector', hint:'auto, EV, tyres' },
+  { text:'Chemicals',                       tag:'sector', hint:'specialty chemicals, agrochem' },
+  { text:'Metals & Mining',                 tag:'sector', hint:'steel, aluminium, copper' },
+  { text:'Construction Materials',          tag:'sector', hint:'cement, tiles, pipes' },
+  { text:'Oil, Gas & Consumable Fuels',     tag:'sector', hint:'oil, gas, refinery' },
+  { text:'Power',                           tag:'sector', hint:'generation, transmission, solar' },
+  { text:'Consumer Durables',               tag:'sector', hint:'electronics, appliances, paints' },
+  { text:'Realty',                          tag:'sector', hint:'real estate developers' },
+  { text:'Telecommunication',               tag:'sector', hint:'telecom operators, tower cos' },
+  { text:'Media, Entertainment & Publication', tag:'sector', hint:'media, OTT, broadcasting' },
+  { text:'Consumer Services',               tag:'sector', hint:'hotels, airlines, restaurants' },
+  { text:'Textiles',                        tag:'sector', hint:'yarn, fabric, garments' },
+  // Categories
+  { text:'private banks',                   tag:'category', hint:'HDFC, ICICI, Kotak, Axis…' },
+  { text:'PSU banks',                       tag:'category', hint:'SBI, BOB, PNB, Canara…' },
+  { text:'small finance banks',             tag:'category', hint:'AU, Capital SFB, Ujjivan…' },
+  { text:'microfinance companies',          tag:'category', hint:'CreditAccess, Fusion, Spandana…' },
+  { text:'Nifty 50 stocks',                 tag:'index',    hint:'50 blue-chip NSE stocks' },
+  { text:'Nifty IT stocks',                 tag:'index',    hint:'TCS, Infosys, HCL Tech…' },
+  { text:'Nifty Pharma stocks',             tag:'index',    hint:'Sun Pharma, Cipla, Dr Reddy…' },
+  { text:'Nifty Bank stocks',               tag:'index',    hint:'HDFC, ICICI, Kotak, SBI…' },
+  // Metrics
+  { text:'ROE above',      tag:'metric', hint:'Return on equity %' },
+  { text:'ROE below',      tag:'metric', hint:'Return on equity %' },
+  { text:'PE above',       tag:'metric', hint:'Price/Earnings ratio' },
+  { text:'PE below',       tag:'metric', hint:'Price/Earnings ratio' },
+  { text:'PB below',       tag:'metric', hint:'Price/Book ratio' },
+  { text:'EBITDA margin above', tag:'metric', hint:'Operating profitability %' },
+  { text:'PAT margin above',    tag:'metric', hint:'Net profit margin %' },
+  { text:'EPS growth above',    tag:'metric', hint:'Earnings per share YoY %' },
+  { text:'revenue growth above',tag:'metric', hint:'Revenue YoY growth %' },
+  { text:'ROCE above',          tag:'metric', hint:'Return on Capital Employed %' },
+  { text:'debt-free',           tag:'metric', hint:'de_ratio < 0.1' },
+  { text:'low debt',            tag:'metric', hint:'de_ratio between 0 and 0.5' },
+  { text:'positive FCF',        tag:'metric', hint:'free cash flow > 0' },
+  { text:'dividend paying',     tag:'metric', hint:'companies that pay dividends' },
+  { text:'market cap above',    tag:'metric', hint:'market capitalisation ₹ Crores' },
+  { text:'market cap below',    tag:'metric', hint:'market capitalisation ₹ Crores' },
+  { text:'large cap',           tag:'metric', hint:'market_cap_cr > 20000' },
+  { text:'mid cap',             tag:'metric', hint:'market_cap_cr between 5000 and 20000' },
+  { text:'small cap',           tag:'metric', hint:'market_cap_cr < 5000' },
+  // Returns
+  { text:'doubled in last 3 years',      tag:'return', hint:'return_3y_pct >= 100' },
+  { text:'doubled in last 5 years',      tag:'return', hint:'return_5y_pct >= 100' },
+  { text:'tripled in last 5 years',      tag:'return', hint:'return_5y_pct >= 200' },
+  { text:'quadrupled in last 10 years',  tag:'return', hint:'return_10y_pct >= 300' },
+  { text:'10x return in last 10 years',  tag:'return', hint:'return_10y_pct >= 900' },
+  { text:'best 1 year performers',       tag:'return', hint:'sorted by return_1y_pct' },
+  { text:'best 3 year performers',       tag:'return', hint:'sorted by return_3y_pct' },
+  { text:'best 5 year performers',       tag:'return', hint:'sorted by return_5y_pct' },
+  { text:'best 10 year performers',      tag:'return', hint:'sorted by return_10y_pct' },
+  // Qualifiers
+  { text:'profitable',           tag:'filter', hint:'net_profit > 0' },
+  { text:'near 52-week low',     tag:'filter', hint:'pct_from_52w_high < -70%' },
+  { text:'near 52-week high',    tag:'filter', hint:'pct_from_52w_high > -5%' },
+  { text:'undervalued',          tag:'filter', hint:'pb < 1.5, pe < 15' },
+  { text:'sorted by market cap', tag:'order',  hint:'largest companies first' },
+  { text:'sorted by ROE',        tag:'order',  hint:'highest return on equity first' },
+  { text:'sorted by PE',         tag:'order',  hint:'cheapest valuation first' },
+  { text:'sorted by revenue growth', tag:'order', hint:'fastest growing first' },
+];
+
+var _acBlurTimer = null;
+
+function scrAcInput() {
+  var inp = document.getElementById('scr-input');
+  var drop = document.getElementById('scr-ac-drop');
+  var val = inp.value;
+  // Get the last "word fragment" (after the last comma or start)
+  var parts = val.split(',');
+  var fragment = parts[parts.length - 1].trim().toLowerCase();
+  if (!fragment || fragment.length < 2) { scrAcClose(); return; }
+
+  var matches = _AC_SUGGESTIONS.filter(function(s) {
+    return s.text.toLowerCase().includes(fragment) ||
+           (s.hint && s.hint.toLowerCase().includes(fragment));
+  }).slice(0, 8);
+
+  if (!matches.length) { scrAcClose(); return; }
+
+  _AC_IDX = -1;
+  var tagColors = { sector:'#4f46e5', category:'#0891b2', index:'#059669',
+                    metric:'#d97706', return:'#dc2626', filter:'#7c3aed', order:'#64748b' };
+
+  // Group by tag
+  var groups = {};
+  matches.forEach(function(m) {
+    if (!groups[m.tag]) groups[m.tag] = [];
+    groups[m.tag].push(m);
+  });
+
+  var html = '';
+  Object.keys(groups).forEach(function(tag) {
+    html += '<div class="scr-ac-section">' + tag + '</div>';
+    groups[tag].forEach(function(m, i) {
+      var hl = m.text.replace(new RegExp('(' + fragment.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + ')', 'gi'),
+                              '<mark>$1</mark>');
+      html += '<div class="scr-ac-item" data-val="' + m.text + '" onmousedown="scrAcPick(this)">' +
+        '<span style="flex:1">' + hl + (m.hint ? ' <span style="color:var(--t2);font-size:.75rem;">— ' + m.hint + '</span>' : '') + '</span>' +
+        '<span class="scr-ac-tag" style="background:' + (tagColors[tag]||'#4f46e5') + '22;color:' + (tagColors[tag]||'#4f46e5') + '">' + tag + '</span>' +
+        '</div>';
+    });
+  });
+
+  drop.innerHTML = html;
+  drop.classList.add('open');
+}
+
+function scrAcPick(el) {
+  var inp = document.getElementById('scr-input');
+  var parts = inp.value.split(',');
+  parts[parts.length - 1] = ' ' + el.getAttribute('data-val');
+  inp.value = parts.join(',');
+  scrAcClose();
+  inp.focus();
+  // Move cursor to end
+  inp.setSelectionRange(inp.value.length, inp.value.length);
+}
+
+function scrAcKey(e) {
+  var drop = document.getElementById('scr-ac-drop');
+  if (!drop.classList.contains('open')) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); scrRun(); }
+    return;
+  }
+  var items = drop.querySelectorAll('.scr-ac-item');
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    _AC_IDX = Math.min(_AC_IDX + 1, items.length - 1);
+    items.forEach(function(it, i) { it.classList.toggle('active', i === _AC_IDX); });
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    _AC_IDX = Math.max(_AC_IDX - 1, -1);
+    items.forEach(function(it, i) { it.classList.toggle('active', i === _AC_IDX); });
+  } else if (e.key === 'Enter' || e.key === 'Tab') {
+    if (_AC_IDX >= 0 && items[_AC_IDX]) {
+      e.preventDefault();
+      scrAcPick(items[_AC_IDX]);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      scrAcClose();
+      scrRun();
+    }
+  } else if (e.key === 'Escape') {
+    scrAcClose();
+  }
+}
+
+function scrAcBlur() {
+  _acBlurTimer = setTimeout(scrAcClose, 150);
+}
+
+function scrAcClose() {
+  var drop = document.getElementById('scr-ac-drop');
+  if (drop) drop.classList.remove('open');
+  _AC_IDX = -1;
+}
+
 // Column display labels and formatting hints
 var _SCR_FMT = {
   price:'₹', pe:'x', pb:'x', de_ratio:'x',
@@ -9207,7 +9406,7 @@ var _SCR_FMT = {
 
 function scrSetQuery(el) {
   var inp = document.getElementById('scr-input');
-  if (inp) { inp.value = el.textContent.trim(); inp.focus(); }
+  if (inp) { inp.value = el.textContent.trim(); scrAcClose(); inp.focus(); }
 }
 
 function scrToggleSql() {

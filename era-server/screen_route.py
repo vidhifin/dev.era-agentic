@@ -3,11 +3,12 @@ ERA Natural Language Screener  —  /api/screen
 Translates a plain-English query into DuckDB SQL via Claude Haiku 4.5,
 executes it against india_market.duckdb, and returns JSON results.
 
-Token budget: system ~450 tok · user ~20 tok · output ≤300 tok.
+Token budget: system ~700 tok · user ~30 tok · output ≤400 tok.
 """
 
 import json
 import os
+import re
 import time
 
 from fastapi import APIRouter
@@ -19,8 +20,88 @@ from db_connection import get_db
 router = APIRouter()
 
 
+# ── Category → NSE symbol lists (pre-baked, no web search needed) ────────────
+# These are used to resolve sub-categories that can't be expressed by sector alone
+# (e.g. PSU banks vs private banks both have sector='Banks').
+_PSU_BANKS = [
+    "SBIN", "BANKBARODA", "BANKINDIA", "CANBK", "PNB", "UNIONBANK",
+    "IOB", "MAHABANK", "CENTRALBK", "UCO", "INDIANB", "J&KBANK",
+]
+_PRIVATE_BANKS = [
+    "HDFCBANK", "ICICIBANK", "KOTAKBANK", "AXISBANK", "INDUSINDBK",
+    "BANDHANBNK", "FEDERALBNK", "IDFCFIRSTB", "YESBANK", "RBLBANK",
+    "CUB", "DCBBANK", "KARNATAKA", "AUBANK", "CAPITALSFB", "CSBBANK",
+]
+_SMALL_FINANCE_BANKS = [
+    "AUBANK", "CAPITALSFB", "UJJIVANSFB", "SURYODAY", "EQUITASBNK",
+    "FINOPB", "JANA",
+]
+_MICROFINANCE = [
+    "CREDITACC", "SPANDANA", "MUTHOOTMF", "ARMAN", "FUSION", "ASIRVAD",
+]
+_NIFTY_50 = [
+    "RELIANCE", "TCS", "HDFCBANK", "BHARTIARTL", "ICICIBANK", "INFY",
+    "SBIN", "LT", "HINDUNILVR", "ITC", "KOTAKBANK", "BAJFINANCE",
+    "HCLTECH", "AXISBANK", "WIPRO", "MARUTI", "SUNPHARMA", "NTPC",
+    "ONGC", "BAJAJFINSV", "POWERGRID", "TATAMOTORS", "ULTRACEMCO",
+    "ADANIENT", "TITAN", "M&M", "ASIANPAINT", "JSWSTEEL", "TATASTEEL",
+    "TECHM", "NESTLEIND", "GRASIM", "COALINDIA", "DRREDDY", "SHRIRAMFIN",
+    "INDUSINDBK", "TATACONSUM", "BRITANNIA", "EICHERMOT", "CIPLA",
+    "BPCL", "APOLLOHOSP", "HINDALCO", "DIVISLAB", "ADANIPORTS",
+    "SBILIFE", "HEROMOTOCO", "HDFCLIFE", "BAJAJ-AUTO", "BEL",
+]
+_NIFTY_IT = [
+    "TCS", "INFY", "HCLTECH", "WIPRO", "TECHM", "LTIMINDTREE",
+    "MPHASIS", "PERSISTENT", "COFORGE", "OFSS",
+]
+_NIFTY_PHARMA = [
+    "SUNPHARMA", "CIPLA", "DRREDDY", "DIVISLAB", "AUROPHARMA",
+    "ALKEM", "TORNTPHARM", "ZYDUSLIFE", "ABBOTINDIA", "GLAXO",
+]
+_NIFTY_BANK = [
+    "HDFCBANK", "ICICIBANK", "KOTAKBANK", "AXISBANK", "SBIN",
+    "INDUSINDBK", "BANDHANBNK", "PNB", "BANKBARODA", "FEDERALBNK", "AUBANK",
+]
+_NIFTY_FMCG = [
+    "HINDUNILVR", "ITC", "NESTLEIND", "BRITANNIA", "TATACONSUM",
+    "DABUR", "MARICO", "GODREJCP", "EMAMILTD", "COLPAL",
+]
+_NIFTY_AUTO = [
+    "MARUTI", "M&M", "TATAMOTORS", "BAJAJ-AUTO", "HEROMOTOCO",
+    "EICHERMOT", "TVSMOTO", "ASHOKLEY", "BALKRISIND", "TIINDIA",
+]
+
+# Keyword patterns → (label, symbol list) for category pre-step
+_CATEGORY_MAP = [
+    (r"\bpsu\s+bank|public\s+sector\s+bank|government\s+bank|nationalis",       "PSU Banks",          _PSU_BANKS),
+    (r"\bprivate\s+bank|private\s+sector\s+bank",                               "Private Banks",      _PRIVATE_BANKS),
+    (r"\bsmall\s+finance\s+bank|\bsfb\b",                                       "Small Finance Banks", _SMALL_FINANCE_BANKS),
+    (r"\bmicrofinance|\bmicro\s+finance|\bmfi\b",                               "Microfinance",       _MICROFINANCE),
+    (r"\bnifty\s*50\b|\bnifty\s+index\b|\bnifty\s+fifty\b",                    "Nifty 50",           _NIFTY_50),
+    (r"\bnifty\s*it\b|\bnifty\s+information\s+tech|\bit\s+index\b",            "Nifty IT",           _NIFTY_IT),
+    (r"\bnifty\s*pharma\b|\bpharma\s+index\b",                                 "Nifty Pharma",       _NIFTY_PHARMA),
+    (r"\bnifty\s*bank\b|\bbank\s*nifty\b|\bbanknifty\b",                       "Nifty Bank",         _NIFTY_BANK),
+    (r"\bnifty\s*fmcg\b|\bfmcg\s+index\b",                                     "Nifty FMCG",         _NIFTY_FMCG),
+    (r"\bnifty\s*auto\b|\bauto\s+index\b",                                      "Nifty Auto",         _NIFTY_AUTO),
+]
+
+
+def _detect_category(query: str) -> tuple[str, list[str]] | tuple[None, None]:
+    """Return (label, symbols) if query mentions a known sub-category, else (None, None)."""
+    q = query.lower()
+    for pattern, label, symbols in _CATEGORY_MAP:
+        if re.search(pattern, q):
+            return label, symbols
+    return None, None
+
+
+def _syms_clause(symbols: list[str]) -> str:
+    return "symbol IN ('" + "','".join(symbols) + "')"
+
+
 # ── Screener CTE ──────────────────────────────────────────────────────────────
 # Pre-joins all tables and pre-computes every ratio Haiku might filter on.
+# Historical return columns (return_1y/3y/5y/10y_pct) enable multibagger queries.
 # Haiku only needs to emit a WHERE clause — no subqueries needed.
 _CTE = """
 WITH prices_latest AS (
@@ -29,6 +110,38 @@ WITH prices_latest AS (
     INNER JOIN (
         SELECT symbol, MAX(date) AS max_date FROM prices GROUP BY symbol
     ) lp ON p.symbol = lp.symbol AND p.date = lp.max_date
+),
+prices_1y AS (
+    SELECT p.symbol, p.close AS price_1y_ago
+    FROM prices p
+    INNER JOIN (
+        SELECT symbol, MAX(date) AS d FROM prices
+        WHERE date <= CURRENT_DATE - INTERVAL '365' DAY GROUP BY symbol
+    ) t ON p.symbol = t.symbol AND p.date = t.d
+),
+prices_3y AS (
+    SELECT p.symbol, p.close AS price_3y_ago
+    FROM prices p
+    INNER JOIN (
+        SELECT symbol, MAX(date) AS d FROM prices
+        WHERE date <= CURRENT_DATE - INTERVAL '1095' DAY GROUP BY symbol
+    ) t ON p.symbol = t.symbol AND p.date = t.d
+),
+prices_5y AS (
+    SELECT p.symbol, p.close AS price_5y_ago
+    FROM prices p
+    INNER JOIN (
+        SELECT symbol, MAX(date) AS d FROM prices
+        WHERE date <= CURRENT_DATE - INTERVAL '1825' DAY GROUP BY symbol
+    ) t ON p.symbol = t.symbol AND p.date = t.d
+),
+prices_10y AS (
+    SELECT p.symbol, p.close AS price_10y_ago
+    FROM prices p
+    INNER JOIN (
+        SELECT symbol, MAX(date) AS d FROM prices
+        WHERE date <= CURRENT_DATE - INTERVAL '3650' DAY GROUP BY symbol
+    ) t ON p.symbol = t.symbol AND p.date = t.d
 ),
 fin_latest AS (
     SELECT f.*
@@ -66,9 +179,9 @@ screener AS (
     SELECT
         c.symbol,
         c.company_name,
-        COALESCE(c.sector,   'N/A')   AS sector,
+        COALESCE(c.sector,   'N/A')  AS sector,
         COALESCE(c.industry, 'N/A')  AS industry,
-        ROUND(pl.current_price, 2)  AS price,
+        ROUND(pl.current_price, 2)   AS price,
         fl.eps,
         eh.eps_3yr_avg, eh.eps_5yr_avg, eh.eps_7yr_avg,
         eh.revenue_5yr_avg,
@@ -100,49 +213,118 @@ screener AS (
         ROUND((fl.net_profit - fp.net_profit) / NULLIF(ABS(fp.net_profit), 0.001) * 100, 1) AS pat_growth,
         ROUND(p52.high_52w, 2) AS high_52w,
         ROUND(p52.low_52w,  2) AS low_52w,
-        ROUND((pl.current_price - p52.high_52w) / NULLIF(p52.high_52w, 0) * 100, 1) AS pct_from_52w_high
+        ROUND((pl.current_price - p52.high_52w) / NULLIF(p52.high_52w, 0) * 100, 1) AS pct_from_52w_high,
+        -- Historical price returns (NULL if stock didn't exist that long ago)
+        ROUND((pl.current_price / NULLIF(ph1.price_1y_ago,  0) - 1) * 100, 1) AS return_1y_pct,
+        ROUND((pl.current_price / NULLIF(ph3.price_3y_ago,  0) - 1) * 100, 1) AS return_3y_pct,
+        ROUND((pl.current_price / NULLIF(ph5.price_5y_ago,  0) - 1) * 100, 1) AS return_5y_pct,
+        ROUND((pl.current_price / NULLIF(ph10.price_10y_ago, 0) - 1) * 100, 1) AS return_10y_pct
     FROM companies c
-    JOIN  fin_latest  fl  ON c.symbol = fl.symbol
-    JOIN  prices_latest pl ON c.symbol = pl.symbol
-    LEFT JOIN fin_prev   fp  ON c.symbol = fp.symbol
-    LEFT JOIN eps_hist   eh  ON c.symbol = eh.symbol
-    LEFT JOIN prices_52w p52 ON c.symbol = p52.symbol
+    JOIN  fin_latest   fl   ON c.symbol = fl.symbol
+    JOIN  prices_latest pl  ON c.symbol = pl.symbol
+    LEFT JOIN fin_prev    fp   ON c.symbol = fp.symbol
+    LEFT JOIN eps_hist    eh   ON c.symbol = eh.symbol
+    LEFT JOIN prices_52w  p52  ON c.symbol = p52.symbol
+    LEFT JOIN prices_1y   ph1  ON c.symbol = ph1.symbol
+    LEFT JOIN prices_3y   ph3  ON c.symbol = ph3.symbol
+    LEFT JOIN prices_5y   ph5  ON c.symbol = ph5.symbol
+    LEFT JOIN prices_10y  ph10 ON c.symbol = ph10.symbol
     WHERE fl.eps > 0 AND pl.current_price > 0
 )
 """
 
-# ── Claude Haiku system prompt (compact for token efficiency) ─────────────────
-_SYSTEM = """DuckDB SQL generator for an Indian stock screener. Given a NL query, return ONLY valid JSON:
-{"where_clause":"...","order_by":"...","limit":50,"display_cols":["symbol","company_name","sector","price","pe","roe",...],"explanation":"1-2 sentences"}
+# ── Claude Haiku system prompt ────────────────────────────────────────────────
+_SYSTEM = """DuckDB SQL generator for an Indian NSE stock screener (~2,000 companies).
+Given a NL query return ONLY valid JSON — no markdown:
+{"where_clause":"...","order_by":"...","limit":50,"display_cols":["symbol","company_name","sector","price",...],"explanation":"1-2 sentences"}
 
 Rules:
-- where_clause: valid SQL referencing screener columns only. Empty string = no filter.
-- order_by: e.g. "roe DESC NULLS LAST"
-- limit: int 1-200, default 50
-- display_cols: always include symbol,company_name,sector,price; add relevant metrics
-- Never use subqueries. Use NULLS LAST for nullable ORDER BY.
-- Nifty 50 benchmarks: pe≈22, roe≈14, eps_growth≈12, pat_margin≈15, de_ratio≈0.4
-- CRITICAL — avoid negative-equity distortion: always add sanity guards on ratios:
-  - "undervalued" / pb<X → add AND pb > 0 AND bvps > 0 (negative equity = distressed, not cheap)
-  - "low PE" / pe<X → add AND pe > 0 (negative PE = loss-making)
-  - "high ROE" / roe>X → add AND roe > 0 AND equity > 0
-  - "low debt" → use de_ratio BETWEEN 0 AND X (negative de_ratio = negative equity)
-  - "debt-free" → use de_ratio >= 0 AND de_ratio < 0.1 (not de_ratio = 0, avoids NULL/negative)
-  - For any positive-metric filter (margins, growth), add AND <col> IS NOT NULL implicitly via the value comparison
-- Return ONLY the JSON object.
+- where_clause: valid SQL using only screener columns. Empty string = no filter.
+- order_by: e.g. "roe DESC NULLS LAST". Use NULLS LAST on any nullable column.
+- limit: int 1-200, default 50.
+- display_cols: always include symbol, company_name, sector, price; add relevant metrics.
+- Never use subqueries. Reference only columns listed below.
 
-EXACT sector values (use these literally in WHERE clauses — case-sensitive):
-'Information Technology' | 'Financial Services' | 'Pharmaceuticals' | 'Healthcare Services' |
-'Fast Moving Consumer Goods' | 'Automobile' | 'Auto Components' | 'Oil & Gas' | 'Power' |
-'Capital Goods' | 'Metals & Mining' | 'Cement' | 'Chemicals' | 'Consumer Durables' |
-'Telecommunication' | 'Realty' | 'Retailing' | 'Textiles' | 'Media & Entertainment' |
-'Infrastructure' | 'Consumer Services' | 'Paints' | 'Forest Materials'
-For banks specifically: sector='Financial Services' AND industry LIKE '%Bank%'
-For IT: sector='Information Technology'
-For pharma: sector='Pharmaceuticals'
-For FMCG: sector='Fast Moving Consumer Goods'
+═══ SANITY GUARDS (apply automatically unless query explicitly asks for distressed/loss-making stocks) ═══
+pe filter      → also add AND pe > 0 AND pe < 1000
+pb filter      → also add AND pb > 0 AND bvps > 0
+roe filter     → also add AND roe > 0 AND roe < 500 AND equity > 0
+roce filter    → also add AND roce > 0 AND equity + debt > 0
+de_ratio       → "low debt" → use de_ratio BETWEEN 0 AND X | "debt-free" → de_ratio BETWEEN 0 AND 0.1
+eps_growth     → also add AND eps_3yr_avg > 0 (avoids distorted growth from a loss base)
+pat_margin     → also add AND revenue > 0
+return_Xy_pct  → also add AND return_Xy_pct IS NOT NULL (company must have existed X years ago)
 
-Columns (₹ Crores unless noted): symbol,company_name,sector,industry | price,high_52w,low_52w,pct_from_52w_high | eps,eps_3yr_avg,eps_5yr_avg,eps_7yr_avg | revenue,net_profit,ebitda,debt,equity,assets,cash,ocf,fcf,capex,bvps,shares_cr,market_cap_cr | pe,de_ratio,pb,pat_margin(%),ebitda_margin(%),roe(%),roce(%),fcf_to_pat(%) | eps_growth(%),rev_growth(%),pat_growth(%)"""
+═══ RETURN / MULTIBAGGER COLUMNS ═══
+return_1y_pct   % price return over last 1 year   (NULL if listed <1 yr ago)
+return_3y_pct   % price return over last 3 years  (NULL if listed <3 yrs ago)
+return_5y_pct   % price return over last 5 years
+return_10y_pct  % price return over last 10 years
+Examples:
+  "doubled in 5 years"    → return_5y_pct  >= 100  AND return_5y_pct  IS NOT NULL
+  "quadrupled in 10 yrs"  → return_10y_pct >= 300  AND return_10y_pct IS NOT NULL
+  "10x in 10 years"       → return_10y_pct >= 900  AND return_10y_pct IS NOT NULL
+  "best 3-year performers"→ ORDER BY return_3y_pct DESC NULLS LAST
+
+═══ EXACT SECTOR VALUES (case-sensitive, use verbatim) ═══
+'Banks'                          ← banks (PSU + private). NOT 'Financial Services'.
+'Finance'                        ← NBFCs, housing finance, gold loans, microfinance, fintech
+'Insurance'                      ← life & general insurance companies
+'Information Technology'         ← IT services, software products, tech outsourcing
+'Healthcare'                     ← pharma, hospitals, diagnostics, biotech, CROs
+'Fast Moving Consumer Goods'     ← FMCG, consumer staples, packaged food
+'Capital Goods'                  ← engineering, industrial machinery, defense equipment
+'Automobile and Auto Components' ← cars, 2W, EVs, tyres, auto ancillaries
+'Chemicals'                      ← specialty chemicals, agrochemicals, dyes
+'Metals & Mining'                ← steel, aluminium, copper, iron ore, mining
+'Construction Materials'         ← cement, tiles, pipes, building products
+'Realty'                         ← real estate developers, REITs
+'Oil, Gas & Consumable Fuels'    ← oil, gas, petroleum, refinery, CGD
+'Power'                          ← power generation, transmission, renewables
+'Consumer Durables'              ← electronics, appliances, paints, lighting
+'Telecommunication'              ← telecom operators, tower companies
+'Media, Entertainment & Publication' ← media, OTT, broadcasting, publishing
+'Consumer Services'              ← hotels, restaurants, airlines, travel
+'Construction'                   ← infra contractors, road builders
+'Textiles'                       ← yarn, fabric, garments
+'Services'                       ← logistics, business process services
+'Forest Materials'               ← paper, packaging, wood products
+'Diversified'                    ← conglomerates
+
+═══ KEYWORD → SECTOR MAPPING ═══
+pharma / pharmaceutical / drug / biotech / hospital → sector = 'Healthcare'
+IT / software / tech company / outsourcing → sector = 'Information Technology'
+bank (generic) → sector = 'Banks'
+NBFC / housing finance / microfinance / fintech / gold loan → sector = 'Finance'
+insurance → sector = 'Insurance'
+FMCG / consumer staple / food company → sector = 'Fast Moving Consumer Goods'
+auto / automobile / EV / tyre / auto ancillary → sector = 'Automobile and Auto Components'
+cement / building material → sector = 'Construction Materials'
+oil / gas / refinery / petroleum → sector = 'Oil, Gas & Consumable Fuels'
+steel / aluminium / metal / mining → sector = 'Metals & Mining'
+media / OTT / broadcasting → sector = 'Media, Entertainment & Publication'
+power / electricity / solar / wind / renewable → sector = 'Power'
+real estate / developer / realty → sector = 'Realty'
+chemical / agrochem / specialty chem → sector = 'Chemicals'
+telecom → sector = 'Telecommunication'
+hotel / airline / restaurant / travel → sector = 'Consumer Services'
+defence / defense / engineering machinery → sector = 'Capital Goods'
+
+═══ PSU vs PRIVATE BANKS (sector='Banks' for both — use symbol IN list) ═══
+PSU banks:     symbol IN ('SBIN','BANKBARODA','BANKINDIA','CANBK','PNB','UNIONBANK','IOB','MAHABANK','CENTRALBK','UCO','INDIANB')
+Private banks: symbol IN ('HDFCBANK','ICICIBANK','KOTAKBANK','AXISBANK','INDUSINDBK','BANDHANBNK','FEDERALBNK','IDFCFIRSTB','YESBANK','RBLBANK','CUB','DCBBANK','KARNATAKA','AUBANK','CAPITALSFB','CSBBANK')
+
+═══ NIFTY 50 BENCHMARKS ═══
+pe≈22  roe≈14  eps_growth≈12  pat_margin≈15  de_ratio≈0.4
+
+═══ COLUMNS REFERENCE (₹ Crores unless noted) ═══
+Identity:   symbol, company_name, sector, industry
+Price:      price, high_52w, low_52w, pct_from_52w_high
+Returns:    return_1y_pct(%), return_3y_pct(%), return_5y_pct(%), return_10y_pct(%)
+EPS:        eps, eps_3yr_avg, eps_5yr_avg, eps_7yr_avg
+Financials: revenue, net_profit, ebitda, debt, equity, assets, cash, ocf, fcf, capex, bvps, shares_cr, market_cap_cr
+Ratios:     pe, de_ratio, pb, pat_margin(%), ebitda_margin(%), roe(%), roce(%), fcf_to_pat(%)
+Growth YoY: eps_growth(%), rev_growth(%), pat_growth(%)"""
 
 
 class ScreenRequest(BaseModel):
@@ -159,18 +341,29 @@ async def nl_screen(body: ScreenRequest):
     if not api_key:
         return JSONResponse({"error": "ANTHROPIC_API_KEY not set"}, status_code=500)
 
-    # ── 1. Claude Haiku: NL → SQL plan ───────────────────────────────────────
+    # ── 1. Category pre-step: detect PSU/private banks, index constituents etc ─
+    cat_label, cat_symbols = _detect_category(query)
+    category_context = ""
+    if cat_symbols:
+        syms_clause = _syms_clause(cat_symbols)
+        category_context = (
+            f"\n\nCATEGORY CONTEXT: The user is asking about '{cat_label}'. "
+            f"Use this exact WHERE clause fragment to restrict to that category: "
+            f"{syms_clause}"
+        )
+
+    # ── 2. Claude Haiku: NL → SQL plan ───────────────────────────────────────
+    user_content = query + category_context
     try:
         import anthropic
         client = anthropic.Anthropic(api_key=api_key)
         resp = client.messages.create(
             model      = "claude-haiku-4-5-20251001",
-            max_tokens = 300,           # JSON output is ~100-150 tokens
+            max_tokens = 400,
             system     = _SYSTEM,
-            messages   = [{"role": "user", "content": query}],
+            messages   = [{"role": "user", "content": user_content}],
         )
         raw = resp.content[0].text.strip()
-        # Strip accidental markdown fences
         if raw.startswith("```"):
             raw = raw.split("```")[1]
             if raw.startswith("json"):
@@ -197,7 +390,7 @@ async def nl_screen(body: ScreenRequest):
     sql += f"\nORDER BY {orderby}"
     sql += f"\nLIMIT {limit}"
 
-    # ── 2. Execute against DuckDB ─────────────────────────────────────────────
+    # ── 3. Execute against DuckDB ─────────────────────────────────────────────
     try:
         t0   = time.time()
         conn = get_db()
@@ -209,11 +402,12 @@ async def nl_screen(body: ScreenRequest):
         return JSONResponse({"error": f"SQL error: {e}", "generated_sql": sql}, status_code=400)
 
     return {
-        "columns":       result_cols,
-        "rows":          [[str(v) if v is not None else "" for v in r] for r in rows],
-        "total":         len(rows),
-        "ms":            ms,
-        "explanation":   expl,
-        "generated_sql": sql,
-        "where_clause":  where,
+        "columns":        result_cols,
+        "rows":           [[str(v) if v is not None else "" for v in r] for r in rows],
+        "total":          len(rows),
+        "ms":             ms,
+        "explanation":    expl,
+        "generated_sql":  sql,
+        "where_clause":   where,
+        "category_match": cat_label,
     }
