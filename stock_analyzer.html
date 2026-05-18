@@ -1557,6 +1557,212 @@
     .val-gen-btn { padding:11px 28px; background:var(--blue-l); color:#fff; border:none; border-radius:10px; font-size:.88rem; font-weight:700; cursor:pointer; font-family:inherit; box-shadow:0 2px 8px rgba(37,99,235,.28); margin-top:6px; transition:opacity .15s; }
     .val-gen-btn:hover { opacity:.88; }
 </style>
+
+<!-- ═══════════════════════════════════════════════════════════════════════
+     ERA MOBILE RESPONSIVE — added for mobile-friendly overhaul
+     Strategy: purely additive — no existing CSS/JS modified.
+     Key fix: hdr-nav was display:none below 900px (no nav on mobile!).
+     New approach: 2-row sticky header; nav scrolls horizontally on row 2.
+     Modelled after era-us/us_dashboard.html responsive approach.
+     ═══════════════════════════════════════════════════════════════════ -->
+<style>
+@media (max-width: 900px) {
+  /* ── Override the existing display:none on .hdr-nav ────────── */
+  /* The existing @media(max-width:900px) block hides the nav    */
+  /* entirely. We re-show it as a scrollable second row instead. */
+
+  header {
+    display: flex !important;
+    flex-wrap: wrap;
+    height: auto !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    grid-template-columns: unset !important;
+  }
+  .hdr-brand {
+    order: 1;
+    flex: 0 0 auto;
+    padding: 0 12px !important;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .hdr-right {
+    order: 2;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 10px !important;
+    height: 48px;
+    gap: 4px;
+  }
+  /* Nav: full-width second row, horizontally scrollable */
+  .hdr-nav {
+    order: 3;
+    flex: 0 0 100% !important;
+    display: flex !important;      /* override the display:none */
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    border-top: 1px solid var(--border);
+    background: var(--card);
+    padding: 0 6px !important;
+    height: 40px;
+    gap: 0 !important;
+    align-items: center;
+    justify-content: flex-start !important;
+  }
+  .hdr-nav::-webkit-scrollbar { display: none; }
+  .hdr-nav-btn {
+    white-space: nowrap !important;
+    flex-shrink: 0;
+    padding: 6px 10px !important;
+    font-size: .73rem !important;
+    height: 100%;
+    border-radius: 6px !important;
+  }
+  /* Collapse hdr-search-wrap into right side on tablet */
+  .hdr-search-wrap { max-width: 180px !important; }
+}
+
+@media (max-width: 768px) {
+  /* ── Header tweaks for phone ────────────────────────────────── */
+  .hdr-brand { padding: 0 10px !important; }
+  .brand-name { font-size: .85rem; }
+  .brand-sep  { display: none; }
+  #zerodha-btn { display: none !important; }
+  #finding-btn, #notif-btn { display: none !important; }
+
+  /* ── Landing page ───────────────────────────────────────────── */
+  #landing { padding: 24px 14px 0 !important; min-height: auto !important; }
+  .landing-logo-wrap { width: 52px; height: 52px; border-radius: 14px;
+    font-size: 1.5rem; margin-bottom: 14px; }
+  .landing-title { font-size: 1.55rem !important; }
+  .landing-sub   { font-size: .84rem !important; margin-bottom: 20px !important; }
+  .landing-search-box input { padding: 12px 110px 12px 14px !important;
+    font-size: .88rem !important; }
+  .landing-go-btn { padding: 7px 12px !important; font-size: .76rem !important; }
+  .landing-chips-row { gap: 5px !important; margin-bottom: 20px !important; }
+  .landing-chip  { padding: 5px 10px !important; font-size: .72rem !important; }
+  .landing-faq-section { padding: 0 14px !important; margin-top: 30px !important; }
+  .landing-footer { padding: 28px 14px 20px !important; margin-top: 28px !important; }
+  .landing-footer-links { gap: 18px !important; }
+  /* Collapsed landing (after stock loads) */
+  #landing.collapsed { padding: 8px 12px !important; }
+
+  /* ── Stats row: force 2 cols ────────────────────────────────── */
+  .stats-row {
+    padding: 8px 12px !important;
+    gap: 6px !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+  .stat-card { padding: 10px 10px !important; }
+  .stat-lbl  { font-size: .6rem !important; }
+  .stat-val  { font-size: 1rem !important; }
+  .stat-sub  { font-size: .62rem !important; }
+
+  /* ── Chart area ─────────────────────────────────────────────── */
+  .chart-wrap { padding: 0 12px 14px !important; }
+  .co-header  { padding: 4px 12px 0 !important; }
+  #quarterly-strip { padding: 0 12px 6px !important; }
+  .period-row { top: 6px !important; right: 6px !important; }
+  .period-btn { padding: 2px 5px !important; font-size: .63rem !important; }
+  #log-scale-btn { display: none !important; }
+
+  /* ── Bottom tabs ────────────────────────────────────────────── */
+  #bottom-tabs-wrap { padding: 0 8px !important; margin-bottom: 20px !important; }
+  .btab-btn { padding: 9px 12px !important; font-size: .75rem !important; }
+  #btab-pane-valuation { padding: 14px 12px !important; }
+
+  /* ── Valuation sidebar → horizontal scroll ──────────────────── */
+  #val-body { flex-direction: column !important; }
+  .val-sidebar {
+    width: 100% !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    border-right: none !important;
+    border-bottom: 1px solid var(--border) !important;
+    border-radius: 0 !important;
+    padding: 5px 8px !important;
+    gap: 2px !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    scrollbar-width: none !important;
+    height: auto !important;
+  }
+  .val-sidebar::-webkit-scrollbar { display: none !important; }
+  .val-nav-btn {
+    border-left: none !important;
+    border-bottom: 2px solid transparent !important;
+    padding: 6px 10px !important;
+    font-size: .71rem !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+    width: auto !important;
+  }
+  .val-nav-btn.active {
+    border-bottom-color: var(--blue-l) !important;
+    border-left: none !important;
+  }
+  .val-content-area { padding: 12px !important; height: auto !important;
+    overflow-y: visible !important; }
+
+  /* ── Tables: horizontal scroll ──────────────────────────────── */
+  .val-content-area table,
+  .fin-table-wrap { display: block !important; overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important; min-width: 420px !important; }
+
+  /* ── Portfolio modal ─────────────────────────────────────────── */
+  #pa { width: 98vw !important; }
+  .pa-cols { grid-template-columns: 1fr !important; }
+  .pa-col { border-right: none !important;
+    border-bottom: 1px solid var(--border) !important; }
+  .pa-col:last-child { border-bottom: none !important; }
+
+  /* ── Screener ────────────────────────────────────────────────── */
+  #scr-input-wrap { padding: 14px 12px 0 !important; flex-direction: column !important; }
+  #scr-input { font-size: .85rem !important; }
+  #scr-results-wrap { padding: 0 12px !important; }
+
+  /* ── ERA analysis grid ──────────────────────────────────────── */
+  .era-grid { grid-template-columns: 1fr !important; }
+  #era-analysis-wrap { padding: 0 12px 20px !important; }
+
+  /* ── Analyst Friend ─────────────────────────────────────────── */
+  .af-wrap { height: auto !important; }
+  .af-messages { max-height: 52vh !important; }
+  .af-input-row { padding: 8px 12px !important; }
+  .af-topbar { padding: 8px 12px !important; gap: 6px !important; }
+  .af-ticker-inp { width: 100px !important; font-size: .76rem !important; }
+  .af-iv-strip   { padding: 6px 12px !important; flex-wrap: wrap !important; }
+
+  /* ── Macro Explorer ─────────────────────────────────────────── */
+  .mx-controls { flex-wrap: wrap !important; gap: 8px !important;
+    padding: 10px 12px !important; }
+
+  /* ── Market Signals ─────────────────────────────────────────── */
+  .sig-grid { grid-template-columns: 1fr !important; }
+
+  /* ── Learning / Report tabs ─────────────────────────────────── */
+  .lo-related-grid { grid-template-columns: 1fr !important; }
+
+  /* ── General spacing ─────────────────────────────────────────── */
+  .status-box { margin: 0 12px 6px !important; }
+  .srv-banner { padding: 6px 12px !important; font-size: .74rem !important; }
+  .era-hdr    { margin-bottom: 8px !important; }
+}
+
+/* ── Extra small ≤ 400px ─────────────────────────────────────── */
+@media (max-width: 400px) {
+  .landing-title { font-size: 1.35rem !important; }
+  .hdr-nav-btn   { padding: 5px 8px !important; font-size: .68rem !important; }
+  .stats-row { grid-template-columns: repeat(2, 1fr) !important; }
+  .btab-btn  { padding: 8px 10px !important; font-size: .7rem !important; }
+}
+</style>
 </head>
 
 <body>

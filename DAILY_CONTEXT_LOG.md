@@ -196,3 +196,29 @@ Created a polished LinkedIn carousel PDF for ERA marketing (`era_linkedin_carous
 ### Cross-session notes
 
 Today was a Saturday maintenance and polish day across the ERA platform. The US extension null-guard fix and the India screener review both tighten the production quality of the analytical surface, while the data accuracy audit identified the recurring FY2026 cash-equivalents gap that needs a `--enrich-gaps` + `--fix-cash` run before the next wave of FY2026 results arrives. The bulk ingest reminder signals the next major infrastructure push: expanding RAG document coverage from 50 NIFTY companies to all 2,374 NSE-listed companies this weekend.
+
+---
+
+## [2026-05-17] End-of-Day Context Log
+
+### Sessions active today: 4
+
+#### Session: Stock analysis extension bugs and features - US II
+
+This new session (the third US-extension session) tackled an internal consistency bug in the valuation engine for bank stocks. After yesterday's fix of the null `payout` crash for non-DDM sectors, a deeper problem was identified in JPM's P/B model: the `analyst_friend_start` function was recomputing `g_sust` (sustainable growth rate) with a hardcoded 50% retention ratio, while `_compute_core_valuation` was using the sector-fallback payout (35% for financials → 65% retention). This made the DDM and P/B models internally inconsistent, violating Damodaran's requirement that both models agree on the retention assumption. The fix involved three edits: extracting the payout/retention computation into a shared block before the P/B calculation, adding `g_sust` to the `_compute_core_valuation` return dict so it flows through to the context builder, and updating `analyst_friend_start` to read `v.get('g_sust')` instead of recomputing with the old hardcoded formula. A misplaced parenthesis caught during syntax validation was also corrected. The numerical impact for JPM: retention ratio moved from 50% → 65%, g_sust from 7.87% → 8.00% (capped from 10.23%), Justified P/B from 9.48x → 10.00x (capped from 11.06x), and P/B IV from $1,275 → $1,344. Both the 8% growth cap and the 10x P/B multiple safety cap fired, which signals that JPM sits in a numerically explosive zone where the Ke−g denominator is only 0.7 percentage points — a useful reminder that P/B should be treated as a loose bound for banks, not a precise target. File changed: `era-us/us_valuation_engine.py`.
+
+#### Session: Stock Analysis extension bugs and features - India
+
+Two topics covered today. First, a brief follow-up on the ERA India screener confirmed that the US stack (`era-us/`) still has no equivalent screener endpoint — `screen_route.py` exists only for the India server and there is no US-side `POST /api/screen` yet. Second, Mukul asked about an apparent price drop for HDFCBANK visible in the ERA India dashboard. The explanation: yfinance back-adjusts all HDFCBANK prices by the HDFC Ltd → HDFC Bank merger dilution factor (~0.73x) applied to pre-July 2023 history to create a continuous return series. The current ~₹1,750 market price appears as ~₹763 in the adjusted series because pre-merger prices were divided by the dilution factor. The ERA stack compounds this with the known Bhavcopy/yfinance seam issue — unadjusted Bhavcopy prices pre-Jul 2024 are on a completely different scale than yfinance-adjusted post-Jul 2024 prices, creating a visual discontinuity at the join point. This is a documented permanent limitation in CLAUDE.md requiring either a paid corporate-action-adjusted data source or a manual fix at the seam. No code changes this session.
+
+#### Session: Stock analysis extension bugs and features - US
+
+The session encountered persistent Claude API 500 internal server errors throughout, preventing any meaningful work from landing. The user was attempting to address a layout regression where the FAQ section had become fixed-position and was obscuring the price graphs in the US dashboard. Multiple messages were retried without success. No code changes landed. The FAQ/price-graph layout issue remains open for the next session.
+
+#### Session: Q4 results monitor
+
+Today's scheduled run (7:43 PM IST, 17 May 2026) found no new Q4 FY26 results from the watchlist. All 24 previously tracked stocks remain captured in `seen_results.json`. The remaining watchlist stocks pending announcement are: BPCL (19 May 2026), SUNPHARMA (22 May 2026), DIVISLAB (23 May 2026), ONGC (26 May 2026), and INDIGO (announced ~28 April but figures remain unverifiable from search results due to persistent FY25/FY26 conflation). `monitor_log.txt` received a new timestamped run entry. `results_monitor.py --once` exited 0 (credentials not configured in sandbox; notifications silently skipped). No changes to `seen_results.json`.
+
+### Cross-session notes
+
+Today was a Sunday refinement and maintenance day. The US II session resolved a methodological inconsistency in the bank valuation engine — DDM and P/B now agree on the retention assumption as Damodaran requires — while the Q4 monitor confirmed another quiet day before BPCL reports on 19 May. The persistent API errors in the US session leave a UI layout bug (FAQ section blocking price graphs) open for Monday. The India HDFC explanation highlights an ongoing data-quality gap affecting all heavily corporate-action-affected stocks in the ERA DB.
