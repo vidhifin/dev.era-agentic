@@ -57,20 +57,7 @@ jobs:
             pm2 reload "$PM2_APP" --update-env
             pm2 save
 
-            echo "==> Verifying PM2 status"
-            pm2 jlist | python3 -c "
-            import sys, json
-            apps = json.load(sys.stdin)
-            target = '$PM2_APP'
-            for a in apps:
-                if a['name'] == target:
-                    status = a['pm2_env']['status']
-                    restarts = a['pm2_env']['restart_time']
-                    print(f'    {target}: status={status}, restart_time={restarts}')
-                    sys.exit(0 if status == 'online' else 1)
-            print(f'    {target} not found in PM2 list')
-            sys.exit(1)
-            "
+            echo "==> Deploy script done — health check follows"
 
       - name: Health check via public domain
         run: |
