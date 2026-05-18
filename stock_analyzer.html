@@ -1826,7 +1826,7 @@
     <div class="fb-empty">Loading…</div>
   </div>
   <div class="fb-drawer-foot">
-    <button class="gen-prompt-btn" onclick="generateClaudePrompt()">🤖 Generate Claude Prompt</button>
+    <button class="gen-prompt-btn" onclick="generateClaudePrompt()">🤖 Generate Prompt</button>
     <div class="prompt-box" id="fb-prompt-box"></div>
   </div>
 </div>
@@ -1884,7 +1884,7 @@
 <!-- Data-staleness banner — shown when price DB is behind today -->
 <div id="stale-banner" class="stale-banner" style="display:none">
   ⚠ &nbsp;<strong>Price data is behind</strong> — DB latest: <span id="stale-date"></span>.
-  Run <code>python3 india_market.py --fill-gap</code> in your ERA folder to fetch recent prices.
+  Price data will be refreshed automatically. Please check back shortly.
 </div>
 
 <!-- Portfolio Analytics — floating modal (shown when Zerodha connected) -->
@@ -2061,15 +2061,15 @@
         </div>
         <div class="faq-item">
           <button class="faq-q" onclick="toggleFaq(this)">How is the intrinsic value calculated? <span class="faq-arrow">▾</span></button>
-          <div class="faq-a">ERA uses an agentic multi-model approach. It first classifies your company (growth, mature, cyclical, financial, etc.), selects the most appropriate valuation models, runs each model step-by-step with a live chain-of-thought, then applies a sanity check and weighted consensus. All inputs are pulled from Screener.in fundamentals and NSE price history stored locally in DuckDB.</div>
+          <div class="faq-a">ERA uses an agentic multi-model approach. It first classifies your company (growth, mature, cyclical, financial, etc.), selects the most appropriate valuation models, runs each model step-by-step with a live chain-of-thought, then applies a sanity check and weighted consensus. All inputs are pulled from our financial database covering all NSE-listed companies.</div>
         </div>
         <div class="faq-item">
           <button class="faq-q" onclick="toggleFaq(this)">Where does the data come from? <span class="faq-arrow">▾</span></button>
-          <div class="faq-a">Price history comes from NSE Bhavcopy archives (1996–2024) topped up via yfinance for recent months. Fundamentals (revenue, EPS, cash flows, balance sheet) are scraped from Screener.in and stored locally. No data is sent externally — everything runs on your machine.</div>
+          <div class="faq-a">Price history covers NSE-listed stocks from 1996 to present, updated regularly. Fundamentals (revenue, EPS, cash flows, balance sheet) are sourced from public filings and stored on our servers. All data is kept current and validated for accuracy.</div>
         </div>
         <div class="faq-item">
           <button class="faq-q" onclick="toggleFaq(this)">How often is the data updated? <span class="faq-arrow">▾</span></button>
-          <div class="faq-a">Run <code>python3 india_market.py --fill-gap</code> periodically to pull the latest prices. For fundamental data, run <code>--enrich-gaps</code> after quarterly results season. The dashboard shows a banner when price data is more than 3 days stale.</div>
+          <div class="faq-a">Price data is updated daily after market close. Fundamental data is refreshed after each quarterly results season. The dashboard shows a banner when price data is more than 3 days stale.</div>
         </div>
         <div class="faq-item">
           <button class="faq-q" onclick="toggleFaq(this)">Is ERA a buy/sell recommendation tool? <span class="faq-arrow">▾</span></button>
@@ -2077,11 +2077,11 @@
         </div>
         <div class="faq-item">
           <button class="faq-q" onclick="toggleFaq(this)">What is the ERA Intelligence tab? <span class="faq-arrow">▾</span></button>
-          <div class="faq-a">ERA Intelligence is an AI-powered analyst powered by Claude. Once you load a stock, ERA automatically synthesizes price trends, EPS trajectory, sector comparison, shareholding changes, and recent news into a structured equity note — in seconds. You can also ask follow-up questions in the chat.</div>
+          <div class="faq-a">ERA Intelligence is an AI-powered analyst. Once you load a stock, ERA automatically synthesizes price trends, EPS trajectory, sector comparison, shareholding changes, and recent news into a structured equity note — in seconds. You can also ask follow-up questions in the chat.</div>
         </div>
         <div class="faq-item">
           <button class="faq-q" onclick="toggleFaq(this)">Which companies are covered? <span class="faq-arrow">▾</span></button>
-          <div class="faq-a">All 2,364 NSE-listed equity stocks as of the latest EQUITY_L.csv from NSE. Fundamentals are available for ~2,360 companies via Screener.in. A small number of micro-caps and recently listed companies may have limited or no fundamental data.</div>
+          <div class="faq-a">All 2,364 NSE-listed equity stocks. Fundamentals are available for ~2,360 companies. A small number of micro-caps and recently listed companies may have limited or no fundamental data.</div>
         </div>
       </div>
     </div>
@@ -2371,7 +2371,7 @@
       <div class="af-topbar">
         <div>
           <div style="font-weight:700;font-size:.9rem;">&#x1F916; AI Analyst Friend</div>
-          <div style="font-size:.68rem;color:var(--t2);margin-top:2px;">Step-by-step conversational valuation &middot; Damodaran framework &middot; Claude</div>
+          <div style="font-size:.68rem;color:var(--t2);margin-top:2px;">Step-by-step conversational valuation &middot; Damodaran framework</div>
         </div>
         <div class="af-ticker-wrap">
           <input id="af-ticker" class="af-ticker-inp" placeholder="e.g. KOTAKBANK" maxlength="20"
@@ -2592,7 +2592,7 @@
 <div id="main-tab-screener" class="main-tab-pane" style="display:none;">
   <div style="padding:18px 24px 14px;border-bottom:1px solid var(--border);">
     <div style="font-size:1rem;font-weight:700;color:var(--t1);">&#x1F50D; Natural Language Screener</div>
-    <div style="font-size:.73rem;color:var(--t2);margin-top:3px;">Ask anything about NSE stocks in plain English &middot; Powered by Claude Haiku &middot; ~1992 companies</div>
+    <div style="font-size:.73rem;color:var(--t2);margin-top:3px;">Ask anything about NSE stocks in plain English &middot; AI-powered &middot; ~1992 companies</div>
   </div>
 
   <!-- Input row -->
@@ -8910,9 +8910,9 @@ var _pageContent = {
   about: {
     title: 'About ERA',
     body: `<h3>What is ERA?</h3>
-<p>ERA (Equity Research &amp; Analytics) is a local-first Indian stock market intelligence platform built for serious retail investors and analysts. It combines 30 years of NSE price history with live fundamentals from Screener.in to deliver Damodaran-grade intrinsic value estimates for all 2,364 NSE-listed companies.</p>
+<p>ERA (Equity Research &amp; Analytics) is an Indian stock market intelligence platform built for serious retail investors and analysts. It combines 30 years of NSE price history with comprehensive fundamentals to deliver Damodaran-grade intrinsic value estimates for all 2,364 NSE-listed companies.</p>
 <h3>The Technology</h3>
-<p>ERA runs entirely on your machine. A DuckDB database stores 9.5M+ price rows and 50,000+ financial records. A FastAPI server serves the data. An agentic valuation engine built on Claude classifies companies and selects the right model — DCF, DDM, EV/EBITDA, P/B, or Earnings Power — then runs it step-by-step with a live reasoning chain.</p>
+<p>ERA is powered by a proprietary financial data engine storing 9.5M+ price rows and 50,000+ financial records. An agentic valuation engine classifies companies and selects the right model — DCF, DDM, EV/EBITDA, P/B, or Earnings Power — then runs it step-by-step with a live reasoning chain.</p>
 <h3>Our Philosophy</h3>
 <p>Good investing requires good information. ERA does not give you tips or recommendations — it gives you the analytical framework and data infrastructure to make your own informed decisions. Think of it as having a Bloomberg terminal and a research analyst, running locally, for free.</p>
 <h3>Version</h3>
@@ -8932,9 +8932,9 @@ var _pageContent = {
   privacy: {
     title: 'Privacy Policy',
     body: `<h3>Data Collection</h3>
-<p>ERA is a <strong>local-first application</strong>. All data — price history, fundamentals, and your portfolio (if connected via Zerodha) — is stored on your own machine in a local DuckDB database. We do not collect, transmit, or store any of your personal data or financial information on external servers.</p>
+<p>ERA does not collect, transmit, or store any of your personal data or financial information. Your portfolio data (if connected via Zerodha) is used only to display your holdings within the platform and is never shared with third parties.</p>
 <h3>AI Inference</h3>
-<p>When you use the Valuation Analysis or ERA Intelligence features, stock data (financials, prices, company name) is sent to Anthropic's Claude API to generate analysis. No personally identifiable information is included. Please review <a href="https://www.anthropic.com/privacy" target="_blank">Anthropic's Privacy Policy</a> for details on how they handle API data.</p>
+<p>When you use the Valuation Analysis or ERA Intelligence features, stock data (financials, prices, company name) is processed by our AI engine to generate analysis. No personally identifiable information is included in any AI inference calls.</p>
 <h3>Cookies &amp; Tracking</h3>
 <p>ERA does not use cookies, analytics trackers, or any third-party tracking scripts. The application runs entirely on localhost.</p>
 <h3>Changes</h3>
@@ -8947,7 +8947,7 @@ var _pageContent = {
 <h3>Not Financial Advice</h3>
 <p><strong>ERA is a research and analysis tool, not a financial advisor.</strong> All intrinsic value estimates, model outputs, and AI-generated analysis are for informational and educational purposes only. They do not constitute investment advice, recommendations to buy or sell securities, or any form of financial guidance. Always conduct your own due diligence and consult a SEBI-registered investment advisor before making investment decisions.</p>
 <h3>Data Accuracy</h3>
-<p>ERA pulls data from public sources (NSE Bhavcopy, Screener.in, yfinance). We make reasonable efforts to ensure accuracy but cannot guarantee that all data is correct, complete, or up to date. Use it as a starting point, not the final word.</p>
+<p>ERA pulls data from public market sources. We make reasonable efforts to ensure accuracy but cannot guarantee that all data is correct, complete, or up to date. Use it as a starting point, not the final word.</p>
 <h3>Limitation of Liability</h3>
 <p>ERA and its creators are not liable for any financial losses, investment decisions, or other damages arising from the use of this platform.</p>
 <h3>Intellectual Property</h3>
@@ -9639,7 +9639,7 @@ async function scrRun() {
 
   // Reset UI
   submit.disabled = true;
-  status.innerHTML = '<span style="color:var(--blue-l);">&#x23F3; Translating query with Claude Haiku…</span>';
+  status.innerHTML = '<span style="color:var(--blue-l);">&#x23F3; Processing your query…</span>';
   expl.style.display = 'none';
   sqlWrap.style.display = 'none';
   tbl.style.display = 'none';

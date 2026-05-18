@@ -213,7 +213,7 @@ export function ChatTab({
           )}
           <Badge className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs">
             <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            RAG · Claude Haiku
+            AI-powered search
           </Badge>
         </div>
       </div>
@@ -515,7 +515,7 @@ export function ChatTab({
           </Button>
         </div>
         <p className="mt-1.5 text-[10px] text-[#9ca3af]">
-          Powered by OpenAI embeddings + Claude Haiku · ~$0.006 per query
+          AI-powered document search
         </p>
       </div>
     </div>
