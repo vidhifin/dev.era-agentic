@@ -6216,8 +6216,6 @@ function computePE(dates, closes, annualData, adjcloses) {
 // Triggered only when the API reports a merger/amalgamation before the seam date.
 // The correction factor is computed from the price ratio at the seam — no hardcoding.
 function applySeamCorrection(payload) {
-  if (!payload.merger_before_seam) return payload;
-
   const SEAM_DATE = '2024-07-07';  // boundary between NSE Bhavcopy and yfinance data
   const dates = payload.dates || [];
 
