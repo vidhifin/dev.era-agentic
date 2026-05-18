@@ -222,3 +222,25 @@ Today's scheduled run (7:43 PM IST, 17 May 2026) found no new Q4 FY26 results fr
 ### Cross-session notes
 
 Today was a Sunday refinement and maintenance day. The US II session resolved a methodological inconsistency in the bank valuation engine — DDM and P/B now agree on the retention assumption as Damodaran requires — while the Q4 monitor confirmed another quiet day before BPCL reports on 19 May. The persistent API errors in the US session leave a UI layout bug (FAQ section blocking price graphs) open for Monday. The India HDFC explanation highlights an ongoing data-quality gap affecting all heavily corporate-action-affected stocks in the ERA DB.
+
+---
+
+## [2026-05-18] End-of-Day Context Log
+
+### Sessions active today: 3
+
+#### Session: Stock Analysis extension bugs and features - India
+
+Today's session picked up the HDFCBANK Bhavcopy/yfinance seam problem from a different angle. A SQL query confirmed that 327 stocks have a material ratio between their last pre-seam close and their first post-seam close — the named examples include BAJFINANCE (10.118x), KOTAKBANK (5.010x), WIPRO (2.110x), RELIANCE (1.999x), and HDFCBANK (2.043x) reflecting genuine stock splits and the HDFC-HDFC Bank merger respectively. Rather than implement a display-side correction immediately, Mukul asked whether the corporate actions table could be the authoritative source for the fix instead. The `--actions` flag does not support per-symbol fetching — it makes three HTTP calls to NSE and returns a bulk equities payload — so a full refresh was run: `python3 india_market.py --actions`. The corporate_actions table grew from 14 to 23,929 records, pulling in extensive dividend history for 1,649 companies via the yfinance fallback. However, the July 2023 HDFC Ltd → HDFC Bank amalgamation is not present. This is a fundamental data-source limitation: the NSE API only returns forthcoming and recent actions, while yfinance corporate actions cover only dividends and splits, not special amalgamation events. The conclusion is that the display-side seam correction in `stock_analyzer.html` remains the only practical path. The proposed approach is to auto-detect seam ratios at render time and apply a visual scale to pre-seam prices for any stock where the ratio falls between 0.3 and 15 (covering genuine splits and mergers while excluding extreme outlier penny stocks and illiquid names that appear at the tails). The implementation is pending Mukul's approval to proceed. No code changes landed in this session.
+
+#### Session: Stock analysis extension bugs and features - US II
+
+A short follow-up session. The main work from this session — dynamic schema prompt for the screener so Claude Haiku sees live sector/industry strings from the DB, Graham/Buffett intrinsic value formula (`iv_graham = min(25 × 7yr avg EPS, 20 × TTM EPS)`), and updated autocomplete chips — was already committed and discussed on 17 May. Today Mukul asked for the one-liner to upload the EDGAR database to S3: `cd ~/Desktop/ERA/era-us && python3 upload_db_to_s3.py`. No additional code changes this session.
+
+#### Session: Q4 results monitor
+
+Today's scheduled run (18 May 2026, 14:16 UTC) found no new Q4 FY26 results from the watchlist. All previously tracked stocks remain captured in `seen_results.json` (24 entries). The board-meeting calendar for remaining tickers is: BPCL tomorrow (19 May), SUNPHARMA (22 May), DIVISLAB (23 May), ONGC (26 May). INDIGO's 28-April announcement remains deliberately unlogged — search results continue to conflate Q4 FY26 actuals with FY25 figures, failing the labelling rule. `results_monitor.py --once` exited cleanly (code 0) and a new timestamped entry was appended to `monitor_log.txt`. No changes to `seen_results.json`. BPCL's result tomorrow is the next expected capture.
+
+### Cross-session notes
+
+The India extension and Q4 monitor sessions are both tightly coupled today: the corporate-actions table refresh (23,929 records ingested) was partly motivated by the desire to have accurate split/merger data that would make tomorrow's BPCL result and other upcoming prints show up cleanly in price-adjusted charts. The US II follow-up was minor. The most consequential open item across all sessions remains the display-side seam correction for the 327 split/merger-affected India stocks — once Mukul approves the approach, a single JS function in `stock_analyzer.html` will fix all affected charts without touching the DB.
