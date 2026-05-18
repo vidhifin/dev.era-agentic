@@ -60,6 +60,94 @@ def _get_db() -> Optional[duckdb.DuckDBPyConnection]:
     return duckdb.connect(str(DB_PATH), read_only=True)
 
 
+def _get_db_write() -> Optional[duckdb.DuckDBPyConnection]:
+    if not DB_PATH.exists():
+        return None
+    return duckdb.connect(str(DB_PATH), read_only=False)
+
+
+def _ensure_cache_table() -> None:
+    conn = _get_db_write()
+    if conn is None:
+        return
+    try:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS promise_vs_delivery (
+                symbol        TEXT,
+                metric        TEXT,
+                promise_year  INTEGER,
+                delivery_year INTEGER,
+                target        TEXT,
+                actual        TEXT,
+                promise_text  TEXT,
+                delivery_text TEXT,
+                status        TEXT,
+                reasoning     TEXT,
+                computed_at   TIMESTAMP,
+                UNIQUE (symbol, metric, promise_year, delivery_year)
+            )
+        """)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _load_cached(symbol: str, promise_year: int, delivery_year: int,
+                 conn: duckdb.DuckDBPyConnection) -> list[dict]:
+    try:
+        rows = conn.execute("""
+            SELECT metric, target, actual, promise_text, delivery_text, status, reasoning
+            FROM   promise_vs_delivery
+            WHERE  symbol = ? AND promise_year = ? AND delivery_year = ?
+        """, [symbol, promise_year, delivery_year]).fetchall()
+    except Exception:
+        return []
+    cols = ["metric", "target_value", "actual_value", "promise_text",
+            "actual_text", "verdict", "reasoning"]
+    return [dict(zip(cols, row)) for row in rows]
+
+
+def _save_to_cache(symbol: str, promise_year: int, delivery_year: int,
+                   breakdown: list[dict],
+                   conn: Optional[duckdb.DuckDBPyConnection] = None) -> bool:
+    from datetime import datetime, timezone
+    owned = conn is None
+    if owned:
+        conn = _get_db_write()
+        if conn is None:
+            return False
+    try:
+        now = datetime.now(timezone.utc)
+        for p in breakdown:
+            conn.execute("""
+                INSERT OR IGNORE INTO promise_vs_delivery
+                    (symbol, metric, promise_year, delivery_year,
+                     target, actual, promise_text, delivery_text,
+                     status, reasoning, computed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, [
+                symbol,
+                p.get("metric", ""),
+                promise_year,
+                delivery_year,
+                p.get("target_value", ""),
+                p.get("actual_value", ""),
+                p.get("promise_text", ""),
+                p.get("actual_text", ""),
+                p.get("verdict", "UNMEASURED"),
+                p.get("reasoning", ""),
+                now,
+            ])
+        conn.commit()
+        return True
+    except Exception as exc:
+        log.warning("Cache write failed: %s", exc)
+        return False
+    finally:
+        if owned:
+            conn.close()
+
+
 def _get_anthropic() -> Anthropic:
     return Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
 
@@ -226,6 +314,9 @@ def _score_promise(symbol: str, promise: dict, actual_chunks: list[dict],
                 "reasoning": "LLM response could not be parsed."}
 
 
+# ── initialise cache table on import ─────────────────────────────────────────
+_ensure_cache_table()
+
 # ── main route ────────────────────────────────────────────────────────────────
 
 @router.get("/promise-score/{symbol}")
@@ -264,89 +355,133 @@ async def promise_score(
                 "available_years": sorted(by_year.keys()),
             }, status_code=404)
 
-        # ── step 1: extract promises from promise_year ────────────────────────
-        all_chunks = _chunks_for_year(symbol, promise_year, conn)
-        fwd        = _fwd_chunks(all_chunks)
-        promises   = _extract_promises(symbol, fwd, promise_year)
-
-        if not promises:
+        # ── query db for pre-computed scores ─────────────────────────────────
+        print(f"\n>>> QUERYING DB: {symbol} ({promise_year}→{delivery_year})")
+        log.info(f"QUERYING DB: {symbol} ({promise_year}→{delivery_year})")
+        cached = _load_cached(symbol, promise_year, delivery_year, conn)
+        if cached:
+            print(f">>> DB CACHE HIT: Found {len(cached)} pre-computed scores")
+            met        = sum(1 for p in cached if p.get("verdict") == "MET")
+            missed     = sum(1 for p in cached if p.get("verdict") == "MISSED")
+            unmeasured = sum(1 for p in cached if p.get("verdict") == "UNMEASURED")
+            measurable = met + missed
+            delivery_rate = round(met / measurable * 100, 1) if measurable else None
+            label = (
+                "Excellent"          if delivery_rate is not None and delivery_rate >= 80 else
+                "Good"               if delivery_rate is not None and delivery_rate >= 60 else
+                "Below Expectations" if delivery_rate is not None else
+                "Insufficient Data"
+            )
             return {
-                "symbol": symbol, "promise_year": promise_year,
+                "symbol": symbol,
+                "promise_year": promise_year,
                 "delivery_year": delivery_year,
-                "message": "No concrete promises/targets found in documents.",
-                "score": None, "breakdown": [],
+                "cached": True,
+                "summary": {
+                    "total_promises":    len(cached),
+                    "met":               met,
+                    "missed":            missed,
+                    "unmeasured":        unmeasured,
+                    "measurable":        measurable,
+                    "delivery_rate_pct": delivery_rate,
+                    "label":             label,
+                },
+                "breakdown": cached,
             }
 
-        # deduplicate by metric key, cap at MAX_PROMISES
-        seen: set[str] = set()
-        unique: list[dict] = []
-        for p in promises:
-            key = p.get("metric", "").lower().strip()
-            if key and key not in seen:
-                seen.add(key)
-                unique.append(p)
-        promises = unique[:MAX_PROMISES]
+        # ── no pre-computed scores found ──────────────────────────────────────
+        return JSONResponse({
+            "error": f"No pre-computed scores found for {symbol} ({promise_year}→{delivery_year}). "
+                     f"Run batch_promise_score.py to compute scores.",
+        }, status_code=404)
 
-        # ── step 2: batch-embed all promise search texts ──────────────────────
-        search_texts = [
-            f"{symbol} {p.get('metric', '')} {p.get('target_value', '')} result actual"
-            for p in promises
-        ]
-        loop = asyncio.get_event_loop()
-        try:
-            embeddings: list[list[float]] = await loop.run_in_executor(
-                None, partial(_batch_embed, search_texts)
-            )
-        except Exception as exc:
-            log.warning("Batch embed failed: %s", exc)
-            embeddings = [[] for _ in promises]
-
-        # ── step 3: retrieve actual chunks + score each promise in parallel ───
-        def _score_one(idx: int) -> dict:
-            promise = promises[idx]
-            emb     = embeddings[idx]
-            actual_chunks = _sim_search(symbol, emb, delivery_year, conn) if emb else []
-            return _score_promise(symbol, promise, actual_chunks, promise_year, delivery_year)
-
-        futures = [loop.run_in_executor(None, _score_one, i) for i in range(len(promises))]
-        breakdown: list[dict] = list(await asyncio.gather(*futures))
-
-        # ── step 4: aggregate ─────────────────────────────────────────────────
-        met        = sum(1 for p in breakdown if p.get("verdict") == "MET")
-        missed     = sum(1 for p in breakdown if p.get("verdict") == "MISSED")
-        unmeasured = sum(1 for p in breakdown if p.get("verdict") == "UNMEASURED")
-        total      = len(breakdown)
-        measurable = met + missed
-
-        delivery_rate = round(met / measurable * 100, 1) if measurable else None
-        label = (
-            "Excellent"          if delivery_rate is not None and delivery_rate >= 80 else
-            "Good"               if delivery_rate is not None and delivery_rate >= 60 else
-            "Below Expectations" if delivery_rate is not None else
-            "Insufficient Data"
-        )
-
-        return {
-            "symbol": symbol,
-            "promise_year": promise_year,
-            "delivery_year": delivery_year,
-            "data_coverage": {
-                f"fy{promise_year}_docs":    by_year[promise_year]["docs"],
-                f"fy{promise_year}_chunks":  by_year[promise_year]["chunks"],
-                f"fy{delivery_year}_docs":   by_year[delivery_year]["docs"],
-                f"fy{delivery_year}_chunks": by_year[delivery_year]["chunks"],
-            },
-            "summary": {
-                "total_promises":   total,
-                "met":              met,
-                "missed":           missed,
-                "unmeasured":       unmeasured,
-                "measurable":       measurable,
-                "delivery_rate_pct": delivery_rate,
-                "label":            label,
-            },
-            "breakdown": breakdown,
-        }
+        # ── LLM pipeline (disabled — use batch_promise_score.py instead) ──────
+        # # ── step 1: extract promises from promise_year ────────────────────────
+        # all_chunks = _chunks_for_year(symbol, promise_year, conn)
+        # fwd        = _fwd_chunks(all_chunks)
+        # promises   = _extract_promises(symbol, fwd, promise_year)
+        #
+        # if not promises:
+        #     return {
+        #         "symbol": symbol, "promise_year": promise_year,
+        #         "delivery_year": delivery_year,
+        #         "message": "No concrete promises/targets found in documents.",
+        #         "score": None, "breakdown": [],
+        #     }
+        #
+        # # deduplicate by metric key, cap at MAX_PROMISES
+        # seen: set[str] = set()
+        # unique: list[dict] = []
+        # for p in promises:
+        #     key = p.get("metric", "").lower().strip()
+        #     if key and key not in seen:
+        #         seen.add(key)
+        #         unique.append(p)
+        # promises = unique[:MAX_PROMISES]
+        #
+        # # ── step 2: batch-embed all promise search texts ──────────────────────
+        # search_texts = [
+        #     f"{symbol} {p.get('metric', '')} {p.get('target_value', '')} result actual"
+        #     for p in promises
+        # ]
+        # loop = asyncio.get_event_loop()
+        # try:
+        #     embeddings: list[list[float]] = await loop.run_in_executor(
+        #         None, partial(_batch_embed, search_texts)
+        #     )
+        # except Exception as exc:
+        #     log.warning("Batch embed failed: %s", exc)
+        #     embeddings = [[] for _ in promises]
+        #
+        # # ── step 3: retrieve actual chunks + score each promise in parallel ───
+        # def _score_one(idx: int) -> dict:
+        #     promise = promises[idx]
+        #     emb     = embeddings[idx]
+        #     actual_chunks = _sim_search(symbol, emb, delivery_year, conn) if emb else []
+        #     return _score_promise(symbol, promise, actual_chunks, promise_year, delivery_year)
+        #
+        # futures = [loop.run_in_executor(None, _score_one, i) for i in range(len(promises))]
+        # breakdown: list[dict] = list(await asyncio.gather(*futures))
+        #
+        # # ── step 4: aggregate ─────────────────────────────────────────────────
+        # met        = sum(1 for p in breakdown if p.get("verdict") == "MET")
+        # missed     = sum(1 for p in breakdown if p.get("verdict") == "MISSED")
+        # unmeasured = sum(1 for p in breakdown if p.get("verdict") == "UNMEASURED")
+        # total      = len(breakdown)
+        # measurable = met + missed
+        #
+        # delivery_rate = round(met / measurable * 100, 1) if measurable else None
+        # label = (
+        #     "Excellent"          if delivery_rate is not None and delivery_rate >= 80 else
+        #     "Good"               if delivery_rate is not None and delivery_rate >= 60 else
+        #     "Below Expectations" if delivery_rate is not None else
+        #     "Insufficient Data"
+        # )
+        #
+        # _save_to_cache(symbol, promise_year, delivery_year, breakdown)
+        #
+        # return {
+        #     "symbol": symbol,
+        #     "promise_year": promise_year,
+        #     "delivery_year": delivery_year,
+        #     "cached": False,
+        #     "data_coverage": {
+        #         f"fy{promise_year}_docs":    by_year[promise_year]["docs"],
+        #         f"fy{promise_year}_chunks":  by_year[promise_year]["chunks"],
+        #         f"fy{delivery_year}_docs":   by_year[delivery_year]["docs"],
+        #         f"fy{delivery_year}_chunks": by_year[delivery_year]["chunks"],
+        #     },
+        #     "summary": {
+        #         "total_promises":   total,
+        #         "met":              met,
+        #         "missed":           missed,
+        #         "unmeasured":       unmeasured,
+        #         "measurable":       measurable,
+        #         "delivery_rate_pct": delivery_rate,
+        #         "label":            label,
+        #     },
+        #     "breakdown": breakdown,
+        # }
 
     except Exception as exc:
         log.exception("Promise score error for %s: %s", symbol, exc)
