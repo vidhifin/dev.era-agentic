@@ -6212,14 +6212,25 @@ function computePE(dates, closes, annualData, adjcloses) {
 }
 
 
-// ── Seam correction: scale pre-Bhavcopy/yfinance-seam prices for display ────
-// Triggered only when the API reports a merger/amalgamation before the seam date.
-// The correction factor is computed from the price ratio at the seam — no hardcoding.
+// ── Seam correction: produce a fully back-adjusted price series for display ──
+//
+// The NSE Bhavcopy data (pre-Jul 2024) is raw/unadjusted. yfinance gap-fill
+// data (post-Jul 2024) is back-adjusted for all splits/bonuses that yfinance
+// tracks. This function:
+//   1. Detects the Bhavcopy/yfinance price gap at the seam date.
+//   2. Computes a seam factor (1/ratio) that aligns the two data sources.
+//   3. Applies additional back-adjustments for any split/bonus events that
+//      occurred WITHIN the Bhavcopy data range (pre-seam), so that historical
+//      bonus/split cliffs are also smoothed out.
+//
+// Result: `adjclose` (+ adjOpen/High/Low) is a fully continuous series.
+// The raw `close` is preserved so doPlot can compute adjRatio correctly.
 function applySeamCorrection(payload) {
   const SEAM_DATE = '2024-07-07';  // boundary between NSE Bhavcopy and yfinance data
-  const dates = payload.dates || [];
+  const dates  = payload.dates  || [];
+  const splits = (payload.splits || []).filter(s => s.ratio && s.ratio > 0);
 
-  // Find last pre-seam index and first post-seam index
+  // ── Find seam indices ──────────────────────────────────────────────────────
   let lastPre = -1, firstPost = -1;
   for (let i = 0; i < dates.length; i++) {
     if (dates[i] <= SEAM_DATE) lastPre = i;
@@ -6230,27 +6241,54 @@ function applySeamCorrection(payload) {
   const seamClose = payload.close;
   if (!seamClose || !seamClose[lastPre] || !seamClose[firstPost]) return payload;
 
-  const ratio = seamClose[lastPre] / seamClose[firstPost];
+  const seamRatio = seamClose[lastPre] / seamClose[firstPost];
 
   // Only correct if ratio is meaningfully off — genuine corporate action, not noise
-  if (ratio >= 0.83 && ratio <= 1.20) return payload;
+  if (seamRatio >= 0.83 && seamRatio <= 1.20) return payload;
 
-  const factor = 1 / ratio;
-  const scale  = (v, i) => (i <= lastPre && v != null) ? +(v * factor).toFixed(2) : v;
+  const seamFactor = 1 / seamRatio;
+
+  // ── Build per-index correction factor array ────────────────────────────────
+  // All post-seam prices: factor = 1.0 (yfinance already back-adjusted)
+  // All pre-seam prices: factor starts at seamFactor
+  const factors = dates.map((_, i) => i <= lastPre ? seamFactor : 1.0);
+
+  // Apply additional back-adjustments for split/bonus events within Bhavcopy range.
+  // Each event at date D with ratio R means prices before D were R× higher.
+  // To make the series continuous, multiply all pre-D prices by 1/R.
+  // Process from oldest to newest so nested adjustments stack correctly.
+  const preSplits = splits
+    .filter(s => s.date < SEAM_DATE)
+    .sort((a, b) => a.date.localeCompare(b.date));  // oldest first
+
+  for (const sp of preSplits) {
+    for (let i = 0; i <= lastPre; i++) {
+      if (dates[i] < sp.date) factors[i] /= sp.ratio;
+    }
+  }
+
+  // ── Apply correction ───────────────────────────────────────────────────────
+  // Keep raw close/open/high/low INTACT — doPlot computes adjRatio = adjclose/close
+  // and applies it to O/H/L itself, so pre-correcting them here would double-apply.
+  // Only `adjclose` carries the corrected prices; doPlot's `hasAdj` path uses it.
+  const scale = (v, i) => v != null ? +(v * factors[i]).toFixed(2) : v;
 
   const corrected = {
     ...payload,
-    close:    payload.close?.map(scale),
-    open:     payload.open?.map(scale),
-    high:     payload.high?.map(scale),
-    low:      payload.low?.map(scale),
-    adjclose: payload.adjclose?.map(scale),
-    _seamCorrected: true,
-    _seamDate:      dates[firstPost],
-    _seamFactor:    factor,
+    // raw OHLC preserved — doPlot will scale O/H/L via adjRatio = adjclose/close
+    adjclose: payload.close?.map(scale),  // fully corrected close → chart + P/E
+    _seamCorrected:     true,
+    _seamDate:          dates[firstPost],
+    _seamFactor:        seamFactor,
+    _preSplitsApplied:  preSplits.length,
   };
 
-  console.log(`[SeamCorrection] ${payload.symbol}: ratio=${ratio.toFixed(3)}, factor=${factor.toFixed(3)}, seam=${dates[firstPost]}`);
+  console.log(
+    `[SeamCorrection] ${payload.symbol}: seamRatio=${seamRatio.toFixed(3)}, ` +
+    `seamFactor=${seamFactor.toFixed(3)}, seam=${dates[firstPost]}, ` +
+    `preSplits=${preSplits.length}` +
+    (preSplits.length ? ` [${preSplits.map(s => `${s.date}×${s.ratio}`).join(', ')}]` : '')
+  );
   return corrected;
 }
 
@@ -6294,8 +6332,11 @@ function doPlot(payload, peArr) {
   const hasSplits = splitEvents.length > 0;
 
   // Compute adjusted price data up front (needed by both label and price trace)
+  // hasAdj is true when adjclose was populated — either by yfinance or by applySeamCorrection.
+  // We intentionally decouple this from hasSplits: seam correction applies adjclose even
+  // on stocks whose splits aren't in corporate_actions yet.
   const adjcloses = payload.adjclose || null;
-  const hasAdj    = hasSplits && Array.isArray(adjcloses) && adjcloses.some(v => v != null);
+  const hasAdj    = Array.isArray(adjcloses) && adjcloses.some(v => v != null);
   const priceData = hasAdj
     ? adjcloses.map((v, i) => (v != null ? v : closes[i]))
     : closes;

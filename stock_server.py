@@ -357,32 +357,36 @@ def stock(ticker):
             for a in annual_data if a["eps"] is not None
         ]
 
-        # Check for pre-seam merger/amalgamation (drives chart seam correction)
-        merger_rows = qry("""
-            SELECT MIN(date) FROM corporate_actions
+        # All split/bonus events (used by client for chart back-adjustment)
+        splits_rows = qry("""
+            SELECT date, value, remarks
+            FROM   corporate_actions
             WHERE  symbol      = ?
-              AND  action_type = 'merger'
-              AND  date        < '2024-07-06'
+              AND  action_type = 'split'
+            ORDER  BY date
         """, [sym])
-        merger_before_seam = str(merger_rows[0][0]) if merger_rows and merger_rows[0][0] else None
+        splits = [
+            {"date": str(r[0]), "ratio": float(r[1]), "remarks": r[2] or ""}
+            for r in splits_rows if r[1]
+        ]
 
         result = {
-            "success":            True,
-            "symbol":             sym,
-            "company_name":       company_name,
-            "sector":             sector,
-            "industry":           industry,
-            "exchange":           "NSE",
-            "source":             "NSE Bhavcopy + Screener.in",
-            "dates":              dates,
-            "open":               opens,
-            "high":               highs,
-            "low":                lows,
-            "close":              closes,
-            "volume":             volumes,
-            "earnings":           earnings,
-            "annual_data":        annual_data,
-            "merger_before_seam": merger_before_seam,
+            "success":      True,
+            "symbol":       sym,
+            "company_name": company_name,
+            "sector":       sector,
+            "industry":     industry,
+            "exchange":     "NSE",
+            "source":       "NSE Bhavcopy + Screener.in",
+            "dates":        dates,
+            "open":         opens,
+            "high":         highs,
+            "low":          lows,
+            "close":        closes,
+            "volume":       volumes,
+            "earnings":     earnings,
+            "annual_data":  annual_data,
+            "splits":       splits,
         }
 
         cache_set(sym, result)
