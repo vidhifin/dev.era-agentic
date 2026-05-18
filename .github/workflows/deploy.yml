@@ -1,0 +1,91 @@
+name: Deploy to EC2
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-ec2
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy era-api
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          port: 22
+          command_timeout: 15m
+          script_stop: true
+          script: |
+            set -euo pipefail
+
+            REPO_DIR="/home/ubuntu/era-agentic"
+            BRANCH="main"
+            PM2_APP="era-api"
+
+            echo "==> Deploying $GITHUB_SHA to $(hostname)"
+            cd "$REPO_DIR"
+
+            echo "==> Fetching latest from origin/$BRANCH"
+            git fetch --prune origin
+            OLD_SHA=$(git rev-parse HEAD)
+            git reset --hard "origin/$BRANCH"
+            NEW_SHA=$(git rev-parse HEAD)
+            echo "    $OLD_SHA -> $NEW_SHA"
+
+            echo "==> Activating virtualenv"
+            # shellcheck source=/dev/null
+            source venv/bin/activate
+
+            echo "==> Installing Python dependencies"
+            pip install --quiet --upgrade pip
+            pip install --quiet -r era-server/requirements.txt
+
+            echo "==> Reloading PM2 app: $PM2_APP"
+            pm2 reload "$PM2_APP" --update-env
+            pm2 save
+
+            echo "==> Verifying PM2 status"
+            pm2 jlist | python3 -c "
+            import sys, json
+            apps = json.load(sys.stdin)
+            target = '$PM2_APP'
+            for a in apps:
+                if a['name'] == target:
+                    status = a['pm2_env']['status']
+                    restarts = a['pm2_env']['restart_time']
+                    print(f'    {target}: status={status}, restart_time={restarts}')
+                    sys.exit(0 if status == 'online' else 1)
+            print(f'    {target} not found in PM2 list')
+            sys.exit(1)
+            "
+
+      - name: Health check via public domain
+        run: |
+          set -euo pipefail
+          URL="https://era.fintervue.com/health"
+          echo "==> Probing $URL"
+          for attempt in 1 2 3 4 5; do
+            CODE=$(curl --silent --show-error --output /tmp/health.json \
+                        --write-out "%{http_code}" --max-time 10 "$URL" || echo "000")
+            if [ "$CODE" = "200" ]; then
+              echo "    OK ($CODE) on attempt $attempt"
+              cat /tmp/health.json
+              echo
+              exit 0
+            fi
+            echo "    attempt $attempt: HTTP $CODE — retrying in 5s"
+            sleep 5
+          done
+          echo "Health check failed after 5 attempts"
+          cat /tmp/health.json || true
+          exit 1
