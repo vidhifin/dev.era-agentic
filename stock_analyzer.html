@@ -607,6 +607,28 @@
     }
     #scr-submit:hover { opacity:.88; }
     #scr-submit:disabled { opacity:.45; cursor:not-allowed; }
+    /* ── Screener Autocomplete ───────────────────────────────────── */
+    #scr-ac-wrap { position:relative; flex:1; min-width:0; }
+    #scr-ac-wrap #scr-input { width:100%; box-sizing:border-box; }
+    #scr-ac-drop {
+      position:absolute; top:100%; left:0; right:0; z-index:200;
+      background:var(--card); border:1.5px solid var(--blue-l);
+      border-radius:10px; margin-top:4px; max-height:260px; overflow-y:auto;
+      box-shadow:0 8px 24px rgba(0,0,0,.13); display:none;
+    }
+    #scr-ac-drop.open { display:block; }
+    .scr-ac-section { padding:6px 12px 2px; font-size:.67rem; font-weight:700;
+      color:var(--t2); text-transform:uppercase; letter-spacing:.06em; }
+    .scr-ac-item {
+      padding:8px 14px; font-size:.82rem; cursor:pointer; color:var(--t1);
+      display:flex; align-items:center; gap:8px; border-radius:6px; margin:1px 4px;
+    }
+    .scr-ac-item:hover, .scr-ac-item.active { background:rgba(37,99,235,.08); }
+    .scr-ac-tag {
+      font-size:.65rem; font-weight:700; padding:1px 5px; border-radius:4px;
+      background:rgba(37,99,235,.12); color:var(--blue-l); flex-shrink:0;
+    }
+    .scr-ac-item mark { background:rgba(250,204,21,.4); border-radius:2px; font-style:normal; }
     /* ── AI Analyst Friend ───────────────────────────────────────── */
     .af-wrap { display:flex; flex-direction:column; height:calc(100vh - 56px); overflow:hidden; }
     .af-topbar { padding:14px 24px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:12px; flex-shrink:0; background:var(--card); }
@@ -1535,6 +1557,212 @@
     .val-gen-btn { padding:11px 28px; background:var(--blue-l); color:#fff; border:none; border-radius:10px; font-size:.88rem; font-weight:700; cursor:pointer; font-family:inherit; box-shadow:0 2px 8px rgba(37,99,235,.28); margin-top:6px; transition:opacity .15s; }
     .val-gen-btn:hover { opacity:.88; }
 </style>
+
+<!-- ═══════════════════════════════════════════════════════════════════════
+     ERA MOBILE RESPONSIVE — added for mobile-friendly overhaul
+     Strategy: purely additive — no existing CSS/JS modified.
+     Key fix: hdr-nav was display:none below 900px (no nav on mobile!).
+     New approach: 2-row sticky header; nav scrolls horizontally on row 2.
+     Modelled after era-us/us_dashboard.html responsive approach.
+     ═══════════════════════════════════════════════════════════════════ -->
+<style>
+@media (max-width: 900px) {
+  /* ── Override the existing display:none on .hdr-nav ────────── */
+  /* The existing @media(max-width:900px) block hides the nav    */
+  /* entirely. We re-show it as a scrollable second row instead. */
+
+  header {
+    display: flex !important;
+    flex-wrap: wrap;
+    height: auto !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    grid-template-columns: unset !important;
+  }
+  .hdr-brand {
+    order: 1;
+    flex: 0 0 auto;
+    padding: 0 12px !important;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .hdr-right {
+    order: 2;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 10px !important;
+    height: 48px;
+    gap: 4px;
+  }
+  /* Nav: full-width second row, horizontally scrollable */
+  .hdr-nav {
+    order: 3;
+    flex: 0 0 100% !important;
+    display: flex !important;      /* override the display:none */
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    border-top: 1px solid var(--border);
+    background: var(--card);
+    padding: 0 6px !important;
+    height: 40px;
+    gap: 0 !important;
+    align-items: center;
+    justify-content: flex-start !important;
+  }
+  .hdr-nav::-webkit-scrollbar { display: none; }
+  .hdr-nav-btn {
+    white-space: nowrap !important;
+    flex-shrink: 0;
+    padding: 6px 10px !important;
+    font-size: .73rem !important;
+    height: 100%;
+    border-radius: 6px !important;
+  }
+  /* Collapse hdr-search-wrap into right side on tablet */
+  .hdr-search-wrap { max-width: 180px !important; }
+}
+
+@media (max-width: 768px) {
+  /* ── Header tweaks for phone ────────────────────────────────── */
+  .hdr-brand { padding: 0 10px !important; }
+  .brand-name { font-size: .85rem; }
+  .brand-sep  { display: none; }
+  #zerodha-btn { display: none !important; }
+  #finding-btn, #notif-btn { display: none !important; }
+
+  /* ── Landing page ───────────────────────────────────────────── */
+  #landing { padding: 24px 14px 0 !important; min-height: auto !important; }
+  .landing-logo-wrap { width: 52px; height: 52px; border-radius: 14px;
+    font-size: 1.5rem; margin-bottom: 14px; }
+  .landing-title { font-size: 1.55rem !important; }
+  .landing-sub   { font-size: .84rem !important; margin-bottom: 20px !important; }
+  .landing-search-box input { padding: 12px 110px 12px 14px !important;
+    font-size: .88rem !important; }
+  .landing-go-btn { padding: 7px 12px !important; font-size: .76rem !important; }
+  .landing-chips-row { gap: 5px !important; margin-bottom: 20px !important; }
+  .landing-chip  { padding: 5px 10px !important; font-size: .72rem !important; }
+  .landing-faq-section { padding: 0 14px !important; margin-top: 30px !important; }
+  .landing-footer { padding: 28px 14px 20px !important; margin-top: 28px !important; }
+  .landing-footer-links { gap: 18px !important; }
+  /* Collapsed landing (after stock loads) */
+  #landing.collapsed { padding: 8px 12px !important; }
+
+  /* ── Stats row: force 2 cols ────────────────────────────────── */
+  .stats-row {
+    padding: 8px 12px !important;
+    gap: 6px !important;
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+  .stat-card { padding: 10px 10px !important; }
+  .stat-lbl  { font-size: .6rem !important; }
+  .stat-val  { font-size: 1rem !important; }
+  .stat-sub  { font-size: .62rem !important; }
+
+  /* ── Chart area ─────────────────────────────────────────────── */
+  .chart-wrap { padding: 0 12px 14px !important; }
+  .co-header  { padding: 4px 12px 0 !important; }
+  #quarterly-strip { padding: 0 12px 6px !important; }
+  .period-row { top: 6px !important; right: 6px !important; }
+  .period-btn { padding: 2px 5px !important; font-size: .63rem !important; }
+  #log-scale-btn { display: none !important; }
+
+  /* ── Bottom tabs ────────────────────────────────────────────── */
+  #bottom-tabs-wrap { padding: 0 8px !important; margin-bottom: 20px !important; }
+  .btab-btn { padding: 9px 12px !important; font-size: .75rem !important; }
+  #btab-pane-valuation { padding: 14px 12px !important; }
+
+  /* ── Valuation sidebar → horizontal scroll ──────────────────── */
+  #val-body { flex-direction: column !important; }
+  .val-sidebar {
+    width: 100% !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    border-right: none !important;
+    border-bottom: 1px solid var(--border) !important;
+    border-radius: 0 !important;
+    padding: 5px 8px !important;
+    gap: 2px !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    scrollbar-width: none !important;
+    height: auto !important;
+  }
+  .val-sidebar::-webkit-scrollbar { display: none !important; }
+  .val-nav-btn {
+    border-left: none !important;
+    border-bottom: 2px solid transparent !important;
+    padding: 6px 10px !important;
+    font-size: .71rem !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+    width: auto !important;
+  }
+  .val-nav-btn.active {
+    border-bottom-color: var(--blue-l) !important;
+    border-left: none !important;
+  }
+  .val-content-area { padding: 12px !important; height: auto !important;
+    overflow-y: visible !important; }
+
+  /* ── Tables: horizontal scroll ──────────────────────────────── */
+  .val-content-area table,
+  .fin-table-wrap { display: block !important; overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important; min-width: 420px !important; }
+
+  /* ── Portfolio modal ─────────────────────────────────────────── */
+  #pa { width: 98vw !important; }
+  .pa-cols { grid-template-columns: 1fr !important; }
+  .pa-col { border-right: none !important;
+    border-bottom: 1px solid var(--border) !important; }
+  .pa-col:last-child { border-bottom: none !important; }
+
+  /* ── Screener ────────────────────────────────────────────────── */
+  #scr-input-wrap { padding: 14px 12px 0 !important; flex-direction: column !important; }
+  #scr-input { font-size: .85rem !important; }
+  #scr-results-wrap { padding: 0 12px !important; }
+
+  /* ── ERA analysis grid ──────────────────────────────────────── */
+  .era-grid { grid-template-columns: 1fr !important; }
+  #era-analysis-wrap { padding: 0 12px 20px !important; }
+
+  /* ── Analyst Friend ─────────────────────────────────────────── */
+  .af-wrap { height: auto !important; }
+  .af-messages { max-height: 52vh !important; }
+  .af-input-row { padding: 8px 12px !important; }
+  .af-topbar { padding: 8px 12px !important; gap: 6px !important; }
+  .af-ticker-inp { width: 100px !important; font-size: .76rem !important; }
+  .af-iv-strip   { padding: 6px 12px !important; flex-wrap: wrap !important; }
+
+  /* ── Macro Explorer ─────────────────────────────────────────── */
+  .mx-controls { flex-wrap: wrap !important; gap: 8px !important;
+    padding: 10px 12px !important; }
+
+  /* ── Market Signals ─────────────────────────────────────────── */
+  .sig-grid { grid-template-columns: 1fr !important; }
+
+  /* ── Learning / Report tabs ─────────────────────────────────── */
+  .lo-related-grid { grid-template-columns: 1fr !important; }
+
+  /* ── General spacing ─────────────────────────────────────────── */
+  .status-box { margin: 0 12px 6px !important; }
+  .srv-banner { padding: 6px 12px !important; font-size: .74rem !important; }
+  .era-hdr    { margin-bottom: 8px !important; }
+}
+
+/* ── Extra small ≤ 400px ─────────────────────────────────────── */
+@media (max-width: 400px) {
+  .landing-title { font-size: 1.35rem !important; }
+  .hdr-nav-btn   { padding: 5px 8px !important; font-size: .68rem !important; }
+  .stats-row { grid-template-columns: repeat(2, 1fr) !important; }
+  .btab-btn  { padding: 8px 10px !important; font-size: .7rem !important; }
+}
+</style>
 </head>
 
 <body>
@@ -2201,14 +2429,13 @@
 <div id="main-tab-reports" class="main-tab-pane">
   <div style="padding:18px 24px 14px;border-bottom:1px solid var(--border);">
     <div style="font-size:1rem;font-weight:700;color:var(--t1);">&#x1F4CB; Report Analysis</div>
-    <div style="font-size:.73rem;color:var(--t2);margin-top:3px;">AI-powered annual report &amp; earnings call analysis &middot; Powered by Finrptanalyser on localhost:3000</div>
+    <div style="font-size:.73rem;color:var(--t2);margin-top:3px;">AI-powered annual report &amp; earnings call analysis &middot; Powered by Finrptanalyser</div>
   </div>
   <div id="rpt-placeholder" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:320px;gap:14px;color:#6e7891;text-align:center;padding:20px;">
     <div style="font-size:2.4rem;">&#x1F4CB;</div>
     <div style="font-size:.95rem;font-weight:700;color:var(--t1);">Report Analysis</div>
     <div style="font-size:.82rem;max-width:400px;line-height:1.6;color:var(--t2);">
-      Load a stock in the <strong>Markets</strong> tab first, then return here.<br>
-      Requires <code style="background:#f0f2f5;padding:2px 6px;border-radius:4px;">Finrptanalyser</code> on <code style="background:#f0f2f5;padding:2px 6px;border-radius:4px;">localhost:3000</code>
+      Load a stock in the <strong>Markets</strong> tab first, then return here.
     </div>
     <button onclick="switchMainTab('valuation')" style="padding:9px 20px;background:var(--blue-l);color:#fff;border:none;border-radius:8px;font-size:.82rem;font-weight:700;cursor:pointer;font-family:inherit;">&larr; Go to Markets</button>
   </div>
@@ -2219,7 +2446,7 @@
     </div>
     <iframe id="deep-frame-reports" src="" title="Report Analysis"
       style="width:100%;height:calc(100vh - 165px);border:none;"
-      onload="document.getElementById('rpt-content-wrap').style.display='block';document.getElementById('rpt-placeholder').style.display='none';document.getElementById('rpt-frame-status').textContent='Finrptanalyser · localhost:3000';"></iframe>
+      onload="document.getElementById('rpt-content-wrap').style.display='block';document.getElementById('rpt-placeholder').style.display='none';document.getElementById('rpt-frame-status').textContent='Finrptanalyser · ' + ((window._ERA_CFG&&window._ERA_CFG.reportBase)||'localhost:3000');"></iframe>
   </div>
 </div>
 
@@ -2370,21 +2597,28 @@
 
   <!-- Input row -->
   <div id="scr-input-wrap">
-    <textarea id="scr-input" rows="2"
-      placeholder="e.g. IT companies with ROE above 20% and PE below 25, sorted by market cap"></textarea>
+    <div id="scr-ac-wrap">
+      <textarea id="scr-input" rows="2"
+        placeholder="e.g. IT companies with ROE above 20% and PE below 25, sorted by market cap"
+        oninput="scrAcInput()" onkeydown="scrAcKey(event)" onblur="scrAcBlur()"></textarea>
+      <div id="scr-ac-drop"></div>
+    </div>
     <button id="scr-submit" onclick="scrRun()">Screen &rarr;</button>
   </div>
 
   <!-- Suggested queries -->
   <div class="scr-chips">
-    <span class="scr-chip" onclick="scrSetQuery(this)">High ROE, low debt IT companies</span>
-    <span class="scr-chip" onclick="scrSetQuery(this)">Pharma stocks with PE below 25</span>
-    <span class="scr-chip" onclick="scrSetQuery(this)">Banks with ROE above 15%</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">Pharma companies that quadrupled in last 10 years</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">Best private banks by ROE</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">PSU banks with low PE and improving profits</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">IT companies with ROE above 25% and PE below 30</span>
     <span class="scr-chip" onclick="scrSetQuery(this)">Large cap FMCG with strong profit margins</span>
-    <span class="scr-chip" onclick="scrSetQuery(this)">Near 52-week low, profitable and debt-free</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">Microfinance companies with strong ROE</span>
     <span class="scr-chip" onclick="scrSetQuery(this)">Mid cap with EPS growth above 20%</span>
-    <span class="scr-chip" onclick="scrSetQuery(this)">EBITDA margin above 30%, low capex</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">EBITDA margin above 30%, debt-free</span>
     <span class="scr-chip" onclick="scrSetQuery(this)">Undervalued vs book value, positive FCF</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">Stocks that doubled in last 3 years, ROE above 15%</span>
+    <span class="scr-chip" onclick="scrSetQuery(this)">Top capital goods companies by revenue growth</span>
   </div>
 
   <!-- Status / error -->
@@ -2796,7 +3030,7 @@ function switchBottomTab(tab) {
   if (tab === 'reports' && !_reportsLoaded && _deepTabTicker) {
     const rptFrm = $('deep-frame-reports');
     if (rptFrm) {
-      rptFrm.src = `http://localhost:3000/promise-tracker?symbol=${_deepTabTicker}`;
+      rptFrm.src = `${(window._ERA_CFG&&window._ERA_CFG.reportBase)||'http://localhost:3000'}/promise-tracker?symbol=${_deepTabTicker}`;
       _reportsLoaded = true;
     }
   }
@@ -8475,7 +8709,7 @@ function switchMainTab(tab) {
     var rptTicker = _curTicker;
     if (rptTicker && !_reportsLoaded) {
       var rptFrm = document.getElementById('deep-frame-reports');
-      if (rptFrm) { rptFrm.src = 'http://localhost:3000/promise-tracker?symbol=' + rptTicker; _reportsLoaded = true; }
+      if (rptFrm) { rptFrm.src = ((window._ERA_CFG&&window._ERA_CFG.reportBase)||'http://localhost:3000') + '/promise-tracker?symbol=' + rptTicker; _reportsLoaded = true; }
     } else if (!rptTicker) {
       // Show placeholder
       var ph = document.getElementById('rpt-placeholder');
@@ -9194,6 +9428,176 @@ var _scrData     = null;   // last result {columns, rows}
 var _scrSortCol  = -1;
 var _scrSortDir  = 1;      // 1 = asc, -1 = desc
 
+// ── Screener Autocomplete ─────────────────────────────────────────────────────
+var _AC_IDX = -1;  // keyboard-selected item index
+
+var _AC_SUGGESTIONS = [
+  // Sectors
+  { text:'Healthcare',                      tag:'sector', hint:'pharma, hospitals, biotech' },
+  { text:'Information Technology',          tag:'sector', hint:'IT, software, outsourcing' },
+  { text:'Banks',                           tag:'sector', hint:'PSU + private banks' },
+  { text:'Finance',                         tag:'sector', hint:'NBFCs, housing finance, microfinance' },
+  { text:'Insurance',                       tag:'sector', hint:'life & general insurance' },
+  { text:'Fast Moving Consumer Goods',      tag:'sector', hint:'FMCG, consumer staples' },
+  { text:'Capital Goods',                   tag:'sector', hint:'engineering, defense, machinery' },
+  { text:'Automobile and Auto Components',  tag:'sector', hint:'auto, EV, tyres' },
+  { text:'Chemicals',                       tag:'sector', hint:'specialty chemicals, agrochem' },
+  { text:'Metals & Mining',                 tag:'sector', hint:'steel, aluminium, copper' },
+  { text:'Construction Materials',          tag:'sector', hint:'cement, tiles, pipes' },
+  { text:'Oil, Gas & Consumable Fuels',     tag:'sector', hint:'oil, gas, refinery' },
+  { text:'Power',                           tag:'sector', hint:'generation, transmission, solar' },
+  { text:'Consumer Durables',               tag:'sector', hint:'electronics, appliances, paints' },
+  { text:'Realty',                          tag:'sector', hint:'real estate developers' },
+  { text:'Telecommunication',               tag:'sector', hint:'telecom operators, tower cos' },
+  { text:'Media, Entertainment & Publication', tag:'sector', hint:'media, OTT, broadcasting' },
+  { text:'Consumer Services',               tag:'sector', hint:'hotels, airlines, restaurants' },
+  { text:'Textiles',                        tag:'sector', hint:'yarn, fabric, garments' },
+  // Categories
+  { text:'private banks',                   tag:'category', hint:'HDFC, ICICI, Kotak, Axis…' },
+  { text:'PSU banks',                       tag:'category', hint:'SBI, BOB, PNB, Canara…' },
+  { text:'small finance banks',             tag:'category', hint:'AU, Capital SFB, Ujjivan…' },
+  { text:'microfinance companies',          tag:'category', hint:'CreditAccess, Fusion, Spandana…' },
+  { text:'Nifty 50 stocks',                 tag:'index',    hint:'50 blue-chip NSE stocks' },
+  { text:'Nifty IT stocks',                 tag:'index',    hint:'TCS, Infosys, HCL Tech…' },
+  { text:'Nifty Pharma stocks',             tag:'index',    hint:'Sun Pharma, Cipla, Dr Reddy…' },
+  { text:'Nifty Bank stocks',               tag:'index',    hint:'HDFC, ICICI, Kotak, SBI…' },
+  // Metrics
+  { text:'ROE above',      tag:'metric', hint:'Return on equity %' },
+  { text:'ROE below',      tag:'metric', hint:'Return on equity %' },
+  { text:'PE above',       tag:'metric', hint:'Price/Earnings ratio' },
+  { text:'PE below',       tag:'metric', hint:'Price/Earnings ratio' },
+  { text:'PB below',       tag:'metric', hint:'Price/Book ratio' },
+  { text:'EBITDA margin above', tag:'metric', hint:'Operating profitability %' },
+  { text:'PAT margin above',    tag:'metric', hint:'Net profit margin %' },
+  { text:'EPS growth above',    tag:'metric', hint:'Earnings per share YoY %' },
+  { text:'revenue growth above',tag:'metric', hint:'Revenue YoY growth %' },
+  { text:'ROCE above',          tag:'metric', hint:'Return on Capital Employed %' },
+  { text:'debt-free',           tag:'metric', hint:'de_ratio < 0.1' },
+  { text:'low debt',            tag:'metric', hint:'de_ratio between 0 and 0.5' },
+  { text:'positive FCF',        tag:'metric', hint:'free cash flow > 0' },
+  { text:'dividend paying',     tag:'metric', hint:'companies that pay dividends' },
+  { text:'market cap above',    tag:'metric', hint:'market capitalisation ₹ Crores' },
+  { text:'market cap below',    tag:'metric', hint:'market capitalisation ₹ Crores' },
+  { text:'large cap',           tag:'metric', hint:'market_cap_cr > 20000' },
+  { text:'mid cap',             tag:'metric', hint:'market_cap_cr between 5000 and 20000' },
+  { text:'small cap',           tag:'metric', hint:'market_cap_cr < 5000' },
+  // Returns
+  { text:'doubled in last 3 years',      tag:'return', hint:'return_3y_pct >= 100' },
+  { text:'doubled in last 5 years',      tag:'return', hint:'return_5y_pct >= 100' },
+  { text:'tripled in last 5 years',      tag:'return', hint:'return_5y_pct >= 200' },
+  { text:'quadrupled in last 10 years',  tag:'return', hint:'return_10y_pct >= 300' },
+  { text:'10x return in last 10 years',  tag:'return', hint:'return_10y_pct >= 900' },
+  { text:'best 1 year performers',       tag:'return', hint:'sorted by return_1y_pct' },
+  { text:'best 3 year performers',       tag:'return', hint:'sorted by return_3y_pct' },
+  { text:'best 5 year performers',       tag:'return', hint:'sorted by return_5y_pct' },
+  { text:'best 10 year performers',      tag:'return', hint:'sorted by return_10y_pct' },
+  // Qualifiers
+  { text:'profitable',           tag:'filter', hint:'net_profit > 0' },
+  { text:'near 52-week low',     tag:'filter', hint:'pct_from_52w_high < -70%' },
+  { text:'near 52-week high',    tag:'filter', hint:'pct_from_52w_high > -5%' },
+  { text:'undervalued',          tag:'filter', hint:'pb < 1.5, pe < 15' },
+  { text:'sorted by market cap', tag:'order',  hint:'largest companies first' },
+  { text:'sorted by ROE',        tag:'order',  hint:'highest return on equity first' },
+  { text:'sorted by PE',         tag:'order',  hint:'cheapest valuation first' },
+  { text:'sorted by revenue growth', tag:'order', hint:'fastest growing first' },
+];
+
+var _acBlurTimer = null;
+
+function scrAcInput() {
+  var inp = document.getElementById('scr-input');
+  var drop = document.getElementById('scr-ac-drop');
+  var val = inp.value;
+  // Get the last "word fragment" (after the last comma or start)
+  var parts = val.split(',');
+  var fragment = parts[parts.length - 1].trim().toLowerCase();
+  if (!fragment || fragment.length < 2) { scrAcClose(); return; }
+
+  var matches = _AC_SUGGESTIONS.filter(function(s) {
+    return s.text.toLowerCase().includes(fragment) ||
+           (s.hint && s.hint.toLowerCase().includes(fragment));
+  }).slice(0, 8);
+
+  if (!matches.length) { scrAcClose(); return; }
+
+  _AC_IDX = -1;
+  var tagColors = { sector:'#4f46e5', category:'#0891b2', index:'#059669',
+                    metric:'#d97706', return:'#dc2626', filter:'#7c3aed', order:'#64748b' };
+
+  // Group by tag
+  var groups = {};
+  matches.forEach(function(m) {
+    if (!groups[m.tag]) groups[m.tag] = [];
+    groups[m.tag].push(m);
+  });
+
+  var html = '';
+  Object.keys(groups).forEach(function(tag) {
+    html += '<div class="scr-ac-section">' + tag + '</div>';
+    groups[tag].forEach(function(m, i) {
+      var hl = m.text.replace(new RegExp('(' + fragment.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + ')', 'gi'),
+                              '<mark>$1</mark>');
+      html += '<div class="scr-ac-item" data-val="' + m.text + '" onmousedown="scrAcPick(this)">' +
+        '<span style="flex:1">' + hl + (m.hint ? ' <span style="color:var(--t2);font-size:.75rem;">— ' + m.hint + '</span>' : '') + '</span>' +
+        '<span class="scr-ac-tag" style="background:' + (tagColors[tag]||'#4f46e5') + '22;color:' + (tagColors[tag]||'#4f46e5') + '">' + tag + '</span>' +
+        '</div>';
+    });
+  });
+
+  drop.innerHTML = html;
+  drop.classList.add('open');
+}
+
+function scrAcPick(el) {
+  var inp = document.getElementById('scr-input');
+  var parts = inp.value.split(',');
+  parts[parts.length - 1] = ' ' + el.getAttribute('data-val');
+  inp.value = parts.join(',');
+  scrAcClose();
+  inp.focus();
+  // Move cursor to end
+  inp.setSelectionRange(inp.value.length, inp.value.length);
+}
+
+function scrAcKey(e) {
+  var drop = document.getElementById('scr-ac-drop');
+  if (!drop.classList.contains('open')) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); scrRun(); }
+    return;
+  }
+  var items = drop.querySelectorAll('.scr-ac-item');
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    _AC_IDX = Math.min(_AC_IDX + 1, items.length - 1);
+    items.forEach(function(it, i) { it.classList.toggle('active', i === _AC_IDX); });
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    _AC_IDX = Math.max(_AC_IDX - 1, -1);
+    items.forEach(function(it, i) { it.classList.toggle('active', i === _AC_IDX); });
+  } else if (e.key === 'Enter' || e.key === 'Tab') {
+    if (_AC_IDX >= 0 && items[_AC_IDX]) {
+      e.preventDefault();
+      scrAcPick(items[_AC_IDX]);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      scrAcClose();
+      scrRun();
+    }
+  } else if (e.key === 'Escape') {
+    scrAcClose();
+  }
+}
+
+function scrAcBlur() {
+  _acBlurTimer = setTimeout(scrAcClose, 150);
+}
+
+function scrAcClose() {
+  var drop = document.getElementById('scr-ac-drop');
+  if (drop) drop.classList.remove('open');
+  _AC_IDX = -1;
+}
+
 // Column display labels and formatting hints
 var _SCR_FMT = {
   price:'₹', pe:'x', pb:'x', de_ratio:'x',
@@ -9207,7 +9611,7 @@ var _SCR_FMT = {
 
 function scrSetQuery(el) {
   var inp = document.getElementById('scr-input');
-  if (inp) { inp.value = el.textContent.trim(); inp.focus(); }
+  if (inp) { inp.value = el.textContent.trim(); scrAcClose(); inp.focus(); }
 }
 
 function scrToggleSql() {

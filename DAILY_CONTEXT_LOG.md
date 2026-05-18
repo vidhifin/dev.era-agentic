@@ -140,3 +140,85 @@ Heaviest single-day capture of the FY26 reporting season so far for the watchlis
 ### Cross-session notes
 
 Both threads continue the same underlying push toward a SEBI ER Analyst-ready research stack: the RAG document layer is being expanded from 1 → 50 companies overnight (unlocking the equity-research chat experience for the full NIFTY 50), while the Q4 monitor keeps adding fresh fundamental prints (DLF and HAL today) into the watchlist that will eventually feed alerts. No `era-agentic` repo code changes converged today other than the new `ingest_nifty50.py` batch driver and the source-card UI tweak earlier in the day.
+
+---
+
+## [2026-05-15] End-of-Day Context Log
+
+### Sessions active today: 3
+
+#### Session: Stock Analysis extension bugs and features - India
+
+Today's session centred on reviewing and preparing to merge a collaborator's (keertiam8) five commits from `origin/master` into Mukul's local `main`. The primary addition is a brand-new `era-server/promise_score_route.py` (355 lines) implementing a `GET /promise-score/{symbol}` API endpoint for the Promise vs Delivery scoring tab. The route queries `era_docs.duckdb` for annual-report chunks from a specified promise year, uses Claude Haiku to extract management promises from those chunks, then runs cosine-similarity search against the delivery year's chunks to score each promise as MET / MISSED / UNMEASURED. An aggregate delivery-rate percentage and a label (Excellent / Good / Below Expectations) are returned. Two lines were also added to `era-server/main.py` to import and register the new router; `era-server/doc_chat_route.py` received only a blank-line change. Mukul asked Claude to review before merging. The code was found to be clean — correct model string (`claude-haiku-4-5-20251001`), uses the existing embedding infrastructure and `era_docs.duckdb`, no new external dependencies. Claude confirmed it is safe to merge and suggested testing with `GET /promise-score/RELIANCE?promise_year=2024&delivery_year=2025` after restarting `main.py`. Rollback hash was identified as `f8be7ab`. Pending: Mukul still needs to run `git merge origin/master`, restart `main.py`, and validate the endpoint against real annual-report data.
+
+#### Session: Stock analysis extension bugs and features - US
+
+Completed the US stock-server migration from the original `us_market.duckdb` dataset to the higher-quality EDGAR-sourced `us_market_edgar.duckdb`. Two new functions were added to `us_market_edgar.py`: `patch_debt()` applies a yfinance fallback for 228 null debt rows (reducing the null rate from 19.1% to 16.4%) and `compute_benchmarks()` replicates the sector-benchmark aggregation already present in `us_market.py` against the EDGAR data. Both are invoked automatically by `--financials` and can also be run standalone via `--patch-debt` / `--benchmarks`. In `us_stock_server.py`, four line edits updated `DB_PATH` to `us_market_edgar.duckdb` and aligned the docstring, Excel source label, and startup error message. A live end-to-end resolution check confirmed the server starts cleanly. Mukul confirmed the swap looked good and stepped away, noting two follow-up items when he returns: test the live server against representative tickers (AAPL, BA, MSFT, and a REIT such as EQR) to verify the dashboard renders correctly with EDGAR data, and resume task #12 — the `us_dashboard.html` upgrade that adds step-by-step VE tabs and eight new analysis tabs.
+
+#### Session: Q4 results monitor
+
+Tonight's scheduled run (19:30 IST, 15 May 2026) found no new Q4 FY26 results from the watchlist. The monitoring script exited cleanly (exit code 0) with no new entries added to `seen_results.json`. The remaining tickers still pending announcement are: BPCL (rescheduled to 19 May 2026), SUNPHARMA (22 May 2026), DIVISLAB (23 May 2026), ONGC (26 May 2026), and INDIGO (whose 28 April announcement remains unverifiable via WebSearch due to persistent conflation of Q4 FY26 actuals with FY25 figures). The `monitor_log.txt` received a new timestamped run entry confirming the clean pass.
+
+### Cross-session notes
+
+All three sessions today advance the same research-platform stack. The US server migration and the India Promise Score route review both expand the analytical surface area of the ERA platform — one broadening the geographic scope (US EDGAR data), the other deepening the qualitative layer (management accountability scoring). The Q4 monitor confirms the watchlist is in a quiet stretch until BPCL reports on 19 May, after which SUNPHARMA, DIVISLAB, and ONGC follow in quick succession through month-end.
+
+---
+
+## [2026-05-16] End-of-Day Context Log
+
+### Sessions active today: 6
+
+#### Session: Stock analysis extension bugs and features - US
+
+Today's work on the US extension fixed a crash that was silently crashing the valuation engine for any stock outside the dividend-discount-model sectors (IT, Health Care, Industrials, etc.). The root cause was that `payout` is only assigned inside the `if sector in _DDM_SECTORS` block; for non-DDM sectors it stays `None`, but the result dict then unconditionally called `payout * 100` and `div_per_share`, causing a `TypeError: unsupported operand type(s) for *: 'NoneType' and 'int'`. The immediate trigger was loading AMAT (Applied Materials), an IT/semiconductor company, which returned the error before the card could render. The fix was a single null guard: `sf(payout * 100) if payout is not None else None` (and the same for `div_per_share`). A five-ticker regression test confirmed the fix: AMAT (non-DDM IT), NVDA (non-DDM IT), JPM (financials/bank DDM path), KO (DDM-eligible consumer dividend stock), and XOM (energy/cyclical) all passed. The file changed is `era-us/us_valuation_engine.py` (the result-dict assembly block). Pending: restart the US server to confirm AMAT and all non-dividend sector stocks load cleanly in the live dashboard.
+
+#### Session: Stock Analysis extension bugs and features - India
+
+This session focused on a detailed architecture review of the newly built natural-language screener deployed in the ERA India server. Mukul had built and deployed the screener the previous day and asked for a full feature summary cross-referencing both this session and the screener's source code. The screener lives at `era-agentic/era-server/screen_route.py` and exposes a `POST /api/screen` endpoint. Its two-stage design is the key architectural decision: Stage 1 is pure Python regex that detects known category keywords (PSU Banks, NIFTY 50, NIFTY IT, etc.) and injects exact `symbol IN (...)` clauses before Claude ever sees the query, making those lookups zero-cost. Stage 2 sends the query to Claude Haiku 4.5 with a tightly constrained system prompt (~700 input tokens, max 400 output tokens) that translates natural language into a WHERE clause, ORDER BY, and column list against a pre-built `screener` CTE — Haiku never writes joins or subqueries. Available columns cover identity, price, returns (1y/3y/5y/10y), EPS, financials, ratios, and YoY growth. The system prompt hard-bakes NSE sector strings and sanity guards (e.g. any P/E filter auto-appends `pe > 0 AND pe < 1000`). There is currently no equivalent US screener in `era-us/`. No code changes were made this session — it was a context-gathering and documentation pass.
+
+#### Session: Screener data accuracy check
+
+Today's scheduled data accuracy spot-check ran a direct DuckDB audit across seven blue-chip companies (TCS, HDFCBANK, RELIANCE, ITC, SUNPHARMA, COALINDIA, BRITANNIA). The most significant finding is that FY2026 `cash_equivalents` are 75.3% null across 660 companies — the same year-mapping bug documented in CLAUDE.md (mapping March 2026 dates to `year=2025` instead of `year=2026`) has now recurred for the FY2026 cycle. Additionally, every spot-checked company showed identical `cash_equivalents` values for two consecutive years, confirming the scrape ran before FY2025 results were published. Core financials (revenue, PAT, EPS) were broadly clean and internally consistent against public data, with one anomaly flagged: ITC FY2025 net profit of ₹35,052 Cr represents a 69% jump from FY2024's ₹20,751 Cr, warranting manual verification on Screener.in (likely the ITC Hotels demerger or a one-time gain). ITC and SUNPHARMA are also missing FY2026 rows entirely. The prescribed remediation is the same three-step fix from CLAUDE.md: `--enrich-gaps` (re-scrape Screener.in, ~60 min) → `--fix-cash` (yfinance fallback, ~25 min) → `--benchmarks` (fast). No code changes this session — audit and findings report only.
+
+#### Session: Q4 results monitor
+
+Today's scheduled run (7:43 PM IST, 16 May 2026) found no new watchlist results. All previously tracked 24 stocks remain captured in `seen_results.json`. The remaining watchlist stocks pending announcement are: BPCL (rescheduled to 19 May 2026), SUNPHARMA (22 May 2026), DIVISLAB (23 May 2026), ONGC (26 May 2026), and INDIGO (announced ~28 April but figures remain unverifiable from search results due to persistent FY25/FY26 conflation). `monitor_log.txt` received a new timestamped run entry. `results_monitor.py --once` exited 0 (credentials not configured in sandbox; notifications silently skipped). No changes to `seen_results.json`.
+
+#### Session: Bulk ingest reminder
+
+A scheduled task fired today (Saturday) reminding Mukul to kick off the bulk NSE ingestion job for all 2,374 NSE companies this weekend. The command to run is: `caffeinate -i nohup python3 ingest_bulk.py --index all --workers 8 > logs/bulk_all.log 2>&1 &` from the `era-agentic` directory. Key parameters: caffeinate to prevent Mac sleep, ~12 hours at 8 workers, ~$28 in OpenAI embedding fees, idempotent (re-running skips already-ingested companies). After completion, the `era_docs.duckdb` file should be uploaded to S3 at `s3://era-market-db/era_docs.duckdb` with `STANDARD_IA` storage class. This is the follow-on to the NIFTY 50 ingestion (50 companies, kicked off 14 May) and would expand RAG document coverage to the full 2,374-company universe.
+
+#### Session: Miscellaneous
+
+Created a polished LinkedIn carousel PDF for ERA marketing (`era_linkedin_carousel.pdf`, 96 KB). The session focused on layout fixes after a broken first render: 8-digit hex colour codes were replaced with valid 6-digit values (fixing cards that were rendering yellow), the DejaVu font was registered so the ₹ currency symbol renders correctly across all slides, a chat bubble overflow was corrected, and emojis that don't render in PDF were replaced with text equivalents. The final layout uses a consistent three-zone structure per slide — visual data top, headline + body middle, CTA bar bottom — with "Try ERA free → era.fintervue.com" and a "Next: [feature]" hint in the CTA bar. The closing slide has a full-height waitlist CTA. To post on LinkedIn, the PDF should be uploaded via the Document option in the post composer (not the image option) so LinkedIn renders each page as a swipeable card. Output file: `era_linkedin_carousel.pdf` in the session outputs folder.
+
+### Cross-session notes
+
+Today was a Saturday maintenance and polish day across the ERA platform. The US extension null-guard fix and the India screener review both tighten the production quality of the analytical surface, while the data accuracy audit identified the recurring FY2026 cash-equivalents gap that needs a `--enrich-gaps` + `--fix-cash` run before the next wave of FY2026 results arrives. The bulk ingest reminder signals the next major infrastructure push: expanding RAG document coverage from 50 NIFTY companies to all 2,374 NSE-listed companies this weekend.
+
+---
+
+## [2026-05-17] End-of-Day Context Log
+
+### Sessions active today: 4
+
+#### Session: Stock analysis extension bugs and features - US II
+
+This new session (the third US-extension session) tackled an internal consistency bug in the valuation engine for bank stocks. After yesterday's fix of the null `payout` crash for non-DDM sectors, a deeper problem was identified in JPM's P/B model: the `analyst_friend_start` function was recomputing `g_sust` (sustainable growth rate) with a hardcoded 50% retention ratio, while `_compute_core_valuation` was using the sector-fallback payout (35% for financials → 65% retention). This made the DDM and P/B models internally inconsistent, violating Damodaran's requirement that both models agree on the retention assumption. The fix involved three edits: extracting the payout/retention computation into a shared block before the P/B calculation, adding `g_sust` to the `_compute_core_valuation` return dict so it flows through to the context builder, and updating `analyst_friend_start` to read `v.get('g_sust')` instead of recomputing with the old hardcoded formula. A misplaced parenthesis caught during syntax validation was also corrected. The numerical impact for JPM: retention ratio moved from 50% → 65%, g_sust from 7.87% → 8.00% (capped from 10.23%), Justified P/B from 9.48x → 10.00x (capped from 11.06x), and P/B IV from $1,275 → $1,344. Both the 8% growth cap and the 10x P/B multiple safety cap fired, which signals that JPM sits in a numerically explosive zone where the Ke−g denominator is only 0.7 percentage points — a useful reminder that P/B should be treated as a loose bound for banks, not a precise target. File changed: `era-us/us_valuation_engine.py`.
+
+#### Session: Stock Analysis extension bugs and features - India
+
+Two topics covered today. First, a brief follow-up on the ERA India screener confirmed that the US stack (`era-us/`) still has no equivalent screener endpoint — `screen_route.py` exists only for the India server and there is no US-side `POST /api/screen` yet. Second, Mukul asked about an apparent price drop for HDFCBANK visible in the ERA India dashboard. The explanation: yfinance back-adjusts all HDFCBANK prices by the HDFC Ltd → HDFC Bank merger dilution factor (~0.73x) applied to pre-July 2023 history to create a continuous return series. The current ~₹1,750 market price appears as ~₹763 in the adjusted series because pre-merger prices were divided by the dilution factor. The ERA stack compounds this with the known Bhavcopy/yfinance seam issue — unadjusted Bhavcopy prices pre-Jul 2024 are on a completely different scale than yfinance-adjusted post-Jul 2024 prices, creating a visual discontinuity at the join point. This is a documented permanent limitation in CLAUDE.md requiring either a paid corporate-action-adjusted data source or a manual fix at the seam. No code changes this session.
+
+#### Session: Stock analysis extension bugs and features - US
+
+The session encountered persistent Claude API 500 internal server errors throughout, preventing any meaningful work from landing. The user was attempting to address a layout regression where the FAQ section had become fixed-position and was obscuring the price graphs in the US dashboard. Multiple messages were retried without success. No code changes landed. The FAQ/price-graph layout issue remains open for the next session.
+
+#### Session: Q4 results monitor
+
+Today's scheduled run (7:43 PM IST, 17 May 2026) found no new Q4 FY26 results from the watchlist. All 24 previously tracked stocks remain captured in `seen_results.json`. The remaining watchlist stocks pending announcement are: BPCL (19 May 2026), SUNPHARMA (22 May 2026), DIVISLAB (23 May 2026), ONGC (26 May 2026), and INDIGO (announced ~28 April but figures remain unverifiable from search results due to persistent FY25/FY26 conflation). `monitor_log.txt` received a new timestamped run entry. `results_monitor.py --once` exited 0 (credentials not configured in sandbox; notifications silently skipped). No changes to `seen_results.json`.
+
+### Cross-session notes
+
+Today was a Sunday refinement and maintenance day. The US II session resolved a methodological inconsistency in the bank valuation engine — DDM and P/B now agree on the retention assumption as Damodaran requires — while the Q4 monitor confirmed another quiet day before BPCL reports on 19 May. The persistent API errors in the US session leave a UI layout bug (FAQ section blocking price graphs) open for Monday. The India HDFC explanation highlights an ongoing data-quality gap affecting all heavily corporate-action-affected stocks in the ERA DB.
