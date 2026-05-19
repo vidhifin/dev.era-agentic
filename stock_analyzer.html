@@ -962,6 +962,64 @@
     .fwd-proj-tbl td:first-child { text-align:left; font-weight:500; }
     .fwd-proj-tbl .proj-col { color:#006fcd; }
 
+    /* ── Forward tab — analyst consensus section ──────────────── */
+    .fwd-narrative {
+      background:linear-gradient(135deg,#f0f4ff 0%,#faf8ff 100%);
+      border:1px solid #c7d7f9; border-radius:12px;
+      padding:16px 18px; margin-bottom:18px;
+    }
+    .fwd-narrative-hd {
+      display:flex; align-items:center; gap:8px;
+      font-size:.72rem; font-weight:700; letter-spacing:.06em;
+      text-transform:uppercase; color:#6366f1; margin-bottom:8px;
+    }
+    .fwd-narrative p { font-size:.82rem; color:#1a1f36; line-height:1.65; margin:0; }
+    .fwd-analyst-source {
+      font-size:.68rem; color:#9ca3af; margin-top:6px;
+    }
+    .fwd-consensus-tbl { border-collapse:collapse; width:100%; font-size:.78rem; margin-top:8px; }
+    .fwd-consensus-tbl th, .fwd-consensus-tbl td {
+      padding:9px 14px; border:1px solid #e1e4e8; text-align:right;
+    }
+    .fwd-consensus-tbl th { background:#f8f9fb; color:#6e7891; font-weight:600; }
+    .fwd-consensus-tbl td:first-child { text-align:left; }
+    .fwd-consensus-tbl .fwd-metric-name { font-weight:600; color:#1a1f36; }
+    .fwd-consensus-tbl .fwd-metric-sub  { font-size:.68rem; color:#9ca3af; font-weight:400; }
+    .fwd-growth-up   { color:#059669; font-weight:600; font-size:.72rem; }
+    .fwd-growth-dn   { color:#dc2626; font-weight:600; font-size:.72rem; }
+    .fwd-growth-neu  { color:#6e7891; font-weight:600; font-size:.72rem; }
+    .fwd-implied-tbl { border-collapse:collapse; width:100%; font-size:.78rem; margin-top:8px; }
+    .fwd-implied-tbl th, .fwd-implied-tbl td {
+      padding:9px 14px; border:1px solid #e1e4e8; text-align:right;
+    }
+    .fwd-implied-tbl th { background:#f8f9fb; color:#6e7891; font-weight:600; }
+    .fwd-implied-tbl td:first-child { text-align:left; font-weight:500; }
+    .fwd-implied-tbl .fwd-highlight { color:#006fcd; font-weight:700; }
+    .fwd-pt-bar-wrap { margin-top:10px; }
+    .fwd-pt-bar-track {
+      position:relative; height:8px; background:#e5e7eb; border-radius:4px; margin:8px 0;
+    }
+    .fwd-pt-bar-range {
+      position:absolute; height:100%; background:#bfdbfe; border-radius:4px;
+    }
+    .fwd-pt-bar-mean {
+      position:absolute; width:3px; height:16px; top:-4px;
+      background:#006fcd; border-radius:2px;
+    }
+    .fwd-pt-bar-cmp {
+      position:absolute; width:3px; height:16px; top:-4px;
+      background:#dc2626; border-radius:2px;
+    }
+    .fwd-pt-labels {
+      display:flex; justify-content:space-between;
+      font-size:.68rem; color:#9ca3af; margin-top:2px;
+    }
+    .fwd-pt-legend {
+      display:flex; gap:14px; font-size:.68rem; color:#6e7891; margin-top:6px;
+    }
+    .fwd-pt-legend span { display:flex; align-items:center; gap:4px; }
+    .fwd-loading { color:#9ca3af; font-size:.78rem; padding:8px 0; }
+
     /* ── LEARN MODULE ─────────────────────────────────────────────────────── */
     .hdr-actions { margin-left:auto; display:flex; align-items:center; gap:8px; }
     .hdr-actions #zerodha-btn { margin-left:0; }
@@ -5264,23 +5322,24 @@ function _toggleGapCard(i) {
 
 // ── Forward tab ────────────────────────────────────────────────────────────
 function _renderValForward(d) {
-  const pl = (d.financials||{}).profit_loss || {};
-  const rows = pl.rows || {};
-  const hdrs = pl.headers || [];
-  const px   = d.current_price || 0;
-  const peM  = (d.models||[]).find(m=>m.method==='P/E Multiple');
+  const pl       = (d.financials||{}).profit_loss || {};
+  const rows     = pl.rows || {};
+  const hdrs     = pl.headers || [];
+  const px       = d.current_price || 0;
+  const peM      = (d.models||[]).find(m=>m.method==='P/E Multiple');
   const targetPE  = peM ? safeNum((peM.details||{})['Target P/E (x)']) : 0;
   const currentPE = d.pe_ratio || 0;
+  const sectorPE  = safeNum(((d.assumptions||{}).sector_multiples||{}).pe) || 0;
+  const sym       = d.symbol || (_deepTabTicker||'');
 
-  const rev = rows['Sales']       || rows['Revenue'] || [];
-  const pat = rows['Net Profit']  || [];
-  const eps = rows['EPS in Rs']   || [];
+  const rev = rows['Sales']      || rows['Revenue'] || [];
+  const pat = rows['Net Profit'] || [];
+  const eps = rows['EPS in Rs']  || [];
 
   const cagr3rev = _cagr(rev, 3), cagr5rev = _cagr(rev, 5);
   const cagr3pat = _cagr(pat, 3), cagr5pat = _cagr(pat, 5);
   const cagr3eps = _cagr(eps, 3), cagr5eps = _cagr(eps, 5);
 
-  // Use 3yr CAGR for projections; fall back to 5yr
   const projG = {
     rev: (cagr3rev ?? cagr5rev ?? 10) / 100,
     pat: (cagr3pat ?? cagr5pat ?? 10) / 100,
@@ -5292,61 +5351,254 @@ function _renderValForward(d) {
   const lastYr  = hdrs.length ? hdrs[hdrs.length-1] : 'Base';
 
   const proj = [1,2,3].map(y => ({
-    yr: 'FY' + (y === 1 ? '+1' : y===2 ? '+2' : '+3'),
+    yr:  'FY' + (y===1?'+1':y===2?'+2':'+3'),
     rev: baseRev!=null ? baseRev*Math.pow(1+projG.rev,y) : null,
     pat: basePat!=null ? basePat*Math.pow(1+projG.pat,y) : null,
     eps: baseEps!=null ? baseEps*Math.pow(1+projG.eps,y) : null,
   }));
 
-  const fmtC = v => v!=null ? _inr(v) : '—';
-  const fmtE = v => v!=null ? '₹'+Number(v).toFixed(2) : '—';
+  const fmtC    = v => v!=null ? _inr(v) : '—';
+  const fmtE    = v => v!=null ? '₹'+Number(v).toFixed(2) : '—';
   const fmtCagr = c => c!=null ? `${c>=0?'+':''}${c.toFixed(1)}%` : '—';
+  const fmtRev  = v => {
+    if (!v) return '—';
+    if (v >= 100000) return '₹'+(v/100000).toFixed(2)+'L Cr';
+    if (v >= 1000)   return '₹'+(v/1000).toFixed(1)+'K Cr';
+    return '₹'+Math.round(v)+' Cr';
+  };
+  const growthClass = g => !g ? 'fwd-growth-neu' : g > 0 ? 'fwd-growth-up' : 'fwd-growth-dn';
+  const growthFmt   = g => g != null ? `${g>=0?'+':''}${g.toFixed(1)}%` : '';
 
+  // ── Static shell with analyst section placeholder ─────────────────────────
   $('val-tab-forward').innerHTML = `
-    <div class="val-section-hd">Historical Growth (CAGR)</div>
+    <div id="fwd-analyst-wrap">
+      <div class="fwd-loading">⏳ Loading analyst consensus…</div>
+    </div>
+
+    <div class="val-section-hd" style="margin-top:4px;">Historical Growth (CAGR)</div>
     <table class="fwd-proj-tbl" style="margin-bottom:16px;">
       <thead><tr><th style="text-align:left">Metric</th><th>3yr CAGR</th><th>5yr CAGR</th></tr></thead>
       <tbody>
-        <tr><td>Revenue</td><td class="${(cagr3rev||0)>0?'fup':'fdn'}">${fmtCagr(cagr3rev)}</td><td class="${(cagr5rev||0)>0?'fup':'fdn'}">${fmtCagr(cagr5rev)}</td></tr>
-        <tr><td>Net Profit</td><td class="${(cagr3pat||0)>0?'fup':'fdn'}">${fmtCagr(cagr3pat)}</td><td class="${(cagr5pat||0)>0?'fup':'fdn'}">${fmtCagr(cagr5pat)}</td></tr>
-        <tr><td>EPS</td><td class="${(cagr3eps||0)>0?'fup':'fdn'}">${fmtCagr(cagr3eps)}</td><td class="${(cagr5eps||0)>0?'fup':'fdn'}">${fmtCagr(cagr5eps)}</td></tr>
+        <tr><td>Revenue</td>
+          <td class="${(cagr3rev||0)>0?'fup':'fdn'}">${fmtCagr(cagr3rev)}</td>
+          <td class="${(cagr5rev||0)>0?'fup':'fdn'}">${fmtCagr(cagr5rev)}</td></tr>
+        <tr><td>Net Profit</td>
+          <td class="${(cagr3pat||0)>0?'fup':'fdn'}">${fmtCagr(cagr3pat)}</td>
+          <td class="${(cagr5pat||0)>0?'fup':'fdn'}">${fmtCagr(cagr5pat)}</td></tr>
+        <tr><td>EPS</td>
+          <td class="${(cagr3eps||0)>0?'fup':'fdn'}">${fmtCagr(cagr3eps)}</td>
+          <td class="${(cagr5eps||0)>0?'fup':'fdn'}">${fmtCagr(cagr5eps)}</td></tr>
       </tbody>
     </table>
 
-    <div class="val-section-hd">3-Year Forward Projections <span style="font-size:.68rem;color:#6e7891;font-weight:400;">(based on 3yr CAGR extrapolation)</span></div>
+    <div class="val-section-hd">3-Year Forward Projections
+      <span style="font-size:.68rem;color:#6e7891;font-weight:400;">(3yr CAGR extrapolation)</span>
+    </div>
     <table class="fwd-proj-tbl">
       <thead><tr>
-        <th style="text-align:left">Metric</th>
-        <th>${lastYr} (Base)</th>
+        <th style="text-align:left">Metric</th><th>${lastYr} (Base)</th>
         ${proj.map(p=>`<th class="proj-col">${p.yr}</th>`).join('')}
       </tr></thead>
       <tbody>
-        <tr><td>Revenue</td><td>${fmtC(baseRev)}</td>${proj.map(p=>`<td class="proj-col">${fmtC(p.rev)}</td>`).join('')}</tr>
-        <tr><td>Net Profit</td><td>${fmtC(basePat)}</td>${proj.map(p=>`<td class="proj-col">${fmtC(p.pat)}</td>`).join('')}</tr>
-        <tr><td>EPS (₹)</td><td>${fmtE(baseEps)}</td>${proj.map(p=>`<td class="proj-col">${fmtE(p.eps)}</td>`).join('')}</tr>
+        <tr><td>Revenue</td><td>${fmtC(baseRev)}</td>
+          ${proj.map(p=>`<td class="proj-col">${fmtC(p.rev)}</td>`).join('')}</tr>
+        <tr><td>Net Profit</td><td>${fmtC(basePat)}</td>
+          ${proj.map(p=>`<td class="proj-col">${fmtC(p.pat)}</td>`).join('')}</tr>
+        <tr><td>EPS (₹)</td><td>${fmtE(baseEps)}</td>
+          ${proj.map(p=>`<td class="proj-col">${fmtE(p.eps)}</td>`).join('')}</tr>
       </tbody>
     </table>
 
     ${baseEps && (targetPE||currentPE) ? `
-    <div class="val-section-hd" style="margin-top:20px;">Price Targets (based on projected EPS)</div>
+    <div class="val-section-hd" style="margin-top:20px;">ERA Price Targets
+      <span style="font-size:.68rem;color:#6e7891;font-weight:400;">(ERA projected EPS × P/E)</span>
+    </div>
     <table class="fwd-proj-tbl">
       <thead><tr>
-        <th style="text-align:left">Scenario</th>
-        <th>P/E Used</th>
+        <th style="text-align:left">Scenario</th><th>P/E Used</th>
         ${proj.map(p=>`<th class="proj-col">${p.yr}</th>`).join('')}
       </tr></thead>
       <tbody>
         ${currentPE ? `<tr><td>Current P/E</td><td>${currentPE.toFixed(1)}x</td>
-          ${proj.map(p=>`<td class="proj-col">${p.eps!=null?'₹'+(p.eps*currentPE).toLocaleString('en-IN',{maximumFractionDigits:0}):'—'}</td>`).join('')}
-        </tr>` : ''}
-        ${targetPE ? `<tr style="font-weight:600"><td>Target P/E</td><td style="color:#006fcd">${targetPE.toFixed(1)}x</td>
-          ${proj.map(p=>`<td class="proj-col" style="color:#006fcd">${p.eps!=null?'₹'+(p.eps*targetPE).toLocaleString('en-IN',{maximumFractionDigits:0}):'—'}</td>`).join('')}
-        </tr>` : ''}
+          ${proj.map(p=>`<td class="proj-col">${p.eps!=null?'₹'+(p.eps*currentPE).toLocaleString('en-IN',{maximumFractionDigits:0}):'—'}</td>`).join('')}</tr>` : ''}
+        ${targetPE  ? `<tr style="font-weight:600"><td>Target P/E</td><td style="color:#006fcd">${targetPE.toFixed(1)}x</td>
+          ${proj.map(p=>`<td class="proj-col" style="color:#006fcd">${p.eps!=null?'₹'+(p.eps*targetPE).toLocaleString('en-IN',{maximumFractionDigits:0}):'—'}</td>`).join('')}</tr>` : ''}
       </tbody>
     </table>` : ''}
+
     <p style="margin-top:14px;font-size:.72rem;color:#b0b8c8;line-height:1.5;">
-      ⚠ Projections are simple extrapolations of historical CAGR — not analyst consensus estimates. Treat as indicative only.
+      ⚠ ERA projections are simple extrapolations of historical CAGR — not analyst consensus. Treat as indicative only.
     </p>`;
+
+  // ── Async: fetch analyst consensus and inject above the CAGR tables ───────
+  if (!sym) return;
+  fetch(`${API}/api/in-guidance/${sym}`)
+    .then(r => r.json())
+    .then(g => _injectAnalystSection(g, { px, currentPE, sectorPE }))
+    .catch(() => {
+      const w = document.getElementById('fwd-analyst-wrap');
+      if (w) w.innerHTML = '';  // silently hide if endpoint missing
+    });
+}
+
+// ── Render analyst consensus section (injected async) ──────────────────────
+function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
+  const wrap = document.getElementById('fwd-analyst-wrap');
+  if (!wrap) return;
+
+  const est = g.analyst_estimates || {};
+  const pt  = g.price_targets;
+  const eps = est.eps || {};
+  const rev = est.revenue || {};
+
+  // If no data at all, clear the loading state silently
+  if (!Object.keys(eps).length && !Object.keys(rev).length && !pt) {
+    wrap.innerHTML = g.note
+      ? `<p style="font-size:.75rem;color:#9ca3af;margin-bottom:16px;">ℹ ${g.note}</p>`
+      : '';
+    return;
+  }
+
+  const now  = eps['0y']  || eps['0q']  || {};
+  const next = eps['+1y'] || eps['+1q'] || {};
+  const rnow  = rev['0y']  || rev['0q']  || {};
+  const rnext = rev['+1y'] || rev['+1q'] || {};
+  const nAnalysts = now.analysts || rnow.analysts || '?';
+
+  const fmtEps = v => v != null && v !== 0 ? '₹'+Number(v).toFixed(2) : '—';
+  const fmtRev = v => {
+    if (!v) return '—';
+    if (v >= 100000) return '₹'+(v/100000).toFixed(2)+'L Cr';
+    if (v >= 1000)   return '₹'+(v/1000).toFixed(1)+'K Cr';
+    return '₹'+Math.round(v)+' Cr';
+  };
+  const growthBadge = g => {
+    if (g == null || g === 0) return '';
+    const cls = g > 0 ? 'fwd-growth-up' : 'fwd-growth-dn';
+    return `<br><span class="${cls}">${g>=0?'+':''}${g.toFixed(1)}% vs last yr</span>`;
+  };
+
+  // ── Narrative ─────────────────────────────────────────────────────────────
+  const narrativeHtml = g.narrative ? `
+    <div class="fwd-narrative">
+      <div class="fwd-narrative-hd">
+        <span style="font-size:1.1rem">🔮</span> ERA Forward Outlook
+      </div>
+      <p>${g.narrative}</p>
+      <p class="fwd-analyst-source">What Wall Street Expects — ${nAnalysts} analysts consensus · from yfinance</p>
+    </div>` : '';
+
+  // ── Consensus estimates table ─────────────────────────────────────────────
+  const epsNowYr  = now.period_label  || 'Current FY';
+  const epsNextYr = next.period_label || 'Next FY';
+  const consensusHtml = (now.avg || rnow.avg) ? `
+    <div class="val-section-hd">What Analysts Expect
+      <span style="font-size:.68rem;color:#9ca3af;font-weight:400;">— ${nAnalysts} analyst consensus · yfinance</span>
+    </div>
+    <table class="fwd-consensus-tbl">
+      <thead><tr>
+        <th style="text-align:left">Metric</th>
+        <th>${epsNowYr} (this year)</th>
+        <th>${epsNextYr} (next year)</th>
+      </tr></thead>
+      <tbody>
+        ${now.avg || next.avg ? `<tr>
+          <td><span class="fwd-metric-name">Earnings per Share</span><br>
+              <span class="fwd-metric-sub">How much profit per share</span></td>
+          <td>${fmtEps(now.avg)}${growthBadge(now.growth_pct)}</td>
+          <td>${fmtEps(next.avg)}${growthBadge(next.growth_pct)}</td>
+        </tr>` : ''}
+        ${rnow.avg || rnext.avg ? `<tr>
+          <td><span class="fwd-metric-name">Revenue</span><br>
+              <span class="fwd-metric-sub">Total sales expected</span></td>
+          <td>${fmtRev(rnow.avg)}${growthBadge(rnow.growth_pct)}</td>
+          <td>${fmtRev(rnext.avg)}${growthBadge(rnext.growth_pct)}</td>
+        </tr>` : ''}
+      </tbody>
+    </table>` : '';
+
+  // ── Implied price table (consensus EPS × P/E) ─────────────────────────────
+  const epsNow  = now.avg  || 0;
+  const epsNext = next.avg || 0;
+  const impliedHtml = (epsNow || epsNext) && (currentPE || sectorPE) && px ? `
+    <div class="val-section-hd" style="margin-top:18px;">Implied Stock Price (Consensus EPS × P/E)
+      <span style="font-size:.68rem;color:#9ca3af;font-weight:400;">vs. current price ₹${px.toLocaleString('en-IN',{maximumFractionDigits:0})}</span>
+    </div>
+    <p style="font-size:.72rem;color:#6e7891;margin:4px 0 8px;">
+      If the stock trades at its current or sector P/E multiple applied to consensus earnings — what price does that imply?
+    </p>
+    <table class="fwd-implied-tbl">
+      <thead><tr>
+        <th style="text-align:left">Scenario</th>
+        <th>P/E Used</th>
+        ${epsNow  ? `<th>Current FY EPS</th>` : ''}
+        ${epsNext ? `<th>Next FY EPS</th>` : ''}
+      </tr></thead>
+      <tbody>
+        ${currentPE ? `<tr>
+          <td>Current P/E</td><td>${currentPE.toFixed(1)}x</td>
+          ${epsNow  ? `<td class="fwd-highlight">₹${Math.round(epsNow *currentPE).toLocaleString('en-IN')}</td>` : ''}
+          ${epsNext ? `<td class="fwd-highlight">₹${Math.round(epsNext*currentPE).toLocaleString('en-IN')}</td>` : ''}
+        </tr>` : ''}
+        ${sectorPE ? `<tr>
+          <td>Sector P/E</td><td>${sectorPE.toFixed(1)}x</td>
+          ${epsNow  ? `<td>₹${Math.round(epsNow *sectorPE).toLocaleString('en-IN')}</td>` : ''}
+          ${epsNext ? `<td>₹${Math.round(epsNext*sectorPE).toLocaleString('en-IN')}</td>` : ''}
+        </tr>` : ''}
+      </tbody>
+    </table>` : '';
+
+  // ── Price target range ────────────────────────────────────────────────────
+  let ptHtml = '';
+  if (pt && pt.mean) {
+    const low  = pt.low  || 0;
+    const high = pt.high || 0;
+    const mean = pt.mean || 0;
+    const rangeMin = Math.min(px || low, low)  * 0.9;
+    const rangeMax = Math.max(px || high, high) * 1.1;
+    const span     = rangeMax - rangeMin || 1;
+    const pct      = v => ((v - rangeMin) / span * 100).toFixed(1);
+    const upside   = px ? ((mean - px) / px * 100) : null;
+    const upsideTxt = upside != null
+      ? ` — <span style="color:${upside>=0?'#059669':'#dc2626'};font-weight:600">${upside>=0?'+':''}${upside.toFixed(1)}% from today</span>`
+      : '';
+
+    ptHtml = `
+    <div class="val-section-hd" style="margin-top:18px;">Analyst Price Target Range
+      <span style="font-size:.68rem;color:#9ca3af;font-weight:400;">where analysts think the stock is headed · yfinance</span>
+    </div>
+    <p style="font-size:.72rem;color:#6e7891;margin:4px 0 6px;">
+      The range of 12-month price targets set by analysts covering this stock.
+    </p>
+    <div style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:8px;">
+      <div><div style="font-size:.68rem;color:#9ca3af">Mean target</div>
+           <div style="font-size:1.3rem;font-weight:800;color:#006fcd">₹${Math.round(mean).toLocaleString('en-IN')}${upsideTxt}</div></div>
+      <div><div style="font-size:.68rem;color:#9ca3af">Bear / Bull</div>
+           <div style="font-size:.85rem;font-weight:600;color:#1a1f36">₹${Math.round(low).toLocaleString('en-IN')} – ₹${Math.round(high).toLocaleString('en-IN')}</div></div>
+      ${pt.analysts ? `<div><div style="font-size:.68rem;color:#9ca3af">Analysts</div>
+           <div style="font-size:.85rem;font-weight:600;color:#1a1f36">${pt.analysts}</div></div>` : ''}
+    </div>
+    <div class="fwd-pt-bar-wrap">
+      <div class="fwd-pt-bar-track">
+        <div class="fwd-pt-bar-range"
+             style="left:${pct(low)}%;width:${(parseFloat(pct(high))-parseFloat(pct(low))).toFixed(1)}%"></div>
+        <div class="fwd-pt-bar-mean" style="left:${pct(mean)}%"></div>
+        ${px ? `<div class="fwd-pt-bar-cmp" style="left:${pct(px)}%"></div>` : ''}
+      </div>
+      <div class="fwd-pt-labels">
+        <span>₹${Math.round(low).toLocaleString('en-IN')}</span>
+        <span>₹${Math.round(high).toLocaleString('en-IN')}</span>
+      </div>
+      <div class="fwd-pt-legend">
+        <span><span style="display:inline-block;width:12px;height:3px;background:#006fcd;border-radius:2px"></span> Mean target</span>
+        ${px ? `<span><span style="display:inline-block;width:12px;height:3px;background:#dc2626;border-radius:2px"></span> Current price</span>` : ''}
+        <span><span style="display:inline-block;width:12px;height:6px;background:#bfdbfe;border-radius:2px"></span> Bear–Bull range</span>
+      </div>
+    </div>`;
+  }
+
+  wrap.innerHTML = narrativeHtml + consensusHtml + impliedHtml + ptHtml
+    + `<div style="border-top:1px solid #e1e4e8;margin:20px 0 16px;"></div>`;
 }
 
 // ── Assumptions pane ──────────────────────────────────────────────────────
