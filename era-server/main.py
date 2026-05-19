@@ -50,6 +50,7 @@ from analyst_friend_route  import router as analyst_friend_router
 from recommendations_route import router as recommendations_router
 from doc_chat_route        import router as doc_chat_router
 from promise_score_route   import router as promise_score_router
+from guidance_route        import router as guidance_router
 from db_connection         import db_available, qry, get_sector
 
 # ── Original agents ───────────────────────────────────────────────────────────
@@ -111,6 +112,7 @@ app.include_router(analyst_friend_router)
 app.include_router(recommendations_router)
 app.include_router(doc_chat_router)
 app.include_router(promise_score_router)
+app.include_router(guidance_router)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
