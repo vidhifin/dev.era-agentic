@@ -112,6 +112,49 @@ def _position_info(email: str) -> dict:
         }
 
 
+_BASE_URL = os.getenv("ERA_BASE_URL", "https://era.fintervue.com")
+
+
+def _send_whatsapp(name: str, phone: str, position: int, code: str):
+    """Send WhatsApp confirmation via Plivo (uses PLIVO_* env vars)."""
+    auth_id    = os.getenv("PLIVO_AUTH_ID", "")
+    auth_token = os.getenv("PLIVO_AUTH_TOKEN", "")
+    src        = os.getenv("PLIVO_WHATSAPP_FROM", "")
+    if not (auth_id and auth_token and src):
+        print("[Waitlist] Plivo credentials not set — skipping WhatsApp", flush=True)
+        return
+
+    # Normalise destination: must start with country code, no +
+    dst = phone.strip().lstrip("+")
+    if not dst:
+        return
+
+    first        = name.split()[0]
+    status_url   = f"{_BASE_URL}/waitlist/status?email="  # email appended by caller
+    referral_url = f"{_BASE_URL}/waitlist?ref={code}"
+
+    message = (
+        f"Hi {first}! 🎉 You're *#{position}* on the ERA early access waitlist.\n\n"
+        f"ERA is India's most obsessive equity research assistant — built for investors like you.\n\n"
+        f"👇 *Jump the queue* — share your referral link:\n{referral_url}\n\n"
+        f"📍 Track your position anytime:\n{_BASE_URL}/waitlist/status\n\n"
+        f"_ERA — Equity Research Assistant · era.fintervue.com_"
+    )
+
+    try:
+        import plivo
+        client = plivo.RestClient(auth_id=auth_id, auth_token=auth_token)
+        client.messages.create(
+            src=src,
+            dst=dst,
+            text=message,
+            type="whatsapp",
+        )
+        print(f"[Waitlist] WhatsApp → +{dst}", flush=True)
+    except Exception as exc:
+        print(f"[Waitlist] Plivo WhatsApp failed: {exc}", flush=True)
+
+
 def _send_email(name: str, email: str, code: str, position: int):
     """Send confirmation email via Resend (uses RESEND_API_KEY from .env)."""
     api_key = os.getenv("RESEND_API_KEY", "")
@@ -120,8 +163,8 @@ def _send_email(name: str, email: str, code: str, position: int):
         return
 
     first        = name.split()[0]
-    status_url   = f"http://localhost:5050/waitlist/status?email={email}"
-    referral_url = f"http://localhost:5050/waitlist?ref={code}"
+    status_url   = f"{_BASE_URL}/waitlist/status?email={email}"
+    referral_url = f"{_BASE_URL}/waitlist?ref={code}"
 
     html = f"""<!DOCTYPE html>
 <html>
@@ -175,7 +218,7 @@ def _send_email(name: str, email: str, code: str, position: int):
         import resend
         resend.api_key = api_key
         resend.Emails.send({
-            "from":    "ERA Early Access <onboarding@resend.dev>",
+            "from":    "ERA Early Access <era@fintervue.com>",
             "to":      [email],
             "subject": f"You're #{position} on the ERA waitlist 🚀",
             "html":    html,
@@ -245,6 +288,13 @@ def register(req: RegisterRequest):
         _send_email(req.name.strip(), email, code, info.get("position", 1))
     except Exception as exc:
         print(f"[Waitlist] send_email error: {exc}", flush=True)
+
+    # Fire-and-forget WhatsApp (only if phone provided)
+    if req.phone:
+        try:
+            _send_whatsapp(req.name.strip(), req.phone, info.get("position", 1), code)
+        except Exception as exc:
+            print(f"[Waitlist] send_whatsapp error: {exc}", flush=True)
 
     return {
         "ok":            True,
