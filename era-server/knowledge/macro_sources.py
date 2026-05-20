@@ -36,16 +36,24 @@ def resolve_source(
     if not headline_url_map:
         return {"url": "", "label": ""}
 
+    def _extract(entry) -> tuple[str, str]:
+        """headline_url_map values are {"url": str, "source": str} dicts."""
+        if isinstance(entry, dict):
+            return entry.get("url", "") or "", entry.get("source", "") or "Source"
+        # fallback: entry is a plain URL string (older callers)
+        return str(entry) if entry else "", "Source"
+
     # Try exact match first
     if evidence_headline and evidence_headline in headline_url_map:
-        url = headline_url_map[evidence_headline]
-        return {"url": url, "label": "Source"}
+        url, lbl = _extract(headline_url_map[evidence_headline])
+        return {"url": url, "label": lbl or "Source"}
 
     # Try partial match — headline text may have been truncated
     if evidence_headline:
         hl_lower = evidence_headline.lower()
-        for key, url in headline_url_map.items():
+        for key, entry in headline_url_map.items():
             if key.lower()[:60] in hl_lower or hl_lower[:60] in key.lower():
-                return {"url": url, "label": "Source"}
+                url, lbl = _extract(entry)
+                return {"url": url, "label": lbl or "Source"}
 
     return {"url": "", "label": ""}
