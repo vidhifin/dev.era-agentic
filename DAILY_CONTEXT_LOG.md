@@ -270,3 +270,21 @@ This session covered debugging of the AcEngage interview pipeline for interview 
 ### Cross-session notes
 
 Today had a notable split between the two product lines. The India and US stock-extension sessions both shipped meaningful feature work: the Forward/guidance tab went live on ERA India (249 stocks with real analyst coverage), and the US Excel report was overhauled to a multi-sheet formula-linked format. The Q4 monitor captured BPCL's results as expected (the first pick-up after several consecutive empty runs), and the Miscellaneous session closed out an AcEngage pipeline submission bug. The remaining ERA India near-term items are the display-side seam correction (327 affected stocks, pending approval) and the upcoming SUNPHARMA, DIVISLAB, and ONGC results in the next week.
+
+---
+
+## [2026-05-20] End-of-Day Context Log
+
+### Sessions active today: 2
+
+#### Session: Stock Analysis extension bugs and features - India
+
+Today's session began with a verification pass to confirm that the previous session's 10 commits had all landed on the `main` branch — including the `guidance_route` wiring, `macro_sources` bug fix, Vidhi's macro-climate merge, and legal/copyright footer. All were confirmed deployed on the ERA India server. Mukul then shifted focus to analytics: he wants to understand where users spend time, who logs in and from where, which pages have the highest engagement, and which stocks are searched. Claude proposed a dual-layer approach — Google Analytics 4 for standard traffic and session metrics (geo, time-on-page, traffic source, bounce rate) across all three surfaces (landing page, stock dashboard, Next.js report analyser), plus a custom SQLite event log (`era_analytics.db`) routed via a new `/api/analytics/event` Flask endpoint for stock-specific actions such as stock views, tab switches, searches, logins, chat messages, report uploads, promise score runs, and feedback submissions. The session ended mid-setup while waiting for Mukul to retrieve the GA4 Measurement ID (format `G-XXXXXXXXXX`) from Google Analytics. Mukul had navigated to the GA4 property creation screen and confirmed the property settings looked right (name: "Fintervue Web", timezone: India GMT+5:30). No code changes landed; implementation will proceed once the Measurement ID is shared. Next step: complete GA4 property setup → share Measurement ID → Claude wires GA4 into all three surfaces and builds the custom event endpoint.
+
+#### Session: Q4 results monitor
+
+The scheduled run at approximately 7:30 PM IST on 20 May 2026 confirmed no new Q4 FY26 result announcements from the watchlist. The Python `results_monitor.py --once` script exited cleanly (code 0) with no new entries added — `seen_results.json` remains at 38 entries, unchanged from yesterday's BPCL and INDIGO captures. A new timestamped entry was appended to `monitor_log.txt`. Three watchlist tickers are still awaiting their board meetings: SUNPHARMA (22 May 2026), DIVISLAB (23 May 2026), and ONGC (26 May 2026). All other 26 tracked stocks have been captured in prior runs. No credential issues or script errors were encountered.
+
+### Cross-session notes
+
+Today was a lighter day for code changes — the India extension session was setup/planning for GA4 analytics rather than a shipping session, and the Q4 monitor ran clean with no new results. The pending analytics implementation (GA4 + custom DuckDB event log) is the primary open item on the India side. The next three SUNPHARMA, DIVISLAB, and ONGC Q4 results over the following week will close out the FY26 earnings cycle for the watchlist.
