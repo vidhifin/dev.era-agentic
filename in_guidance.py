@@ -45,7 +45,13 @@ logging.basicConfig(
 # ── Config ─────────────────────────────────────────────────────────────────────
 SCRIPT_DIR   = Path(__file__).parent
 DB_PATH      = SCRIPT_DIR / "in_guidance.duckdb"
-MAIN_DB_PATH = SCRIPT_DIR / "india_market.duckdb"
+
+# Candidate paths for the main market DB (local fallbacks)
+_LOCAL_DB_CANDIDATES = [
+    SCRIPT_DIR / "india_market.duckdb",
+    SCRIPT_DIR.parent / "india_market.duckdb",
+]
+MAIN_DB_PATH = next((p for p in _LOCAL_DB_CANDIDATES if p.exists()), _LOCAL_DB_CANDIDATES[0])
 
 # yfinance rate limit — stay polite
 YF_DELAY     = 0.5   # seconds between requests
@@ -235,16 +241,45 @@ def refresh_company(symbol: str) -> None:
 
 # ── Company list ────────────────────────────────────────────────────────────────
 def get_all_symbols() -> list[str]:
-    if not MAIN_DB_PATH.exists():
-        log.error("Main DB not found: %s — run india_market.py --financials first", MAIN_DB_PATH)
-        return []
-    con = duckdb.connect(str(MAIN_DB_PATH), read_only=True)
-    try:
-        return [r[0] for r in con.execute(
-            "SELECT symbol FROM companies ORDER BY symbol"
-        ).fetchall()]
-    finally:
-        con.close()
+    """
+    Load full company list from:
+      1. Local india_market.duckdb (if found next to this script or one level up)
+      2. MotherDuck (if MOTHERDUCK_TOKEN env var is set)
+    """
+    import os
+
+    # ── Local file ─────────────────────────────────────────────────────────────
+    if MAIN_DB_PATH.exists():
+        con = duckdb.connect(str(MAIN_DB_PATH), read_only=True)
+        try:
+            return [r[0] for r in con.execute(
+                "SELECT symbol FROM companies ORDER BY symbol"
+            ).fetchall()]
+        finally:
+            con.close()
+
+    # ── MotherDuck fallback ────────────────────────────────────────────────────
+    md_token = os.getenv("MOTHERDUCK_TOKEN", "").strip()
+    md_db    = os.getenv("MOTHERDUCK_DB", "india_market_updated_07052026").strip()
+    if md_token:
+        log.info("Local DB not found — connecting to MotherDuck (%s)", md_db)
+        try:
+            con = duckdb.connect(f"md:{md_db}")
+            rows = [r[0] for r in con.execute(
+                "SELECT symbol FROM companies ORDER BY symbol"
+            ).fetchall()]
+            con.close()
+            return rows
+        except Exception as e:
+            log.error("MotherDuck connection failed: %s", e)
+            return []
+
+    log.error(
+        "No company DB found. Tried: %s\n"
+        "Set MOTHERDUCK_TOKEN env var or place india_market.duckdb next to this script.",
+        MAIN_DB_PATH,
+    )
+    return []
 
 
 # ── CLI helpers ─────────────────────────────────────────────────────────────────
