@@ -7069,6 +7069,31 @@ function _tickerUrl(sym) {
 function ql(t)    { window.location.href = _tickerUrl(t); }
 
 
+// ── ERA Analytics helpers (defined early so run() can call _eraEvent) ────────
+const _eraSession = (() => {
+  let s = sessionStorage.getItem('era_sid');
+  if (!s) { s = crypto.randomUUID(); sessionStorage.setItem('era_sid', s); }
+  return s;
+})();
+
+function _eraEvent(eventType, symbol, properties) {
+  try {
+    fetch('/api/analytics/event', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event_type: eventType,
+        symbol:     symbol  || null,
+        page:       'dashboard',
+        session_id: _eraSession,
+        properties: properties || null,
+      }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch(e) {}
+}
+
+
 // ── Main fetch + render ────────────────────────────────────────────────────
 async function run() {
   const raw = $('ticker').value.trim();
@@ -11083,33 +11108,8 @@ function eraLogout() {
   </div>
 </div>
 
-<!-- ── ERA Analytics ──────────────────────────────────────────────────────── -->
+<!-- ── ERA Analytics (wraps + page-view; _eraSession/_eraEvent defined above run()) -->
 <script>
-// Shared session ID (persists for browser tab lifetime)
-const _eraSession = (() => {
-  let s = sessionStorage.getItem('era_sid');
-  if (!s) { s = crypto.randomUUID(); sessionStorage.setItem('era_sid', s); }
-  return s;
-})();
-
-// Fire-and-forget event logger (GA4 + custom backend)
-function _eraEvent(eventType, symbol, properties) {
-  try {
-    fetch('/api/analytics/event', {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        event_type: eventType,
-        symbol:     symbol  || null,
-        page:       'dashboard',
-        session_id: _eraSession,
-        properties: properties || null,
-      }),
-      keepalive: true,
-    }).catch(() => {});
-  } catch(e) {}
-}
-
 // ── Wrap switchBottomTab ───────────────────────────────────────────────────
 const _origSwitchBottomTab = switchBottomTab;
 window.switchBottomTab = function(tab) {
