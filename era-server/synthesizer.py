@@ -21,7 +21,7 @@ SYNTHESIZER_PROMPT = """You are ERA (Equity Research Assistant), an AI that give
 
 You will receive structured data from five specialist agents:
 1. News insights (theme, impact, timeframe per article)
-2. Reddit sentiment signal
+2. Community sentiment signal (Reddit + ValuePickr investor forums)
 3. Market context (broad market vs stock-specific move)
 4. Portfolio context (if the user holds this stock)
 5. Macro context (active macro events and their causal impact on this sector)
@@ -155,7 +155,7 @@ def run(
         else:
             context_parts.append("\nNEWS: No relevant news found.")
 
-        context_parts.append(f"\nREDDIT: {reddit.sentiment.upper()} — {reddit.signal}")
+        context_parts.append(f"\nCOMMUNITY (Reddit + ValuePickr): {reddit.sentiment.upper()} — {reddit.signal}")
 
         if portfolio.is_holding:
             context_parts.append(f"\nPORTFOLIO: {portfolio.note}")
