@@ -163,6 +163,15 @@
   #era-send:hover{background:#388bfd;}
   #era-send:disabled{background:#c8ccd4;cursor:not-allowed;}
   #era-send svg{width:18px;height:18px;fill:#fff;}
+  #era-exit{
+    position:absolute;top:12px;right:12px;z-index:100;
+    background:#666;border:none;border-radius:6px;
+    padding:6px 14px;cursor:pointer;
+    color:#fff;font-size:13px;font-weight:500;transition:background .15s;
+  }
+  #era-exit:hover{background:#555;}
+  #era-exit:disabled{background:#c8ccd4;cursor:not-allowed;}
+  .era-main{position:relative;}
 
   /* ── DNA panel (right) ── */
   .era-dna{
@@ -218,12 +227,16 @@
     <button class="sug-btn" onclick="ask('Where is my portfolio most concentrated and is that a risk?')">Concentration risk</button>
     <button class="sug-btn" onclick="ask('Which stocks in my portfolio have the best and worst earnings quality?')">Earnings quality</button>
     <button class="sug-btn" onclick="ask('How has promoter holding changed across my portfolio?')">Promoter changes</button>
-    <div class="sidebar-label" id="stock-qs-label" style="display:none">Current stock</div>
+    <div class="sidebar-label" id="stock-qs-label" style="display:none">
+      Current stock
+      <span id="qs-refresh-indicator" style="display:none;font-size:.6rem;color:var(--blue);margin-left:4px;">updating…</span>
+    </div>
     <div id="stock-suggestions"></div>
   </div>
 
   <!-- Main chat -->
   <div class="era-main">
+    <button id="era-exit" onclick="exitChat()" title="Close this session and save to long-term memory">Exit Chat</button>
     <div id="era-messages"></div>
     <div id="era-typing"><span></span><span></span><span></span></div>
     <div class="era-disclaimer">
@@ -250,6 +263,7 @@
 const API = '';  // same origin
 let history = [];
 let currentTicker = new URLSearchParams(window.location.search).get('ticker') || '';
+let currentSessionId = null;  // set from chat response, used for tab-close beacon
 
 function getCookie(name) {
   const v = document.cookie.split('; ').find(r => r.startsWith(name + '='));
@@ -298,18 +312,50 @@ window.addEventListener('load', async () => {
   addMessage('bot', greet);
 });
 
+const _staticStockQs = (ticker) => [
+  `Is ${ticker} fairly valued right now?`,
+  `How has ${ticker}'s EPS trended vs price?`,
+  `What does the promoter holding say about ${ticker}?`,
+  `How does ${ticker} compare to its sector peers?`,
+];
+
+function renderQuestionButtons(qs) {
+  return qs.map(q =>
+    `<button class="sug-btn" onclick="ask('${q.replace(/'/g,"\\'")}')">${q}</button>`
+  ).join('');
+}
+
 function updateStockSuggestions(ticker) {
   document.getElementById('stock-qs-label').style.display = 'block';
-  const wrap = document.getElementById('stock-suggestions');
-  const qs = [
-    `Is ${ticker} fairly valued right now?`,
-    `How has ${ticker}'s EPS trended vs price?`,
-    `What does the promoter holding say about ${ticker}?`,
-    `How does ${ticker} compare to its sector peers?`,
-  ];
-  wrap.innerHTML = qs.map(q =>
-    `<button class="sug-btn" onclick="ask('${q.replace(/'/g,"\\\'")}')">${q}</button>`
-  ).join('');
+  document.getElementById('stock-suggestions').innerHTML =
+    renderQuestionButtons(_staticStockQs(ticker));
+}
+
+async function refreshSuggestedQuestions() {
+  console.log('[Frontend] refreshSuggestedQuestions() called, ticker:', currentTicker);
+  const indicator = document.getElementById('qs-refresh-indicator');
+  indicator.style.display = 'inline';
+  try {
+    const url = `/api/era/suggested_questions?ticker=${encodeURIComponent(currentTicker)}`;
+    console.log('[Frontend] Fetching:', url);
+    const r = await fetch(url);
+    const d = await r.json();
+    console.log('[Frontend] Response:', d);
+    if (d.questions && d.questions.length > 0) {
+      console.log('[Frontend] Rendering', d.questions.length, 'questions');
+      // Hide hardcoded portfolio buttons when AI questions appear
+      const hardcodedBtns = document.querySelector('.era-sidebar').querySelectorAll('.sug-btn:not(#stock-suggestions .sug-btn)');
+      hardcodedBtns.forEach(btn => btn.style.display = 'none');
+      document.getElementById('stock-qs-label').style.display = 'block';
+      document.getElementById('stock-suggestions').innerHTML =
+        renderQuestionButtons(d.questions);
+    }
+  } catch(e) {
+    console.error('[Frontend] Error fetching questions:', e);
+    // silently fall back to static questions already shown
+  } finally {
+    indicator.style.display = 'none';
+  }
 }
 
 // ── DNA ───────────────────────────────────────────────────────────────────────
@@ -398,6 +444,7 @@ async function send() {
     const d = await r.json();
     const parts = d.messages || [d.response || 'Something went wrong.'];
     history.push({role:'assistant', content: d.response || parts.join(' ')});
+    if (d.session_id) currentSessionId = d.session_id;
 
     for (let i = 0; i < parts.length; i++) {
       typing.style.display = 'block';
@@ -408,8 +455,11 @@ async function send() {
       addMessage('bot', parts[i]);
     }
 
-    // Refresh DNA after every 5 messages
+    // Refresh DNA after every 5 exchanges
     if (history.length % 10 === 0) loadDNA();
+
+    // Refresh suggested questions (server regenerates every 2 exchanges)
+    refreshSuggestedQuestions();
 
   } catch(e) {
     typing.style.display = 'none';
@@ -420,10 +470,122 @@ async function send() {
   }
 }
 
+// ── Exit chat and save to long-term memory ────────────────────────────────────
+async function exitChat() {
+  if (!currentSessionId) {
+    alert('No active session to close.');
+    return;
+  }
+
+  const exitBtn = document.getElementById('era-exit');
+  const sendBtn = document.getElementById('era-send');
+  exitBtn.disabled = true;
+  sendBtn.disabled = true;
+
+  try {
+    const r = await fetch('/api/era/chat/end_session', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ticker: currentTicker}),
+    });
+    const d = await r.json();
+
+    if (d.ok) {
+      addMessage('bot', `Session closed and saved to memory. ${d.summary ? '✓ Summary generated.' : '(No summary generated, but session was saved.)'}`);
+      currentSessionId = null;
+      document.getElementById('era-input').disabled = true;
+      sendBtn.disabled = true;
+      exitBtn.disabled = true;
+    } else {
+      alert(`Error: ${d.reason || d.error}`);
+      exitBtn.disabled = false;
+      sendBtn.disabled = false;
+    }
+  } catch(e) {
+    alert(`Failed to close session: ${e.message}`);
+    exitBtn.disabled = false;
+    sendBtn.disabled = false;
+  }
+}
+
 // Auto-resize textarea
 document.getElementById('era-input').addEventListener('input', function() {
   this.style.height = 'auto';
   this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+});
+
+// ── End session on tab close / navigation ────────────────────────────────────
+// Check if long-term memory summarization is still in progress before closing
+let isSummarizing = false;
+
+async function checkSummarizationAndClose() {
+  if (!currentSessionId) {
+    return true;
+  }
+  
+  try {
+    const response = await fetch('/api/era/chat/check_summarization', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_id: currentSessionId }),
+      keepalive: true,
+    });
+    const data = await response.json();
+    
+    if (data.is_summarizing) {
+      isSummarizing = true;
+      console.log('[Chat] Summarization in progress, waiting...');
+      // Wait 500ms and check again (up to 30 seconds total)
+      return new Promise((resolve) => {
+        let attempts = 0;
+        const checkInterval = setInterval(async () => {
+          attempts++;
+          try {
+            const checkResp = await fetch('/api/era/chat/check_summarization', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ session_id: currentSessionId }),
+              keepalive: true,
+            });
+            const checkData = await checkResp.json();
+            
+            if (!checkData.is_summarizing || attempts > 60) {
+              // Either summarization completed or timeout reached
+              clearInterval(checkInterval);
+              isSummarizing = false;
+              resolve(true);
+            }
+          } catch (e) {
+            console.error('[Chat] Error checking summarization:', e);
+            clearInterval(checkInterval);
+            resolve(true);
+          }
+        }, 500);
+      });
+    }
+    return true;
+  } catch (e) {
+    console.error('[Chat] Error checking summarization status:', e);
+    return true;
+  }
+}
+
+window.addEventListener('beforeunload', async (event) => {
+  if (!currentTicker) return;
+  
+  // Check if summarization is in progress
+  const canClose = await checkSummarizationAndClose();
+  
+  if (isSummarizing && !canClose) {
+    // Show warning
+    event.preventDefault();
+    event.returnValue = 'Saving your chat to memory... please wait before closing.';
+    return false;
+  }
+  
+  // Send beacon to end session
+  const payload = JSON.stringify({ ticker: currentTicker });
+  navigator.sendBeacon('/api/era/chat/end_session', new Blob([payload], { type: 'application/json' }));
 });
 </script>
 </body>

@@ -20,20 +20,11 @@ Usage:
   dna = p.get_dna_context()   # inject into ERA prompt
 """
 
-import os, json, math, re
+import os, json, math, re, sqlite3
 from datetime import datetime, date, timedelta
 from typing import Optional
 
-try:
-    import duckdb
-except ImportError:
-    import subprocess, sys
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet",
-                           "--break-system-packages", "duckdb"],
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    import duckdb
-
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "era_user.duckdb")
+DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "era_user.db")
 
 
 # ── Question type classifier ──────────────────────────────────────────────────
@@ -94,49 +85,44 @@ class Profile:
         self._init_db()
 
     def _conn(self):
-        return duckdb.connect(self.db_path)
+        con = sqlite3.connect(self.db_path, check_same_thread=False)
+        con.execute("PRAGMA journal_mode=WAL")
+        return con
 
     def _init_db(self):
         con = self._conn()
-        con.execute("""
+        con.executescript("""
             CREATE TABLE IF NOT EXISTS era_conversations (
-                id            INTEGER,
-                ts            TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts            TEXT DEFAULT (datetime('now')),
                 ticker        TEXT,
                 question      TEXT,
                 answer        TEXT,
                 question_type TEXT,
                 sentiment     TEXT
-            )
-        """)
-        con.execute("""
+            );
             CREATE TABLE IF NOT EXISTS era_stock_views (
-                id        INTEGER,
-                ts        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                ticker    TEXT,
-                held      BOOLEAN,
-                price     DOUBLE,
-                session   TEXT
-            )
-        """)
-        con.execute("""
+                id      INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts      TEXT DEFAULT (datetime('now')),
+                ticker  TEXT,
+                held    INTEGER,
+                price   REAL,
+                session TEXT
+            );
             CREATE TABLE IF NOT EXISTS era_portfolio_snapshots (
-                snapshot_date  DATE,
+                snapshot_date  TEXT PRIMARY KEY,
                 holdings_json  TEXT,
-                total_value    DOUBLE,
-                total_invested DOUBLE,
-                total_pnl_pct  DOUBLE,
-                PRIMARY KEY (snapshot_date)
-            )
-        """)
-        con.execute("""
+                total_value    REAL,
+                total_invested REAL,
+                total_pnl_pct  REAL
+            );
             CREATE TABLE IF NOT EXISTS era_user_profile (
-                trait       TEXT PRIMARY KEY,
-                value       TEXT,
-                confidence  DOUBLE,
-                evidence    TEXT,
-                updated_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
+                trait      TEXT PRIMARY KEY,
+                value      TEXT,
+                confidence REAL,
+                evidence   TEXT,
+                updated_at TEXT DEFAULT (datetime('now'))
+            );
         """)
         con.close()
 
@@ -150,7 +136,8 @@ class Profile:
         con.execute("""
             INSERT INTO era_conversations (ticker, question, answer, question_type, sentiment)
             VALUES (?, ?, ?, ?, ?)
-        """, [ticker or "", question[:2000], answer[:2000], qtype, sent])
+        """, [ticker or "", question[:5000], answer[:10000], qtype, sent])
+        con.commit()
         con.close()
 
     def log_stock_view(self, ticker: str, held: bool = False,
@@ -160,6 +147,7 @@ class Profile:
             INSERT INTO era_stock_views (ticker, held, price, session)
             VALUES (?, ?, ?, ?)
         """, [ticker, held, price, session])
+        con.commit()
         con.close()
 
     def take_portfolio_snapshot(self, holdings: list):
@@ -177,11 +165,12 @@ class Profile:
                 (snapshot_date, holdings_json, total_value, total_invested, total_pnl_pct)
             VALUES (?, ?, ?, ?, ?)
             ON CONFLICT (snapshot_date) DO UPDATE SET
-                holdings_json  = EXCLUDED.holdings_json,
-                total_value    = EXCLUDED.total_value,
-                total_invested = EXCLUDED.total_invested,
-                total_pnl_pct  = EXCLUDED.total_pnl_pct
+                holdings_json  = excluded.holdings_json,
+                total_value    = excluded.total_value,
+                total_invested = excluded.total_invested,
+                total_pnl_pct  = excluded.total_pnl_pct
         """, [today, json.dumps(holdings), total_v, total_i, pnl_pct])
+        con.commit()
         con.close()
 
     # ── Profile engine ────────────────────────────────────────────────────────
@@ -353,10 +342,10 @@ class Profile:
                 INSERT INTO era_user_profile (trait, value, confidence, evidence, updated_at)
                 VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT (trait) DO UPDATE SET
-                    value      = EXCLUDED.value,
-                    confidence = EXCLUDED.confidence,
-                    evidence   = EXCLUDED.evidence,
-                    updated_at = EXCLUDED.updated_at
+                    value      = excluded.value,
+                    confidence = excluded.confidence,
+                    evidence   = excluded.evidence,
+                    updated_at = excluded.updated_at
             """, [trait, value, confidence, evidence, now])
 
         con.close()
@@ -423,7 +412,7 @@ class Profile:
                 # Nudge 1: Stock asked about repeatedly while in loss
                 ask_count = con_p.execute("""
                     SELECT COUNT(*) FROM era_conversations
-                    WHERE ticker=? AND ts >= CURRENT_TIMESTAMP - INTERVAL 14 DAYS
+                    WHERE ticker=? AND ts >= datetime('now', '-14 days')
                 """, [sym]).fetchone()[0]
 
                 if ask_count >= 4 and pnl < -5:
@@ -436,7 +425,7 @@ class Profile:
                                    f"or conviction level clearly."
                     })
 
-                # Nudge 2: Promoter holding change
+                # Nudge 2: Promoter holding change (market DB — stays DuckDB)
                 sh = con_m.execute("""
                     SELECT quarter_end, promoter_pct FROM shareholding
                     WHERE symbol=? ORDER BY quarter_end DESC LIMIT 2
@@ -453,7 +442,7 @@ class Profile:
                                        f"You hold this — worth noting."
                         })
 
-                # Nudge 3: Near 52-week high/low
+                # Nudge 3: Near 52-week high/low (market DB — stays DuckDB)
                 rng = con_m.execute("""
                     SELECT MAX(high), MIN(low) FROM prices
                     WHERE symbol=? AND date >= CURRENT_DATE - INTERVAL 365 DAYS
@@ -477,11 +466,11 @@ class Profile:
 
             con_m.close()
 
-        except Exception as e:
+        except Exception:
             pass
 
         con_p.close()
-        return nudges[:5]   # cap at 5 nudges
+        return nudges[:5]
 
     def conversation_count(self) -> int:
         con = self._conn()
@@ -577,9 +566,12 @@ class Profile:
             INSERT INTO era_user_profile (trait, value, confidence, evidence, updated_at)
             VALUES (?, ?, ?, ?, ?)
             ON CONFLICT (trait) DO UPDATE SET
-                value = EXCLUDED.value, confidence = EXCLUDED.confidence,
-                evidence = EXCLUDED.evidence, updated_at = EXCLUDED.updated_at
+                value      = excluded.value,
+                confidence = excluded.confidence,
+                evidence   = excluded.evidence,
+                updated_at = excluded.updated_at
         """, [trait, value, confidence, evidence, datetime.now().isoformat()])
+        con.commit()
         con.close()
 
 
