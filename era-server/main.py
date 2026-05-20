@@ -192,6 +192,24 @@ def waitlist_status_page():
     return JSONResponse({"error": "waitlist_status.html not found in project root"}, status_code=404)
 
 
+@app.get("/pricing")
+def pricing_page():
+    """Serve the ERA pricing page."""
+    p = _html("pricing.html")
+    if p.exists():
+        return FileResponse(str(p))
+    return JSONResponse({"error": "pricing.html not found in project root"}, status_code=404)
+
+
+@app.get("/contact")
+def contact_page():
+    """Serve the ERA contact page."""
+    p = _html("contact.html")
+    if p.exists():
+        return FileResponse(str(p))
+    return JSONResponse({"error": "contact.html not found in project root"}, status_code=404)
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  PORTFOLIO STATUS  (Zerodha connection check)
 # ══════════════════════════════════════════════════════════════════════════════

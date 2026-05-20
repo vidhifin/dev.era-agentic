@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ERA — Pricing</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --navy:   #07091a;
+    --navy2:  #0d1226;
+    --navy3:  #151c35;
+    --card:   #111827;
+    --gold:   #f0b429;
+    --gold2:  #e8a800;
+    --text:   #e8eaf0;
+    --text2:  #8892a4;
+    --text3:  #556070;
+    --green:  #22c55e;
+    --border: rgba(240,180,41,0.15);
+    --border2: rgba(255,255,255,0.07);
+  }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    background: var(--navy);
+    color: var(--text);
+    min-height: 100vh;
+  }
+
+  /* ── Canvas ── */
+  #bg-canvas { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+
+  /* ── Navbar ── */
+  nav {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 48px; height: 60px;
+    background: rgba(7,9,26,0.92); backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-logo { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+  .nav-brand { font-size: 1.2rem; font-weight: 800; color: var(--gold); letter-spacing: .06em; }
+  .nav-links { display: flex; align-items: center; gap: 28px; }
+  .nav-link { font-size: .85rem; color: var(--text2); text-decoration: none; transition: color .15s; }
+  .nav-link:hover { color: var(--gold); }
+  .nav-cta {
+    background: var(--gold); color: #07091a; font-size: .82rem; font-weight: 800;
+    padding: 8px 20px; border-radius: 8px; text-decoration: none; transition: background .15s;
+  }
+  .nav-cta:hover { background: var(--gold2); }
+
+  /* ── Hero ── */
+  .hero {
+    position: relative; z-index: 1;
+    text-align: center;
+    padding: 120px 24px 60px;
+  }
+  .hero-eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: rgba(240,180,41,0.08); border: 1px solid rgba(240,180,41,0.2);
+    border-radius: 100px; padding: 6px 16px;
+    font-size: .7rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--gold); margin-bottom: 20px;
+  }
+  .hero-title {
+    font-size: 2.8rem; font-weight: 900; letter-spacing: -.03em; line-height: 1.15;
+    margin-bottom: 16px;
+  }
+  .hero-title span { color: var(--gold); }
+  .hero-sub { color: var(--text2); font-size: 1rem; line-height: 1.7; max-width: 520px; margin: 0 auto 40px; }
+
+  /* ── Toggle ── */
+  .toggle-wrap {
+    display: flex; align-items: center; justify-content: center;
+    gap: 14px; margin-bottom: 56px;
+  }
+  .toggle-label { font-size: .88rem; color: var(--text2); font-weight: 600; cursor: pointer; }
+  .toggle-label.active { color: var(--text); }
+  .toggle-switch {
+    position: relative; width: 52px; height: 28px;
+    background: rgba(240,180,41,0.2); border: 1px solid rgba(240,180,41,0.3);
+    border-radius: 100px; cursor: pointer; transition: background .2s;
+  }
+  .toggle-switch.annual { background: rgba(240,180,41,0.35); }
+  .toggle-knob {
+    position: absolute; top: 3px; left: 3px;
+    width: 20px; height: 20px; border-radius: 50%;
+    background: var(--gold); transition: transform .2s;
+  }
+  .toggle-switch.annual .toggle-knob { transform: translateX(24px); }
+  .discount-badge {
+    display: inline-flex; align-items: center;
+    background: rgba(34,197,94,.12); border: 1px solid rgba(34,197,94,.25);
+    color: var(--green); font-size: .72rem; font-weight: 700;
+    padding: 3px 10px; border-radius: 100px;
+  }
+
+  /* ── Plans grid ── */
+  .plans {
+    position: relative; z-index: 1;
+    max-width: 1100px; margin: 0 auto;
+    padding: 0 24px 80px;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+  @media(max-width:960px) { .plans { grid-template-columns: repeat(2,1fr); } }
+  @media(max-width:600px) { .plans { grid-template-columns: 1fr; } }
+
+  .plan-card {
+    background: var(--card);
+    border: 1px solid var(--border2);
+    border-radius: 20px;
+    padding: 32px 28px 28px;
+    position: relative;
+    display: flex; flex-direction: column;
+    transition: border-color .2s, transform .2s;
+  }
+  .plan-card:hover { border-color: rgba(240,180,41,0.3); transform: translateY(-4px); }
+  .plan-card.featured {
+    border-color: var(--gold);
+    background: linear-gradient(145deg, #111827 0%, #0f1525 100%);
+  }
+  .plan-card.featured::before {
+    content: '';
+    position: absolute; inset: 0;
+    border-radius: 20px;
+    background: radial-gradient(ellipse at 50% 0%, rgba(240,180,41,0.1), transparent 60%);
+    pointer-events: none;
+  }
+  .plan-card.lifetime {
+    border-color: rgba(168,85,247,0.5);
+    background: linear-gradient(145deg, #0f0b1a 0%, #0c0b1e 100%);
+  }
+  .plan-card.lifetime::before {
+    content: '';
+    position: absolute; inset: 0;
+    border-radius: 20px;
+    background: radial-gradient(ellipse at 50% 0%, rgba(168,85,247,0.1), transparent 60%);
+    pointer-events: none;
+  }
+
+  .plan-badge {
+    position: absolute; top: -12px; left: 50%; transform: translateX(-50%);
+    background: var(--gold); color: #07091a;
+    font-size: .68rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+    padding: 4px 14px; border-radius: 100px; white-space: nowrap;
+  }
+  .plan-badge.purple { background: #a855f7; color: #fff; }
+
+  .plan-name {
+    font-size: .78rem; font-weight: 700; letter-spacing: .1em;
+    text-transform: uppercase; color: var(--text3); margin-bottom: 12px;
+  }
+  .plan-price {
+    display: flex; align-items: baseline; gap: 4px; margin-bottom: 4px;
+  }
+  .plan-currency { font-size: 1.4rem; font-weight: 700; color: var(--text2); margin-top: 6px; }
+  .plan-amount { font-size: 3rem; font-weight: 900; letter-spacing: -.04em; color: var(--text); }
+  .plan-amount.free { color: var(--green); }
+  .plan-period { font-size: .82rem; color: var(--text3); align-self: flex-end; padding-bottom: 6px; }
+  .plan-billed {
+    font-size: .75rem; color: var(--text3); margin-bottom: 24px; min-height: 18px;
+  }
+  .plan-billed .savings { color: var(--green); font-weight: 600; }
+
+  .plan-divider { height: 1px; background: var(--border2); margin-bottom: 20px; }
+
+  .plan-features { flex: 1; margin-bottom: 28px; }
+  .feat-row {
+    display: flex; align-items: flex-start; gap: 10px;
+    font-size: .84rem; color: var(--text2); margin-bottom: 10px; line-height: 1.4;
+  }
+  .feat-row .check { flex-shrink: 0; margin-top: 1px; }
+  .feat-row .check.yes { color: var(--green); }
+  .feat-row .check.no  { color: var(--text3); }
+  .feat-row.dim { color: var(--text3); }
+
+  .plan-btn {
+    display: block; text-align: center;
+    padding: 14px; border-radius: 12px;
+    font-size: .9rem; font-weight: 800;
+    text-decoration: none; cursor: pointer; border: none; font-family: inherit;
+    transition: all .15s; letter-spacing: .02em;
+  }
+  .plan-btn.ghost {
+    background: rgba(255,255,255,0.05);
+    border: 1px solid var(--border2);
+    color: var(--text2);
+  }
+  .plan-btn.ghost:hover { border-color: var(--gold); color: var(--gold); }
+  .plan-btn.primary {
+    background: var(--gold); color: #07091a;
+  }
+  .plan-btn.primary:hover { background: var(--gold2); transform: translateY(-1px); }
+  .plan-btn.purple-btn {
+    background: #a855f7; color: #fff;
+  }
+  .plan-btn.purple-btn:hover { background: #9333ea; transform: translateY(-1px); }
+
+  /* ── Feature comparison table ── */
+  .compare-wrap {
+    position: relative; z-index: 1;
+    max-width: 900px; margin: 0 auto;
+    padding: 0 24px 80px;
+  }
+  .compare-title {
+    text-align: center; font-size: 1.6rem; font-weight: 800;
+    margin-bottom: 36px; letter-spacing: -.02em;
+  }
+  .compare-table {
+    width: 100%; border-collapse: collapse;
+    background: var(--card); border: 1px solid var(--border2);
+    border-radius: 16px; overflow: hidden;
+  }
+  .compare-table th {
+    padding: 14px 16px; font-size: .75rem; font-weight: 700;
+    letter-spacing: .08em; text-transform: uppercase;
+    color: var(--text3); background: rgba(255,255,255,0.03);
+    border-bottom: 1px solid var(--border2);
+    text-align: center;
+  }
+  .compare-table th:first-child { text-align: left; }
+  .compare-table td {
+    padding: 13px 16px; font-size: .84rem; color: var(--text2);
+    border-bottom: 1px solid rgba(255,255,255,0.04);
+    text-align: center; vertical-align: middle;
+  }
+  .compare-table td:first-child { text-align: left; color: var(--text); font-weight: 500; }
+  .compare-table tr:last-child td { border-bottom: none; }
+  .compare-table tr:hover td { background: rgba(255,255,255,0.02); }
+  .compare-table .section-row td {
+    background: rgba(240,180,41,0.04); color: var(--gold);
+    font-size: .7rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+    padding: 8px 16px; border-bottom: 1px solid var(--border2);
+    text-align: left;
+  }
+  .tick { color: var(--green); font-size: 1rem; }
+  .cross { color: var(--text3); font-size: 1rem; }
+  .col-featured { color: var(--gold) !important; font-weight: 700 !important; }
+
+  /* ── FAQ strip ── */
+  .faq-strip {
+    position: relative; z-index: 1;
+    max-width: 680px; margin: 0 auto;
+    padding: 0 24px 80px;
+  }
+  .faq-strip-title {
+    text-align: center; font-size: 1.4rem; font-weight: 800;
+    margin-bottom: 28px; letter-spacing: -.02em;
+  }
+  .faq-item { border: 1px solid var(--border2); border-radius: 12px; margin-bottom: 10px; overflow: hidden; background: var(--card); }
+  .faq-q { width:100%; background:none; border:none; color:var(--text); font-size:.9rem; font-weight:700; font-family:inherit; padding:16px 18px; text-align:left; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:12px; }
+  .faq-q:hover { color: var(--gold); }
+  .faq-chevron { flex-shrink:0; transition:transform .25s; }
+  .faq-item.open .faq-chevron { transform: rotate(180deg); }
+  .faq-a { max-height:0; overflow:hidden; transition:max-height .3s ease, padding .25s; color:var(--text2); font-size:.84rem; line-height:1.75; padding:0 18px; }
+  .faq-item.open .faq-a { max-height:200px; padding:0 18px 16px; }
+
+  /* ── Footer ── */
+  footer {
+    position: relative; z-index: 1;
+    border-top: 1px solid var(--border);
+    background: var(--navy2);
+    padding: 40px 48px 28px;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+  }
+  .footer-logo { display:flex; align-items:center; gap:8px; text-decoration:none; }
+  .footer-links { display:flex; gap:24px; flex-wrap:wrap; }
+  .footer-links a { font-size:.8rem; color:var(--text3); text-decoration:none; transition:color .15s; }
+  .footer-links a:hover { color: var(--gold); }
+  .footer-copy { font-size:.72rem; color:var(--text3); }
+</style>
+</head>
+<body>
+
+<canvas id="bg-canvas"></canvas>
+
+<!-- Navbar -->
+<nav>
+  <a class="nav-logo" href="/">
+    <svg viewBox="0 0 28 28" fill="none" width="28" height="28">
+      <rect width="28" height="28" rx="6" fill="#0d1226"/>
+      <polyline points="3,20 8,14 13,17 19,8 25,11" stroke="#f0b429" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </svg>
+    <span class="nav-brand">ERA</span>
+  </a>
+  <div class="nav-links">
+    <a class="nav-link" href="/#features">Features</a>
+    <a class="nav-link" href="/pricing" style="color:var(--gold);">Pricing</a>
+    <a class="nav-link" href="/contact">Contact</a>
+    <a class="nav-cta" href="/waitlist">Join Waitlist</a>
+  </div>
+</nav>
+
+<!-- Hero -->
+<div class="hero">
+  <div class="hero-eyebrow">Simple, honest pricing</div>
+  <h1 class="hero-title">Research-grade intelligence.<br><span>Without the enterprise price tag.</span></h1>
+  <p class="hero-sub">Start free, upgrade when you're ready. No hidden fees, no lock-in. Cancel anytime.</p>
+
+  <!-- Monthly / Annual toggle -->
+  <div class="toggle-wrap">
+    <span class="toggle-label active" id="lbl-monthly" onclick="setBilling('monthly')">Monthly</span>
+    <div class="toggle-switch" id="billing-toggle" onclick="toggleBilling()">
+      <div class="toggle-knob"></div>
+    </div>
+    <span class="toggle-label" id="lbl-annual" onclick="setBilling('annual')">Annual</span>
+    <span class="discount-badge">Save 20%</span>
+  </div>
+</div>
+
+<!-- Plans -->
+<div class="plans">
+
+  <!-- FREE -->
+  <div class="plan-card">
+    <div class="plan-name">Free</div>
+    <div class="plan-price">
+      <span class="plan-amount free">₹0</span>
+    </div>
+    <div class="plan-billed">Forever free</div>
+    <div class="plan-divider"></div>
+    <div class="plan-features">
+      <div class="feat-row"><span class="check yes">✓</span>Price & P/E charts (all NSE stocks)</div>
+      <div class="feat-row"><span class="check yes">✓</span>5 stock analyses per day</div>
+      <div class="feat-row"><span class="check yes">✓</span>Basic valuation (P/E · EV/EBITDA)</div>
+      <div class="feat-row"><span class="check yes">✓</span>Macro overview dashboard</div>
+      <div class="feat-row"><span class="check yes">✓</span>Waitlist position tracker</div>
+      <div class="feat-row dim"><span class="check no">–</span>AI chat & portfolio intelligence</div>
+      <div class="feat-row dim"><span class="check no">–</span>Full DCF valuation</div>
+      <div class="feat-row dim"><span class="check no">–</span>Natural language screener</div>
+      <div class="feat-row dim"><span class="check no">–</span>Morning & evening briefs</div>
+    </div>
+    <a href="/waitlist" class="plan-btn ghost">Get Started Free</a>
+  </div>
+
+  <!-- PRO (featured) -->
+  <div class="plan-card featured">
+    <div class="plan-badge">Most Popular</div>
+    <div class="plan-name" style="color:var(--gold);">Pro</div>
+    <div class="plan-price">
+      <span class="plan-currency">₹</span>
+      <span class="plan-amount" id="pro-price">499</span>
+      <span class="plan-period" id="pro-period">/month</span>
+    </div>
+    <div class="plan-billed" id="pro-billed">&nbsp;</div>
+    <div class="plan-divider"></div>
+    <div class="plan-features">
+      <div class="feat-row"><span class="check yes">✓</span>Everything in Free</div>
+      <div class="feat-row"><span class="check yes">✓</span>Unlimited stock analyses</div>
+      <div class="feat-row"><span class="check yes">✓</span>Full DCF · SOTP · NAV valuation</div>
+      <div class="feat-row"><span class="check yes">✓</span>Hyper-personalised AI chat</div>
+      <div class="feat-row"><span class="check yes">✓</span>Natural language screener</div>
+      <div class="feat-row"><span class="check yes">✓</span>Analyst consensus estimates</div>
+      <div class="feat-row"><span class="check yes">✓</span>Excel export (valuation workbook)</div>
+      <div class="feat-row dim"><span class="check no">–</span>Morning & evening market briefs</div>
+      <div class="feat-row dim"><span class="check no">–</span>WhatsApp portfolio alerts</div>
+    </div>
+    <a href="/waitlist" class="plan-btn primary">Join Waitlist → Pro</a>
+  </div>
+
+  <!-- MAX -->
+  <div class="plan-card">
+    <div class="plan-name">Max</div>
+    <div class="plan-price">
+      <span class="plan-currency">₹</span>
+      <span class="plan-amount" id="max-price">999</span>
+      <span class="plan-period" id="max-period">/month</span>
+    </div>
+    <div class="plan-billed" id="max-billed">&nbsp;</div>
+    <div class="plan-divider"></div>
+    <div class="plan-features">
+      <div class="feat-row"><span class="check yes">✓</span>Everything in Pro</div>
+      <div class="feat-row"><span class="check yes">✓</span>Daily morning & evening briefs</div>
+      <div class="feat-row"><span class="check yes">✓</span>WhatsApp portfolio alerts</div>
+      <div class="feat-row"><span class="check yes">✓</span>Broker integration (Zerodha, ICICI, HDFC)</div>
+      <div class="feat-row"><span class="check yes">✓</span>AI-powered earnings call analysis</div>
+      <div class="feat-row"><span class="check yes">✓</span>News & Reddit sentiment signals</div>
+      <div class="feat-row"><span class="check yes">✓</span>Macro risk scoring per holding</div>
+      <div class="feat-row"><span class="check yes">✓</span>Priority support</div>
+      <div class="feat-row"><span class="check yes">✓</span>Early access to new features</div>
+    </div>
+    <a href="/waitlist" class="plan-btn ghost">Join Waitlist → Max</a>
+  </div>
+
+  <!-- LIFETIME -->
+  <div class="plan-card lifetime">
+    <div class="plan-badge purple">Best Value</div>
+    <div class="plan-name" style="color:#c084fc;">Lifetime</div>
+    <div class="plan-price">
+      <span class="plan-currency" style="color:#c084fc;">₹</span>
+      <span class="plan-amount" style="color:#c084fc;">49,999</span>
+    </div>
+    <div class="plan-billed" style="color:#9333ea;">One-time payment · Never pay again</div>
+    <div class="plan-divider" style="background:rgba(168,85,247,0.15);"></div>
+    <div class="plan-features">
+      <div class="feat-row"><span class="check yes">✓</span>All Max features, forever</div>
+      <div class="feat-row"><span class="check yes">✓</span>Unlimited everything, no caps</div>
+      <div class="feat-row"><span class="check yes">✓</span>All future features included</div>
+      <div class="feat-row"><span class="check yes">✓</span>Founding member badge</div>
+      <div class="feat-row"><span class="check yes">✓</span>Direct line to founders</div>
+      <div class="feat-row"><span class="check yes">✓</span>Influence the product roadmap</div>
+      <div class="feat-row"><span class="check yes">✓</span>Invite-only founder community</div>
+      <div class="feat-row"><span class="check yes">✓</span>White-glove onboarding session</div>
+    </div>
+    <a href="mailto:fintervue.dev@gmail.com?subject=ERA Lifetime Plan" class="plan-btn purple-btn">Contact Us to Unlock</a>
+  </div>
+
+</div>
+
+<!-- Feature comparison table -->
+<div class="compare-wrap">
+  <h2 class="compare-title">Compare plans</h2>
+  <table class="compare-table">
+    <thead>
+      <tr>
+        <th style="width:40%">Feature</th>
+        <th>Free</th>
+        <th style="color:var(--gold)">Pro</th>
+        <th>Max</th>
+        <th style="color:#c084fc">Lifetime</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="section-row"><td colspan="5">📈 Core Analytics</td></tr>
+      <tr><td>Price & P/E charts (2,300+ stocks)</td><td><span class="tick">✓</span></td><td class="col-featured"><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
+      <tr><td>Daily stock analyses</td><td>5/day</td><td class="col-featured">Unlimited</td><td>Unlimited</td><td>Unlimited</td></tr>
+      <tr><td>Macro dashboard</td><td><span class="tick">✓</span></td><td class="col-featured"><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
+      <tr class="section-row"><td colspan="5">🧮 Valuation Engine</td></tr>
+      <tr><td>Basic valuation (P/E, EV/EBITDA)</td><td><span class="tick">✓</span></td><td class="col-featured"><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
+      <tr><td>Full DCF · SOTP · NAV</td><td><span class="cross">–</span></td><td class="col-featured"><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
+      <tr><td>3-year forward projections</td><td><span class="cross">–</span></td><td class="col-featured"><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
+      <tr><td>Analyst consensus estimates</td><td><span class="cross">–</span></td><td class="col-featured"><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
+      <tr><td>Excel valuation workbook export</td><td><span class="cross">–</span></td><td class="col-featured"><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
+      <tr class="section-row"><td colspan="5">🧠 AI Intelligence</td></tr>
+      <tr><td>Hyper-personalised AI chat</td><td><span class="cross">–</span></td><td class="col-featured"><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
+      <tr><td>Natural language screener</td><td><span class="cross">–</span></td><td class="col-featured"><span class="tick">✓</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
+      <tr><td>News & Reddit sentiment signals</td><td><span class="cross">–</span></td><td class="col-featured"><span class="cross">–</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
+      <tr><td>Earnings call analysis</td><td><span class="cross">–</span></td><td class="col-featured"><span class="cross">–</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
+      <tr class="section-row"><td colspan="5">📬 Alerts & Briefs</td></tr>
+      <tr><td>Morning & evening market briefs</td><td><span class="cross">–</span></td><td class="col-featured"><span class="cross">–</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
+      <tr><td>WhatsApp portfolio alerts</td><td><span class="cross">–</span></td><td class="col-featured"><span class="cross">–</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
+      <tr><td>Broker integration</td><td><span class="cross">–</span></td><td class="col-featured"><span class="cross">–</span></td><td><span class="tick">✓</span></td><td><span class="tick">✓</span></td></tr>
+      <tr class="section-row"><td colspan="5">⭐ Lifetime Perks</td></tr>
+      <tr><td>All future features</td><td><span class="cross">–</span></td><td class="col-featured"><span class="cross">–</span></td><td><span class="cross">–</span></td><td><span class="tick">✓</span></td></tr>
+      <tr><td>Founding member community</td><td><span class="cross">–</span></td><td class="col-featured"><span class="cross">–</span></td><td><span class="cross">–</span></td><td><span class="tick">✓</span></td></tr>
+      <tr><td>Roadmap influence</td><td><span class="cross">–</span></td><td class="col-featured"><span class="cross">–</span></td><td><span class="cross">–</span></td><td><span class="tick">✓</span></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<!-- FAQ strip -->
+<div class="faq-strip">
+  <h2 class="faq-strip-title">Pricing FAQs</h2>
+
+  <div class="faq-item">
+    <button class="faq-q" onclick="toggleFaq(this)">When will paid plans launch?
+      <svg class="faq-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    <div class="faq-a">ERA is currently in private beta. Paid plans will launch alongside the public release later in 2026. Waitlist members will get first access — and founding members may lock in permanent discounts before public pricing goes live.</div>
+  </div>
+
+  <div class="faq-item">
+    <button class="faq-q" onclick="toggleFaq(this)">Can I switch plans later?
+      <svg class="faq-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    <div class="faq-a">Yes. You can upgrade or downgrade at any time. If you upgrade mid-cycle, you're only charged the prorated difference. Downgrades take effect at the next billing date.</div>
+  </div>
+
+  <div class="faq-item">
+    <button class="faq-q" onclick="toggleFaq(this)">Is the Lifetime plan really one-time?
+      <svg class="faq-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    <div class="faq-a">Yes — pay once, use ERA forever. This includes all features that exist today and every feature we build in the future. The Lifetime plan is capped at a small number of founding members, so reach out early.</div>
+  </div>
+
+  <div class="faq-item">
+    <button class="faq-q" onclick="toggleFaq(this)">What payment methods are accepted?
+      <svg class="faq-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    <div class="faq-a">We'll support UPI, debit/credit cards (Visa, Mastercard, RuPay), and net banking at launch. All payments are processed securely and billed in Indian Rupees.</div>
+  </div>
+</div>
+
+<!-- Footer -->
+<footer>
+  <a class="footer-logo" href="/">
+    <svg viewBox="0 0 28 28" fill="none" width="24" height="24">
+      <rect width="28" height="28" rx="6" fill="#0d1226"/>
+      <polyline points="3,20 8,14 13,17 19,8 25,11" stroke="#f0b429" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </svg>
+    <span style="font-weight:800;color:var(--gold);font-size:.95rem;letter-spacing:.06em;">ERA</span>
+  </a>
+  <div class="footer-links">
+    <a href="/">Home</a>
+    <a href="/#features">Features</a>
+    <a href="/pricing">Pricing</a>
+    <a href="/contact">Contact</a>
+    <a href="/waitlist">Join Waitlist</a>
+  </div>
+  <span class="footer-copy">© 2026 ERA · For informational purposes only. Not financial advice.</span>
+</footer>
+
+<script>
+// ── Canvas background ─────────────────────────────────────────────────────────
+(function() {
+  const canvas = document.getElementById('bg-canvas');
+  const ctx    = canvas.getContext('2d');
+  let W, H, particles = [];
+  function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+  resize(); window.addEventListener('resize', resize);
+  for (let i = 0; i < 40; i++) {
+    particles.push({ x: Math.random()*1400, y: Math.random()*900, r: Math.random()*1.5+0.3,
+      vx: (Math.random()-.5)*.18, vy: (Math.random()-.5)*.18, a: Math.random()*.35+.08 });
+  }
+  function draw() {
+    ctx.clearRect(0,0,W,H);
+    const g = ctx.createLinearGradient(0,0,0,H);
+    g.addColorStop(0,'#07091a'); g.addColorStop(1,'#0a0e22');
+    ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+    ctx.strokeStyle='rgba(240,180,41,0.025)'; ctx.lineWidth=1;
+    for(let x=0;x<W;x+=60){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+    for(let y=0;y<H;y+=60){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+    particles.forEach(p => {
+      p.x+=p.vx; p.y+=p.vy;
+      if(p.x<0)p.x=W; if(p.x>W)p.x=0; if(p.y<0)p.y=H; if(p.y>H)p.y=0;
+      ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
+      ctx.fillStyle=`rgba(240,180,41,${p.a})`; ctx.fill();
+    });
+    requestAnimationFrame(draw);
+  }
+  draw();
+})();
+
+// ── Billing toggle ─────────────────────────────────────────────────────────────
+let isAnnual = false;
+
+const PRICES = {
+  pro:  { monthly: 499,  annual: 399  },
+  max:  { monthly: 999,  annual: 799  },
+};
+
+function updatePrices() {
+  const mode = isAnnual ? 'annual' : 'monthly';
+  const toggle = document.getElementById('billing-toggle');
+
+  toggle.classList.toggle('annual', isAnnual);
+  document.getElementById('lbl-monthly').classList.toggle('active', !isAnnual);
+  document.getElementById('lbl-annual').classList.toggle('active', isAnnual);
+
+  // Pro
+  document.getElementById('pro-price').textContent  = PRICES.pro[mode].toLocaleString('en-IN');
+  document.getElementById('pro-period').textContent  = isAnnual ? '/month' : '/month';
+  document.getElementById('pro-billed').innerHTML    = isAnnual
+    ? `<span class="savings">₹${(PRICES.pro.annual*12).toLocaleString('en-IN')} billed annually · save ₹${((PRICES.pro.monthly - PRICES.pro.annual)*12).toLocaleString('en-IN')}</span>`
+    : '&nbsp;';
+
+  // Max
+  document.getElementById('max-price').textContent  = PRICES.max[mode].toLocaleString('en-IN');
+  document.getElementById('max-period').textContent  = isAnnual ? '/month' : '/month';
+  document.getElementById('max-billed').innerHTML    = isAnnual
+    ? `<span class="savings">₹${(PRICES.max.annual*12).toLocaleString('en-IN')} billed annually · save ₹${((PRICES.max.monthly - PRICES.max.annual)*12).toLocaleString('en-IN')}</span>`
+    : '&nbsp;';
+}
+
+function toggleBilling() { isAnnual = !isAnnual; updatePrices(); }
+function setBilling(mode) { isAnnual = (mode === 'annual'); updatePrices(); }
+
+// ── FAQ accordion ─────────────────────────────────────────────────────────────
+function toggleFaq(btn) {
+  const item = btn.closest('.faq-item');
+  const isOpen = item.classList.contains('open');
+  document.querySelectorAll('.faq-item.open').forEach(el => el.classList.remove('open'));
+  if (!isOpen) item.classList.add('open');
+}
+</script>
+</body>
+</html>
