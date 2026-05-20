@@ -1831,9 +1831,10 @@
     <div class="finding-modal-sub">Share an observation, data issue, or model flag — the owner will review it.</div>
 
     <div class="finding-field">
-      <label>Company / Ticker <span id="finding-ticker-hint" style="font-weight:400;color:#9ca3af;font-size:.72rem;"></span></label>
+      <label>Company / Ticker</label>
       <input id="finding-ticker" type="text" placeholder="e.g. HDFCBANK"
              style="text-transform:uppercase;" oninput="this.value=this.value.toUpperCase()">
+      <span id="finding-ticker-hint" style="font-weight:400;color:#9ca3af;font-size:.72rem;"></span>
     </div>
 
     <div class="finding-field">
@@ -2858,28 +2859,9 @@ function _applyRole(role) {
 
 // ── Analyst Finding Modal ───────────────────────────────────────────────────
 function openFindingModal() {
-  // Pre-fill ticker from current page state (URL param or eraCurrentTicker helper)
+  // Pre-fill ticker from current page state
   const ticker = (typeof eraCurrentTicker === 'function' ? eraCurrentTicker() : new URLSearchParams(location.search).get('ticker') || '').toUpperCase();
-
-  const tickerInput = document.getElementById('finding-ticker');
-  const tickerHint  = document.getElementById('finding-ticker-hint');
-
-  tickerInput.value = ticker;
-
-  if (ticker) {
-    // Stock is loaded — show it as locked-in but still editable
-    tickerInput.style.background  = '#f0fdf4';
-    tickerInput.style.color       = '#166534';
-    tickerInput.style.fontWeight  = '700';
-    tickerHint.textContent = '(auto-filled — edit if needed)';
-  } else {
-    // No stock loaded — blank, fully editable, prompt user to type one
-    tickerInput.style.background = '';
-    tickerInput.style.color      = '';
-    tickerInput.style.fontWeight = '';
-    tickerHint.textContent = '(optional — type a stock symbol)';
-  }
-
+  document.getElementById('finding-ticker').value     = ticker;
   document.getElementById('finding-note').value        = '';
   document.getElementById('finding-field-name').value  = '';
   document.getElementById('finding-suggested').value   = '';
@@ -2888,8 +2870,7 @@ function openFindingModal() {
   document.getElementById('finding-submit-btn').disabled = false;
   document.getElementById('finding-submit-btn').textContent = 'Submit Finding';
   document.getElementById('finding-overlay').classList.add('open');
-  // Focus ticker if empty, else jump to note
-  setTimeout(() => (ticker ? document.getElementById('finding-note') : tickerInput).focus(), 120);
+  setTimeout(() => document.getElementById('finding-note').focus(), 120);
 }
 
 function closeFindingModal() {
@@ -2934,7 +2915,7 @@ async function submitFinding() {
       method:  'POST',
       headers: _adminHeaders(),
       body: JSON.stringify({
-        ticker:         ticker || null,   // null is now accepted by API (stored as "GENERAL")
+        ticker:         ticker || null,
         model_name:     typeLabels[type] || type,
         field_name:     fieldName || null,
         current_value:  null,
@@ -7342,28 +7323,89 @@ function _renderEraAnalysis(d) {
   }
 
   // ── Macro Climate ─────────────────────────────────────────────────────────
-  // macro_active_events: each item has event_label, category, stock_impact, impact_reason, magnitude, timeframe
+  // macro_active_events: each item has event_label, category, stock_impact,
+  //   impact_reason, magnitude, timeframe, evidence, source_url, source_label
   const macro = d.macro_active_events || [];
-  if (!macro.length) {
-    $('era-macro-body').innerHTML = `<span style="font-size:.8rem;color:var(--t2)">No confirmed macro events active right now.</span>`;
+  // Filter out neutral events — only show factors with a real positive/negative signal
+  const macroRelevant = macro.filter(ev => ev.stock_impact !== 'neutral');
+
+  // Impact strength label colours
+  const macroMagColor = { high: 'var(--red)', medium: 'var(--amber, #f97316)', low: 'var(--t2)' };
+  const macroMagBg    = { high: 'rgba(239,68,68,.1)', medium: 'rgba(249,115,22,.1)', low: 'transparent' };
+
+  if (!macroRelevant.length) {
+    $('era-macro-body').innerHTML = `<span style="font-size:.8rem;color:var(--t2)">No confirmed macro events directly impacting ${d.macro_sector_label || 'this sector'} right now.</span>`;
   } else {
     $('era-macro-body').innerHTML = `<div class="era-macro-list">` +
-      macro.slice(0, 5).map(ev => {
-        const dir = ev.stock_impact === 'positive' ? '▲' : ev.stock_impact === 'negative' ? '▼' : '◆';
-        const dirColor = ev.stock_impact === 'positive' ? 'var(--green-l)' : ev.stock_impact === 'negative' ? 'var(--red)' : 'var(--t2)';
+      macroRelevant.slice(0, 5).map(ev => {
+        const isPos    = ev.stock_impact === 'positive';
+        const isNeg    = ev.stock_impact === 'negative';
+        const dir      = isPos ? '▲' : isNeg ? '▼' : '◆';
+        const dirColor = isPos ? 'var(--green-l)' : isNeg ? 'var(--red)' : 'var(--t2)';
+        const mag      = (ev.magnitude || 'medium').toLowerCase();
+        const magColor = macroMagColor[mag] || 'var(--t2)';
+        const magBg    = macroMagBg[mag]    || 'transparent';
+
+        // Source link — shown only when available
+        const srcLink = ev.source_url
+          ? `<a href="${ev.source_url}" target="_blank" rel="noopener"
+               style="font-size:.66rem;color:var(--t2);text-decoration:none;
+                      border-bottom:1px dotted var(--border);white-space:nowrap;
+                      flex-shrink:0;margin-left:auto;"
+               title="Source: ${ev.source_label || ev.source_url}">
+               ${ev.source_label || 'Source'} ↗
+             </a>`
+          : '';
+
+        // Evidence headline (the news that triggered this classification)
+        const evidenceHtml = ev.evidence
+          ? `<div style="font-size:.66rem;color:var(--t2);margin-top:4px;
+                         line-height:1.4;font-style:italic;
+                         border-left:2px solid var(--border);padding-left:6px;">
+               "${ev.evidence}"
+             </div>`
+          : '';
+
+        // Single unified explanation block — falls back to impact_reason if explanation not yet generated
+        const bodyText = ev.explanation || ev.impact_reason || '';
+        const bodyHtml = bodyText
+          ? `<div style="font-size:.77rem;color:var(--t1);margin-top:5px;line-height:1.6;">${bodyText}</div>`
+          : '';
+
         return `<div class="era-macro-event">
-          <div class="era-macro-event-label" style="display:flex;align-items:center;gap:6px;">
-            <span style="color:${dirColor}">${dir}</span>
-            <span>${ev.event_label || ev.category || 'MACRO EVENT'}</span>
-            ${ev.magnitude ? `<span style="color:var(--t2);font-size:.59rem;margin-left:auto">${ev.magnitude}</span>` : ''}
+          <div class="era-macro-event-label" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span style="color:${dirColor};font-size:.9rem">${dir}</span>
+            <span style="font-weight:600">${ev.event_label || ev.category || 'MACRO EVENT'}</span>
+            ${mag ? `<span style="color:${magColor};background:${magBg};
+                                font-size:.6rem;font-weight:700;text-transform:uppercase;
+                                padding:1px 5px;border-radius:3px;border:1px solid ${magColor}40">
+                       ${mag}
+                     </span>` : ''}
+            ${srcLink}
           </div>
-          <div style="font-size:.78rem;color:var(--t1);margin-top:3px;line-height:1.4;">${ev.impact_reason || ''}</div>
+          ${bodyHtml}
+          ${evidenceHtml}
         </div>`;
       }).join('') +
     `</div>`;
-    // Add macro outlook views if available
+
+    // Sector summary view (immediate outlook) — append below the event list
     if (d.macro_immediate_view) {
-      $('era-macro-body').innerHTML += `<div style="margin-top:8px;font-size:.76rem;color:var(--t2);line-height:1.5;border-top:1px solid var(--border);padding-top:8px;">${d.macro_immediate_view}</div>`;
+      $('era-macro-body').innerHTML += `
+        <div style="margin-top:8px;font-size:.76rem;color:var(--t2);line-height:1.5;
+                    border-top:1px solid var(--border);padding-top:8px;">
+          ${d.macro_immediate_view}
+        </div>`;
+    }
+
+    // Medium-term view (optional secondary outlook)
+    if (d.macro_medium_term_view) {
+      $('era-macro-body').innerHTML += `
+        <div style="margin-top:4px;font-size:.73rem;color:var(--t2);line-height:1.5;opacity:.8;">
+          <span style="font-weight:700;font-size:.65rem;text-transform:uppercase;
+                       letter-spacing:.4px;margin-right:4px;">1–3mo</span>
+          ${d.macro_medium_term_view}
+        </div>`;
     }
   }
 
