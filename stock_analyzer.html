@@ -1831,9 +1831,9 @@
     <div class="finding-modal-sub">Share an observation, data issue, or model flag — the owner will review it.</div>
 
     <div class="finding-field">
-      <label>Company / Ticker</label>
-      <input id="finding-ticker" type="text" placeholder="e.g. HDFCBANK" readonly
-             style="background:#f3f4f6;color:#6e7891;cursor:default;">
+      <label>Company / Ticker <span id="finding-ticker-hint" style="font-weight:400;color:#9ca3af;font-size:.72rem;"></span></label>
+      <input id="finding-ticker" type="text" placeholder="e.g. HDFCBANK"
+             style="text-transform:uppercase;" oninput="this.value=this.value.toUpperCase()">
     </div>
 
     <div class="finding-field">
@@ -2858,9 +2858,28 @@ function _applyRole(role) {
 
 // ── Analyst Finding Modal ───────────────────────────────────────────────────
 function openFindingModal() {
-  // Pre-fill ticker from current page state
+  // Pre-fill ticker from current page state (URL param or eraCurrentTicker helper)
   const ticker = (typeof eraCurrentTicker === 'function' ? eraCurrentTicker() : new URLSearchParams(location.search).get('ticker') || '').toUpperCase();
-  document.getElementById('finding-ticker').value     = ticker;
+
+  const tickerInput = document.getElementById('finding-ticker');
+  const tickerHint  = document.getElementById('finding-ticker-hint');
+
+  tickerInput.value = ticker;
+
+  if (ticker) {
+    // Stock is loaded — show it as locked-in but still editable
+    tickerInput.style.background  = '#f0fdf4';
+    tickerInput.style.color       = '#166534';
+    tickerInput.style.fontWeight  = '700';
+    tickerHint.textContent = '(auto-filled — edit if needed)';
+  } else {
+    // No stock loaded — blank, fully editable, prompt user to type one
+    tickerInput.style.background = '';
+    tickerInput.style.color      = '';
+    tickerInput.style.fontWeight = '';
+    tickerHint.textContent = '(optional — type a stock symbol)';
+  }
+
   document.getElementById('finding-note').value        = '';
   document.getElementById('finding-field-name').value  = '';
   document.getElementById('finding-suggested').value   = '';
@@ -2869,7 +2888,8 @@ function openFindingModal() {
   document.getElementById('finding-submit-btn').disabled = false;
   document.getElementById('finding-submit-btn').textContent = 'Submit Finding';
   document.getElementById('finding-overlay').classList.add('open');
-  setTimeout(() => document.getElementById('finding-note').focus(), 120);
+  // Focus ticker if empty, else jump to note
+  setTimeout(() => (ticker ? document.getElementById('finding-note') : tickerInput).focus(), 120);
 }
 
 function closeFindingModal() {
