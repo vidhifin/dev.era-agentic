@@ -765,6 +765,15 @@
   .dot-g { background: #28c840; }
   .screen-body { padding: 20px; }
 </style>
+
+<!-- ── Google Analytics 4 ─────────────────────────────────────────────────── -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-5RMMLNXQXT"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-5RMMLNXQXT', { page_title: 'ERA Landing', send_page_view: true });
+</script>
 </head>
 <body>
 
@@ -1343,6 +1352,8 @@ async function handleGoogleSignIn(response) {
     });
     const data = await r.json();
     if (data.ok) {
+      _eraEvent('login', null, { method: 'google' });
+      gtag('event', 'login', { method: 'google' });
       window.location.href = '/dashboard?key=Analyst123';
     } else {
       alert('Google sign-in failed: ' + (data.error || 'unknown error'));
@@ -1403,6 +1414,77 @@ document.addEventListener('keydown', e => {
     });
   }
 });
+
+// ── ERA Analytics helpers ──────────────────────────────────────────────────────
+const _eraSession = (() => {
+  let s = sessionStorage.getItem('era_sid');
+  if (!s) { s = crypto.randomUUID(); sessionStorage.setItem('era_sid', s); }
+  return s;
+})();
+
+function _eraEvent(eventType, symbol, properties) {
+  try {
+    fetch('/api/analytics/event', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({
+        event_type: eventType,
+        symbol:     symbol || null,
+        page:       'landing',
+        session_id: _eraSession,
+        properties: properties || null,
+      }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch(e) {}
+}
+
+// CTA clicks
+document.getElementById('cta-main')?.addEventListener('click', () => {
+  _eraEvent('cta_click', null, { label: 'hero_main_cta' });
+  gtag('event', 'select_content', { content_type: 'cta', item_id: 'hero_main_cta' });
+});
+document.querySelector('.nav-waitlist-btn')?.addEventListener('click', () => {
+  _eraEvent('cta_click', null, { label: 'nav_waitlist' });
+  gtag('event', 'select_content', { content_type: 'cta', item_id: 'nav_waitlist' });
+});
+document.getElementById('google-signin-btn')?.addEventListener('click', () => {
+  _eraEvent('cta_click', null, { label: 'google_signin' });
+  gtag('event', 'select_content', { content_type: 'cta', item_id: 'google_signin' });
+});
+
+// Scroll depth (25 / 50 / 75 / 100%)
+(function() {
+  const depths = [25, 50, 75, 100];
+  const fired  = new Set();
+  window.addEventListener('scroll', () => {
+    const pct = Math.round(
+      (window.scrollY / (document.body.scrollHeight - window.innerHeight)) * 100
+    );
+    depths.forEach(d => {
+      if (pct >= d && !fired.has(d)) {
+        fired.add(d);
+        _eraEvent('scroll_depth', null, { depth_pct: d });
+        gtag('event', 'scroll', { percent_scrolled: d });
+      }
+    });
+  }, { passive: true });
+})();
+
+// FAQ opens
+const _origToggleFaq = toggleFaq;
+window.toggleFaq = function(btn) {
+  const item = btn.closest('.faq-item');
+  const q    = item?.querySelector('.faq-q')?.textContent?.trim().slice(0, 60);
+  _origToggleFaq(btn);
+  if (item?.classList.contains('open')) {
+    _eraEvent('faq_open', null, { question: q });
+    gtag('event', 'select_content', { content_type: 'faq', item_id: q });
+  }
+};
+
+// Log landing page view to custom DB
+_eraEvent('page_view', null, { referrer: document.referrer || 'direct' });
 </script>
 
 </body>

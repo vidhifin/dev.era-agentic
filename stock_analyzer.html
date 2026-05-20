@@ -1821,6 +1821,15 @@
   .btab-btn  { padding: 8px 10px !important; font-size: .7rem !important; }
 }
 </style>
+
+<!-- ── Google Analytics 4 ─────────────────────────────────────────────────── -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-5RMMLNXQXT"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-5RMMLNXQXT', { page_title: 'ERA Dashboard', send_page_view: true });
+</script>
 </head>
 
 <body>
@@ -7143,6 +7152,11 @@ async function run() {
     _deepTabTicker = sym;
     // Valuation Engine tab is separate — user clicks it to see analysis
 
+    // ── Analytics: log stock view ────────────────────────────────────────────
+    const _sector = (payload_display.sector || '').slice(0, 60);
+    _eraEvent('stock_view', sym, { sector: _sector, company: payload_display.company_name || '' });
+    gtag('event', 'select_item', { item_list_name: 'stocks', items: [{ item_id: sym, item_category: _sector }] });
+
     // Kick off multi-agent ERA analysis in the ERA tab (async, non-blocking)
     runEraAnalysis(sym);
 
@@ -11068,6 +11082,101 @@ function eraLogout() {
     </div>
   </div>
 </div>
+
+<!-- ── ERA Analytics ──────────────────────────────────────────────────────── -->
+<script>
+// Shared session ID (persists for browser tab lifetime)
+const _eraSession = (() => {
+  let s = sessionStorage.getItem('era_sid');
+  if (!s) { s = crypto.randomUUID(); sessionStorage.setItem('era_sid', s); }
+  return s;
+})();
+
+// Fire-and-forget event logger (GA4 + custom backend)
+function _eraEvent(eventType, symbol, properties) {
+  try {
+    fetch('/api/analytics/event', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event_type: eventType,
+        symbol:     symbol  || null,
+        page:       'dashboard',
+        session_id: _eraSession,
+        properties: properties || null,
+      }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch(e) {}
+}
+
+// ── Wrap switchBottomTab ───────────────────────────────────────────────────
+const _origSwitchBottomTab = switchBottomTab;
+window.switchBottomTab = function(tab) {
+  _origSwitchBottomTab(tab);
+  const sym = (typeof _deepTabTicker !== 'undefined' && _deepTabTicker) || null;
+  _eraEvent('tab_switch', sym, { tab });
+  gtag('event', 'select_content', { content_type: 'tab', item_id: tab });
+};
+
+// ── Wrap switchMainTab ────────────────────────────────────────────────────
+const _origSwitchMainTab = switchMainTab;
+window.switchMainTab = function(tab) {
+  _origSwitchMainTab(tab);
+  _eraEvent('tab_switch', null, { tab: 'main_' + tab });
+  gtag('event', 'select_content', { content_type: 'main_tab', item_id: tab });
+};
+
+// ── Wrap switchValTab ─────────────────────────────────────────────────────
+const _origSwitchValTab = switchValTab;
+window.switchValTab = function(tab) {
+  _origSwitchValTab(tab);
+  const sym = (typeof _deepTabTicker !== 'undefined' && _deepTabTicker) || null;
+  _eraEvent('val_tab_switch', sym, { tab });
+  gtag('event', 'select_content', { content_type: 'val_tab', item_id: tab });
+};
+
+// ── Chat message tracking ─────────────────────────────────────────────────
+const _origVchatSend = _vchatSend;
+window._vchatSend = async function() {
+  const sym = (typeof _deepTabTicker !== 'undefined' && _deepTabTicker) || null;
+  _eraEvent('chat_message', sym, { source: 'dashboard_chat' });
+  gtag('event', 'search', { search_term: 'chat:' + (sym || 'general') });
+  return _origVchatSend.apply(this, arguments);
+};
+
+// ── Stock search tracking ─────────────────────────────────────────────────
+// Fires when user types a ticker and hits Go (before page reload)
+const _tickerInput = document.getElementById('ticker');
+if (_tickerInput) {
+  _tickerInput.closest('form')?.addEventListener('submit', () => {
+    const sym = _tickerInput.value.trim().toUpperCase();
+    if (sym) {
+      _eraEvent('stock_search', sym, {});
+      gtag('event', 'search', { search_term: sym });
+    }
+  });
+}
+
+// Also hook the Go button
+const _runBtn = document.getElementById('go-btn') || document.querySelector('button[onclick="run()"]');
+if (_runBtn) {
+  _runBtn.addEventListener('click', () => {
+    const sym = (_tickerInput?.value || '').trim().toUpperCase();
+    if (sym) {
+      _eraEvent('stock_search', sym, {});
+      gtag('event', 'search', { search_term: sym });
+    }
+  });
+}
+
+// Log dashboard page view with ticker if present
+const _initTicker = new URLSearchParams(location.search).get('ticker');
+_eraEvent('page_view', _initTicker || null, {
+  ticker:   _initTicker || null,
+  referrer: document.referrer || 'direct',
+});
+</script>
 
 </body>
 </html>
