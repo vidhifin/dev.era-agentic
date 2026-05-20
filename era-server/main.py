@@ -269,6 +269,14 @@ def _migrate_broker_tokens():
 _migrate_broker_tokens()
 
 
+@app.get("/analytics")
+def analytics_dashboard(key: str = ""):
+    """Admin analytics dashboard — served as HTML page."""
+    if key != os.getenv("ADMIN_KEY", "Admin123"):
+        return HTMLResponse("<h3 style='font-family:sans-serif;padding:40px'>Unauthorized</h3>", status_code=403)
+    return _serve_html(_html("analytics_dashboard.html"))
+
+
 @app.get("/health")
 def health():
     from db_connection import DB_PATH
