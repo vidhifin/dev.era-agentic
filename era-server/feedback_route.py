@@ -85,7 +85,7 @@ def _get_conn() -> sqlite3.Connection:
 
 # ── Pydantic models ───────────────────────────────────────────────────────────
 class FeedbackSubmit(BaseModel):
-    ticker:          str
+    ticker:          Optional[str] = None   # optional — defaults to "GENERAL" when no stock loaded
     company_name:    Optional[str] = None
     model_name:      Optional[str] = None   # e.g. "Bank FCFE DCF"
     field_name:      Optional[str] = None   # e.g. "ERR", "Terminal Growth"
@@ -117,9 +117,7 @@ def _row_to_dict(row) -> dict:
 @router.post("/api/feedback", status_code=201)
 def submit_feedback(body: FeedbackSubmit, role: str = Depends(require_analyst)):
     """Analyst submits feedback on a valuation model result."""
-    ticker = body.ticker.upper().strip()
-    if not ticker:
-        raise HTTPException(status_code=400, detail="ticker is required")
+    ticker = (body.ticker or "GENERAL").upper().strip() or "GENERAL"
     if not body.note.strip():
         raise HTTPException(status_code=400, detail="note is required")
 

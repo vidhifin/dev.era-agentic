@@ -2934,7 +2934,7 @@ async function submitFinding() {
       method:  'POST',
       headers: _adminHeaders(),
       body: JSON.stringify({
-        ticker:         ticker || null,
+        ticker:         ticker || null,   // null is now accepted by API (stored as "GENERAL")
         model_name:     typeLabels[type] || type,
         field_name:     fieldName || null,
         current_value:  null,
