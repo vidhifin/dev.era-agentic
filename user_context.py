@@ -12,11 +12,11 @@ DB: era_user.duckdb  (same file as era_profile.py — just new tables)
 
 import os
 import re
+import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
-# ── Same DB as era_profile.py ─────────────────────────────────────────────────
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "era_user.duckdb")
+DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "era_user.db")
 
 
 class UserContext:
@@ -26,67 +26,54 @@ class UserContext:
         self._init_db()
 
     def _conn(self):
-        import duckdb
-        return duckdb.connect(self.db_path)
+        con = sqlite3.connect(self.db_path, check_same_thread=False)
+        con.execute("PRAGMA journal_mode=WAL")
+        return con
 
     def _init_db(self):
         con = self._conn()
-
-        # ── Create tables if they don't exist ─────────────────────────────────
-        con.execute("""
+        con.executescript("""
             CREATE TABLE IF NOT EXISTS user_stock_context (
-                user_id          TEXT NOT NULL DEFAULT 'default',
-                ticker           TEXT NOT NULL,
-                buy_price        REAL,
-                quantity         INTEGER,
-                buy_date         TEXT,
-                thesis           TEXT,
-                time_horizon     TEXT,
-                vs_peers_reason  TEXT,
-                holding_status   TEXT DEFAULT 'unknown',
-                notes            TEXT,
-                updated_at       TEXT,
+                user_id         TEXT NOT NULL DEFAULT 'default',
+                ticker          TEXT NOT NULL,
+                buy_price       REAL,
+                quantity        INTEGER,
+                buy_date        TEXT,
+                thesis          TEXT,
+                time_horizon    TEXT,
+                vs_peers_reason TEXT,
+                holding_status  TEXT DEFAULT 'unknown',
+                notes           TEXT,
+                updated_at      TEXT,
                 PRIMARY KEY (user_id, ticker)
-            )
-        """)
-
-        # ── Migrate existing table: add user_id column if missing ──────────────
-        try:
-            existing_cols = [
-                r[0] for r in con.execute(
-                    "SELECT column_name FROM information_schema.columns "
-                    "WHERE table_name='user_stock_context'"
-                ).fetchall()
-            ]
-            if "user_id" not in existing_cols:
-                con.execute("ALTER TABLE user_stock_context ADD COLUMN user_id TEXT DEFAULT 'default'")
-                con.execute("UPDATE user_stock_context SET user_id='default' WHERE user_id IS NULL")
-        except Exception:
-            pass  # table was just created with the new schema — no migration needed
-
-        # Search / view activity (for personalisation + morning brief fallback)
-        con.execute("CREATE SEQUENCE IF NOT EXISTS search_seq START 1")
-        con.execute("""
+            );
             CREATE TABLE IF NOT EXISTS user_search_history (
-                id           INTEGER DEFAULT nextval('search_seq'),
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id      TEXT NOT NULL DEFAULT 'default',
                 ticker       TEXT,
                 viewed_at    TEXT,
                 hour_of_day  INTEGER,
                 session_date TEXT
-            )
+            );
         """)
-        # Migrate search history: add user_id column if missing
+
+        # Migrate: add user_id to user_stock_context if missing
         try:
-            existing_cols = [
-                r[0] for r in con.execute(
-                    "SELECT column_name FROM information_schema.columns "
-                    "WHERE table_name='user_search_history'"
-                ).fetchall()
-            ]
+            existing_cols = [r[1] for r in con.execute("PRAGMA table_info(user_stock_context)").fetchall()]
+            if "user_id" not in existing_cols:
+                con.execute("ALTER TABLE user_stock_context ADD COLUMN user_id TEXT DEFAULT 'default'")
+                con.execute("UPDATE user_stock_context SET user_id='default' WHERE user_id IS NULL")
+                con.commit()
+        except Exception:
+            pass
+
+        # Migrate: add user_id to user_search_history if missing
+        try:
+            existing_cols = [r[1] for r in con.execute("PRAGMA table_info(user_search_history)").fetchall()]
             if "user_id" not in existing_cols:
                 con.execute("ALTER TABLE user_search_history ADD COLUMN user_id TEXT DEFAULT 'default'")
                 con.execute("UPDATE user_search_history SET user_id='default' WHERE user_id IS NULL")
+                con.commit()
         except Exception:
             pass
 
@@ -123,14 +110,14 @@ class UserContext:
                  vs_peers_reason, holding_status, notes, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (user_id, ticker) DO UPDATE SET
-                buy_price       = COALESCE(excluded.buy_price,       buy_price),
-                quantity        = COALESCE(excluded.quantity,         quantity),
-                buy_date        = COALESCE(excluded.buy_date,         buy_date),
-                thesis          = COALESCE(excluded.thesis,           thesis),
-                time_horizon    = COALESCE(excluded.time_horizon,     time_horizon),
-                vs_peers_reason = COALESCE(excluded.vs_peers_reason,  vs_peers_reason),
-                holding_status  = COALESCE(excluded.holding_status,   holding_status),
-                notes           = COALESCE(excluded.notes,            notes),
+                buy_price       = COALESCE(excluded.buy_price,      buy_price),
+                quantity        = COALESCE(excluded.quantity,        quantity),
+                buy_date        = COALESCE(excluded.buy_date,        buy_date),
+                thesis          = COALESCE(excluded.thesis,          thesis),
+                time_horizon    = COALESCE(excluded.time_horizon,    time_horizon),
+                vs_peers_reason = COALESCE(excluded.vs_peers_reason, vs_peers_reason),
+                holding_status  = COALESCE(excluded.holding_status,  holding_status),
+                notes           = COALESCE(excluded.notes,           notes),
                 updated_at      = excluded.updated_at
         """, [
             self.user_id, ticker,
@@ -139,6 +126,7 @@ class UserContext:
             merged.get("vs_peers_reason"), merged.get("holding_status", "unknown"),
             merged.get("notes"),     merged["updated_at"],
         ])
+        con.commit()
         con.close()
 
     def get_all_contexts(self) -> list:
@@ -165,6 +153,7 @@ class UserContext:
             INSERT INTO user_search_history (user_id, ticker, viewed_at, hour_of_day, session_date)
             VALUES (?, ?, ?, ?, ?)
         """, [self.user_id, ticker, now.isoformat(), now.hour, now.strftime("%Y-%m-%d")])
+        con.commit()
         con.close()
 
     def get_top_searched(self, days: int = 7, limit: int = 10) -> list:
@@ -327,8 +316,8 @@ class UserContext:
                            "growth", "margin expansion", "turnaround", "undervalued", "moat",
                            "sector tailwind", "management", "market share", "ai", "re-rating"]
         if len(message) > 60 and any(w in msg for w in thesis_triggers):
-            # Save first 280 chars of the user's message as thesis
-            updates["thesis"] = message[:280]
+            # Save first 2000 chars of the user's message as thesis
+            updates["thesis"] = message[:2000]
 
         if updates:
             self.save_stock_context(ticker, **updates)

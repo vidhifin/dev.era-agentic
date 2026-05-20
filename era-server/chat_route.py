@@ -52,10 +52,53 @@ try:
 except Exception as e:
     print(f"[Chat] user_context not loaded: {e}", flush=True)
 
+# ── Chat session manager (short-term + long-term memory) ──────────────────────
+_SESSION_ENABLED = False
+try:
+    from chat_sessions import get_session_manager, summarize_session, generate_suggested_questions
+    _SESSION_ENABLED = True
+    print("[Chat] chat_sessions loaded ✓", flush=True)
+except Exception as e:
+    print(f"[Chat] chat_sessions not loaded: {e}", flush=True)
+
 if not _ERA_PROFILE_ENABLED:
     def get_profile(): return None
     def classify_question(t): return "general"
     def classify_sentiment(t): return "neutral"
+
+
+# ── Background: auto-close stale sessions every 5 minutes ────────────────────
+def _run_session_cleanup():
+    """Close sessions idle > 30 min. Runs at startup and then every 5 minutes."""
+    if not _SESSION_ENABLED:
+        return
+    try:
+        _load_env()
+        sm = get_session_manager()
+        for s in sm.get_stale_sessions(timeout_minutes=30):
+            summary = summarize_session(s["messages"], s.get("ticker", ""))
+            sm.close_session(s["session_id"], s["user_id"], s["ticker"], summary or None)
+            print(
+                f"[Sessions] Auto-closed {s['session_id'][:8]} "
+                f"ticker={s.get('ticker') or 'general'}",
+                flush=True,
+            )
+    except Exception as e:
+        print(f"[Sessions] Cleanup error: {e}", flush=True)
+
+
+def _start_session_cleanup():
+    def _loop():
+        import time
+        _run_session_cleanup()   # immediately on startup — catches sessions from last run
+        while True:
+            time.sleep(300)
+            _run_session_cleanup()
+
+    threading.Thread(target=_loop, daemon=True).start()
+
+
+_start_session_cleanup()
 
 
 # ── Portfolio cache (refreshed every 5 min) ───────────────────────────────────
@@ -906,6 +949,21 @@ async def era_chat(req: ChatRequest, request: Request):
     if not message:
         return JSONResponse(status_code=400, content={"error": "No message provided"})
 
+    # ── Session: get or create; override client-sent history with DB history ──
+    session_id       = None
+    session_messages = []   # full list — appended in-memory, written after Claude responds
+    session_count    = 0
+    if _SESSION_ENABLED:
+        try:
+            sm  = get_session_manager()
+            ses = sm.get_or_create_session(user_id, ticker or "")
+            session_id       = ses["session_id"]
+            session_messages = list(ses["messages"])   # copy — we'll mutate this
+            session_count    = ses["message_count"]
+            history          = sm.get_messages_for_claude(ses)
+        except Exception as e:
+            print(f"[Chat] Session load error: {e}", flush=True)
+
     _load_env()
     api_key = os.environ.get("ANTHROPIC_API_KEY", "")
     if not api_key:
@@ -955,19 +1013,18 @@ async def era_chat(req: ChatRequest, request: Request):
             pass
 
     # ── User stock context (thesis, entry price, horizon) ─────────────────────
+    # NOTE: thread starts (log_view, extract_from_message) are deferred to AFTER
+    # the session save so they don't race with save_messages on era_user.duckdb.
+    _uctx = None
     if _USER_CTX_ENABLED and ticker:
         try:
-            uctx = get_user_context(user_id)
-            # Log this view (for personalisation + morning brief fallback)
-            threading.Thread(target=uctx.log_view, args=(ticker,), daemon=True).start()
-            # Extract any investment facts hidden in the current message
-            threading.Thread(target=uctx.extract_from_message, args=(ticker, message), daemon=True).start()
-            # Inject what we already know into the system prompt
-            ctx_block = uctx.build_context_prompt(ticker)
+            _uctx = get_user_context(user_id)
+            # Inject what we already know into the system prompt (read-only)
+            ctx_block = _uctx.build_context_prompt(ticker)
             if ctx_block:
                 system_prompt += ctx_block
             # Add one targeted probe question — but only if it hasn't been asked in recent history
-            probe = uctx.get_next_probe_question(ticker)
+            probe = _uctx.get_next_probe_question(ticker)
             if probe:
                 # Check if this exact probe (or close variant) was asked in the last 6 turns
                 recent_bot_msgs = " ".join(
@@ -1033,9 +1090,21 @@ async def era_chat(req: ChatRequest, request: Request):
                 f"=== END ===\n"
             )
 
-    # Conversation history (last 8 turns — increased to reduce context-loss)
+    # ── Long-term memory: inject summaries from previous closed sessions ─────
+    if _SESSION_ENABLED and session_id and ticker:
+        try:
+            sm = get_session_manager()
+            past = sm.get_recent_summaries(user_id, ticker, limit=2)
+            if past:
+                system_prompt += "\n\n=== PREVIOUS CONVERSATION SUMMARIES ===\n"
+                system_prompt += "\n".join(f"Session {i+1}: {s}" for i, s in enumerate(past))
+                system_prompt += "\n=== END PREVIOUS SUMMARIES ===\n"
+        except Exception as e:
+            print(f"[Chat] Summary inject error: {e}", flush=True)
+
+    # Conversation history — session manages this when enabled, otherwise last 8 client turns
     messages = []
-    for turn in history[-8:]:
+    for turn in history:
         role    = turn.get("role")
         content = turn.get("content", "")
         if role in ("user", "assistant") and content:
@@ -1048,20 +1117,16 @@ async def era_chat(req: ChatRequest, request: Request):
         client = anthropic.Anthropic(api_key=api_key)
         try:
             resp = client.messages.create(
-                model="claude-sonnet-4-6",
-                max_tokens=8000,
-                thinking={"type": "enabled", "budget_tokens": 3000},
+                model="claude-haiku-4-5-20251001",
+                max_tokens=4000,
                 system=system_prompt,
                 messages=messages,
             )
-            answer = " ".join(
-                block.text for block in resp.content
-                if hasattr(block, "text") and block.type == "text"
-            ).strip()
+            answer = resp.content[0].text
         except Exception:
             resp   = client.messages.create(
-                model="claude-sonnet-4-6",
-                max_tokens=1024,
+                model="claude-haiku-4-5-20251001",
+                max_tokens=2000,
                 system=system_prompt,
                 messages=messages,
             )
@@ -1075,7 +1140,25 @@ async def era_chat(req: ChatRequest, request: Request):
 
     parts = [p.strip() for p in answer.split("|||") if p.strip()] or [answer]
 
-    # Log to DNA (async, non-blocking)
+    # ── 1. Session save — synchronous, must complete before any other DB write ──
+    # All other modules (era_profile, user_context) share era_user.duckdb.
+    # Starting their threads before this save caused silent write conflicts.
+    if _SESSION_ENABLED and session_id:
+        try:
+            import traceback as _tb
+            session_messages.append({"role": "user",      "content": message})
+            session_messages.append({"role": "assistant", "content": answer})
+            print(
+                f"[Chat] Persisting session {session_id[:8]}: "
+                f"{len(session_messages)} msgs, turn {session_count + 1}",
+                flush=True,
+            )
+            get_session_manager().save_messages(session_id, session_messages, session_count + 1)
+        except Exception as e:
+            print(f"[Chat] Session save FAILED: {e}", flush=True)
+            _tb.print_exc()
+
+    # ── 2. All other era_user.duckdb writes — started AFTER session is saved ───
     if _ERA_PROFILE_ENABLED:
         try:
             p = get_profile()
@@ -1091,18 +1174,138 @@ async def era_chat(req: ChatRequest, request: Request):
         except Exception:
             pass
 
-    # Save user context facts extracted from this message (catches answers to probe questions)
-    if _USER_CTX_ENABLED and ticker:
+    if _USER_CTX_ENABLED and ticker and _uctx:
         try:
-            threading.Thread(
-                target=get_user_context(user_id).extract_from_message,
-                args=(ticker, message), daemon=True
-            ).start()
+            threading.Thread(target=_uctx.log_view, args=(ticker,), daemon=True).start()
+            threading.Thread(target=_uctx.extract_from_message, args=(ticker, message), daemon=True).start()
         except Exception:
             pass
 
     print(f"[Chat] [{ticker}] {len(message)} chars → {len(parts)} messages", flush=True)
-    return {"response": answer, "messages": parts}
+    return {"response": answer, "messages": parts, "session_id": session_id}
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  SESSION END ENDPOINT
+# ══════════════════════════════════════════════════════════════════════════════
+
+class EndSessionRequest(BaseModel):
+    ticker: str = ""
+
+
+@router.post("/api/era/chat/end_session")
+async def end_chat_session(req: EndSessionRequest, request: Request):
+    """
+    Called when the user closes the tab or navigates away.
+    Summarizes the session via OpenAI and marks it closed.
+    """
+    if not _SESSION_ENABLED:
+        return {"ok": False, "reason": "sessions not enabled"}
+
+    user_id = request.cookies.get("era_user_email", "default") or "default"
+    ticker  = req.ticker.upper().strip() if req.ticker else ""
+
+    try:
+        sm      = get_session_manager()
+        session = sm.get_active_session(user_id, ticker)
+        if not session:
+            return {"ok": False, "reason": "no active session found"}
+
+        session_id = session["session_id"]
+        # Mark summarization as in progress
+        sm.set_summarization_status(session_id, "in_progress")
+
+        _load_env()
+        msgs    = session["messages"]
+        summary = summarize_session(msgs, ticker)
+        sm.close_session(session_id, user_id, ticker, summary or None)
+
+        return {
+            "ok":        True,
+            "session_id": session_id,
+            "messages_saved": len(msgs) // 2,
+            "summary":   summary or None,
+        }
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"ok": False, "error": str(e)[:200]})
+
+
+class CheckSummarizationRequest(BaseModel):
+    session_id: str
+
+
+@router.post("/api/era/chat/check_summarization")
+async def check_summarization_status(req: CheckSummarizationRequest):
+    """
+    Check if a session is still being summarized.
+    Returns: {"is_summarizing": bool, "status": "idle|in_progress|completed"}
+    """
+    if not _SESSION_ENABLED:
+        return {"is_summarizing": False, "status": "idle"}
+
+    try:
+        sm = get_session_manager()
+        status = sm.get_summarization_status(req.session_id)
+        is_summarizing = status == "in_progress"
+        return {
+            "is_summarizing": is_summarizing,
+            "status": status,
+        }
+    except Exception as e:
+        return JSONResponse(
+            status_code=500,
+            content={"is_summarizing": False, "status": "error", "error": str(e)[:200]}
+        )
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  SUGGESTED QUESTIONS ENDPOINT
+# ══════════════════════════════════════════════════════════════════════════════
+
+@router.get("/api/era/suggested_questions")
+async def get_suggested_questions(ticker: str = "", request: Request = None):
+    """
+    Return 4 AI-generated follow-up questions based on the current session.
+    Regenerates every 2 exchanges; returns cached questions in between.
+    Falls back to empty list when session has < 2 exchanges or OpenAI unavailable.
+    """
+    if not _SESSION_ENABLED:
+        return {"questions": [], "generated": False}
+
+    user_id = (request.cookies.get("era_user_email", "default") or "default") if request else "default"
+    ticker  = ticker.upper().strip() if ticker else ""
+    
+    print(f"[SuggestedQ] Query: user_id={user_id}, ticker={ticker}", flush=True)
+
+    try:
+        sm      = get_session_manager()
+        session = sm.get_active_session(user_id, ticker)
+        print(f"[SuggestedQ] Session found: {session is not None}, msg_count: {session['message_count'] if session else 'N/A'}", flush=True)
+        if not session or session["message_count"] < 1:
+            print(f"[SuggestedQ] Returning empty — no session or <1 msgs", flush=True)
+            return {"questions": [], "generated": False}
+
+        # Return cached if still fresh (< 2 new exchanges since last generation)
+        cached = sm.get_cached_questions(session["session_id"], session["message_count"])
+        if cached:
+            print(f"[SuggestedQ] Returning {len(cached)} cached questions", flush=True)
+            return {"questions": cached, "generated": False}
+
+        # Generate new questions via OpenAI
+        _load_env()
+        questions = generate_suggested_questions(session["messages"], ticker)
+        if questions:
+            sm.save_suggested_questions(
+                session["session_id"], user_id, ticker,
+                questions, session["message_count"]
+            )
+        print(f"[SuggestedQ] Generated {len(questions)} questions: {questions}", flush=True)
+        return {"questions": questions, "generated": True}
+    except Exception as e:
+        print(f"[SuggestedQ] ERROR: {e}", flush=True)
+        import traceback
+        traceback.print_exc()
+        return {"questions": [], "error": str(e)[:100]}
 
 
 # ══════════════════════════════════════════════════════════════════════════════
