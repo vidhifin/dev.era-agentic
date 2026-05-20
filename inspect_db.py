@@ -65,24 +65,24 @@ else:
         print("(No sessions found)")
 
     con.close()
+    '''
 
-        # ── Full long-term memory summaries ────────────────────────────────────
-        #print("\n\n=== FULL LONG-TERM MEMORY SUMMARIES ===\n")
-        #con = sqlite3.connect(db_path, check_same_thread=False)
-        #rows = con.execute(
-         #   "SELECT id, session_id, user_id, ticker, summary, ended_at FROM era_long_term_memory ORDER BY ended_at DESC LIMIT 5"
-        #).fetchall()
+         #── Full long-term memory summaries ────────────────────────────────────
+print("\n\n=== FULL LONG-TERM MEMORY SUMMARIES ===\n")
+con = sqlite3.connect(db_path, check_same_thread=False)
+rows = con.execute(
+            "SELECT id, session_id, user_id, ticker, summary, ended_at FROM era_long_term_memory ORDER BY ended_at DESC LIMIT 5"
+        ).fetchall()
 
-        #if rows:
-            #for id, sid, user, ticker, summary, ended_at in rows:
-               # print(f"LTM Record ID: {id}")
-               # print(f"Session: {sid}")
-               # print(f"User: {user} | Ticker: {ticker}")
-               # print(f"Ended At: {ended_at}")
-                # print(f"Summary:\n{summary}\n")
-                # print("─" * 70 + "\n")
-        #else:
-            #print("(No long-term memory records found)")
+if rows:
+        for id, sid, user, ticker, summary, ended_at in rows:
+            print(f"LTM Record ID: {id}")
+            print(f"Session: {sid}")
+            print(f"User: {user} | Ticker: {ticker}")
+            print(f"Ended At: {ended_at}")
+            print(f"Summary:\n{summary}\n")
+            print("─" * 70 + "\n")
+else:
+            print("(No long-term memory records found)")
 
-        #con.close()
-'''
+con.close()
