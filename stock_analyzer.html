@@ -5458,7 +5458,7 @@ function _renderValForward(d) {
     .catch(err => {
       console.warn('[guidance] fetch failed:', err);
       const w = document.getElementById('fwd-analyst-wrap');
-      if (w) w.innerHTML = '<p style="font-size:.75rem;color:#9ca3af;margin-bottom:16px;">⚠ Analyst consensus unavailable — server error or no data for this ticker.</p>';
+      if (w) w.innerHTML = '<p style="font-size:.75rem;color:#9ca3af;margin-bottom:16px;line-height:1.6">📊 <strong style="color:#6e7891">Analyst estimates are still coming in.</strong><br>Check back in a few days as analysts publish their forecasts for this stock.</p>';
     });
 }
 
@@ -5472,9 +5472,12 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
   const eps = est.eps || {};
   const rev = est.revenue || {};
 
-  // If no data at all, show a clear message
+  // If no data at all, show a friendly message
   if (!Object.keys(eps).length && !Object.keys(rev).length && !pt) {
-    wrap.innerHTML = `<p style="font-size:.75rem;color:#9ca3af;margin-bottom:16px;">ℹ ${g.note || 'No analyst consensus data available for this stock on yfinance.'}</p>`;
+    wrap.innerHTML = `<p style="font-size:.75rem;color:#9ca3af;margin-bottom:16px;line-height:1.6">
+      📊 <strong style="color:#6e7891">Analyst estimates are still coming in.</strong><br>
+      This stock doesn't have consensus coverage yet — check back in a few days as analysts publish their forecasts.
+    </p>`;
     return;
   }
 
@@ -5491,9 +5494,9 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
   const hasEps = (now.avg || 0) !== 0 || (next.avg || 0) !== 0;
   const hasRev = (rnow.avg || 0) !== 0 || (rnext.avg || 0) !== 0;
   if (!hasEps && !hasRev) {
-    wrap.innerHTML = `<p style="font-size:.75rem;color:#9ca3af;margin-bottom:16px;line-height:1.5">
-      ℹ <strong style="color:#6e7891">Thin analyst coverage</strong> —
-      ${g.note || `Only ${nAnalysts} analyst${nAnalysts !== 1 ? 's' : ''} cover${nAnalysts === 1 ? 's' : ''} this stock and no earnings or revenue estimates are available yet (via yfinance). Check back as coverage improves.`}
+    wrap.innerHTML = `<p style="font-size:.75rem;color:#9ca3af;margin-bottom:16px;line-height:1.6">
+      📊 <strong style="color:#6e7891">Analyst estimates are still coming in.</strong><br>
+      This stock has limited analyst coverage right now — check back in a few days as more forecasts become available.
     </p>`;
     return;
   }

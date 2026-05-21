@@ -99,10 +99,7 @@ def get_in_guidance(ticker: str):
         }
 
         if gcon is None:
-            result["note"] = (
-                f"Guidance DB not found at {_GUIDANCE_DB}. "
-                f"Run: python3 in_guidance.py --symbol {sym}"
-            )
+            result["note"] = "analyst_estimates_unavailable"
             return JSONResponse(result)
 
         # ── 1. Analyst consensus estimates ────────────────────────────────────
@@ -129,10 +126,7 @@ def get_in_guidance(ticker: str):
         result["analyst_estimates"] = estimates
 
         if not estimates:
-            result["note"] = (
-                f"No estimates yet for {sym}. "
-                f"Run: python3 in_guidance.py --symbol {sym}"
-            )
+            result["note"] = "analyst_estimates_unavailable"
             return JSONResponse(result)
 
         # ── 2. Price targets ──────────────────────────────────────────────────
@@ -193,12 +187,7 @@ def get_in_guidance(ticker: str):
                 )
 
                 if not has_eps and not has_rev:
-                    result["note"] = (
-                        f"Analyst consensus data for {sym} is too sparse for a forward analysis "
-                        f"({total_analysts} analyst{'s' if total_analysts != 1 else ''} · via yfinance). "
-                        "No earnings or revenue estimates are available yet."
-                    )
-                    # Return early — no need to call Claude with empty data
+                    result["note"] = "analyst_estimates_unavailable"
                     print(f"[guidance] {sym}: skipping narrative — no meaningful estimates", flush=True)
                     return JSONResponse(result)
 
