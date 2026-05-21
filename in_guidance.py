@@ -108,6 +108,22 @@ def fetch_yfinance(symbol: str) -> dict:
     result: dict = {"eps": {}, "revenue": {}, "price_targets": None}
     yf_sym = symbol.upper() + YF_SUFFIX
 
+    def _safe_float(v, default=0.0):
+        """Convert to float, returning default for None/NaN/inf."""
+        try:
+            f = float(v) if v is not None else default
+            return f if f == f and abs(f) != float('inf') else default
+        except (TypeError, ValueError):
+            return default
+
+    def _safe_int(v, default=0):
+        """Convert to int, returning default for None/NaN."""
+        try:
+            f = float(v) if v is not None else default
+            return int(f) if f == f else default  # f != f → NaN
+        except (TypeError, ValueError):
+            return default
+
     try:
         tk = yf.Ticker(yf_sym)
 
@@ -122,11 +138,11 @@ def fetch_yfinance(symbol: str) -> dict:
                 row = ee.loc[period]
                 result["eps"][str(period)] = {
                     "period_label": str(period),
-                    "avg":          float(row.get("avg",    0) or 0),
-                    "low":          float(row.get("low",    0) or 0),
-                    "high":         float(row.get("high",   0) or 0),
-                    "analysts":     int(row.get("numberOfAnalysts", 0) or 0),
-                    "growth_pct":   float(row.get("growth", 0) or 0) * 100,
+                    "avg":          _safe_float(row.get("avg")),
+                    "low":          _safe_float(row.get("low")),
+                    "high":         _safe_float(row.get("high")),
+                    "analysts":     _safe_int(row.get("numberOfAnalysts")),
+                    "growth_pct":   _safe_float(row.get("growth")) * 100,
                 }
 
         # ── Revenue estimates (normalise to ₹ Cr) ─────────────────────────────
@@ -139,15 +155,15 @@ def fetch_yfinance(symbol: str) -> dict:
             for period in re_df.index:
                 row = re_df.loc[period]
                 def _to_cr(v):
-                    f = float(v or 0)
+                    f = _safe_float(v)
                     return f / INR_TO_CR if f > 1e10 else f
                 result["revenue"][str(period)] = {
                     "period_label": str(period),
-                    "avg":          _to_cr(row.get("avg",  0)),
-                    "low":          _to_cr(row.get("low",  0)),
-                    "high":         _to_cr(row.get("high", 0)),
-                    "analysts":     int(row.get("numberOfAnalysts", 0) or 0),
-                    "growth_pct":   float(row.get("growth", 0) or 0) * 100,
+                    "avg":          _to_cr(row.get("avg")),
+                    "low":          _to_cr(row.get("low")),
+                    "high":         _to_cr(row.get("high")),
+                    "analysts":     _safe_int(row.get("numberOfAnalysts")),
+                    "growth_pct":   _safe_float(row.get("growth")) * 100,
                 }
 
         # ── Price targets ──────────────────────────────────────────────────────
