@@ -10,6 +10,7 @@ Routes:
 
 from __future__ import annotations
 
+import math
 import os
 import traceback
 from pathlib import Path
@@ -53,11 +54,12 @@ def _get_gcon() -> "duckdb.DuckDBPyConnection | None":
 
 
 def _safe_float(v) -> Optional[float]:
-    """Convert DuckDB numeric to Python float, returns None if null/invalid."""
+    """Convert DuckDB numeric to Python float, returns None if null/invalid/nan/inf."""
     if v is None:
         return None
     try:
-        return float(v)
+        f = float(v)
+        return None if (math.isnan(f) or math.isinf(f)) else f
     except (TypeError, ValueError):
         return None
 
