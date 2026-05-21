@@ -102,19 +102,35 @@ def get_in_guidance(ticker: str):
             result["note"] = "analyst_estimates_unavailable"
             return JSONResponse(result)
 
-        # ── 1. Analyst consensus estimates ────────────────────────────────────
+        # ── 1. Analyst consensus estimates (max 90 days old) ─────────────────
         est_rows = gcon.execute("""
             SELECT metric, period, period_label, avg_estimate,
-                   low_estimate, high_estimate, num_analysts, growth_pct
+                   low_estimate, high_estimate, num_analysts, growth_pct,
+                   fetched_at
             FROM   analyst_estimates
             WHERE  symbol = ?
+              AND  fetched_at >= NOW() - INTERVAL 90 DAY
             ORDER  BY metric, period
         """, [sym]).fetchall()
 
-        print(f"[guidance] {sym}: {len(est_rows)} estimate rows found", flush=True)
+        print(f"[guidance] {sym}: {len(est_rows)} estimate rows found (≤90 days old)", flush=True)
+
+        # If nothing recent, check if stale data exists
+        if not est_rows:
+            stale = gcon.execute("""
+                SELECT MAX(fetched_at) FROM analyst_estimates WHERE symbol = ?
+            """, [sym]).fetchone()
+            stale_date = stale[0] if stale else None
+            if stale_date:
+                result["note"] = "analyst_estimates_stale"
+                result["data_as_of"] = str(stale_date)[:10]
+            else:
+                result["note"] = "analyst_estimates_unavailable"
+            return JSONResponse(result)
 
         estimates: dict = {}
-        for metric, period, label, avg, low, high, n, growth in est_rows:
+        latest_fetch: str = ""
+        for metric, period, label, avg, low, high, n, growth, fetched_at in est_rows:
             estimates.setdefault(str(metric), {})[str(period)] = {
                 "period_label": str(label) if label is not None else "",
                 "avg":          _safe_float(avg),
@@ -122,8 +138,14 @@ def get_in_guidance(ticker: str):
                 "high":         _safe_float(high),
                 "analysts":     _safe_int(n),
                 "growth_pct":   _safe_float(growth),
+                # quarterly flag so narrative knows not to annualise
+                "is_quarterly": str(period) in ("0q", "+1q", "-1q"),
             }
+            if fetched_at and str(fetched_at)[:10] > latest_fetch:
+                latest_fetch = str(fetched_at)[:10]
+
         result["analyst_estimates"] = estimates
+        result["data_as_of"] = latest_fetch
 
         if not estimates:
             result["note"] = "analyst_estimates_unavailable"
@@ -179,6 +201,8 @@ def get_in_guidance(ticker: str):
                 rev_next = _pick(rev_d,  "+1y", "+1q")
 
                 # Skip narrative if data is too sparse to be meaningful
+                has_annual_eps = (eps_d.get("0y", {}).get("avg") or 0) != 0
+                has_annual_rev = (rev_d.get("0y", {}).get("avg") or 0) != 0
                 has_eps = (eps_now.get("avg") or 0) != 0 or (eps_next.get("avg") or 0) != 0
                 has_rev = (rev_now.get("avg") or 0) != 0 or (rev_next.get("avg") or 0) != 0
                 total_analysts = max(
@@ -191,23 +215,34 @@ def get_in_guidance(ticker: str):
                     print(f"[guidance] {sym}: skipping narrative — no meaningful estimates", flush=True)
                     return JSONResponse(result)
 
+                # Only quarterly data available — skip narrative (can't annualise)
+                if not has_annual_eps and not has_annual_rev and eps_now.get("is_quarterly"):
+                    print(f"[guidance] {sym}: skipping narrative — quarterly data only, no annual estimates", flush=True)
+                    return JSONResponse(result)
+
                 def _fmt_rev(v):
                     if not v: return "N/A"
                     if v >= 100_000: return f"₹{v/100_000:.2f}L Cr"
                     if v >= 1_000:   return f"₹{v/1_000:.1f}K Cr"
                     return f"₹{v:.0f} Cr"
 
+                # Label periods correctly — quarterly estimates must not be described as annual
+                now_label  = "current quarter" if eps_now.get("is_quarterly")  else "current FY"
+                next_label = "next quarter"    if eps_next.get("is_quarterly") else "next FY"
+                rnow_label  = "current quarter" if rev_now.get("is_quarterly")  else "current FY"
+                rnext_label = "next quarter"    if rev_next.get("is_quarterly") else "next FY"
+
                 facts = (
                     f"Company: {co_name} ({sym}), Sector: {sector}\n"
                     f"Current market price: {cmp_str}\n\n"
                     f"ANALYST CONSENSUS ({total_analysts} analysts):\n"
-                    f"- EPS current FY:     ₹{eps_now.get('avg', 0) or 0:.2f}"
+                    f"- EPS {now_label}:     ₹{eps_now.get('avg', 0) or 0:.2f}"
                     f"  ({eps_now.get('growth_pct', 0) or 0:+.1f}% YoY)\n"
-                    f"- EPS next FY:        ₹{eps_next.get('avg', 0) or 0:.2f}"
+                    f"- EPS {next_label}:        ₹{eps_next.get('avg', 0) or 0:.2f}"
                     f"  ({eps_next.get('growth_pct', 0) or 0:+.1f}% YoY)\n"
-                    f"- Revenue current FY: {_fmt_rev(rev_now.get('avg'))}"
+                    f"- Revenue {rnow_label}: {_fmt_rev(rev_now.get('avg'))}"
                     f"  ({rev_now.get('growth_pct', 0) or 0:+.1f}% YoY)\n"
-                    f"- Revenue next FY:    {_fmt_rev(rev_next.get('avg'))}"
+                    f"- Revenue {rnext_label}:    {_fmt_rev(rev_next.get('avg'))}"
                     f"  ({rev_next.get('growth_pct', 0) or 0:+.1f}% YoY)\n"
                 ) + (
                     f"- Analyst price target: ₹{pt_data['mean']:.0f} mean"

@@ -5472,6 +5472,15 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
   const eps = est.eps || {};
   const rev = est.revenue || {};
 
+  // Stale data (>90 days old)
+  if (g.note === 'analyst_estimates_stale') {
+    wrap.innerHTML = `<p style="font-size:.75rem;color:#9ca3af;margin-bottom:16px;line-height:1.6">
+      📊 <strong style="color:#6e7891">Analyst estimates are being refreshed.</strong><br>
+      The last available data is from ${g.data_as_of || 'a while ago'} — updated forecasts should be available soon.
+    </p>`;
+    return;
+  }
+
   // If no data at all, show a friendly message
   if (!Object.keys(eps).length && !Object.keys(rev).length && !pt) {
     wrap.innerHTML = `<p style="font-size:.75rem;color:#9ca3af;margin-bottom:16px;line-height:1.6">
@@ -5527,9 +5536,10 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
   // ── Consensus estimates table ─────────────────────────────────────────────
   const epsNowYr  = now.period_label  || 'Current FY';
   const epsNextYr = next.period_label || 'Next FY';
+  const dataAsOf = g.data_as_of ? ` · as of ${g.data_as_of}` : '';
   const consensusHtml = (now.avg || rnow.avg) ? `
     <div class="val-section-hd">What Analysts Expect
-      <span style="font-size:.68rem;color:#9ca3af;font-weight:400;">— ${nAnalysts} analyst${nAnalysts !== 1 ? 's' : ''} consensus · yfinance</span>
+      <span style="font-size:.68rem;color:#9ca3af;font-weight:400;">— ${nAnalysts} analyst${nAnalysts !== 1 ? 's' : ''} consensus · yfinance${dataAsOf}</span>
     </div>
     <table class="fwd-consensus-tbl">
       <thead><tr>
