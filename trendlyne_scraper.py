@@ -30,8 +30,10 @@ Notes:
 from __future__ import annotations
 
 import argparse
+import queue
 import re
 import sys
+import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -626,28 +628,33 @@ def _parse_card(card, symbol: str, cutoff_date: str) -> Optional[dict]:
     }
 
 
+def _fetch_and_parse(symbol: str, tl_id: str, slug: str) -> list[dict]:
+    """
+    Fetch + parse a per-stock reports page. Thread-safe: no DB access.
+    Returns a (possibly empty) list of parsed report dicts.
+    """
+    cutoff_date = _reports_cutoff()
+    url = f"{BASE_URL}/research-reports/stock/{tl_id}/{symbol}/{slug}/"
+    r = _get(url)
+    if r is None:
+        return []
+    rows = _parse_reports_page(r.text, symbol, cutoff_date)
+    return rows
+
+
 def fetch_reports_for_symbol(con: duckdb.DuckDBPyConnection,
                               symbol: str,
                               tl_id: str,
                               slug: str) -> int:
     """
-    Fetch broker reports from Trendlyne per-stock page for the last 30 days.
+    Fetch broker reports from Trendlyne per-stock page (single-threaded path).
     Returns number of reports inserted/updated.
     """
-    cutoff_date = _reports_cutoff()
-    url = f"{BASE_URL}/research-reports/stock/{tl_id}/{symbol}/{slug}/"
-    print(f"  [reports] Fetching: {url}", flush=True)
-
-    r = _get(url)
-    if r is None:
-        print(f"  [reports] Failed to fetch {symbol}", flush=True)
-        return 0
-
-    rows = _parse_reports_page(r.text, symbol, cutoff_date)
+    print(f"  [reports] Fetching {symbol} (id={tl_id})", flush=True)
+    rows = _fetch_and_parse(symbol, tl_id, slug)
     if not rows:
-        print(f"  [reports] No rows parsed for {symbol} (cutoff {cutoff_date})", flush=True)
+        print(f"  [reports] {symbol}: 0 rows (nothing in window)", flush=True)
         return 0
-
     count = 0
     for row in rows:
         try:
@@ -655,7 +662,6 @@ def fetch_reports_for_symbol(con: duckdb.DuckDBPyConnection,
             count += 1
         except Exception as e:
             print(f"  [reports] upsert error for {symbol}: {e}", flush=True)
-
     con.commit()
     print(f"  [reports] {symbol}: {count} report(s) stored", flush=True)
     return count
@@ -747,8 +753,15 @@ def _get_all_symbols() -> list[str]:
 
 def run_build(con: duckdb.DuckDBPyConnection,
               discover_only: bool = False,
-              reports_only: bool = False) -> None:
-    """Full pre-build: ID discovery + report fetching for all companies."""
+              reports_only: bool = False,
+              workers: int = 3) -> None:
+    """
+    Full pre-build: ID discovery + parallel report fetching.
+
+    workers=3 runs 3 HTTP fetchers concurrently (each with its own 1.5s delay),
+    giving ~3× speedup while staying polite to Trendlyne. DB writes are always
+    single-threaded (main thread drains a queue).
+    """
     _ensure_tables(con)
 
     if not reports_only:
@@ -757,23 +770,73 @@ def run_build(con: duckdb.DuckDBPyConnection,
         print(f"\n  ✓ {n} IDs discovered/updated from all-reports page")
 
     if not discover_only:
-        # Load all known IDs
         id_rows = con.execute(
             "SELECT symbol, trendlyne_id, slug FROM trendlyne_ids"
         ).fetchall()
-        id_map = {sym: (tid, slug) for sym, tid, slug in id_rows}
+        id_map = list(id_rows)  # [(sym, tid, slug), ...]
 
-        print(f"\n── Phase 2: Fetch reports for {len(id_map)} companies ──")
+        print(f"\n── Phase 2: Fetch reports for {len(id_map)} companies ({workers} parallel workers) ──")
         prune_old_records(con)
 
-        total_reports = 0
-        for i, (sym, (tid, slug)) in enumerate(id_map.items(), 1):
-            print(f"[{i}/{len(id_map)}] {sym} (id={tid})", flush=True)
-            n = fetch_reports_for_symbol(con, sym, tid, slug or sym.lower())
-            total_reports += n
-            time.sleep(SCRAPE_DELAY)
+        # Work queue: each item is (index, symbol, tl_id, slug)
+        work_q: queue.Queue = queue.Queue()
+        for i, (sym, tid, slug) in enumerate(id_map, 1):
+            work_q.put((i, sym, tid, slug or sym.lower()))
 
-        print(f"\n  ✓ {total_reports} broker report(s) stored for {len(id_map)} companies")
+        # Result queue: each item is (symbol, [row_dicts]) or None (sentinel)
+        result_q: queue.Queue = queue.Queue()
+        total_companies = len(id_map)
+        _print_lock = threading.Lock()
+
+        def worker():
+            while True:
+                try:
+                    i, sym, tid, slug = work_q.get(timeout=2)
+                except queue.Empty:
+                    break
+                with _print_lock:
+                    print(f"  [{i}/{total_companies}] Fetching {sym}", flush=True)
+                rows = _fetch_and_parse(sym, tid, slug)
+                result_q.put((sym, rows))
+                work_q.task_done()
+                time.sleep(SCRAPE_DELAY)  # polite per-worker delay
+
+        # Start worker threads
+        threads = [threading.Thread(target=worker, daemon=True) for _ in range(workers)]
+        for t in threads:
+            t.start()
+
+        # Main thread: drain result queue and write to DB
+        total_reports = 0
+        done = 0
+        while done < total_companies:
+            try:
+                sym, rows = result_q.get(timeout=30)
+            except queue.Empty:
+                # Check if all workers have finished
+                if not any(t.is_alive() for t in threads):
+                    break
+                continue
+            count = 0
+            for row in rows:
+                try:
+                    _upsert_rec(con, row)
+                    count += 1
+                except Exception as e:
+                    with _print_lock:
+                        print(f"  [db-err] {sym}: {e}", flush=True)
+            if count:
+                con.commit()
+            total_reports += count
+            done += 1
+            if count:
+                with _print_lock:
+                    print(f"  ✓ {sym}: {count} report(s)", flush=True)
+
+        for t in threads:
+            t.join()
+
+        print(f"\n  ✓ {total_reports} broker report(s) stored across {total_companies} companies")
 
 
 def run_symbol(con: duckdb.DuckDBPyConnection, symbol: str) -> None:
@@ -816,6 +879,8 @@ def main() -> None:
     grp.add_argument("--status",         action="store_true", help="Show DB stats")
     grp.add_argument("--discover-ids",   action="store_true", help="Only run ID discovery step")
     grp.add_argument("--fetch-reports",  action="store_true", help="Only fetch reports (IDs must exist)")
+    parser.add_argument("--workers",     type=int, default=3,
+                        help="Parallel HTTP workers for Phase 2 (default: 3, max recommended: 5)")
     args = parser.parse_args()
 
     con = _con()
@@ -823,7 +888,7 @@ def main() -> None:
     if args.status:
         show_status(con)
     elif args.build:
-        run_build(con)
+        run_build(con, workers=args.workers)
     elif args.discover_ids:
         _ensure_tables(con)
         n = discover_ids_from_all_page(con)
