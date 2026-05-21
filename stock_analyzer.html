@@ -430,6 +430,7 @@
       display:grid;
       grid-template-columns:1fr 1fr;
       gap:10px;
+      align-items:start;
     }
     @media(max-width:800px){
       .era-grid { grid-template-columns:1fr; }
@@ -437,6 +438,12 @@
     .era-card {
       background:var(--card); border:1px solid var(--border);
       border-radius:10px; padding:14px 16px;
+    }
+    /* News + Macro cards: independently scrollable, won't drag the page */
+    #era-news-card,
+    #era-macro-card {
+      max-height:min(480px, 52vh);
+      overflow-y:auto;
     }
     .era-card-hd {
       font-size:.64rem; text-transform:uppercase; letter-spacing:.6px;
@@ -5444,10 +5451,14 @@ function _renderValForward(d) {
   if (!sym) return;
   fetch(`${API}/api/in-guidance/${sym}`)
     .then(r => r.json())
-    .then(g => _injectAnalystSection(g, { px, currentPE, sectorPE }))
-    .catch(() => {
+    .then(g => {
+      console.log('[guidance] API response for', sym, g);
+      _injectAnalystSection(g, { px, currentPE, sectorPE });
+    })
+    .catch(err => {
+      console.warn('[guidance] fetch failed:', err);
       const w = document.getElementById('fwd-analyst-wrap');
-      if (w) w.innerHTML = '';  // silently hide if endpoint missing
+      if (w) w.innerHTML = '<p style="font-size:.75rem;color:#9ca3af;margin-bottom:16px;">⚠ Analyst consensus unavailable — server error or no data for this ticker.</p>';
     });
 }
 
@@ -5461,18 +5472,19 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
   const eps = est.eps || {};
   const rev = est.revenue || {};
 
-  // If no data at all, clear the loading state silently
+  // If no data at all, show a clear message
   if (!Object.keys(eps).length && !Object.keys(rev).length && !pt) {
-    wrap.innerHTML = g.note
-      ? `<p style="font-size:.75rem;color:#9ca3af;margin-bottom:16px;">ℹ ${g.note}</p>`
-      : '';
+    wrap.innerHTML = `<p style="font-size:.75rem;color:#9ca3af;margin-bottom:16px;">ℹ ${g.note || 'No analyst consensus data available for this stock on yfinance.'}</p>`;
     return;
   }
 
-  const now  = eps['0y']  || eps['0q']  || {};
-  const next = eps['+1y'] || eps['+1q'] || {};
-  const rnow  = rev['0y']  || rev['0q']  || {};
-  const rnext = rev['+1y'] || rev['+1q'] || {};
+  // Period keys vary by ticker — try standard keys first, then pick first available
+  const _firstVal = obj => obj[Object.keys(obj)[0]] || {};
+  const _secondVal = obj => obj[Object.keys(obj)[1]] || {};
+  const now  = eps['0y']  || eps['0q']  || _firstVal(eps);
+  const next = eps['+1y'] || eps['+1q'] || _secondVal(eps);
+  const rnow  = rev['0y']  || rev['0q']  || _firstVal(rev);
+  const rnext = rev['+1y'] || rev['+1q'] || _secondVal(rev);
   const nAnalysts = now.analysts || rnow.analysts || '?';
 
   const fmtEps = v => v != null && v !== 0 ? '₹'+Number(v).toFixed(2) : '—';
@@ -5495,7 +5507,7 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
         <span style="font-size:1.1rem">🔮</span> ERA Forward Outlook
       </div>
       <p>${g.narrative}</p>
-      <p class="fwd-analyst-source">What Wall Street Expects — ${nAnalysts} analysts consensus · from yfinance</p>
+      <p class="fwd-analyst-source">Analyst Consensus — ${nAnalysts} analysts · via yfinance</p>
     </div>` : '';
 
   // ── Consensus estimates table ─────────────────────────────────────────────
@@ -5503,7 +5515,7 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
   const epsNextYr = next.period_label || 'Next FY';
   const consensusHtml = (now.avg || rnow.avg) ? `
     <div class="val-section-hd">What Analysts Expect
-      <span style="font-size:.68rem;color:#9ca3af;font-weight:400;">— ${nAnalysts} analyst consensus · yfinance</span>
+      <span style="font-size:.68rem;color:#9ca3af;font-weight:400;">— ${nAnalysts} analyst${nAnalysts !== 1 ? 's' : ''} consensus · yfinance</span>
     </div>
     <table class="fwd-consensus-tbl">
       <thead><tr>
