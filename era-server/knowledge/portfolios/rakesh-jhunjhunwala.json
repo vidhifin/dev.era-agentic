@@ -1,0 +1,42 @@
+{
+  "investor_slug": "rakesh-jhunjhunwala",
+  "investor_name": "Rakesh Jhunjhunwala",
+  "entity": "RARE Enterprises",
+  "as_of": "2022-Q2",
+  "source": "BSE Shareholding Disclosures",
+  "source_url": "https://www.screener.in/investor/Rakesh-Jhunjhunwala/",
+  "market": "IN",
+  "currency": "INR",
+  "total_value_cr": 32000,
+  "holdings_count": 32,
+  "data_note": "Legacy portfolio as of last public disclosure. RJ passed away Aug 2022. Portfolio now managed by RARE Enterprises.",
+  "holdings": [
+    { "symbol": "TITAN",     "company_name": "Titan Company Ltd.",          "sector": "Consumer Durables",       "allocation_pct": 32.4, "value_cr": 10368, "change": "unchanged", "conviction": "high",   "stake_pct": 5.05 },
+    { "symbol": "STARHEAL",  "company_name": "Star Health & Allied Ins.",   "sector": "Insurance",               "allocation_pct": 18.2, "value_cr": 5824,  "change": "unchanged", "conviction": "high",   "stake_pct": 17.5 },
+    { "symbol": "METROBRAND","company_name": "Metro Brands Ltd.",           "sector": "Consumer Discretionary",  "allocation_pct": 8.6,  "value_cr": 2752,  "change": "unchanged", "conviction": "high",   "stake_pct": 3.6  },
+    { "symbol": "CANARA",    "company_name": "Canara Bank",                 "sector": "Banks",                   "allocation_pct": 4.1,  "value_cr": 1312,  "change": "unchanged", "conviction": "medium", "stake_pct": 1.8  },
+    { "symbol": "NCCLTD",    "company_name": "NCC Ltd.",                    "sector": "Construction",            "allocation_pct": 3.8,  "value_cr": 1216,  "change": "unchanged", "conviction": "medium", "stake_pct": 2.6  },
+    { "symbol": "FEDERALBNK","company_name": "Federal Bank Ltd.",           "sector": "Banks",                   "allocation_pct": 3.2,  "value_cr": 1024,  "change": "unchanged", "conviction": "medium", "stake_pct": 1.2  },
+    { "symbol": "INDIANH",   "company_name": "Indian Hotels Co. (Taj)",    "sector": "Consumer Services",       "allocation_pct": 2.9,  "value_cr": 928,   "change": "added",     "conviction": "medium", "stake_pct": 1.5  },
+    { "symbol": "APTECH",    "company_name": "Aptech Ltd.",                 "sector": "Consumer Services",       "allocation_pct": 2.7,  "value_cr": 864,   "change": "unchanged", "conviction": "high",   "stake_pct": 24.4 },
+    { "symbol": "TATAMOTOR", "company_name": "Tata Motors Ltd.",            "sector": "Automobile",              "allocation_pct": 2.4,  "value_cr": 768,   "change": "unchanged", "conviction": "medium", "stake_pct": 0.4  },
+    { "symbol": "LUPIN",     "company_name": "Lupin Ltd.",                  "sector": "Healthcare",              "allocation_pct": 2.1,  "value_cr": 672,   "change": "unchanged", "conviction": "medium", "stake_pct": 0.6  },
+    { "symbol": "CRISIL",    "company_name": "CRISIL Ltd.",                 "sector": "Finance",                 "allocation_pct": 2.0,  "value_cr": 640,   "change": "unchanged", "conviction": "high",   "stake_pct": 1.1  },
+    { "symbol": "NAZARA",    "company_name": "Nazara Technologies",         "sector": "Media",                   "allocation_pct": 1.8,  "value_cr": 576,   "change": "unchanged", "conviction": "medium", "stake_pct": 5.8  },
+    { "symbol": "OTHER",     "company_name": "Other Holdings (20 stocks)", "sector": "Diversified",             "allocation_pct": 15.8, "value_cr": 5056,  "change": "mixed",     "conviction": "low",    "stake_pct": null }
+  ],
+  "top_sectors": [
+    { "name": "Consumer Durables",       "pct": 32.4 },
+    { "name": "Insurance",               "pct": 18.2 },
+    { "name": "Consumer Discretionary",  "pct": 8.6  },
+    { "name": "Banks",                   "pct": 7.3  },
+    { "name": "Construction",            "pct": 3.8  },
+    { "name": "Other",                   "pct": 29.7 }
+  ],
+  "key_moves": [
+    "Titan — mega conviction bet since early 2000s, held through multiple market cycles",
+    "Star Health Insurance — co-promoted; massive founder stake",
+    "Metro Brands IPO anchor — lifestyle retail India thesis",
+    "Indian Hotels — India tourism recovery play"
+  ]
+}

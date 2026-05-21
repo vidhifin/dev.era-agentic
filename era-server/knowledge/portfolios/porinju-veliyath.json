@@ -1,0 +1,38 @@
+{
+  "investor_slug": "porinju-veliyath",
+  "investor_name": "Porinju Veliyath",
+  "entity": "Equity Intelligence India Pvt. Ltd.",
+  "as_of": "2024-Q3",
+  "source": "BSE Shareholding Disclosures",
+  "source_url": "https://www.screener.in/investor/Porinju-V-Veliyath/",
+  "market": "IN",
+  "currency": "INR",
+  "total_value_cr": 380,
+  "holdings_count": 18,
+  "data_note": "Micro-cap and contrarian specialist. Many positions are below 1% public disclosure threshold — visible holdings are indicative only.",
+  "holdings": [
+    { "symbol": "MUTHOOTCAP", "company_name": "Muthoot Capital Services",    "sector": "Finance",          "allocation_pct": 12.4, "value_cr": 47,  "change": "unchanged", "conviction": "high",   "stake_pct": 4.6  },
+    { "symbol": "KITEX",      "company_name": "Kitex Garments Ltd.",          "sector": "Textiles",         "allocation_pct": 10.8, "value_cr": 41,  "change": "added",     "conviction": "high",   "stake_pct": 3.2  },
+    { "symbol": "VIMTALABS",  "company_name": "Vimta Labs Ltd.",              "sector": "Healthcare",       "allocation_pct": 9.2,  "value_cr": 35,  "change": "unchanged", "conviction": "high",   "stake_pct": 5.1  },
+    { "symbol": "MIDPOINT",   "company_name": "Midpoint Education & Dev.",   "sector": "Consumer Services","allocation_pct": 7.6,  "value_cr": 29,  "change": "unchanged", "conviction": "medium", "stake_pct": 6.8  },
+    { "symbol": "SHANKARA",   "company_name": "Shankara Building Products",  "sector": "Construction",     "allocation_pct": 6.9,  "value_cr": 26,  "change": "reduced",   "conviction": "medium", "stake_pct": 2.1  },
+    { "symbol": "GEOJITFSL",  "company_name": "Geojit Financial Services",   "sector": "Finance",          "allocation_pct": 6.3,  "value_cr": 24,  "change": "unchanged", "conviction": "medium", "stake_pct": 3.4  },
+    { "symbol": "CEINSYS",    "company_name": "Ceinsys Tech Ltd.",            "sector": "IT",               "allocation_pct": 5.7,  "value_cr": 22,  "change": "new",       "conviction": "medium", "stake_pct": 4.9  },
+    { "symbol": "PANACHE",    "company_name": "Panache Digilife Ltd.",        "sector": "Consumer Durables","allocation_pct": 5.1,  "value_cr": 19,  "change": "new",       "conviction": "medium", "stake_pct": 5.6  },
+    { "symbol": "OTHER",      "company_name": "Other Holdings (10 stocks)",  "sector": "Diversified",      "allocation_pct": 36.0, "value_cr": 137, "change": "mixed",     "conviction": "low",    "stake_pct": null }
+  ],
+  "top_sectors": [
+    { "name": "Finance",           "pct": 18.7 },
+    { "name": "Textiles",          "pct": 10.8 },
+    { "name": "Healthcare",        "pct": 9.2  },
+    { "name": "Construction",      "pct": 6.9  },
+    { "name": "Consumer Services", "pct": 7.6  },
+    { "name": "Other",             "pct": 46.8 }
+  ],
+  "key_moves": [
+    "New position in Ceinsys Tech — defence GIS/tech services",
+    "New position in Panache Digilife — India's smart device ecosystem",
+    "Added to Kitex Garments — infant garments export recovery",
+    "Trimming Shankara Building Products — taking profits"
+  ]
+}

@@ -1,0 +1,790 @@
+{
+  "metadata": {
+    "generated_on": "2026-05-21",
+    "description": "Portfolio holdings and investment strategy data for 33 legendary global and Indian investors",
+    "data_notes": [
+      "Global investor portfolios sourced from SEC 13-F filings (quarterly, ~45 day lag)",
+      "Indian investor portfolios sourced from SEBI/BSE/NSE shareholding disclosures (quarterly)",
+      "Deceased or retired investors marked with data_status: historical",
+      "Holdings listed are top known positions only — not exhaustive",
+      "Weights are approximate % of disclosed public equity portfolio"
+    ],
+    "refresh_cadence": "Quarterly — after each 13-F filing season (Feb, May, Aug, Nov)"
+  },
+  "categories": [
+    {
+      "id": "global_value",
+      "name": "Global Value Investors",
+      "description": "Investors anchored in fundamental value — margin of safety, balance sheet discipline, and long holding periods.",
+      "investors": [
+        {
+          "id": "benjamin_graham",
+          "name": "Benjamin Graham",
+          "firm": "Graham-Newman Corporation",
+          "country": "US",
+          "style": [
+            "Deep Value",
+            "Quantitative"
+          ],
+          "data_status": "historical",
+          "data_source": "Books: Security Analysis (1934), The Intelligent Investor (1949)",
+          "last_active": "1956",
+          "last_updated": "N/A — deceased 1976",
+          "portfolio_note": "No digital filings exist. Portfolio reconstructed from documented case studies and written works.",
+          "investment_philosophy": "Buy stocks at a significant discount to intrinsic value. Focus on net current asset value (NCAV), low P/E, low P/B, consistent earnings history, and conservative balance sheets. Pioneered the concept of margin of safety.",
+          "key_criteria": {
+            "PE_ratio": "< 15",
+            "PB_ratio": "< 1.5",
+            "current_ratio": "> 2",
+            "debt_equity": "< 1",
+            "earnings_growth": "Positive for 5+ years",
+            "dividend": "Uninterrupted for 20+ years"
+          },
+          "known_holdings": [
+            {
+              "ticker": "GEICO",
+              "name": "Government Employees Insurance Co",
+              "note": "Famous early position — 50% of portfolio at one point"
+            },
+            {
+              "ticker": "NTF",
+              "name": "Northern Pipe Line",
+              "note": "Classic net-net arbitrage play"
+            }
+          ]
+        },
+        {
+          "id": "warren_buffett",
+          "name": "Warren Buffett",
+          "firm": "Berkshire Hathaway",
+          "country": "US",
+          "style": [
+            "Value",
+            "Quality",
+            "Long-term"
+          ],
+          "data_status": "active",
+          "data_source": "SEC 13-F — CIK: 0001067983",
+          "last_updated": "Q4 2025 (as of Dec 31 2025)",
+          "portfolio_value_usd": "274B",
+          "total_holdings": 39,
+          "investment_philosophy": "Buy wonderful companies at fair prices. Focus on durable competitive advantages (moats), strong management, high ROCE, predictable earnings, and low debt. Holds forever when possible.",
+          "holdings": [
+            {
+              "ticker": "AAPL",
+              "name": "Apple Inc",
+              "weight_pct": 25.65,
+              "sector": "Technology"
+            },
+            {
+              "ticker": "AXP",
+              "name": "American Express",
+              "weight_pct": 15.7,
+              "sector": "Financials"
+            },
+            {
+              "ticker": "KO",
+              "name": "Coca-Cola",
+              "weight_pct": 11.03,
+              "sector": "Consumer Staples"
+            },
+            {
+              "ticker": "BAC",
+              "name": "Bank of America",
+              "weight_pct": 10.14,
+              "sector": "Financials"
+            },
+            {
+              "ticker": "CVX",
+              "name": "Chevron",
+              "weight_pct": 7.64,
+              "sector": "Energy"
+            },
+            {
+              "ticker": "CB",
+              "name": "Chubb Ltd",
+              "weight_pct": 3.2,
+              "sector": "Insurance"
+            },
+            {
+              "ticker": "OXY",
+              "name": "Occidental Petroleum",
+              "weight_pct": 3.1,
+              "sector": "Energy"
+            },
+            {
+              "ticker": "MCO",
+              "name": "Moody's Corp",
+              "weight_pct": 2.8,
+              "sector": "Financials"
+            },
+            {
+              "ticker": "DVA",
+              "name": "DaVita Inc",
+              "weight_pct": 2.1,
+              "sector": "Healthcare"
+            },
+            {
+              "ticker": "DPZ",
+              "name": "Domino's Pizza",
+              "weight_pct": 1.8,
+              "sector": "Consumer"
+            },
+            {
+              "ticker": "AMZN",
+              "name": "Amazon.com",
+              "weight_pct": 1.6,
+              "sector": "Technology"
+            },
+            {
+              "ticker": "GOOG",
+              "name": "Alphabet",
+              "weight_pct": 1.4,
+              "sector": "Technology",
+              "note": "New stake Q3 2025"
+            },
+            {
+              "ticker": "NYT",
+              "name": "New York Times",
+              "weight_pct": 0.9,
+              "sector": "Media",
+              "note": "New stake Q4 2025"
+            },
+            {
+              "ticker": "SIRI",
+              "name": "Sirius XM",
+              "weight_pct": 0.8,
+              "sector": "Media"
+            }
+          ]
+        },
+        {
+          "id": "charlie_munger",
+          "name": "Charlie Munger",
+          "firm": "Berkshire Hathaway + Daily Journal Corp (DJCO)",
+          "country": "US",
+          "style": [
+            "Quality",
+            "Moat",
+            "Concentration"
+          ],
+          "data_status": "historical",
+          "data_source": "SEC 13-F DJCO — CIK: 0000783412",
+          "last_active": "2023",
+          "last_updated": "Deceased Nov 2023",
+          "portfolio_note": "DJCO was his personal vehicle reflecting high-conviction independent bets separate from Berkshire.",
+          "investment_philosophy": "Buy wonderful companies at fair prices. Concentrated bets on businesses with pricing power, high gross margins, durable moats, and excellent management. Invert problems. Think multidisciplinary.",
+          "holdings": [
+            {
+              "ticker": "BAC",
+              "name": "Bank of America",
+              "weight_pct": 42.0,
+              "sector": "Financials"
+            },
+            {
+              "ticker": "WFC",
+              "name": "Wells Fargo",
+              "weight_pct": 28.0,
+              "sector": "Financials"
+            },
+            {
+              "ticker": "BABA",
+              "name": "Alibaba Group",
+              "weight_pct": 18.0,
+              "sector": "Technology",
+              "note": "Controversial bet, exited before death"
+            },
+            {
+              "ticker": "USB",
+              "name": "US Bancorp",
+              "weight_pct": 9.0,
+              "sector": "Financials"
+            }
+          ]
+        },
+        {
+          "id": "seth_klarman",
+          "name": "Seth Klarman",
+          "firm": "Baupost Group",
+          "country": "US",
+          "style": [
+            "Deep Value",
+            "Special Situations",
+            "Risk-averse"
+          ],
+          "data_status": "active",
+          "data_source": "SEC 13-F — CIK: 0001061219",
+          "last_updated": "Q4 2025 (as of Dec 31 2025)",
+          "portfolio_value_usd": "5.28B",
+          "investment_philosophy": "Strict margin of safety. Buys at a significant discount to intrinsic value. Holds cash when nothing is cheap.",
+          "holdings": [
+            {
+              "ticker": "QSR",
+              "name": "Restaurant Brands International",
+              "weight_pct": 18.5,
+              "sector": "Consumer"
+            },
+            {
+              "ticker": "AMZN",
+              "name": "Amazon.com",
+              "weight_pct": 14.2,
+              "sector": "Technology"
+            },
+            {
+              "ticker": "WTW",
+              "name": "Willis Towers Watson",
+              "weight_pct": 10.8,
+              "sector": "Financials"
+            },
+            {
+              "ticker": "ELV",
+              "name": "Elevance Health",
+              "weight_pct": 8.9,
+              "sector": "Healthcare"
+            },
+            {
+              "ticker": "UNP",
+              "name": "Union Pacific",
+              "weight_pct": 7.5,
+              "sector": "Industrials"
+            },
+            {
+              "ticker": "MOH",
+              "name": "Molina Healthcare",
+              "weight_pct": 5.2,
+              "sector": "Healthcare",
+              "note": "New Q4 2025"
+            },
+            {
+              "ticker": "FIS",
+              "name": "Fidelity National Info",
+              "weight_pct": 4.8,
+              "sector": "Technology"
+            },
+            {
+              "ticker": "FISV",
+              "name": "Fiserv Inc",
+              "weight_pct": 4.1,
+              "sector": "Technology"
+            },
+            {
+              "ticker": "HLF",
+              "name": "Herbalife",
+              "weight_pct": 3.5,
+              "sector": "Consumer"
+            },
+            {
+              "ticker": "LBTYK",
+              "name": "Liberty Global",
+              "weight_pct": 3.2,
+              "sector": "Telecom"
+            }
+          ]
+        },
+        {
+          "id": "howard_marks",
+          "name": "Howard Marks",
+          "firm": "Oaktree Capital Management",
+          "country": "US",
+          "style": [
+            "Value",
+            "Distressed",
+            "Cyclical",
+            "Risk-conscious"
+          ],
+          "data_status": "active",
+          "data_source": "SEC 13-F — Oaktree Capital",
+          "last_updated": "Q4 2025 (as of Dec 31 2025)",
+          "portfolio_value_usd": "7.03B",
+          "investment_philosophy": "No macro forecasting. Focus on second-order thinking — what the market has wrong. Specializes in distressed debt, high-yield, and deep-value cyclicals with asymmetric payoff.",
+          "holdings": [
+            {
+              "ticker": "EXE",
+              "name": "Expand Energy Corp",
+              "weight_pct": 8.2,
+              "sector": "Energy"
+            },
+            {
+              "ticker": "TRMD",
+              "name": "TORM PLC",
+              "weight_pct": 7.6,
+              "sector": "Shipping"
+            },
+            {
+              "ticker": "AU",
+              "name": "AngloGold Ashanti",
+              "weight_pct": 6.1,
+              "sector": "Materials"
+            },
+            {
+              "ticker": "GTX",
+              "name": "Garrett Motion",
+              "weight_pct": 5.4,
+              "sector": "Industrials"
+            },
+            {
+              "ticker": "INDV",
+              "name": "Indivior Pharmaceuticals",
+              "weight_pct": 4.8,
+              "sector": "Healthcare"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "growth_multibagger",
+      "name": "Growth / Multibagger Investors",
+      "description": "Investors focused on earnings growth, market expansion, and identifying multi-year compounders early.",
+      "investors": [
+        {
+          "id": "peter_lynch",
+          "name": "Peter Lynch",
+          "firm": "Fidelity Magellan Fund",
+          "country": "US",
+          "style": [
+            "GARP",
+            "Growth",
+            "Thematic"
+          ],
+          "data_status": "historical",
+          "last_active": "1990",
+          "last_updated": "Retired 1990",
+          "data_source": "SEC 13-F archive — Fidelity Magellan 1978–1990",
+          "portfolio_note": "Managed Magellan from 1977–1990, averaging 29.2% annual return. Famous for invest in what you know.",
+          "investment_philosophy": "Buy what you know. PEG ratio < 1 is the holy grail. Find 10-baggers in everyday life.",
+          "known_holdings": [
+            {
+              "ticker": "DUNKIN",
+              "name": "Dunkin Donuts",
+              "note": "Classic invest in what you know"
+            },
+            {
+              "ticker": "C",
+              "name": "Chrysler",
+              "note": "Famous turnaround play"
+            },
+            {
+              "ticker": "FNMA",
+              "name": "Fannie Mae",
+              "note": "Asset play"
+            }
+          ]
+        },
+        {
+          "id": "joel_greenblatt",
+          "name": "Joel Greenblatt",
+          "firm": "Gotham Asset Management",
+          "country": "US",
+          "style": [
+            "Quant Value",
+            "Magic Formula",
+            "Systematic"
+          ],
+          "data_status": "active",
+          "data_source": "SEC 13-F — Gotham Asset Management",
+          "last_updated": "Q4 2025",
+          "portfolio_note": "Gotham runs hundreds of positions systematically. Magic Formula is his famous retail strategy.",
+          "investment_philosophy": "Magic Formula: rank all stocks by ROCE and EV/EBIT. Buy top ranked, rebalance annually. Systematic removal of emotion.",
+          "known_holdings": [
+            {
+              "ticker": "Various",
+              "name": "100+ systematic positions",
+              "note": "Magic Formula — ranked by ROCE + EV/EBIT. Top quintile rebalanced annually."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "indian_legendary",
+      "name": "Indian Legendary Investors",
+      "description": "Indian market legends with decades of wealth creation.",
+      "investors": [
+        {
+          "id": "rakesh_jhunjhunwala",
+          "name": "Rakesh Jhunjhunwala",
+          "firm": "RARE Enterprises",
+          "country": "India",
+          "style": [
+            "Growth",
+            "Contrarian",
+            "High Conviction"
+          ],
+          "data_status": "historical",
+          "last_updated": "August 2022 (deceased)",
+          "data_source": "Trendlyne / BSE filings",
+          "portfolio_value_inr": "31,833 crore (at time of death)",
+          "portfolio_note": "Known as India's Warren Buffett. RARE Enterprises continues under wife Rekha Jhunjhunwala.",
+          "investment_philosophy": "Buy India's growth story. Bet on high-conviction ideas with large position sizes. Famous for patience — held Titan for decades.",
+          "holdings": [
+            {
+              "ticker": "TITAN",
+              "name": "Titan Company",
+              "weight_pct": 35.0,
+              "stake_pct": 5.5,
+              "sector": "Consumer"
+            },
+            {
+              "ticker": "STARHEALTH",
+              "name": "Star Health Insurance",
+              "weight_pct": 12.0,
+              "sector": "Insurance"
+            },
+            {
+              "ticker": "METROBRAND",
+              "name": "Metro Brands",
+              "weight_pct": 8.0,
+              "sector": "Retail/Footwear"
+            },
+            {
+              "ticker": "FORTIS",
+              "name": "Fortis Healthcare",
+              "stake_pct": 4.66,
+              "sector": "Healthcare"
+            },
+            {
+              "ticker": "FEDERALBNK",
+              "name": "Federal Bank",
+              "sector": "Banking"
+            },
+            {
+              "ticker": "ESCORTS",
+              "name": "Escorts Kubota",
+              "sector": "Industrials"
+            },
+            {
+              "ticker": "TATACOMM",
+              "name": "Tata Communications",
+              "stake_pct": 1.61,
+              "sector": "Telecom"
+            },
+            {
+              "ticker": "CRISIL",
+              "name": "CRISIL Ltd",
+              "sector": "Financials"
+            },
+            {
+              "ticker": "NCC",
+              "name": "NCC Ltd",
+              "sector": "Infrastructure"
+            }
+          ]
+        },
+        {
+          "id": "radhakishan_damani",
+          "name": "Radhakishan Damani",
+          "firm": "Bright Star Investments / Avenue Supermarts",
+          "country": "India",
+          "style": [
+            "Value",
+            "Concentrated",
+            "Retail focused"
+          ],
+          "data_status": "active",
+          "last_updated": "Q4 FY2025 (Dec 2025)",
+          "data_source": "BSE filings",
+          "portfolio_value_inr": "~1,63,000 crore",
+          "portfolio_note": "~98% of portfolio is DMART. One of India's richest individuals.",
+          "investment_philosophy": "Extremely concentrated. Built wealth through DMart. Retail-focused, understands consumer business deeply.",
+          "holdings": [
+            {
+              "ticker": "DMART",
+              "name": "Avenue Supermarts",
+              "weight_pct": 98.0,
+              "sector": "Retail",
+              "note": "Promoter stake"
+            },
+            {
+              "ticker": "VSTIND",
+              "name": "VST Industries",
+              "weight_pct": 0.7,
+              "sector": "FMCG/Tobacco"
+            },
+            {
+              "ticker": "3MINDIA",
+              "name": "3M India",
+              "weight_pct": 0.5,
+              "sector": "Industrials"
+            },
+            {
+              "ticker": "MCDOWELL-N",
+              "name": "United Breweries",
+              "weight_pct": 0.3,
+              "sector": "Beverages"
+            },
+            {
+              "ticker": "BLU",
+              "name": "Blue Dart Express",
+              "weight_pct": 0.2,
+              "sector": "Logistics"
+            }
+          ]
+        },
+        {
+          "id": "vijay_kedia",
+          "name": "Vijay Kedia",
+          "firm": "Kedia Securities Pvt Ltd",
+          "country": "India",
+          "style": [
+            "Growth",
+            "SMILE Framework",
+            "Contrarian"
+          ],
+          "data_status": "active",
+          "last_updated": "Q4 FY2026 (Mar 2026)",
+          "data_source": "BSE/NSE filings",
+          "investment_philosophy": "SMILE: Small in size, Medium in experience, Large in aspiration, Extra-large in market potential.",
+          "holdings": [
+            {
+              "ticker": "ATUL",
+              "name": "Atul Ltd",
+              "sector": "Specialty Chemicals"
+            },
+            {
+              "ticker": "CERA",
+              "name": "Cera Sanitaryware",
+              "sector": "Building Materials"
+            },
+            {
+              "ticker": "REPCO",
+              "name": "Repco Home Finance",
+              "sector": "NBFC/Housing"
+            },
+            {
+              "ticker": "VAIBHAVGBL",
+              "name": "Vaibhav Global",
+              "sector": "Retail/Jewellery"
+            },
+            {
+              "ticker": "AEROFLEX",
+              "name": "Aeroflex Industries",
+              "sector": "Industrials"
+            },
+            {
+              "ticker": "TIPSINDLTD",
+              "name": "Tips Industries",
+              "sector": "Media"
+            },
+            {
+              "ticker": "PRECAM",
+              "name": "Precision Camshafts",
+              "sector": "Auto Components",
+              "note": "Re-entered Q4 FY26 at 1.05% stake"
+            }
+          ]
+        },
+        {
+          "id": "porinju_veliyath",
+          "name": "Porinju Veliyath",
+          "firm": "Equity Intelligence India",
+          "country": "India",
+          "style": [
+            "Contrarian",
+            "Micro/Small Cap",
+            "Turnaround"
+          ],
+          "data_status": "active",
+          "last_updated": "Q2 FY2026 (Sep 2025)",
+          "data_source": "BSE/NSE filings",
+          "investment_philosophy": "Deep contrarian. Finds value in beaten-down, ignored small-caps and turnaround situations.",
+          "holdings": [
+            {
+              "ticker": "AURUM",
+              "name": "Aurum Proptech Ltd",
+              "sector": "PropTech"
+            },
+            {
+              "ticker": "RPSG",
+              "name": "RPSG Ventures Ltd",
+              "sector": "Diversified"
+            },
+            {
+              "ticker": "KERALAAYUR",
+              "name": "Kerala Ayurveda Ltd",
+              "sector": "Healthcare"
+            },
+            {
+              "ticker": "ORIENTBELL",
+              "name": "Orient Bell Ltd",
+              "sector": "Building Materials"
+            },
+            {
+              "ticker": "TAAL",
+              "name": "TAAL Enterprises Ltd",
+              "sector": "Aviation"
+            }
+          ]
+        },
+        {
+          "id": "ashish_kacholia",
+          "name": "Ashish Kacholia",
+          "firm": "Lucky Investments",
+          "country": "India",
+          "style": [
+            "Growth",
+            "Small/Micro Cap",
+            "Hidden Gems"
+          ],
+          "data_status": "active",
+          "last_updated": "Q1 FY2027 (Q1 2026)",
+          "data_source": "SEBI/BSE filings",
+          "portfolio_value_inr": "2,370 crore",
+          "investment_philosophy": "Hunt for hidden gems in micro and small caps. Focus on niche manufacturing and engineering businesses before institutional coverage.",
+          "holdings": [
+            {
+              "ticker": "SHAILYENG",
+              "name": "Shaily Engineering Plastics",
+              "sector": "Engineering/Plastics",
+              "note": "Largest holding"
+            },
+            {
+              "ticker": "ADCOUNTY",
+              "name": "Adcounty Media",
+              "stake_pct": 2.89,
+              "sector": "Digital Media",
+              "note": "Fresh entry Q4 CY25"
+            },
+            {
+              "ticker": "TECHERA",
+              "name": "TechEra Engineering",
+              "stake_pct": 4.98,
+              "sector": "Engineering",
+              "note": "Fresh entry Q4 CY25"
+            },
+            {
+              "ticker": "GUJAPOLLO",
+              "name": "Gujarat Apollo Industries",
+              "stake_pct": 2.3,
+              "sector": "Infrastructure Equipment"
+            },
+            {
+              "ticker": "KMEW",
+              "name": "Knowledge Marine & Engineering",
+              "stake_pct": 2.9,
+              "sector": "Marine Engineering"
+            },
+            {
+              "ticker": "MANBA",
+              "name": "Manba Finance",
+              "sector": "NBFC"
+            },
+            {
+              "ticker": "RPTECH",
+              "name": "RP Tech India",
+              "sector": "IT Distribution"
+            },
+            {
+              "ticker": "URJA",
+              "name": "Urja Global",
+              "sector": "Renewables"
+            }
+          ]
+        },
+        {
+          "id": "dolly_khanna",
+          "name": "Dolly Khanna",
+          "firm": "Dolly Khanna (individual investor)",
+          "country": "India",
+          "style": [
+            "Value",
+            "Contrarian",
+            "Mid/Small Cap"
+          ],
+          "data_status": "active",
+          "last_updated": "Q4 FY2026 (Mar 2026)",
+          "data_source": "BSE/NSE filings",
+          "investment_philosophy": "Focuses on fundamentally strong but ignored mid and small caps. Known for early entry into turnaround stories.",
+          "holdings": [
+            {
+              "ticker": "CPCL",
+              "name": "Chennai Petroleum Corporation",
+              "stake_pct": 1.3,
+              "sector": "Refining",
+              "note": "Fresh entry Mar 2026"
+            },
+            {
+              "ticker": "RAIN",
+              "name": "Rain Industries",
+              "stake_pct": 1.1,
+              "sector": "Specialty Chemicals",
+              "note": "Fresh entry Mar 2026"
+            },
+            {
+              "ticker": "TIDEWATER",
+              "name": "Tide Water Oil",
+              "sector": "Lubricants"
+            },
+            {
+              "ticker": "ORIENTELEC",
+              "name": "Orient Electric",
+              "sector": "Consumer Electricals"
+            },
+            {
+              "ticker": "RPGLIFE",
+              "name": "RPG Life Sciences",
+              "sector": "Pharma"
+            }
+          ]
+        },
+        {
+          "id": "saurabh_mukherjea",
+          "name": "Saurabh Mukherjea",
+          "firm": "Marcellus Investment Managers",
+          "country": "India",
+          "style": [
+            "Coffee Can",
+            "Quality Compounder",
+            "Clean accounting"
+          ],
+          "data_status": "active",
+          "last_updated": "Q4 FY2025",
+          "data_source": "Marcellus PMS disclosures",
+          "investment_philosophy": "Coffee Can Portfolio: buy companies with 10+ years of consistent 10%+ revenue growth and 15%+ ROCE. Hold for 10 years.",
+          "holdings": [
+            {
+              "ticker": "HDFCBANK",
+              "name": "HDFC Bank",
+              "sector": "Banking"
+            },
+            {
+              "ticker": "BAJFINANCE",
+              "name": "Bajaj Finance",
+              "sector": "NBFC"
+            },
+            {
+              "ticker": "HDFCLIFE",
+              "name": "HDFC Life Insurance",
+              "sector": "Insurance"
+            },
+            {
+              "ticker": "ASIANPAINT",
+              "name": "Asian Paints",
+              "sector": "Paints"
+            },
+            {
+              "ticker": "PIDILITIND",
+              "name": "Pidilite Industries",
+              "sector": "Adhesives"
+            },
+            {
+              "ticker": "TITAN",
+              "name": "Titan Company",
+              "sector": "Consumer/Jewellery"
+            },
+            {
+              "ticker": "VARUNBEV",
+              "name": "Varun Beverages",
+              "sector": "FMCG/Beverages"
+            },
+            {
+              "ticker": "SBILIFE",
+              "name": "SBI Life Insurance",
+              "sector": "Insurance"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

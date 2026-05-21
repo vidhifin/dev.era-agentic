@@ -1,0 +1,38 @@
+{
+  "investor_slug": "radhakishan-damani",
+  "investor_name": "Radhakishan Damani",
+  "entity": "Bright Star Investments / Personal",
+  "as_of": "2024-Q3",
+  "source": "BSE Shareholding Disclosures",
+  "source_url": "https://www.screener.in/investor/Radhakishan-Damani/",
+  "market": "IN",
+  "currency": "INR",
+  "total_value_cr": 185000,
+  "holdings_count": 12,
+  "data_note": "Highly concentrated portfolio. D-Mart promoter stake dominates. Exact allocation of secondary holdings estimated from BSE disclosures.",
+  "holdings": [
+    { "symbol": "DMART",     "company_name": "Avenue Supermarts (D-Mart)",  "sector": "Consumer Services",  "allocation_pct": 71.2, "value_cr": 131720, "change": "unchanged", "conviction": "high",   "stake_pct": 74.7 },
+    { "symbol": "VSTIND",    "company_name": "VST Industries Ltd.",          "sector": "FMCG",               "allocation_pct": 6.8,  "value_cr": 12580,  "change": "unchanged", "conviction": "high",   "stake_pct": 30.3 },
+    { "symbol": "INDIACEM",  "company_name": "India Cements Ltd.",           "sector": "Construction Mats",  "allocation_pct": 5.2,  "value_cr": 9620,   "change": "unchanged", "conviction": "medium", "stake_pct": 20.7 },
+    { "symbol": "3MINDIA",   "company_name": "3M India Ltd.",                "sector": "Capital Goods",      "allocation_pct": 4.1,  "value_cr": 7585,   "change": "unchanged", "conviction": "medium", "stake_pct": 5.1  },
+    { "symbol": "SUNDARMFIN","company_name": "Sundaram Finance Ltd.",        "sector": "Finance",            "allocation_pct": 3.6,  "value_cr": 6660,   "change": "unchanged", "conviction": "medium", "stake_pct": 3.4  },
+    { "symbol": "BLUESTAR",  "company_name": "Blue Star Ltd.",               "sector": "Consumer Durables",  "allocation_pct": 2.9,  "value_cr": 5365,   "change": "unchanged", "conviction": "medium", "stake_pct": 4.8  },
+    { "symbol": "UNITEDSPRT","company_name": "United Spirits Ltd.",          "sector": "FMCG",               "allocation_pct": 2.4,  "value_cr": 4440,   "change": "unchanged", "conviction": "medium", "stake_pct": 2.1  },
+    { "symbol": "OTHER",     "company_name": "Other Holdings",               "sector": "Diversified",        "allocation_pct": 3.8,  "value_cr": 7030,   "change": "mixed",     "conviction": "low",    "stake_pct": null }
+  ],
+  "top_sectors": [
+    { "name": "Consumer Services",    "pct": 71.2 },
+    { "name": "FMCG",                 "pct": 9.2  },
+    { "name": "Construction Mats",    "pct": 5.2  },
+    { "name": "Finance",              "pct": 3.6  },
+    { "name": "Capital Goods",        "pct": 4.1  },
+    { "name": "Consumer Durables",    "pct": 2.9  },
+    { "name": "Other",                "pct": 3.8  }
+  ],
+  "key_moves": [
+    "D-Mart (Avenue Supermarts) — founded and promoted; multi-decade hold",
+    "VST Industries — tobacco/FMCG; consistent dividend compounder",
+    "India Cements — contra bet on domestic construction demand",
+    "Highly concentrated — reflects extreme conviction in own business"
+  ]
+}

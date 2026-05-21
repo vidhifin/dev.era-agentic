@@ -751,6 +751,299 @@
       font-size:.85rem; display:none;
     }
 
+    /* ── Investment Discovery ──────────────────────────────────────── */
+    .inv-discovery { margin-top:24px; border-top:2px solid var(--border); background:var(--bg); }
+    .inv-disc-header { padding:20px 24px 0; }
+    .inv-disc-badge {
+      display:inline-flex; align-items:center; gap:5px;
+      background:linear-gradient(135deg,rgba(37,99,235,.1),rgba(124,58,237,.08));
+      border:1px solid rgba(37,99,235,.2); color:var(--blue-l);
+      border-radius:20px; padding:3px 12px; font-size:.65rem; font-weight:700;
+      letter-spacing:.06em; text-transform:uppercase;
+    }
+    .inv-disc-title { font-size:.94rem; font-weight:700; color:var(--t1); margin-top:7px; }
+    .inv-disc-sub   { font-size:.72rem; color:var(--t2); margin-top:3px; }
+    .inv-disc-tabs  {
+      display:flex; padding:14px 24px 0; border-bottom:1px solid var(--border); gap:0;
+    }
+    .inv-dtab {
+      background:none; border:none; border-bottom:2px solid transparent;
+      padding:8px 18px; font-size:.82rem; font-weight:600; color:var(--t2);
+      cursor:pointer; font-family:inherit; transition:all .15s; margin-bottom:-1px;
+    }
+    .inv-dtab:hover { color:var(--t1); }
+    .inv-dtab.active { color:var(--blue-l); border-bottom-color:var(--blue-l); }
+    .inv-pane { padding:20px 24px 32px; }
+    .strat-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:8px; }
+    .strat-card {
+      background:var(--card); border:1px solid var(--border); border-radius:8px;
+      padding:10px 12px; display:flex; flex-direction:column; gap:3px;
+      cursor:pointer; transition:border-color .15s,box-shadow .15s,background .15s;
+      user-select:none;
+    }
+    .strat-card:hover { border-color:var(--blue-l); background:var(--blue-xl);
+      box-shadow:0 2px 8px rgba(37,99,235,.1); }
+    .strat-card:active { transform:scale(.98); }
+    .strat-title { font-size:.8rem; font-weight:700; color:var(--t1); line-height:1.3; }
+    .strat-timeframe { font-size:.62rem; color:var(--t2); font-weight:400; }
+    .strat-metrics { display:flex; flex-wrap:wrap; gap:3px; }
+    .strat-metric {
+      background:var(--bg); border:1px solid var(--border); border-radius:4px;
+      padding:1px 6px; font-size:.6rem; font-weight:600; color:var(--t2);
+      cursor:pointer; transition:background .12s,border-color .12s,color .12s;
+    }
+    .strat-metric:hover { background:var(--blue-xl); border-color:var(--blue-l); color:var(--blue-l); }
+    .strat-footer {
+      display:flex; align-items:center; justify-content:space-between; gap:6px;
+      padding-top:6px; border-top:1px solid var(--border);
+    }
+    .strat-difficulty { font-size:.59rem; font-weight:700; padding:1px 7px; border-radius:4px; }
+    .strat-difficulty.Beginner    { background:#f0fdf4; color:#15803d; }
+    .strat-difficulty.Intermediate{ background:#fffbeb; color:#b45309; }
+    .strat-difficulty.Advanced    { background:#fef2f2; color:#b91c1c; }
+    .strat-expand-hint { font-size:.59rem; color:var(--t2); opacity:.7; }
+    .strat-modal-overlay {
+      position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:1100;
+      display:flex; align-items:center; justify-content:center; padding:20px;
+      animation:fadeIn .15s;
+    }
+    .strat-modal {
+      background:var(--card); border:1px solid var(--border); border-radius:14px;
+      padding:28px 28px 24px; max-width:520px; width:100%; position:relative;
+      box-shadow:0 20px 60px rgba(0,0,0,.2); max-height:90vh; overflow-y:auto;
+    }
+    .strat-modal-close {
+      position:absolute; top:14px; right:16px; background:none; border:none;
+      font-size:1.1rem; cursor:pointer; color:var(--t2); line-height:1;
+      transition:color .12s; padding:4px 6px; border-radius:5px;
+    }
+    .strat-modal-close:hover { color:var(--t1); background:var(--border); }
+    .strat-modal-title { font-size:1.05rem; font-weight:800; color:var(--t1); margin-bottom:3px; }
+    .strat-modal-tf    { font-size:.72rem; color:var(--t2); margin-bottom:14px; }
+    .strat-modal-desc  { font-size:.82rem; color:var(--t2); line-height:1.65;
+                         margin-bottom:16px; border-left:3px solid var(--blue-l);
+                         padding-left:12px; }
+    .strat-modal-label { font-size:.65rem; font-weight:700; text-transform:uppercase;
+                         letter-spacing:.07em; color:var(--t2); margin-bottom:6px; margin-top:14px; }
+    .strat-modal-metrics { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:4px; }
+    .strat-modal-metric { background:var(--bg); border:1px solid var(--border); border-radius:5px;
+                          padding:3px 9px; font-size:.68rem; font-weight:600; color:var(--t2); }
+    .strat-modal-investors { font-size:.78rem; color:var(--t1); }
+    .strat-modal-footer { display:flex; align-items:center; gap:10px; margin-top:20px;
+                          padding-top:16px; border-top:1px solid var(--border); }
+    .strat-modal-open-btn {
+      flex:1; background:var(--blue-l); color:#fff; border:none; border-radius:8px;
+      padding:9px 18px; font-size:.82rem; font-weight:700; cursor:pointer;
+      font-family:inherit; transition:opacity .15s;
+    }
+    .strat-modal-open-btn:hover { opacity:.86; }
+    .strat-modal-diff { font-size:.67rem; font-weight:700; padding:3px 10px; border-radius:6px; }
+    .strat-modal-diff.Beginner    { background:#f0fdf4; color:#15803d; }
+    .strat-modal-diff.Intermediate{ background:#fffbeb; color:#b45309; }
+    .strat-modal-diff.Advanced    { background:#fef2f2; color:#b91c1c; }
+    .strat-open-btn { display:none; }
+    .inv-region-block  { margin-bottom:16px; }
+    .inv-region-label  {
+      font-size:.65rem; font-weight:700; color:var(--t2); text-transform:uppercase;
+      letter-spacing:.07em; margin-bottom:8px;
+    }
+    .inv-card {
+      background:var(--card); border:1px solid var(--border); border-radius:8px;
+      padding:10px 12px; display:flex; flex-direction:column; gap:3px;
+      cursor:pointer; transition:border-color .15s,box-shadow .15s,background .15s;
+      user-select:none;
+    }
+    .inv-card:hover { border-color:var(--blue-l); background:var(--blue-xl);
+      box-shadow:0 2px 8px rgba(37,99,235,.1); }
+    .inv-card:active { transform:scale(.98); }
+    .inv-name      { font-size:.8rem; font-weight:700; color:var(--t1); line-height:1.3; }
+    .inv-era       { font-size:.62rem; color:var(--t2); font-weight:400; }
+    .inv-style-tag {
+      background:rgba(37,99,235,.08); border:1px solid rgba(37,99,235,.18);
+      color:var(--blue-l); border-radius:4px; padding:2px 7px;
+      font-size:.62rem; font-weight:700;
+    }
+    .inv-modal-overlay {
+      position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:1100;
+      display:flex; align-items:center; justify-content:center; padding:20px;
+      animation:fadeIn .15s;
+    }
+    .inv-modal {
+      background:var(--card); border:1px solid var(--border); border-radius:14px;
+      padding:26px 26px 22px; max-width:540px; width:100%; position:relative;
+      box-shadow:0 20px 60px rgba(0,0,0,.2); max-height:90vh; overflow-y:auto;
+    }
+    .inv-modal-close {
+      position:absolute; top:13px; right:14px; background:none; border:none;
+      font-size:1.1rem; cursor:pointer; color:var(--t2); padding:4px 6px;
+      border-radius:5px; transition:color .12s,background .12s; line-height:1;
+    }
+    .inv-modal-close:hover { color:var(--t1); background:var(--border); }
+    .inv-modal-name   { font-size:1.05rem; font-weight:800; color:var(--t1); }
+    .inv-modal-sub    { font-size:.72rem; color:var(--t2); margin-top:2px; margin-bottom:12px; }
+    .inv-modal-styles { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:14px; }
+    .inv-modal-label  {
+      font-size:.63rem; font-weight:700; text-transform:uppercase;
+      letter-spacing:.07em; color:var(--t2); margin-bottom:5px; margin-top:14px;
+    }
+    .inv-modal-desc   {
+      font-size:.8rem; color:var(--t2); line-height:1.65;
+      border-left:3px solid var(--blue-l); padding-left:11px;
+    }
+    .inv-modal-metrics { display:flex; flex-wrap:wrap; gap:5px; }
+    .inv-modal-metric {
+      background:var(--bg); border:1px solid var(--border); border-radius:4px;
+      padding:2px 8px; font-size:.65rem; font-weight:600; color:var(--t2);
+    }
+    .inv-modal-books  { font-size:.75rem; color:var(--t2); line-height:1.8; }
+    .inv-modal-footer {
+      display:flex; gap:8px; margin-top:20px; padding-top:16px;
+      border-top:1px solid var(--border); flex-wrap:wrap;
+    }
+    .inv-modal-btn {
+      flex:1; min-width:120px; padding:8px 14px; border-radius:8px; font-size:.78rem;
+      font-weight:700; cursor:pointer; font-family:inherit; transition:all .15s;
+      border:1px solid var(--border); background:var(--bg); color:var(--t2);
+      text-align:center; white-space:nowrap;
+    }
+    .inv-modal-btn:hover { border-color:var(--blue-l); color:var(--blue-l); background:var(--blue-xl); }
+    .inv-modal-btn.primary { background:var(--blue-l); color:#fff; border-color:var(--blue-l); }
+    .inv-modal-btn.primary:hover { opacity:.86; }
+    .inv-ptf-section  { margin-top:16px; padding-top:16px; border-top:1px solid var(--border); }
+    .inv-ptf-loading  { display:flex; align-items:center; gap:8px; color:var(--t2); font-size:.78rem; padding:12px 0; }
+    .inv-ptf-spin     { width:14px; height:14px; border:2px solid var(--border);
+                        border-top-color:var(--blue-l); border-radius:50%;
+                        animation:spin .7s linear infinite; flex-shrink:0; }
+    .inv-ptf-table    { width:100%; border-collapse:collapse; font-size:.73rem; margin-top:8px; }
+    .inv-ptf-table th { padding:6px 8px; font-size:.62rem; font-weight:700; text-transform:uppercase;
+                        letter-spacing:.05em; color:var(--t2); background:var(--bg);
+                        border-bottom:1px solid var(--border); white-space:nowrap; text-align:left; }
+    .inv-ptf-table td { padding:7px 8px; border-bottom:1px solid var(--border); color:var(--t1);
+                        white-space:nowrap; vertical-align:middle; }
+    .inv-ptf-table tr:last-child td { border-bottom:none; }
+    .inv-ptf-table tr:hover td { background:var(--blue-xl); }
+    .inv-ptf-chg      { display:inline-flex; padding:1px 6px; border-radius:20px;
+                        font-size:.6rem; font-weight:700; }
+    .inv-ptf-chg.new       { background:#dcfce7; color:#15803d; }
+    .inv-ptf-chg.added     { background:#dbeafe; color:#1d4ed8; }
+    .inv-ptf-chg.unchanged { background:var(--border); color:var(--t2); }
+    .inv-ptf-chg.reduced   { background:#fef3c7; color:#d97706; }
+    .inv-ptf-chg.exited    { background:#fee2e2; color:#b91c1c; }
+    .inv-ptf-chg.mixed     { background:#f3e8ff; color:#7c3aed; }
+    .inv-ptf-moves    { margin-top:12px; display:flex; flex-direction:column; gap:4px; }
+    .inv-ptf-move     { display:flex; align-items:flex-start; gap:7px; font-size:.75rem;
+                        color:var(--t1); line-height:1.45; }
+    .inv-ptf-dot      { width:5px; height:5px; border-radius:50%; background:var(--blue-l);
+                        flex-shrink:0; margin-top:5px; }
+    .inv-ptf-src      { font-size:.64rem; color:var(--t2); margin-top:10px; }
+    .inv-ptf-src a    { color:var(--blue-l); text-decoration:none; }
+    .inv-ptf-src a:hover { text-decoration:underline; }
+    .inv-ptf-err      { font-size:.78rem; color:#b91c1c; padding:8px 0; }
+    .inv-phase2-wrap {
+      display:flex; flex-direction:column; align-items:center;
+      padding:52px 20px; gap:14px; text-align:center;
+    }
+    .inv-phase2-icon  { font-size:2.5rem; }
+    .inv-phase2-title { font-size:.98rem; font-weight:700; color:var(--t1); }
+    .inv-phase2-sub   { font-size:.79rem; color:var(--t2); max-width:400px; line-height:1.75; }
+    .ptf-wrap            { display:flex; flex-direction:column; gap:18px; }
+    .ptf-selector-label  { font-size:.72rem; font-weight:700; letter-spacing:.08em;
+                           text-transform:uppercase; color:var(--t2); margin-bottom:4px; }
+    .ptf-inv-row         { display:flex; gap:10px; overflow-x:auto; padding-bottom:6px;
+                           scrollbar-width:thin; }
+    .ptf-inv-card        { flex:0 0 auto; display:flex; flex-direction:column; align-items:center;
+                           gap:5px; padding:10px 14px; border-radius:10px; cursor:pointer;
+                           border:1.5px solid var(--border); background:var(--card);
+                           transition:border-color .18s,background .18s; min-width:96px; }
+    .ptf-inv-card:hover  { border-color:var(--blue-l); background:var(--blue-xl); }
+    .ptf-inv-card.active { border-color:var(--blue-l); background:var(--blue-xl);
+                           box-shadow:0 0 0 3px var(--blue-xl); }
+    .ptf-inv-avatar      { width:38px; height:38px; border-radius:50%; display:flex;
+                           align-items:center; justify-content:center;
+                           font-size:.78rem; font-weight:800; color:#fff; }
+    .ptf-inv-name        { font-size:.7rem; font-weight:600; color:var(--t1);
+                           text-align:center; line-height:1.3; }
+    .ptf-inv-flag        { font-size:.65rem; color:var(--t2); }
+    .ptf-view            { display:none; flex-direction:column; gap:16px; animation:fadeIn .25s; }
+    .ptf-view.visible    { display:flex; }
+    .ptf-view-header     { display:flex; align-items:flex-start; justify-content:space-between;
+                           gap:12px; flex-wrap:wrap; }
+    .ptf-view-title      { display:flex; flex-direction:column; gap:3px; }
+    .ptf-view-name       { font-size:1rem; font-weight:700; color:var(--t1); }
+    .ptf-view-entity     { font-size:.75rem; color:var(--t2); }
+    .ptf-view-meta       { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .ptf-badge           { display:inline-flex; align-items:center; gap:4px; padding:3px 9px;
+                           border-radius:20px; font-size:.68rem; font-weight:600;
+                           border:1px solid var(--border); color:var(--t2); background:var(--card); }
+    .ptf-badge.live      { border-color:#22c55e33; color:#16a34a; background:#f0fdf4; }
+    .ptf-badge.static    { border-color:#f59e0b33; color:#d97706; background:#fffbeb; }
+    .ptf-refresh-btn     { padding:4px 12px; border-radius:6px; border:1px solid var(--border);
+                           background:var(--card); color:var(--t2); font-size:.72rem;
+                           cursor:pointer; transition:border-color .15s,color .15s; }
+    .ptf-refresh-btn:hover { border-color:var(--blue-l); color:var(--blue-l); }
+    .ptf-sectors-wrap    { display:flex; flex-direction:column; gap:5px; }
+    .ptf-sector-row      { display:flex; align-items:center; gap:8px; }
+    .ptf-sector-name     { font-size:.7rem; color:var(--t2); width:130px; flex-shrink:0;
+                           white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .ptf-sector-bar-bg   { flex:1; height:6px; border-radius:99px;
+                           background:var(--border); overflow:hidden; }
+    .ptf-sector-bar-fill { height:100%; border-radius:99px; background:var(--blue-l);
+                           transition:width .4s ease; }
+    .ptf-sector-pct      { font-size:.68rem; font-weight:600; color:var(--t1);
+                           width:36px; text-align:right; flex-shrink:0; }
+    .ptf-table-wrap      { overflow-x:auto; border-radius:10px; border:1px solid var(--border); }
+    .ptf-table           { width:100%; border-collapse:collapse; font-size:.76rem; }
+    .ptf-table th        { padding:8px 12px; text-align:left; font-size:.68rem; font-weight:700;
+                           text-transform:uppercase; letter-spacing:.06em; color:var(--t2);
+                           background:var(--card); border-bottom:1px solid var(--border);
+                           white-space:nowrap; }
+    .ptf-table td        { padding:9px 12px; border-bottom:1px solid var(--border);
+                           color:var(--t1); vertical-align:middle; white-space:nowrap; }
+    .ptf-table tr:last-child td { border-bottom:none; }
+    .ptf-table tr:hover td { background:var(--blue-xl); }
+    .ptf-alloc-bar       { display:flex; align-items:center; gap:6px; }
+    .ptf-alloc-fill      { height:4px; border-radius:99px; background:var(--blue-l);
+                           min-width:2px; max-width:80px; }
+    .ptf-alloc-val       { font-weight:600; }
+    .ptf-chg             { display:inline-flex; align-items:center; padding:2px 7px;
+                           border-radius:20px; font-size:.65rem; font-weight:700; }
+    .ptf-chg.new         { background:#dcfce7; color:#15803d; }
+    .ptf-chg.added       { background:#dbeafe; color:#1d4ed8; }
+    .ptf-chg.unchanged   { background:var(--border); color:var(--t2); }
+    .ptf-chg.reduced     { background:#fef3c7; color:#d97706; }
+    .ptf-chg.exited      { background:#fee2e2; color:#b91c1c; }
+    .ptf-chg.mixed       { background:#f3e8ff; color:#7c3aed; }
+    .ptf-conv            { display:inline-flex; align-items:center; padding:2px 7px;
+                           border-radius:20px; font-size:.65rem; font-weight:600; }
+    .ptf-conv.high       { background:var(--blue-xl); color:var(--blue-l); }
+    .ptf-conv.medium     { background:var(--border); color:var(--t2); }
+    .ptf-conv.low        { background:var(--border); color:var(--t2); opacity:.6; }
+    .ptf-moves-title     { font-size:.72rem; font-weight:700; text-transform:uppercase;
+                           letter-spacing:.08em; color:var(--t2); margin-bottom:6px; }
+    .ptf-moves-list      { display:flex; flex-direction:column; gap:5px; }
+    .ptf-move-item       { display:flex; align-items:flex-start; gap:8px; font-size:.78rem;
+                           color:var(--t1); line-height:1.5; }
+    .ptf-move-dot        { width:6px; height:6px; border-radius:50%; background:var(--blue-l);
+                           flex-shrink:0; margin-top:6px; }
+    .ptf-source-line     { font-size:.67rem; color:var(--t2); }
+    .ptf-source-line a   { color:var(--blue-l); text-decoration:none; }
+    .ptf-source-line a:hover { text-decoration:underline; }
+    .ptf-loading         { display:flex; align-items:center; gap:10px; padding:28px;
+                           color:var(--t2); font-size:.82rem; }
+    .ptf-spin            { width:18px; height:18px; border:2px solid var(--border);
+                           border-top-color:var(--blue-l); border-radius:50%;
+                           animation:spin .7s linear infinite; flex-shrink:0; }
+    .ptf-error           { padding:20px; color:#b91c1c; font-size:.8rem; }
+    .ptf-bottom-row      { display:flex; gap:20px; flex-wrap:wrap; }
+    .ptf-bottom-row > *  { flex:1 1 220px; }
+    .inv-phase2-pill  {
+      display:inline-flex; align-items:center; gap:6px;
+      background:rgba(37,99,235,.08); border:1px solid rgba(37,99,235,.2);
+      color:var(--blue-l); border-radius:20px; padding:5px 14px;
+      font-size:.7rem; font-weight:700;
+    }
+    .inv-disc-loading { padding:40px 24px; text-align:center; color:var(--t2); font-size:.8rem; }
+
     /* Macro Explorer */
     .mx-chip {
       padding:5px 13px; font-size:.74rem; font-weight:500;
@@ -2750,6 +3043,73 @@
   <div id="scr-tbl-wrap">
     <div id="scr-empty">No results matched your query. Try loosening the criteria.</div>
     <table id="scr-tbl" style="display:none;"></table>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════════════════
+       INVESTMENT DISCOVERY — extends screener, zero disruption above
+  ═════════════════════════════════════════════════════════════════════ -->
+  <div id="inv-discovery" class="inv-discovery">
+
+    <div class="inv-disc-header">
+      <span class="inv-disc-badge">&#x2736; Investment Discovery</span>
+      <div class="inv-disc-title">Strategies, Investors &amp; Portfolios</div>
+      <div class="inv-disc-sub">Explore famous investing frameworks &middot; Open prebuilt screener queries &middot; Study legendary investors</div>
+    </div>
+
+    <div class="inv-disc-tabs">
+      <button class="inv-dtab active" id="invtab-strategies" onclick="discoveryTab('strategies')">Strategies</button>
+      <button class="inv-dtab"        id="invtab-investors"  onclick="discoveryTab('investors')">Investors</button>
+    </div>
+
+    <div id="inv-pane-strategies" class="inv-pane">
+      <div class="inv-disc-loading">Loading strategies&hellip;</div>
+    </div>
+
+    <div id="inv-pane-investors" class="inv-pane" style="display:none;">
+      <div class="inv-disc-loading">Loading investors&hellip;</div>
+    </div>
+
+  </div><!-- /inv-discovery -->
+</div>
+
+<!-- Strategy Detail Modal -->
+<div id="strat-modal-overlay" style="display:none;" class="strat-modal-overlay" onclick="_stratCloseOutside(event)">
+  <div class="strat-modal">
+    <button class="strat-modal-close" onclick="_stratClose()">&#x2715;</button>
+    <div class="strat-modal-title" id="strat-modal-title"></div>
+    <div class="strat-modal-tf"   id="strat-modal-tf"></div>
+    <div class="strat-modal-desc" id="strat-modal-desc"></div>
+    <div class="strat-modal-label">Key Metrics</div>
+    <div class="strat-modal-metrics" id="strat-modal-metrics"></div>
+    <div class="strat-modal-label">Championed By</div>
+    <div class="strat-modal-investors" id="strat-modal-investors"></div>
+    <div class="strat-modal-footer">
+      <button class="strat-modal-open-btn" id="strat-modal-open-btn">Open in Screener &rarr;</button>
+      <span class="strat-modal-diff" id="strat-modal-diff"></span>
+    </div>
+  </div>
+</div>
+<!-- Unified Investor Modal -->
+<div id="inv-modal-overlay" class="inv-modal-overlay" style="display:none;" onclick="_invModalCloseOutside(event)">
+  <div class="inv-modal">
+    <button class="inv-modal-close" onclick="_invModalClose()">&#x2715;</button>
+    <div class="inv-modal-name"   id="inv-modal-name"></div>
+    <div class="inv-modal-sub"    id="inv-modal-sub"></div>
+    <div class="inv-modal-styles" id="inv-modal-styles"></div>
+    <div class="inv-modal-label">Philosophy</div>
+    <div class="inv-modal-desc"   id="inv-modal-desc"></div>
+    <div class="inv-modal-label">Key Traits</div>
+    <div class="inv-modal-metrics" id="inv-modal-metrics"></div>
+    <div id="inv-modal-books-wrap" style="display:none;">
+      <div class="inv-modal-label">Recommended Reading</div>
+      <div class="inv-modal-books" id="inv-modal-books"></div>
+    </div>
+    <div class="inv-modal-footer">
+      <button class="inv-modal-btn primary" id="inv-modal-query-btn">Open Style Query</button>
+      <button class="inv-modal-btn"         id="inv-modal-ptf-btn">View Portfolio</button>
+    </div>
+    <!-- Portfolio section — lazy loaded -->
+    <div id="inv-modal-ptf" class="inv-ptf-section" style="display:none;"></div>
   </div>
 </div>
 
@@ -11334,6 +11694,287 @@ _eraEvent('page_view', _initTicker || null, {
   ticker:   _initTicker || null,
   referrer: document.referrer || 'direct',
 });
+</script>
+
+<script>
+/* ══════════════════════════════════════════════════════════════════════════
+   INVESTMENT DISCOVERY  —  isolated module, no changes to existing screener
+══════════════════════════════════════════════════════════════════════════ */
+
+var _invStrategies = null;
+var _invInvestors  = null;
+var _invDiscLoaded = false;
+
+/* Switch between discovery sub-tabs */
+function discoveryTab(tab) {
+  ['strategies','investors'].forEach(function(t) {
+    var btn  = document.getElementById('invtab-'   + t);
+    var pane = document.getElementById('inv-pane-' + t);
+    if (btn)  btn.classList.toggle('active', t === tab);
+    if (pane) pane.style.display = (t === tab) ? 'block' : 'none';
+  });
+  if (!_invDiscLoaded) _invDiscLoad();
+}
+
+/* Lazy-load strategies + investors exactly once */
+async function _invDiscLoad() {
+  _invDiscLoaded = true;
+  try {
+    var res = await Promise.all([
+      fetch(API + '/api/strategies'),
+      fetch(API + '/api/investors')
+    ]);
+    if (res[0].ok) { var d = await res[0].json(); _invStrategies = d.strategies || []; _invRenderStrategies(); }
+    if (res[1].ok) { var d = await res[1].json(); _invInvestors  = d.investors  || []; _invRenderInvestors();  }
+  } catch(e) {
+    var p = document.getElementById('inv-pane-strategies');
+    if (p) p.innerHTML = '<div class="inv-disc-loading" style="color:#ef4444;">&#x274C; Could not load — is the server running?</div>';
+    console.warn('[InvDisc]', e);
+  }
+}
+
+/* Auto-init: when screener tab opens, trigger discovery load */
+(function() {
+  var timer = setInterval(function() {
+    if (typeof switchMainTab === 'function') {
+      clearInterval(timer);
+      var _orig = switchMainTab;
+      switchMainTab = function(tab) {
+        _orig(tab);
+        if (tab === 'screener' && !_invDiscLoaded) _invDiscLoad();
+      };
+    }
+  }, 80);
+})();
+
+/* ── Render Strategies ─────────────────────────────────────────────────── */
+var _invSQ = {};
+
+function _invRenderStrategies() {
+  var pane = document.getElementById('inv-pane-strategies');
+  if (!pane || !_invStrategies) return;
+  _invSQ = {};
+  var html = '<div class="strat-grid">';
+  _invStrategies.forEach(function(s, i) {
+    _invSQ[i] = s.query_nl;
+    html +=
+      '<div class="strat-card" data-si="' + i + '" onclick="_stratOpen(this)">' +
+        '<div class="strat-title">' + _ie(s.title) + '</div>' +
+        '<div class="strat-timeframe">' + _ie(s.timeframe || '') + '</div>' +
+      '</div>';
+  });
+  html += '</div>';
+  pane.innerHTML = html;
+}
+
+function _stratOpen(card) {
+  var i = parseInt(card.getAttribute('data-si'), 10);
+  var s = _invStrategies[i];
+  if (!s) return;
+  document.getElementById('strat-modal-title').textContent = s.title || '';
+  document.getElementById('strat-modal-tf').textContent    = s.timeframe || '';
+  document.getElementById('strat-modal-desc').textContent  = s.description || '';
+  var metricsHtml = (s.key_metrics || []).map(function(m) {
+    return '<span class="strat-modal-metric">' + _ie(m) + '</span>';
+  }).join('');
+  document.getElementById('strat-modal-metrics').innerHTML = metricsHtml;
+  var rel = (s.related_investors || []).join(', ');
+  document.getElementById('strat-modal-investors').textContent = rel || '—';
+  var diff = s.difficulty || 'Beginner';
+  var diffEl = document.getElementById('strat-modal-diff');
+  diffEl.textContent = diff;
+  diffEl.className = 'strat-modal-diff ' + diff;
+  var openBtn = document.getElementById('strat-modal-open-btn');
+  openBtn.onclick = function() { _invSQ[i] != null && _invOpenQ(_invSQ[i]); _stratClose(); };
+  document.getElementById('strat-modal-overlay').style.display = 'flex';
+  document.body.style.overflow = 'hidden';
+}
+
+function _stratClose() {
+  document.getElementById('strat-modal-overlay').style.display = 'none';
+  document.body.style.overflow = '';
+}
+
+function _stratCloseOutside(e) {
+  if (e.target === document.getElementById('strat-modal-overlay')) _stratClose();
+}
+
+/* ── Render Investors ──────────────────────────────────────────────────── */
+function _invRenderInvestors() {
+  var pane = document.getElementById('inv-pane-investors');
+  if (!pane || !_invInvestors) return;
+
+  var global = _invInvestors.filter(function(i){ return i.region === 'global'; });
+  var india  = _invInvestors.filter(function(i){ return i.region === 'india';  });
+
+  function buildBlock(label, list) {
+    if (!list.length) return '';
+    var cards = list.map(function(inv) {
+      return '<div class="inv-card" data-islug="' + _ie(inv.slug) + '" onclick="_invModalOpen(this)">'
+           +   '<div class="inv-name">' + _ie(inv.name) + '</div>'
+           +   '<div class="inv-era">'  + _ie(inv.era || '') + '</div>'
+           + '</div>';
+    }).join('');
+    return '<div class="inv-region-block">'
+         + '<div class="inv-region-label">' + label + '</div>'
+         + '<div class="strat-grid">' + cards + '</div>'
+         + '</div>';
+  }
+
+  pane.innerHTML =
+    buildBlock('Global Legends', global) +
+    buildBlock('Indian Masters', india);
+}
+
+/* ── Investor modal ──────────────────────────────────────────────────── */
+var _invModalSlug = null;
+
+function _invModalOpen(card) {
+  var slug = card.getAttribute('data-islug');
+  var inv  = _invInvestors && _invInvestors.find(function(i){ return i.slug === slug; });
+  if (!inv) return;
+  _invModalSlug = slug;
+
+  document.getElementById('inv-modal-name').textContent = inv.name;
+  document.getElementById('inv-modal-sub').textContent  =
+    (inv.era || '') + (inv.region === 'india' ? ' · India' : ' · Global');
+
+  document.getElementById('inv-modal-styles').innerHTML =
+    (inv.styles || []).map(function(s){
+      return '<span class="inv-style-tag">' + _ie(s) + '</span>';
+    }).join('');
+
+  document.getElementById('inv-modal-desc').textContent    = inv.description || inv.philosophy || '';
+  document.getElementById('inv-modal-metrics').innerHTML   =
+    (inv.key_metrics || []).map(function(m){
+      return '<span class="inv-modal-metric">' + _ie(m) + '</span>';
+    }).join('');
+
+  var booksWrap = document.getElementById('inv-modal-books-wrap');
+  if (inv.books && inv.books.length) {
+    document.getElementById('inv-modal-books').innerHTML =
+      inv.books.map(function(b){ return '· ' + _ie(b); }).join('<br>');
+    booksWrap.style.display = 'block';
+  } else {
+    booksWrap.style.display = 'none';
+  }
+
+  document.getElementById('inv-modal-query-btn').onclick = function(){
+    _invOpenInvQ(slug); _invModalClose();
+  };
+  var ptfBtn = document.getElementById('inv-modal-ptf-btn');
+  ptfBtn.textContent = 'View Portfolio';
+  ptfBtn.disabled    = false;
+  ptfBtn.style.display = '';
+  ptfBtn.onclick = function(){ _invModalLoadPortfolio(slug); };
+
+  var ptfSec = document.getElementById('inv-modal-ptf');
+  ptfSec.style.display = 'none';
+  ptfSec.innerHTML = '';
+
+  document.getElementById('inv-modal-overlay').style.display = 'flex';
+  document.body.style.overflow = 'hidden';
+}
+
+function _invModalClose() {
+  document.getElementById('inv-modal-overlay').style.display = 'none';
+  document.body.style.overflow = '';
+  _invModalSlug = null;
+}
+
+function _invModalCloseOutside(e) {
+  if (e.target === document.getElementById('inv-modal-overlay')) _invModalClose();
+}
+
+function _invModalLoadPortfolio(slug) {
+  var ptfSec = document.getElementById('inv-modal-ptf');
+  var ptfBtn = document.getElementById('inv-modal-ptf-btn');
+  ptfSec.style.display = 'block';
+  ptfSec.innerHTML = '<div class="inv-ptf-loading"><div class="inv-ptf-spin"></div> Loading portfolio&hellip;</div>';
+  ptfBtn.textContent = 'Refreshing…';
+  ptfBtn.disabled = true;
+
+  fetch(API + '/api/investors/' + encodeURIComponent(slug) + '/portfolio')
+    .then(function(r){
+      if (!r.ok) return r.json().then(function(e){ throw new Error(e.error || r.status); });
+      return r.json();
+    })
+    .then(function(d){
+      ptfSec.innerHTML   = _invBuildPortfolioHTML(d);
+      ptfBtn.textContent = '↻ Refresh';
+      ptfBtn.disabled    = false;
+      ptfBtn.onclick     = function(){ _invModalLoadPortfolio(slug); };
+    })
+    .catch(function(err){
+      ptfSec.innerHTML   = '<div class="inv-ptf-err">&#x26A0; ' + _ie(String(err)) + '</div>';
+      ptfBtn.textContent = 'View Portfolio';
+      ptfBtn.disabled    = false;
+    });
+}
+
+function _invBuildPortfolioHTML(d) {
+  var holdings = (d.holdings || []).slice(0, 10);
+  var maxAlloc = Math.max.apply(null, holdings.map(function(h){ return h.allocation_pct || 0; }));
+
+  var label = '<div class="inv-modal-label">Portfolio · ' + _ie(d.as_of || '') + '</div>';
+
+  var rows = holdings.map(function(h, i){
+    var chgCls = _invPtfChgClass(h.change);
+    var bar    = maxAlloc > 0 ? Math.round((h.allocation_pct||0)/maxAlloc*60) : 0;
+    return '<tr>'
+      + '<td style="color:var(--t2)">' + (i+1) + '</td>'
+      + '<td><span style="font-weight:600">' + _ie(h.company_name || h.symbol || '') + '</span>'
+      +     '<br><span style="font-size:.62rem;color:var(--t2)">' + _ie(h.sector||'') + '</span></td>'
+      + '<td><div style="display:flex;align-items:center;gap:5px">'
+      +     '<div style="width:' + bar + 'px;height:4px;border-radius:3px;background:var(--blue-l);min-width:2px"></div>'
+      +     '<span style="font-weight:600">' + (h.allocation_pct||0) + '%</span></div></td>'
+      + '<td><span class="inv-ptf-chg ' + chgCls + '">' + _ie((h.change||'').toUpperCase()) + '</span></td>'
+      + '</tr>';
+  }).join('');
+
+  var table = '<div style="overflow-x:auto;border-radius:8px;border:1px solid var(--border)">'
+    + '<table class="inv-ptf-table"><thead><tr>'
+    + '<th>#</th><th>Company</th><th>Allocation</th><th>Change</th>'
+    + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
+
+  var moves = (d.key_moves || []).map(function(m){
+    return '<div class="inv-ptf-move"><div class="inv-ptf-dot"></div><span>' + _ie(m) + '</span></div>';
+  }).join('');
+  var movesHtml = moves ? '<div class="inv-modal-label">Key Moves</div><div class="inv-ptf-moves">' + moves + '</div>' : '';
+
+  return label + table + movesHtml;
+}
+
+function _invPtfChgClass(change) {
+  var c = (change||'unchanged').toLowerCase();
+  return c === 'new' ? 'new' : c === 'added' ? 'added' : c === 'reduced' ? 'reduced' :
+         c === 'exited' ? 'exited' : c === 'mixed' ? 'mixed' : 'unchanged';
+}
+
+/* ── Query wiring ──────────────────────────────────────────────────────── */
+function _invOpenQ(queryNL) {
+  var inp = document.getElementById('scr-input');
+  if (!inp) return;
+  inp.value = queryNL;
+  if (typeof scrAcClose === 'function') scrAcClose();
+  inp.focus();
+  var wrap = document.getElementById('scr-input-wrap');
+  if (wrap) wrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  _invModalClose();
+}
+
+async function _invOpenInvQ(slug) {
+  try {
+    var r = await fetch(API + '/api/investors/' + encodeURIComponent(slug) + '/query');
+    if (r.ok) { var d = await r.json(); if (d.query_nl) _invOpenQ(d.query_nl); }
+  } catch(e) { console.warn('[InvDisc] query fetch:', e); }
+}
+
+/* ── HTML escape utility ───────────────────────────────────────────────── */
+function _ie(str) {
+  if (str == null) return '';
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
 </script>
 
 </body>
