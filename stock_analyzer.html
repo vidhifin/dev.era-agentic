@@ -1027,6 +1027,44 @@
     .fwd-pt-legend span { display:flex; align-items:center; gap:4px; }
     .fwd-loading { color:#9ca3af; font-size:.78rem; padding:8px 0; }
 
+    /* ── Forward tab — side-by-side columns ────────────────────────────────── */
+    .fwd-cols-wrap {
+      display:grid;
+      grid-template-columns: 1fr 1fr;
+      gap:20px;
+      margin-bottom:20px;
+    }
+    @media (max-width:900px) {
+      .fwd-cols-wrap { grid-template-columns:1fr; }
+    }
+    .fwd-col-hd {
+      font-size:.72rem; font-weight:700; letter-spacing:.06em;
+      text-transform:uppercase; color:#6366f1; margin-bottom:10px;
+      display:flex; align-items:center; gap:6px;
+    }
+    .fwd-broker-tbl { border-collapse:collapse; width:100%; font-size:.75rem; }
+    .fwd-broker-tbl th, .fwd-broker-tbl td {
+      padding:7px 10px; border:1px solid #e1e4e8; text-align:right;
+    }
+    .fwd-broker-tbl th { background:#f8f9fb; color:#6e7891; font-weight:600; }
+    .fwd-broker-tbl td:first-child { text-align:left; color:#1a1f36; }
+    .fwd-broker-tbl td:nth-child(2) { text-align:left; font-size:.71rem; color:#6e7891; }
+    .broker-rec-buy  { background:#dcfce7; color:#16a34a; font-weight:700;
+                       padding:2px 7px; border-radius:4px; font-size:.7rem; }
+    .broker-rec-sell { background:#fee2e2; color:#dc2626; font-weight:700;
+                       padding:2px 7px; border-radius:4px; font-size:.7rem; }
+    .broker-rec-hold { background:#fef9c3; color:#b45309; font-weight:700;
+                       padding:2px 7px; border-radius:4px; font-size:.7rem; }
+    .broker-rec-other{ background:#f3f4f6; color:#6e7891; font-weight:600;
+                       padding:2px 7px; border-radius:4px; font-size:.7rem; }
+    .broker-sentiment-bar {
+      display:flex; border-radius:6px; overflow:hidden;
+      height:8px; margin-bottom:10px; gap:2px;
+    }
+    .broker-sentiment-bar .seg-buy  { background:#16a34a; }
+    .broker-sentiment-bar .seg-hold { background:#f59e0b; }
+    .broker-sentiment-bar .seg-sell { background:#dc2626; }
+
     /* ── LEARN MODULE ─────────────────────────────────────────────────────── */
     .hdr-actions { margin-left:auto; display:flex; align-items:center; gap:8px; }
     .hdr-actions #zerodha-btn { margin-left:0; }
@@ -2265,7 +2303,7 @@
           <button class="val-nav-btn" id="vnav-ddm"      onclick="switchValTab('ddm')"      style="display:none">💰 DDM</button>
           <button class="val-nav-btn" id="vnav-pb"       onclick="switchValTab('pb')"       style="display:none">🏦 P/B</button>
           <button class="val-nav-btn" id="vnav-bankfcfe" onclick="switchValTab('bankfcfe')" style="display:none">🏛 Bank DCF</button>
-          <button class="val-nav-btn"        onclick="switchValTab('forward')">🔮 Forward</button>
+          <button class="val-nav-btn"        onclick="switchValTab('forward')">📈 Forward & Broker Calls</button>
           <button class="val-nav-btn" id="vnav-sector"  onclick="switchValTab('sector')">🏭 vs Sector</button>
           <button class="val-nav-btn" id="vnav-rdcf"   onclick="switchValTab('rdcf')" style="display:none">🔄 Reverse DCF</button>
           <button class="val-nav-btn" id="vnav-gap"    onclick="switchValTab('gap')"  style="display:none">🔍 Why the gap?</button>
@@ -5462,189 +5500,259 @@ function _renderValForward(d) {
     });
 }
 
-// ── Render analyst consensus section (injected async) ──────────────────────
+// ── Render analyst consensus + broker calls (side-by-side, injected async) ──
 function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
   const wrap = document.getElementById('fwd-analyst-wrap');
   if (!wrap) return;
 
-  const est = g.analyst_estimates || {};
-  const pt  = g.price_targets;
-  const eps = est.eps || {};
-  const rev = est.revenue || {};
+  const est          = g.analyst_estimates || {};
+  const pt           = g.price_targets;
+  const eps          = est.eps     || {};
+  const rev          = est.revenue || {};
+  const brokerCalls  = g.broker_calls   || [];
+  const brokerSummary = g.broker_summary || null;
 
-  // Stale data (>90 days old)
-  if (g.note === 'analyst_estimates_stale') {
-    wrap.innerHTML = `<p style="font-size:.75rem;color:#9ca3af;margin-bottom:16px;line-height:1.6">
-      📊 <strong style="color:#6e7891">Analyst estimates are being refreshed.</strong><br>
-      The last available data is from ${g.data_as_of || 'a while ago'} — updated forecasts should be available soon.
-    </p>`;
-    return;
-  }
+  const hasAnalystData = Object.keys(eps).length || Object.keys(rev).length || pt;
+  const hasBrokerData  = brokerCalls.length > 0;
 
-  // If no data at all, show a friendly message
-  if (!Object.keys(eps).length && !Object.keys(rev).length && !pt) {
-    wrap.innerHTML = `<p style="font-size:.75rem;color:#9ca3af;margin-bottom:16px;line-height:1.6">
+  // ── Left column: Analyst Consensus ────────────────────────────────────────
+  let leftHtml = '';
+
+  if (!hasAnalystData || g.note === 'analyst_estimates_unavailable') {
+    leftHtml = `<p style="font-size:.75rem;color:#9ca3af;line-height:1.6">
       📊 <strong style="color:#6e7891">Analyst estimates are still coming in.</strong><br>
-      This stock doesn't have consensus coverage yet — check back in a few days as analysts publish their forecasts.
+      Check back in a few days as analysts publish their forecasts for this stock.
     </p>`;
-    return;
+  } else {
+    const _firstVal  = obj => obj[Object.keys(obj)[0]] || {};
+    const _secondVal = obj => obj[Object.keys(obj)[1]] || {};
+    const now   = eps['0y']  || eps['0q']  || _firstVal(eps);
+    const next  = eps['+1y'] || eps['+1q'] || _secondVal(eps);
+    const rnow  = rev['0y']  || rev['0q']  || _firstVal(rev);
+    const rnext = rev['+1y'] || rev['+1q'] || _secondVal(rev);
+    const nAnalysts = now.analysts || rnow.analysts || '?';
+
+    const hasEps = (now.avg || 0) !== 0 || (next.avg || 0) !== 0;
+    const hasRev = (rnow.avg || 0) !== 0 || (rnext.avg || 0) !== 0;
+
+    if (!hasEps && !hasRev) {
+      leftHtml = `<p style="font-size:.75rem;color:#9ca3af;line-height:1.6">
+        📊 <strong style="color:#6e7891">Analyst estimates are still coming in.</strong><br>
+        This stock has limited analyst coverage right now.
+      </p>`;
+    } else {
+      const fmtEps = v => v != null && v !== 0 ? '₹'+Number(v).toFixed(2) : '—';
+      const fmtRev = v => {
+        if (!v) return '—';
+        if (v >= 100000) return '₹'+(v/100000).toFixed(2)+'L Cr';
+        if (v >= 1000)   return '₹'+(v/1000).toFixed(1)+'K Cr';
+        return '₹'+Math.round(v)+' Cr';
+      };
+      const growthBadge = gv => {
+        if (gv == null || gv === 0) return '';
+        const cls = gv > 0 ? 'fwd-growth-up' : 'fwd-growth-dn';
+        return `<br><span class="${cls}">${gv>=0?'+':''}${gv.toFixed(1)}% YoY</span>`;
+      };
+
+      // Narrative
+      if (g.narrative) {
+        leftHtml += `
+        <div class="fwd-narrative">
+          <div class="fwd-narrative-hd">
+            <span style="font-size:1.1rem">🔮</span> ERA Forward Outlook
+          </div>
+          <p>${g.narrative}</p>
+          <p class="fwd-analyst-source">Analyst Consensus — ${nAnalysts} analysts · via yfinance</p>
+        </div>`;
+      }
+
+      // Estimates table
+      const epsNowYr  = now.period_label  || 'Current FY';
+      const epsNextYr = next.period_label || 'Next FY';
+      if (now.avg || rnow.avg) {
+        leftHtml += `
+        <div class="val-section-hd" style="margin-top:4px;">What Analysts Expect
+          <span style="font-size:.68rem;color:#9ca3af;font-weight:400;">— ${nAnalysts} analyst${nAnalysts!==1?'s':''} · yfinance</span>
+        </div>
+        <table class="fwd-consensus-tbl">
+          <thead><tr>
+            <th style="text-align:left">Metric</th>
+            <th>${epsNowYr}</th>
+            <th>${epsNextYr}</th>
+          </tr></thead>
+          <tbody>
+            ${now.avg || next.avg ? `<tr>
+              <td><span class="fwd-metric-name">EPS</span><br>
+                  <span class="fwd-metric-sub">Earnings per share</span></td>
+              <td>${fmtEps(now.avg)}${growthBadge(now.growth_pct)}</td>
+              <td>${fmtEps(next.avg)}${growthBadge(next.growth_pct)}</td>
+            </tr>` : ''}
+            ${rnow.avg || rnext.avg ? `<tr>
+              <td><span class="fwd-metric-name">Revenue</span><br>
+                  <span class="fwd-metric-sub">Total sales</span></td>
+              <td>${fmtRev(rnow.avg)}${growthBadge(rnow.growth_pct)}</td>
+              <td>${fmtRev(rnext.avg)}${growthBadge(rnext.growth_pct)}</td>
+            </tr>` : ''}
+          </tbody>
+        </table>`;
+      }
+
+      // Implied price
+      const epsNow  = now.avg  || 0;
+      const epsNext = next.avg || 0;
+      if ((epsNow || epsNext) && (currentPE || sectorPE) && px) {
+        leftHtml += `
+        <div class="val-section-hd" style="margin-top:14px;">Implied Price (EPS × P/E)
+          <span style="font-size:.68rem;color:#9ca3af;font-weight:400;">vs ₹${px.toLocaleString('en-IN',{maximumFractionDigits:0})} today</span>
+        </div>
+        <table class="fwd-implied-tbl">
+          <thead><tr>
+            <th style="text-align:left">Scenario</th><th>P/E</th>
+            ${epsNow  ? `<th>${epsNowYr}</th>`  : ''}
+            ${epsNext ? `<th>${epsNextYr}</th>` : ''}
+          </tr></thead>
+          <tbody>
+            ${currentPE ? `<tr>
+              <td>Current P/E</td><td>${currentPE.toFixed(1)}x</td>
+              ${epsNow  ? `<td class="fwd-highlight">₹${Math.round(epsNow *currentPE).toLocaleString('en-IN')}</td>` : ''}
+              ${epsNext ? `<td class="fwd-highlight">₹${Math.round(epsNext*currentPE).toLocaleString('en-IN')}</td>` : ''}
+            </tr>` : ''}
+            ${sectorPE ? `<tr>
+              <td>Sector P/E</td><td>${sectorPE.toFixed(1)}x</td>
+              ${epsNow  ? `<td>₹${Math.round(epsNow *sectorPE).toLocaleString('en-IN')}</td>` : ''}
+              ${epsNext ? `<td>₹${Math.round(epsNext*sectorPE).toLocaleString('en-IN')}</td>` : ''}
+            </tr>` : ''}
+          </tbody>
+        </table>`;
+      }
+
+      // Price target bar
+      if (pt && pt.mean) {
+        const low  = pt.low  || 0;
+        const high = pt.high || 0;
+        const mean = pt.mean || 0;
+        const rangeMin = Math.min(px || low, low)  * 0.9;
+        const rangeMax = Math.max(px || high, high) * 1.1;
+        const span     = rangeMax - rangeMin || 1;
+        const pct      = v => ((v - rangeMin) / span * 100).toFixed(1);
+        const upside   = px ? ((mean - px) / px * 100) : null;
+        const upsideTxt = upside != null
+          ? ` <span style="color:${upside>=0?'#059669':'#dc2626'};font-weight:600">${upside>=0?'+':''}${upside.toFixed(1)}%</span>`
+          : '';
+        leftHtml += `
+        <div class="val-section-hd" style="margin-top:14px;">Analyst Price Target
+          <span style="font-size:.68rem;color:#9ca3af;font-weight:400;">${pt.analysts ? pt.analysts+' analysts' : ''}</span>
+        </div>
+        <div style="display:flex;gap:20px;flex-wrap:wrap;margin-bottom:8px;align-items:baseline;">
+          <div><div style="font-size:.68rem;color:#9ca3af">Mean target</div>
+               <div style="font-size:1.2rem;font-weight:800;color:#006fcd">₹${Math.round(mean).toLocaleString('en-IN')}${upsideTxt}</div></div>
+          <div><div style="font-size:.68rem;color:#9ca3af">Range</div>
+               <div style="font-size:.82rem;font-weight:600;color:#1a1f36">₹${Math.round(low).toLocaleString('en-IN')} – ₹${Math.round(high).toLocaleString('en-IN')}</div></div>
+        </div>
+        <div class="fwd-pt-bar-wrap">
+          <div class="fwd-pt-bar-track">
+            <div class="fwd-pt-bar-range"
+                 style="left:${pct(low)}%;width:${(parseFloat(pct(high))-parseFloat(pct(low))).toFixed(1)}%"></div>
+            <div class="fwd-pt-bar-mean" style="left:${pct(mean)}%"></div>
+            ${px ? `<div class="fwd-pt-bar-cmp" style="left:${pct(px)}%"></div>` : ''}
+          </div>
+          <div class="fwd-pt-legend" style="margin-top:4px">
+            <span><span style="display:inline-block;width:10px;height:3px;background:#006fcd;border-radius:2px"></span> Mean</span>
+            ${px ? `<span><span style="display:inline-block;width:10px;height:3px;background:#dc2626;border-radius:2px"></span> CMP</span>` : ''}
+          </div>
+        </div>`;
+      }
+    }
   }
 
-  // Period keys vary by ticker — try standard keys first, then pick first available
-  const _firstVal  = obj => obj[Object.keys(obj)[0]] || {};
-  const _secondVal = obj => obj[Object.keys(obj)[1]] || {};
-  const now   = eps['0y']  || eps['0q']  || _firstVal(eps);
-  const next  = eps['+1y'] || eps['+1q'] || _secondVal(eps);
-  const rnow  = rev['0y']  || rev['0q']  || _firstVal(rev);
-  const rnext = rev['+1y'] || rev['+1q'] || _secondVal(rev);
-  const nAnalysts = now.analysts || rnow.analysts || '?';
-
-  // If all key averages are zero/null — sparse coverage, show compact notice
-  const hasEps = (now.avg || 0) !== 0 || (next.avg || 0) !== 0;
-  const hasRev = (rnow.avg || 0) !== 0 || (rnext.avg || 0) !== 0;
-  if (!hasEps && !hasRev) {
-    wrap.innerHTML = `<p style="font-size:.75rem;color:#9ca3af;margin-bottom:16px;line-height:1.6">
-      📊 <strong style="color:#6e7891">Analyst estimates are still coming in.</strong><br>
-      This stock has limited analyst coverage right now — check back in a few days as more forecasts become available.
+  // ── Right column: Broker Calls (Trendlyne) ─────────────────────────────────
+  let rightHtml = '';
+  if (!hasBrokerData) {
+    rightHtml = `<p style="font-size:.75rem;color:#9ca3af;line-height:1.6">
+      🏦 <strong style="color:#6e7891">Broker recommendations loading.</strong><br>
+      Run <code style="font-size:.7rem;background:#f3f4f6;padding:1px 4px;border-radius:3px">python3 trendlyne_scraper.py --build</code> to pre-fetch broker calls.
     </p>`;
-    return;
-  }
+  } else {
+    // Sentiment bar
+    const bs    = brokerSummary;
+    const total = (bs.buy||0) + (bs.hold||0) + (bs.sell||0) || 1;
+    const buyW  = ((bs.buy  || 0) / total * 100).toFixed(0);
+    const holdW = ((bs.hold || 0) / total * 100).toFixed(0);
+    const sellW = ((bs.sell || 0) / total * 100).toFixed(0);
 
-  const fmtEps = v => v != null && v !== 0 ? '₹'+Number(v).toFixed(2) : '—';
-  const fmtRev = v => {
-    if (!v) return '—';
-    if (v >= 100000) return '₹'+(v/100000).toFixed(2)+'L Cr';
-    if (v >= 1000)   return '₹'+(v/1000).toFixed(1)+'K Cr';
-    return '₹'+Math.round(v)+' Cr';
-  };
-  const growthBadge = g => {
-    if (g == null || g === 0) return '';
-    const cls = g > 0 ? 'fwd-growth-up' : 'fwd-growth-dn';
-    return `<br><span class="${cls}">${g>=0?'+':''}${g.toFixed(1)}% vs last yr</span>`;
-  };
-
-  // ── Narrative ─────────────────────────────────────────────────────────────
-  const narrativeHtml = g.narrative ? `
-    <div class="fwd-narrative">
-      <div class="fwd-narrative-hd">
-        <span style="font-size:1.1rem">🔮</span> ERA Forward Outlook
-      </div>
-      <p>${g.narrative}</p>
-      <p class="fwd-analyst-source">Analyst Consensus — ${nAnalysts} analysts · via yfinance</p>
-    </div>` : '';
-
-  // ── Consensus estimates table ─────────────────────────────────────────────
-  const epsNowYr  = now.period_label  || 'Current FY';
-  const epsNextYr = next.period_label || 'Next FY';
-  const dataAsOf = g.data_as_of ? ` · as of ${g.data_as_of}` : '';
-  const consensusHtml = (now.avg || rnow.avg) ? `
-    <div class="val-section-hd">What Analysts Expect
-      <span style="font-size:.68rem;color:#9ca3af;font-weight:400;">— ${nAnalysts} analyst${nAnalysts !== 1 ? 's' : ''} consensus · yfinance${dataAsOf}</span>
-    </div>
-    <table class="fwd-consensus-tbl">
-      <thead><tr>
-        <th style="text-align:left">Metric</th>
-        <th>${epsNowYr} (this year)</th>
-        <th>${epsNextYr} (next year)</th>
-      </tr></thead>
-      <tbody>
-        ${now.avg || next.avg ? `<tr>
-          <td><span class="fwd-metric-name">Earnings per Share</span><br>
-              <span class="fwd-metric-sub">How much profit per share</span></td>
-          <td>${fmtEps(now.avg)}${growthBadge(now.growth_pct)}</td>
-          <td>${fmtEps(next.avg)}${growthBadge(next.growth_pct)}</td>
-        </tr>` : ''}
-        ${rnow.avg || rnext.avg ? `<tr>
-          <td><span class="fwd-metric-name">Revenue</span><br>
-              <span class="fwd-metric-sub">Total sales expected</span></td>
-          <td>${fmtRev(rnow.avg)}${growthBadge(rnow.growth_pct)}</td>
-          <td>${fmtRev(rnext.avg)}${growthBadge(rnext.growth_pct)}</td>
-        </tr>` : ''}
-      </tbody>
-    </table>` : '';
-
-  // ── Implied price table (consensus EPS × P/E) ─────────────────────────────
-  const epsNow  = now.avg  || 0;
-  const epsNext = next.avg || 0;
-  const impliedHtml = (epsNow || epsNext) && (currentPE || sectorPE) && px ? `
-    <div class="val-section-hd" style="margin-top:18px;">Implied Stock Price (Consensus EPS × P/E)
-      <span style="font-size:.68rem;color:#9ca3af;font-weight:400;">vs. current price ₹${px.toLocaleString('en-IN',{maximumFractionDigits:0})}</span>
-    </div>
-    <p style="font-size:.72rem;color:#6e7891;margin:4px 0 8px;">
-      If the stock trades at its current or sector P/E multiple applied to consensus earnings — what price does that imply?
-    </p>
-    <table class="fwd-implied-tbl">
-      <thead><tr>
-        <th style="text-align:left">Scenario</th>
-        <th>P/E Used</th>
-        ${epsNow  ? `<th>Current FY EPS</th>` : ''}
-        ${epsNext ? `<th>Next FY EPS</th>` : ''}
-      </tr></thead>
-      <tbody>
-        ${currentPE ? `<tr>
-          <td>Current P/E</td><td>${currentPE.toFixed(1)}x</td>
-          ${epsNow  ? `<td class="fwd-highlight">₹${Math.round(epsNow *currentPE).toLocaleString('en-IN')}</td>` : ''}
-          ${epsNext ? `<td class="fwd-highlight">₹${Math.round(epsNext*currentPE).toLocaleString('en-IN')}</td>` : ''}
-        </tr>` : ''}
-        ${sectorPE ? `<tr>
-          <td>Sector P/E</td><td>${sectorPE.toFixed(1)}x</td>
-          ${epsNow  ? `<td>₹${Math.round(epsNow *sectorPE).toLocaleString('en-IN')}</td>` : ''}
-          ${epsNext ? `<td>₹${Math.round(epsNext*sectorPE).toLocaleString('en-IN')}</td>` : ''}
-        </tr>` : ''}
-      </tbody>
-    </table>` : '';
-
-  // ── Price target range ────────────────────────────────────────────────────
-  let ptHtml = '';
-  if (pt && pt.mean) {
-    const low  = pt.low  || 0;
-    const high = pt.high || 0;
-    const mean = pt.mean || 0;
-    const rangeMin = Math.min(px || low, low)  * 0.9;
-    const rangeMax = Math.max(px || high, high) * 1.1;
-    const span     = rangeMax - rangeMin || 1;
-    const pct      = v => ((v - rangeMin) / span * 100).toFixed(1);
-    const upside   = px ? ((mean - px) / px * 100) : null;
+    const upside = bs.avg_target && px
+      ? ((bs.avg_target - px) / px * 100) : null;
     const upsideTxt = upside != null
-      ? ` — <span style="color:${upside>=0?'#059669':'#dc2626'};font-weight:600">${upside>=0?'+':''}${upside.toFixed(1)}% from today</span>`
+      ? ` <span style="color:${upside>=0?'#059669':'#dc2626'};font-weight:600">${upside>=0?'+':''}${upside.toFixed(1)}%</span>`
       : '';
 
-    ptHtml = `
-    <div class="val-section-hd" style="margin-top:18px;">Analyst Price Target Range
-      <span style="font-size:.68rem;color:#9ca3af;font-weight:400;">where analysts think the stock is headed · yfinance</span>
+    rightHtml += `
+    <div style="display:flex;gap:20px;flex-wrap:wrap;margin-bottom:10px;align-items:baseline;">
+      <div>
+        <div style="font-size:.68rem;color:#9ca3af">Avg broker target</div>
+        <div style="font-size:1.2rem;font-weight:800;color:#006fcd">
+          ${bs.avg_target ? '₹'+Math.round(bs.avg_target).toLocaleString('en-IN') : '—'}${upsideTxt}
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;font-size:.78rem;">
+        <span style="color:#16a34a;font-weight:700">▲ ${bs.buy||0} Buy</span>
+        <span style="color:#b45309;font-weight:700">◆ ${bs.hold||0} Hold</span>
+        <span style="color:#dc2626;font-weight:700">▼ ${bs.sell||0} Sell</span>
+      </div>
     </div>
-    <p style="font-size:.72rem;color:#6e7891;margin:4px 0 6px;">
-      The range of 12-month price targets set by analysts covering this stock.
-    </p>
-    <div style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:8px;">
-      <div><div style="font-size:.68rem;color:#9ca3af">Mean target</div>
-           <div style="font-size:1.3rem;font-weight:800;color:#006fcd">₹${Math.round(mean).toLocaleString('en-IN')}${upsideTxt}</div></div>
-      <div><div style="font-size:.68rem;color:#9ca3af">Bear / Bull</div>
-           <div style="font-size:.85rem;font-weight:600;color:#1a1f36">₹${Math.round(low).toLocaleString('en-IN')} – ₹${Math.round(high).toLocaleString('en-IN')}</div></div>
-      ${pt.analysts ? `<div><div style="font-size:.68rem;color:#9ca3af">Analysts</div>
-           <div style="font-size:.85rem;font-weight:600;color:#1a1f36">${pt.analysts}</div></div>` : ''}
+    <div class="broker-sentiment-bar" style="margin-bottom:12px;">
+      ${buyW  > 0 ? `<div class="seg-buy"  style="width:${buyW}%;border-radius:4px 0 0 4px"></div>` : ''}
+      ${holdW > 0 ? `<div class="seg-hold" style="width:${holdW}%"></div>` : ''}
+      ${sellW > 0 ? `<div class="seg-sell" style="width:${sellW}%;border-radius:0 4px 4px 0"></div>` : ''}
     </div>
-    <div class="fwd-pt-bar-wrap">
-      <div class="fwd-pt-bar-track">
-        <div class="fwd-pt-bar-range"
-             style="left:${pct(low)}%;width:${(parseFloat(pct(high))-parseFloat(pct(low))).toFixed(1)}%"></div>
-        <div class="fwd-pt-bar-mean" style="left:${pct(mean)}%"></div>
-        ${px ? `<div class="fwd-pt-bar-cmp" style="left:${pct(px)}%"></div>` : ''}
-      </div>
-      <div class="fwd-pt-labels">
-        <span>₹${Math.round(low).toLocaleString('en-IN')}</span>
-        <span>₹${Math.round(high).toLocaleString('en-IN')}</span>
-      </div>
-      <div class="fwd-pt-legend">
-        <span><span style="display:inline-block;width:12px;height:3px;background:#006fcd;border-radius:2px"></span> Mean target</span>
-        ${px ? `<span><span style="display:inline-block;width:12px;height:3px;background:#dc2626;border-radius:2px"></span> Current price</span>` : ''}
-        <span><span style="display:inline-block;width:12px;height:6px;background:#bfdbfe;border-radius:2px"></span> Bear–Bull range</span>
-      </div>
-    </div>`;
+    <table class="fwd-broker-tbl">
+      <thead><tr>
+        <th style="text-align:left">Date</th>
+        <th style="text-align:left">Broker</th>
+        <th style="text-align:center">Call</th>
+        <th>Target</th>
+        <th>vs CMP</th>
+      </tr></thead>
+      <tbody>
+        ${brokerCalls.slice(0, 15).map(c => {
+          const recClass = !c.recommendation ? 'broker-rec-other'
+            : c.recommendation.toLowerCase().includes('buy')  ? 'broker-rec-buy'
+            : c.recommendation.toLowerCase().includes('sell') || c.recommendation.toLowerCase().includes('reduce') ? 'broker-rec-sell'
+            : c.recommendation.toLowerCase().includes('hold') || c.recommendation.toLowerCase().includes('neutral') ? 'broker-rec-hold'
+            : 'broker-rec-other';
+          const upPct = c.upside_pct != null ? c.upside_pct
+            : (c.target_price && px) ? ((c.target_price - px) / px * 100) : null;
+          const upColor = upPct == null ? '#9ca3af'
+            : upPct >= 0 ? '#059669' : '#dc2626';
+          const dateShort = c.date ? c.date.slice(5).replace('-','/') : '—'; // MM/DD → DD/MM
+          return `<tr>
+            <td>${dateShort}</td>
+            <td style="font-size:.71rem;color:#374151;max-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.broker||'—'}</td>
+            <td style="text-align:center"><span class="${recClass}">${c.recommendation||'—'}</span></td>
+            <td>${c.target_price ? '₹'+Math.round(c.target_price).toLocaleString('en-IN') : '—'}</td>
+            <td style="color:${upColor};font-weight:600;font-size:.72rem">${upPct!=null ? (upPct>=0?'+':'')+upPct.toFixed(1)+'%' : '—'}</td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+    <p style="font-size:.68rem;color:#9ca3af;margin-top:6px;">
+      Last 30 days · Source: Trendlyne${bs.as_of ? ' · as of '+bs.as_of : ''}
+    </p>`;
   }
 
-  wrap.innerHTML = narrativeHtml + consensusHtml + impliedHtml + ptHtml
-    + `<div style="border-top:1px solid #e1e4e8;margin:20px 0 16px;"></div>`;
+  // ── Assemble side-by-side ─────────────────────────────────────────────────
+  wrap.innerHTML = `
+    <div class="fwd-cols-wrap">
+      <div>
+        <div class="fwd-col-hd">📊 Analyst Consensus</div>
+        ${leftHtml}
+      </div>
+      <div>
+        <div class="fwd-col-hd">🏦 Broker Calls</div>
+        ${rightHtml}
+      </div>
+    </div>
+    <div style="border-top:1px solid #e1e4e8;margin:4px 0 16px;"></div>`;
 }
 
 // ── Assumptions pane ──────────────────────────────────────────────────────

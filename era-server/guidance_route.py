@@ -102,30 +102,22 @@ def get_in_guidance(ticker: str):
             result["note"] = "analyst_estimates_unavailable"
             return JSONResponse(result)
 
-        # ── 1. Analyst consensus estimates (max 90 days old) ─────────────────
+        # ── 1. Analyst consensus estimates (max 30 days old) ─────────────────
         est_rows = gcon.execute("""
             SELECT metric, period, period_label, avg_estimate,
                    low_estimate, high_estimate, num_analysts, growth_pct,
                    fetched_at
             FROM   analyst_estimates
             WHERE  symbol = ?
-              AND  fetched_at >= NOW() - INTERVAL 90 DAY
+              AND  fetched_at >= NOW() - INTERVAL 30 DAY
             ORDER  BY metric, period
         """, [sym]).fetchall()
 
-        print(f"[guidance] {sym}: {len(est_rows)} estimate rows found (≤90 days old)", flush=True)
+        print(f"[guidance] {sym}: {len(est_rows)} estimate rows found (≤30 days old)", flush=True)
 
-        # If nothing recent, check if stale data exists
+        # If nothing recent → treat as unavailable (stale data is misleading)
         if not est_rows:
-            stale = gcon.execute("""
-                SELECT MAX(fetched_at) FROM analyst_estimates WHERE symbol = ?
-            """, [sym]).fetchone()
-            stale_date = stale[0] if stale else None
-            if stale_date:
-                result["note"] = "analyst_estimates_stale"
-                result["data_as_of"] = str(stale_date)[:10]
-            else:
-                result["note"] = "analyst_estimates_unavailable"
+            result["note"] = "analyst_estimates_unavailable"
             return JSONResponse(result)
 
         estimates: dict = {}
@@ -168,7 +160,76 @@ def get_in_guidance(ticker: str):
 
         print(f"[guidance] {sym}: price_targets={'yes' if result['price_targets'] else 'no'}", flush=True)
 
-        # ── 3. Claude Haiku narrative ─────────────────────────────────────────
+        # ── 3. Trendlyne broker recommendations ───────────────────────────────
+        result["broker_calls"]   = []
+        result["broker_summary"] = None
+
+        _BROKER_DB = Path(__file__).parent.parent / "in_guidance.duckdb"
+        try:
+            # Re-use same gcon (already connected to in_guidance.duckdb)
+            # Check table exists before querying
+            tables_exist = {
+                r[0] for r in gcon.execute("SHOW TABLES").fetchall()
+            }
+            if "broker_recommendations" in tables_exist:
+                cutoff = (
+                    __import__("datetime").date.today()
+                    - __import__("datetime").timedelta(days=30)
+                ).isoformat()
+
+                broker_rows = gcon.execute("""
+                    SELECT report_date, broker, recommendation,
+                           target_price, ltp, upside_pct, pdf_url
+                    FROM   broker_recommendations
+                    WHERE  symbol = ?
+                      AND  report_date >= ?
+                    ORDER  BY report_date DESC
+                    LIMIT  50
+                """, [sym, cutoff]).fetchall()
+
+                if broker_rows:
+                    calls = []
+                    buy_cnt = hold_cnt = sell_cnt = 0
+                    targets = []
+                    for rdate, broker, rec, tgt, ltp_v, upside, pdf in broker_rows:
+                        calls.append({
+                            "date":           str(rdate),
+                            "broker":         str(broker),
+                            "recommendation": str(rec) if rec else None,
+                            "target_price":   _safe_float(tgt),
+                            "ltp":            _safe_float(ltp_v),
+                            "upside_pct":     _safe_float(upside),
+                            "pdf_url":        str(pdf) if pdf else None,
+                        })
+                        r_upper = (rec or "").lower()
+                        if "buy" in r_upper:
+                            buy_cnt += 1
+                        elif "hold" in r_upper or "neutral" in r_upper:
+                            hold_cnt += 1
+                        elif "sell" in r_upper or "reduce" in r_upper:
+                            sell_cnt += 1
+                        if tgt:
+                            v = _safe_float(tgt)
+                            if v:
+                                targets.append(v)
+
+                    result["broker_calls"] = calls
+                    result["broker_summary"] = {
+                        "buy":        buy_cnt,
+                        "hold":       hold_cnt,
+                        "sell":       sell_cnt,
+                        "avg_target": round(sum(targets) / len(targets), 2) if targets else None,
+                        "as_of":      str(broker_rows[0][0]) if broker_rows else None,
+                    }
+                    print(
+                        f"[guidance] {sym}: {len(calls)} broker calls "
+                        f"(buy={buy_cnt} hold={hold_cnt} sell={sell_cnt})",
+                        flush=True
+                    )
+        except Exception as br_err:
+            print(f"[guidance] broker_calls error for {sym}: {br_err}", flush=True)
+
+        # ── 4. Claude Haiku narrative ─────────────────────────────────────────
         api_key = os.getenv("ANTHROPIC_API_KEY", "")
         if api_key:
             try:
