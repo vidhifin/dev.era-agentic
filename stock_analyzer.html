@@ -3098,7 +3098,7 @@ function switchBottomTab(tab) {
   if (tab === 'reports' && !_reportsLoaded && _deepTabTicker) {
     const rptFrm = $('deep-frame-reports');
     if (rptFrm) {
-      rptFrm.src = `${(window._ERA_CFG&&window._ERA_CFG.reportBase)||'http://localhost:3000'}/promise-tracker?symbol=${_deepTabTicker}`;
+      rptFrm.src = `${(window._ERA_CFG&&window._ERA_CFG.reportBase)||'http://localhost:3000'}/promise-tracker?symbol=${encodeURIComponent(_deepTabTicker)}`;
       _reportsLoaded = true;
     }
   }
@@ -3751,7 +3751,7 @@ async function mxPickStock(sym, name) {
   }
   // Fetch price data
   try {
-    const res  = await fetch(`${API}/api/stock/${sym}`);
+    const res  = await fetch(`${API}/api/stock/${encodeURIComponent(sym)}`);
     const data = await res.json();
     if (!data.success) throw new Error('No data');
     _mxStocks[sym] = { dates: data.dates, closes: data.close, name: name || sym };
@@ -5442,7 +5442,7 @@ function _renderValForward(d) {
 
   // ── Async: fetch analyst consensus and inject above the CAGR tables ───────
   if (!sym) return;
-  fetch(`${API}/api/in-guidance/${sym}`)
+  fetch(`${API}/api/in-guidance/${encodeURIComponent(sym)}`)
     .then(r => r.json())
     .then(g => _injectAnalystSection(g, { px, currentPE, sectorPE }))
     .catch(() => {
@@ -5834,7 +5834,7 @@ async function _fetchSectorComparison(sym) {
 
   try {
     // Try new index-based comparison first
-    const r = await fetch(`${API}/api/index-cmp/${sym}${_adminKP()}`);
+    const r = await fetch(`${API}/api/index-cmp/${encodeURIComponent(sym)}${_adminKP()}`);
     if (r.ok) {
       const d = await r.json();
       if (d.success) {
@@ -5845,7 +5845,7 @@ async function _fetchSectorComparison(sym) {
       // index tables exist but stock not in any index — fall through to peer
     }
     // Fallback: old peer-based sector comparison
-    const r2 = await fetch(`${API}/api/sector-comparison/${sym}${_adminKP()}`);
+    const r2 = await fetch(`${API}/api/sector-comparison/${encodeURIComponent(sym)}${_adminKP()}`);
     if (!r2.ok) throw new Error(`HTTP ${r2.status}`);
     const d2 = await r2.json();
     if (!d2.success) throw new Error(d2.error || 'Unknown error');
@@ -6360,12 +6360,20 @@ if (_urlTicker) {
 // ── Autocomplete ───────────────────────────────────────────────────────────
 let allSymbols = [];
 let acFocus    = -1;
+let _symbolsPromise = null; // Cache the fetch promise to prevent duplicate requests
 
 async function loadSymbols() {
-  try {
-    const r = await fetch(`${API}/api/symbols`);
-    allSymbols = await r.json();
-  } catch { /* server may not be ready yet */ }
+  // If already loading or loaded, return the cached promise
+  if (_symbolsPromise) return _symbolsPromise;
+  
+  _symbolsPromise = (async () => {
+    try {
+      const r = await fetch(`${API}/api/symbols`);
+      allSymbols = await r.json();
+    } catch { /* server may not be ready yet */ }
+  })();
+  
+  return _symbolsPromise;
 }
 loadSymbols();
 
@@ -6391,7 +6399,7 @@ function resolveToTicker(raw) {
 function showDropdown(q) {
   const dd = $('ac-dropdown');
   if (!q || q.length < 1) { dd.style.display = 'none'; return; }
-  if (!allSymbols.length) { loadSymbols(); }
+  if (!allSymbols.length) { loadSymbols(); } // This will use cached promise if loading is already in progress
   const uq = q.toUpperCase();
   const matches = allSymbols
     .filter(s => s.symbol.startsWith(uq) || s.name.toUpperCase().includes(uq))
@@ -7110,7 +7118,7 @@ async function run() {
 
   // Reload the page with the ticker as a URL param — guarantees fresh state
   const _expectedSearch = `?ticker=${sym}${_ERA_KEY ? '&key=' + encodeURIComponent(_ERA_KEY) : ''}`;
-  if (!window.location.search.includes(`ticker=${sym}`)) {
+  if (!window.location.search.includes(`ticker=${encodeURIComponent(sym)}`)) {
     window.location.href = _tickerUrl(sym);
     return;
   }
@@ -9148,7 +9156,7 @@ function switchMainTab(tab) {
     var rptTicker = _curTicker;
     if (rptTicker && !_reportsLoaded) {
       var rptFrm = document.getElementById('deep-frame-reports');
-      if (rptFrm) { rptFrm.src = ((window._ERA_CFG&&window._ERA_CFG.reportBase)||'http://localhost:3000') + '/promise-tracker?symbol=' + rptTicker; _reportsLoaded = true; }
+      if (rptFrm) { rptFrm.src = ((window._ERA_CFG&&window._ERA_CFG.reportBase)||'http://localhost:3000') + '/promise-tracker?symbol=' + encodeURIComponent(rptTicker); _reportsLoaded = true; }
     } else if (!rptTicker) {
       // Show placeholder
       var ph = document.getElementById('rpt-placeholder');

@@ -215,6 +215,7 @@ def fetch_annual_report_urls(session: requests.Session, symbol: str,
     try:
         r = session.get(url, timeout=15)
         log.debug(f"  HTTP {r.status_code}  ({len(r.content)} bytes)")
+        log.debug(f"  Content-Type: {r.headers.get('content-type', '?')}")
         if r.status_code != 200:
             log.warning(f"  Non-200 response: {r.status_code}")
             return docs
@@ -270,7 +271,11 @@ def fetch_annual_report_urls(session: requests.Session, symbol: str,
             log.info(f"  ✓ Annual Report FY{to_yr}: {pdf_url}")
 
     except Exception as e:
-        log.error(f"  Exception fetching annual reports: {e}", exc_info=True)
+        log.error(f"  Exception fetching annual reports: {e}")
+        if 'r' in locals():
+            resp_text = r.text[:500] if r.text else "<empty response>"
+            log.error(f"  Response preview: {resp_text}")
+        log.debug("", exc_info=True)
 
     log.info(f"  → {len(docs)} annual report(s) found")
     return docs
@@ -286,8 +291,10 @@ def fetch_concall_urls(session: requests.Session, symbol: str,
     log.info(f"\n[CONCALLS] Fetching top {CONCALL_MAX}: {url}")
     docs = []
     try:
+        time.sleep(1.5)  # Add delay to avoid rate limiting
         r = session.get(url, timeout=15)
         log.debug(f"  HTTP {r.status_code}  ({len(r.content)} bytes)")
+        log.debug(f"  Content-Type: {r.headers.get('content-type', '?')}")
         if r.status_code != 200:
             log.warning(f"  Non-200 response: {r.status_code}")
             return docs
@@ -339,7 +346,11 @@ def fetch_concall_urls(session: requests.Session, symbol: str,
                   f"{len(docs)} kept (cap={CONCALL_MAX})")
 
     except Exception as e:
-        log.error(f"  Exception fetching concalls: {e}", exc_info=True)
+        log.error(f"  Exception fetching concalls: {e}")
+        if 'r' in locals():
+            resp_text = r.text[:500] if r.text else "<empty response>"
+            log.error(f"  Response preview: {resp_text}")
+        log.debug("", exc_info=True)
 
     log.info(f"  → {len(docs)} concall PDF(s) found (capped at {CONCALL_MAX})")
     return docs
@@ -353,8 +364,10 @@ def fetch_corp_ann_urls(session: requests.Session, symbol: str,
     log.info(f"\n[CORP ANNOUNCEMENTS] Fetching top {CORP_ANN_MAX}: {url}")
     docs = []
     try:
+        time.sleep(1.5)  # Add delay to avoid rate limiting
         r = session.get(url, timeout=15)
         log.debug(f"  HTTP {r.status_code}  ({len(r.content)} bytes)")
+        log.debug(f"  Content-Type: {r.headers.get('content-type', '?')}")
         if r.status_code != 200:
             log.warning(f"  Non-200 response: {r.status_code}")
             return docs
@@ -388,7 +401,11 @@ def fetch_corp_ann_urls(session: requests.Session, symbol: str,
             log.debug(f"  ✓ Corp ann [{ann_date.date()}]: {label[:60]}")
 
     except Exception as e:
-        log.error(f"  Exception fetching corp announcements: {e}", exc_info=True)
+        log.error(f"  Exception fetching corp announcements: {e}")
+        if 'r' in locals():
+            resp_text = r.text[:500] if r.text else "<empty response>"
+            log.error(f"  Response preview: {resp_text}")
+        log.debug("", exc_info=True)
 
     log.info(f"  → {len(docs)} corp announcement PDF(s) found (capped at {CORP_ANN_MAX})")
     return docs
