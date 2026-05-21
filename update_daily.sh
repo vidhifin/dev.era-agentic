@@ -118,6 +118,19 @@ if [ -n "$AWS" ]; then
         PID_USER=""
     fi
 
+    # ── in_guidance.duckdb (analyst estimates + broker calls) ──────
+    IN_GUIDANCE="$SCRIPT_DIR/era-agentic/in_guidance.duckdb"
+    if [ -f "$IN_GUIDANCE" ]; then
+        "$AWS" s3 cp "$IN_GUIDANCE" \
+            "$S3_BUCKET/in_guidance.duckdb" \
+            --storage-class STANDARD_IA \
+            >> "$LOG_FILE" 2>&1 &
+        PID_GUIDANCE=$!
+    else
+        PID_GUIDANCE=""
+        echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] in_guidance.duckdb not found — skipping" >> "$LOG_FILE"
+    fi
+
     # ── Wait for all uploads ───────────────────────────────────────
     S3_OK=true
 
@@ -139,6 +152,14 @@ if [ -n "$AWS" ]; then
         wait $PID_USER
         if [ $? -ne 0 ]; then
             echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] era_user.duckdb upload FAILED ⚠️" >> "$LOG_FILE"
+            S3_OK=false
+        fi
+    fi
+
+    if [ -n "$PID_GUIDANCE" ]; then
+        wait $PID_GUIDANCE
+        if [ $? -ne 0 ]; then
+            echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] in_guidance.duckdb upload FAILED ⚠️" >> "$LOG_FILE"
             S3_OK=false
         fi
     fi

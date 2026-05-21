@@ -5566,9 +5566,19 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
         </div>`;
       }
 
-      // Estimates table
-      const epsNowYr  = now.period_label  || 'Current FY';
-      const epsNextYr = next.period_label || 'Next FY';
+      // Estimates table — map raw period keys to readable labels
+      const _periodLabel = (obj, key) => {
+        const lbl = obj.period_label;
+        if (lbl && !['0y','+1y','0q','+1q','-1y','-1q'].includes(lbl)) return lbl;
+        const map = {'0y':'Current FY','+1y':'Next FY','-1y':'Last FY',
+                     '0q':'Current Quarter','+1q':'Next Quarter','-1q':'Last Quarter'};
+        return map[key] || lbl || key || 'Current FY';
+      };
+      const epsKeys   = Object.keys(eps);
+      const epsNowYr  = _periodLabel(now,  epsKeys[0] || '0y');
+      const epsNextYr = _periodLabel(next, epsKeys[1] || '+1y');
+      const isQtrEps  = now.is_quarterly || false;
+      const isQtrRev  = rnow.is_quarterly || false;
       if (now.avg || rnow.avg) {
         leftHtml += `
         <div class="val-section-hd" style="margin-top:4px;">What Analysts Expect
@@ -5583,13 +5593,13 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
           <tbody>
             ${now.avg || next.avg ? `<tr>
               <td><span class="fwd-metric-name">EPS</span><br>
-                  <span class="fwd-metric-sub">Earnings per share</span></td>
+                  <span class="fwd-metric-sub">${isQtrEps ? 'Quarterly earnings per share' : 'Annual earnings per share'}</span></td>
               <td>${fmtEps(now.avg)}${growthBadge(now.growth_pct)}</td>
               <td>${fmtEps(next.avg)}${growthBadge(next.growth_pct)}</td>
             </tr>` : ''}
             ${rnow.avg || rnext.avg ? `<tr>
               <td><span class="fwd-metric-name">Revenue</span><br>
-                  <span class="fwd-metric-sub">Total sales</span></td>
+                  <span class="fwd-metric-sub">${isQtrRev ? 'Quarterly revenue' : 'Total annual sales'}</span></td>
               <td>${fmtRev(rnow.avg)}${growthBadge(rnow.growth_pct)}</td>
               <td>${fmtRev(rnext.avg)}${growthBadge(rnext.growth_pct)}</td>
             </tr>` : ''}
@@ -5666,13 +5676,9 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
   }
 
   // ── Right column: Broker Calls (Trendlyne) ─────────────────────────────────
+  // Only render the broker column when there is actual data — no placeholder.
   let rightHtml = '';
-  if (!hasBrokerData) {
-    rightHtml = `<p style="font-size:.75rem;color:#9ca3af;line-height:1.6">
-      🏦 <strong style="color:#6e7891">Broker recommendations loading.</strong><br>
-      Run <code style="font-size:.7rem;background:#f3f4f6;padding:1px 4px;border-radius:3px">python3 trendlyne_scraper.py --build</code> to pre-fetch broker calls.
-    </p>`;
-  } else {
+  if (hasBrokerData) {
     // Sentiment bar
     const bs    = brokerSummary;
     const total = (bs.buy||0) + (bs.hold||0) + (bs.sell||0) || 1;
@@ -5724,9 +5730,12 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
             : (c.target_price && px) ? ((c.target_price - px) / px * 100) : null;
           const upColor = upPct == null ? '#9ca3af'
             : upPct >= 0 ? '#059669' : '#dc2626';
-          // Format date as DD/MM from YYYY-MM-DD
-          const dateParts = (c.date || '').split('-');
-          const dateShort = dateParts.length === 3 ? dateParts[2]+'/'+dateParts[1] : '—';
+          // Format date as "May '26" from YYYY-MM-DD
+          const _months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+          const _dp = (c.date || '').split('-');
+          const dateShort = _dp.length === 3
+            ? _months[parseInt(_dp[1],10)-1] + " '" + _dp[0].slice(2)
+            : '—';
           return `<tr>
             <td>${dateShort}</td>
             <td style="font-size:.71rem;color:#374151;max-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.broker||'—'}</td>
@@ -5742,17 +5751,20 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
     </p>`;
   }
 
-  // ── Assemble side-by-side ─────────────────────────────────────────────────
+  // ── Assemble layout — single column if no broker data, side-by-side if yes ──
+  const brokerCol = hasBrokerData ? `
+    <div>
+      <div class="fwd-col-hd">🏦 Broker Calls</div>
+      ${rightHtml}
+    </div>` : '';
+
   wrap.innerHTML = `
-    <div class="fwd-cols-wrap">
+    <div class="${hasBrokerData ? 'fwd-cols-wrap' : ''}">
       <div>
         <div class="fwd-col-hd">📊 Analyst Consensus</div>
         ${leftHtml}
       </div>
-      <div>
-        <div class="fwd-col-hd">🏦 Broker Calls</div>
-        ${rightHtml}
-      </div>
+      ${brokerCol}
     </div>
     <div style="border-top:1px solid #e1e4e8;margin:4px 0 16px;"></div>`;
 }

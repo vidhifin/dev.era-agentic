@@ -42,7 +42,7 @@ cd "$SCRIPT_DIR" || exit 1
 # ── Fetch broker reports for all known companies ──────────────────
 # --reports-only skips ID discovery (IDs already in in_guidance.duckdb)
 echo "$(date '+%Y-%m-%d %H:%M:%S')  Fetching broker reports…" >> "$LOG_FILE"
-"$PYTHON" trendlyne_scraper.py --reports-only >> "$LOG_FILE" 2>&1
+"$PYTHON" trendlyne_scraper.py --fetch-reports >> "$LOG_FILE" 2>&1
 EXIT_CODE=$?
 
 if [ $EXIT_CODE -eq 0 ]; then
