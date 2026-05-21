@@ -724,6 +724,7 @@
     #scr-tbl-wrap {
       margin:12px 0 0; overflow-x:auto; overflow-y:auto;
       max-height:calc(100vh - 340px); padding:0 24px 24px;
+      display:none;
     }
     #scr-tbl {
       width:100%; border-collapse:collapse; font-size:.78rem;
@@ -7790,7 +7791,10 @@ async function runEraAnalysis(sym) {
 
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 60000);   // 60s timeout
+    const timer = setTimeout(() => ctrl.abort(new DOMException(
+      'Timed out after 2 minutes — ERA Intelligence is processing multiple data sources. Please try again.',
+      'TimeoutError'
+    )), 120000);   // 120s timeout (matches nginx)
 
     const r = await fetch(`${API}/synthesize`, {
       method:  'POST',
@@ -10599,6 +10603,7 @@ async function scrRun() {
   status.innerHTML = '<span style="color:var(--blue-l);">&#x23F3; Processing your query…</span>';
   expl.style.display = 'none';
   sqlWrap.style.display = 'none';
+  tblWrap.style.display = 'block';
   tbl.style.display = 'none';
   empty.style.display = 'none';
   _scrData = null;
@@ -10704,8 +10709,9 @@ function scrRenderTable(cols, rows) {
             else                              disp = num.toFixed(0);
           } else if (fmt === '%' || fmt === 'x' || fmt === '₹Cr') {
             disp = num.toFixed(1);
-          } else if (fmt === '₹' && Math.abs(num) >= 1000) {
-            disp = num.toFixed(0);
+          } else if (fmt === '₹') {
+            if (Math.abs(num) >= 1000) disp = num.toFixed(0);
+            else disp = num.toFixed(1);
           } else {
             disp = v;
           }
