@@ -5479,13 +5479,24 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
   }
 
   // Period keys vary by ticker — try standard keys first, then pick first available
-  const _firstVal = obj => obj[Object.keys(obj)[0]] || {};
+  const _firstVal  = obj => obj[Object.keys(obj)[0]] || {};
   const _secondVal = obj => obj[Object.keys(obj)[1]] || {};
-  const now  = eps['0y']  || eps['0q']  || _firstVal(eps);
-  const next = eps['+1y'] || eps['+1q'] || _secondVal(eps);
+  const now   = eps['0y']  || eps['0q']  || _firstVal(eps);
+  const next  = eps['+1y'] || eps['+1q'] || _secondVal(eps);
   const rnow  = rev['0y']  || rev['0q']  || _firstVal(rev);
   const rnext = rev['+1y'] || rev['+1q'] || _secondVal(rev);
   const nAnalysts = now.analysts || rnow.analysts || '?';
+
+  // If all key averages are zero/null — sparse coverage, show compact notice
+  const hasEps = (now.avg || 0) !== 0 || (next.avg || 0) !== 0;
+  const hasRev = (rnow.avg || 0) !== 0 || (rnext.avg || 0) !== 0;
+  if (!hasEps && !hasRev) {
+    wrap.innerHTML = `<p style="font-size:.75rem;color:#9ca3af;margin-bottom:16px;line-height:1.5">
+      ℹ <strong style="color:#6e7891">Thin analyst coverage</strong> —
+      ${g.note || `Only ${nAnalysts} analyst${nAnalysts !== 1 ? 's' : ''} cover${nAnalysts === 1 ? 's' : ''} this stock and no earnings or revenue estimates are available yet (via yfinance). Check back as coverage improves.`}
+    </p>`;
+    return;
+  }
 
   const fmtEps = v => v != null && v !== 0 ? '₹'+Number(v).toFixed(2) : '—';
   const fmtRev = v => {

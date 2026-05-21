@@ -169,10 +169,38 @@ def get_in_guidance(ticker: str):
                 cmp     = float(px_row[0][0]) if px_row else None
                 cmp_str = f"₹{cmp:,.2f}" if cmp else "N/A"
 
-                eps_now  = (est.get("eps")     or {}).get("0y",  {})
-                eps_next = (est.get("eps")     or {}).get("+1y", {})
-                rev_now  = (est.get("revenue") or {}).get("0y",  {})
-                rev_next = (est.get("revenue") or {}).get("+1y", {})
+                # Use same fallback logic as frontend: annual → quarterly → first available
+                def _pick(d: dict, *keys):
+                    for k in keys:
+                        v = d.get(k)
+                        if v: return v
+                    vals = list(d.values())
+                    return vals[0] if vals else {}
+
+                eps_d    = est.get("eps")     or {}
+                rev_d    = est.get("revenue") or {}
+                eps_now  = _pick(eps_d,  "0y", "0q")
+                eps_next = _pick(eps_d,  "+1y", "+1q")
+                rev_now  = _pick(rev_d,  "0y", "0q")
+                rev_next = _pick(rev_d,  "+1y", "+1q")
+
+                # Skip narrative if data is too sparse to be meaningful
+                has_eps = (eps_now.get("avg") or 0) != 0 or (eps_next.get("avg") or 0) != 0
+                has_rev = (rev_now.get("avg") or 0) != 0 or (rev_next.get("avg") or 0) != 0
+                total_analysts = max(
+                    eps_now.get("analysts") or 0,
+                    rev_now.get("analysts") or 0,
+                )
+
+                if not has_eps and not has_rev:
+                    result["note"] = (
+                        f"Analyst consensus data for {sym} is too sparse for a forward analysis "
+                        f"({total_analysts} analyst{'s' if total_analysts != 1 else ''} · via yfinance). "
+                        "No earnings or revenue estimates are available yet."
+                    )
+                    # Return early — no need to call Claude with empty data
+                    print(f"[guidance] {sym}: skipping narrative — no meaningful estimates", flush=True)
+                    return JSONResponse(result)
 
                 def _fmt_rev(v):
                     if not v: return "N/A"
@@ -183,7 +211,7 @@ def get_in_guidance(ticker: str):
                 facts = (
                     f"Company: {co_name} ({sym}), Sector: {sector}\n"
                     f"Current market price: {cmp_str}\n\n"
-                    f"ANALYST CONSENSUS ({eps_now.get('analysts','?')} analysts):\n"
+                    f"ANALYST CONSENSUS ({total_analysts} analysts):\n"
                     f"- EPS current FY:     ₹{eps_now.get('avg', 0) or 0:.2f}"
                     f"  ({eps_now.get('growth_pct', 0) or 0:+.1f}% YoY)\n"
                     f"- EPS next FY:        ₹{eps_next.get('avg', 0) or 0:.2f}"
