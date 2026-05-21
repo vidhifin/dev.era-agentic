@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import traceback
 from pathlib import Path
+from typing import Optional
 
 import duckdb
 from fastapi import APIRouter
@@ -51,6 +52,26 @@ def _get_gcon() -> "duckdb.DuckDBPyConnection | None":
         return None
 
 
+def _safe_float(v) -> Optional[float]:
+    """Convert DuckDB numeric to Python float, returns None if null/invalid."""
+    if v is None:
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _safe_int(v) -> Optional[int]:
+    """Convert DuckDB integer to Python int, returns None if null/invalid."""
+    if v is None:
+        return None
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  ROUTE
 # ══════════════════════════════════════════════════════════════════════════════
@@ -61,25 +82,27 @@ def get_in_guidance(ticker: str):
     for an NSE-listed company.  Requires in_guidance.duckdb
     (run: python3 in_guidance.py --symbol TICKER).
     """
-    sym  = ticker.upper().strip()
-    gcon = _get_gcon()
-
-    result = {
-        "symbol":            sym,
-        "analyst_estimates": {},
-        "price_targets":     None,
-        "narrative":         None,
-        "note":              None,
-    }
-
-    if gcon is None:
-        result["note"] = (
-            f"Guidance DB not found at {_GUIDANCE_DB}. "
-            f"Run: python3 in_guidance.py --symbol {sym}"
-        )
-        return JSONResponse(result)
+    sym = ticker.upper().strip()
+    print(f"[guidance] Request for {sym}", flush=True)
 
     try:
+        gcon = _get_gcon()
+
+        result = {
+            "symbol":            sym,
+            "analyst_estimates": {},
+            "price_targets":     None,
+            "narrative":         None,
+            "note":              None,
+        }
+
+        if gcon is None:
+            result["note"] = (
+                f"Guidance DB not found at {_GUIDANCE_DB}. "
+                f"Run: python3 in_guidance.py --symbol {sym}"
+            )
+            return JSONResponse(result)
+
         # ── 1. Analyst consensus estimates ────────────────────────────────────
         est_rows = gcon.execute("""
             SELECT metric, period, period_label, avg_estimate,
@@ -89,15 +112,17 @@ def get_in_guidance(ticker: str):
             ORDER  BY metric, period
         """, [sym]).fetchall()
 
+        print(f"[guidance] {sym}: {len(est_rows)} estimate rows found", flush=True)
+
         estimates: dict = {}
         for metric, period, label, avg, low, high, n, growth in est_rows:
-            estimates.setdefault(metric, {})[period] = {
-                "period_label": label,
-                "avg":          avg,
-                "low":          low,
-                "high":         high,
-                "analysts":     n,
-                "growth_pct":   growth,
+            estimates.setdefault(str(metric), {})[str(period)] = {
+                "period_label": str(label) if label is not None else "",
+                "avg":          _safe_float(avg),
+                "low":          _safe_float(low),
+                "high":         _safe_float(high),
+                "analysts":     _safe_int(n),
+                "growth_pct":   _safe_float(growth),
             }
         result["analyst_estimates"] = estimates
 
@@ -116,10 +141,14 @@ def get_in_guidance(ticker: str):
         """, [sym]).fetchone()
         if pt:
             result["price_targets"] = {
-                "mean":     pt[0], "median":  pt[1],
-                "high":     pt[2], "low":     pt[3],
-                "analysts": pt[4],
+                "mean":     _safe_float(pt[0]),
+                "median":   _safe_float(pt[1]),
+                "high":     _safe_float(pt[2]),
+                "low":      _safe_float(pt[3]),
+                "analysts": _safe_int(pt[4]),
             }
+
+        print(f"[guidance] {sym}: price_targets={'yes' if result['price_targets'] else 'no'}", flush=True)
 
         # ── 3. Claude Haiku narrative ─────────────────────────────────────────
         api_key = os.getenv("ANTHROPIC_API_KEY", "")
@@ -153,18 +182,18 @@ def get_in_guidance(ticker: str):
                     f"Company: {co_name} ({sym}), Sector: {sector}\n"
                     f"Current market price: {cmp_str}\n\n"
                     f"ANALYST CONSENSUS ({eps_now.get('analysts','?')} analysts):\n"
-                    f"- EPS current FY:     ₹{eps_now.get('avg', 0):.2f}"
-                    f"  ({eps_now.get('growth_pct', 0):+.1f}% YoY)\n"
-                    f"- EPS next FY:        ₹{eps_next.get('avg', 0):.2f}"
-                    f"  ({eps_next.get('growth_pct', 0):+.1f}% YoY)\n"
+                    f"- EPS current FY:     ₹{eps_now.get('avg', 0) or 0:.2f}"
+                    f"  ({eps_now.get('growth_pct', 0) or 0:+.1f}% YoY)\n"
+                    f"- EPS next FY:        ₹{eps_next.get('avg', 0) or 0:.2f}"
+                    f"  ({eps_next.get('growth_pct', 0) or 0:+.1f}% YoY)\n"
                     f"- Revenue current FY: {_fmt_rev(rev_now.get('avg'))}"
-                    f"  ({rev_now.get('growth_pct', 0):+.1f}% YoY)\n"
+                    f"  ({rev_now.get('growth_pct', 0) or 0:+.1f}% YoY)\n"
                     f"- Revenue next FY:    {_fmt_rev(rev_next.get('avg'))}"
-                    f"  ({rev_next.get('growth_pct', 0):+.1f}% YoY)\n"
+                    f"  ({rev_next.get('growth_pct', 0) or 0:+.1f}% YoY)\n"
                 ) + (
                     f"- Analyst price target: ₹{pt_data['mean']:.0f} mean"
                     f"  (range ₹{pt_data['low']:.0f}–₹{pt_data['high']:.0f})"
-                    if pt_data else ""
+                    if pt_data and pt_data.get("mean") else ""
                 )
 
                 client = _ant.Anthropic(api_key=api_key)
@@ -184,16 +213,22 @@ def get_in_guidance(ticker: str):
                     messages=[{"role": "user", "content": facts}],
                 )
                 result["narrative"] = resp.content[0].text.strip()
+                print(f"[guidance] {sym}: narrative generated OK", flush=True)
 
             except Exception as narr_err:
                 print(f"[guidance] narrative error for {sym}: {narr_err}", flush=True)
+                traceback.print_exc()
 
-    except Exception as e:
+        print(f"[guidance] {sym}: returning result OK", flush=True)
+        return JSONResponse(result)
+
+    except BaseException as e:
         tb = traceback.format_exc()
-        print(f"[guidance] ERROR for {sym}: {e}\n{tb}", flush=True)
-        # Always return 200 so the frontend can parse the response
-        result["note"] = f"Server error fetching guidance for {sym}: {e}"
-        result["analyst_estimates"] = {}
-        result["price_targets"] = None
-
-    return JSONResponse(result)
+        print(f"[guidance] FATAL {type(e).__name__} for {sym}: {e}\n{tb}", flush=True)
+        return JSONResponse({
+            "symbol":            sym,
+            "analyst_estimates": {},
+            "price_targets":     None,
+            "narrative":         None,
+            "note":              f"Server error: {type(e).__name__}: {e}",
+        })
