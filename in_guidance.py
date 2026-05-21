@@ -112,7 +112,11 @@ def fetch_yfinance(symbol: str) -> dict:
         tk = yf.Ticker(yf_sym)
 
         # ── EPS estimates ──────────────────────────────────────────────────────
-        ee = tk.earnings_estimate
+        # yfinance ≥0.2.50 replaced the property with a method call.
+        try:
+            ee = tk.earnings_estimate
+        except AttributeError:
+            ee = tk.get_earnings_estimate()
         if ee is not None and not ee.empty:
             for period in ee.index:
                 row = ee.loc[period]
@@ -126,7 +130,11 @@ def fetch_yfinance(symbol: str) -> dict:
                 }
 
         # ── Revenue estimates (normalise to ₹ Cr) ─────────────────────────────
-        re_df = tk.revenue_estimate
+        # Same dual-API support for revenue_estimate / get_revenue_estimate()
+        try:
+            re_df = tk.revenue_estimate
+        except AttributeError:
+            re_df = tk.get_revenue_estimate()
         if re_df is not None and not re_df.empty:
             for period in re_df.index:
                 row = re_df.loc[period]
