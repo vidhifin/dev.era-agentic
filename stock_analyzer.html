@@ -11123,38 +11123,38 @@ function eraLogout() {
 <!-- ── ERA Analytics (wraps + page-view; _eraSession/_eraEvent defined above run()) -->
 <script>
 // ── Wrap switchBottomTab ───────────────────────────────────────────────────
-const _origSwitchBottomTab = switchBottomTab;
+var _eraOrigBottomTab = switchBottomTab;
 window.switchBottomTab = function(tab) {
-  _origSwitchBottomTab(tab);
-  const sym = (typeof _deepTabTicker !== 'undefined' && _deepTabTicker) || null;
-  _eraEvent('tab_switch', sym, { tab });
-  gtag('event', 'select_content', { content_type: 'tab', item_id: tab });
+  _eraOrigBottomTab(tab);
+  var sym = (typeof _deepTabTicker !== 'undefined' && _deepTabTicker) || null;
+  _eraEvent('tab_switch', sym, { tab: tab });
+  if (typeof gtag !== 'undefined') gtag('event', 'select_content', { content_type: 'tab', item_id: tab });
 };
 
-// ── Wrap switchMainTab ────────────────────────────────────────────────────
-const _origSwitchMainTab = switchMainTab;
+// ── Wrap switchMainTab (analytics layer on top of existing recs override) ─
+var _eraOrigMainTab = switchMainTab;
 window.switchMainTab = function(tab) {
-  _origSwitchMainTab(tab);
+  _eraOrigMainTab(tab);
   _eraEvent('tab_switch', null, { tab: 'main_' + tab });
-  gtag('event', 'select_content', { content_type: 'main_tab', item_id: tab });
+  if (typeof gtag !== 'undefined') gtag('event', 'select_content', { content_type: 'main_tab', item_id: tab });
 };
 
 // ── Wrap switchValTab ─────────────────────────────────────────────────────
-const _origSwitchValTab = switchValTab;
+var _eraOrigValTab = switchValTab;
 window.switchValTab = function(tab) {
-  _origSwitchValTab(tab);
-  const sym = (typeof _deepTabTicker !== 'undefined' && _deepTabTicker) || null;
-  _eraEvent('val_tab_switch', sym, { tab });
-  gtag('event', 'select_content', { content_type: 'val_tab', item_id: tab });
+  _eraOrigValTab(tab);
+  var sym = (typeof _deepTabTicker !== 'undefined' && _deepTabTicker) || null;
+  _eraEvent('val_tab_switch', sym, { tab: tab });
+  if (typeof gtag !== 'undefined') gtag('event', 'select_content', { content_type: 'val_tab', item_id: tab });
 };
 
 // ── Chat message tracking ─────────────────────────────────────────────────
-const _origVchatSend = _vchatSend;
+var _eraOrigVchat = _vchatSend;
 window._vchatSend = async function() {
-  const sym = (typeof _deepTabTicker !== 'undefined' && _deepTabTicker) || null;
+  var sym = (typeof _deepTabTicker !== 'undefined' && _deepTabTicker) || null;
   _eraEvent('chat_message', sym, { source: 'dashboard_chat' });
-  gtag('event', 'search', { search_term: 'chat:' + (sym || 'general') });
-  return _origVchatSend.apply(this, arguments);
+  if (typeof gtag !== 'undefined') gtag('event', 'search', { search_term: 'chat:' + (sym || 'general') });
+  return _eraOrigVchat.apply(this, arguments);
 };
 
 // ── Stock search tracking ─────────────────────────────────────────────────

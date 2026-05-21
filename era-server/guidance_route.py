@@ -26,15 +26,28 @@ _gcon: "duckdb.DuckDBPyConnection | None" = None
 
 
 def _get_gcon() -> "duckdb.DuckDBPyConnection | None":
+    """
+    Return a cached read-only connection to in_guidance.duckdb.
+    Re-attempts connection on every call until it succeeds — handles the case
+    where the DB didn't exist when the server first started.
+    """
     global _gcon
+    # Validate cached connection with a cheap ping
     if _gcon is not None:
-        return _gcon
+        try:
+            _gcon.execute("SELECT 1")
+            return _gcon
+        except Exception:
+            _gcon = None  # stale — reconnect below
+
     if not _GUIDANCE_DB.exists():
         return None
     try:
         _gcon = duckdb.connect(str(_GUIDANCE_DB), read_only=True)
+        print(f"[guidance] Connected to {_GUIDANCE_DB}", flush=True)
         return _gcon
-    except Exception:
+    except Exception as e:
+        print(f"[guidance] DB connect error: {e}", flush=True)
         return None
 
 
@@ -176,7 +189,11 @@ def get_in_guidance(ticker: str):
                 print(f"[guidance] narrative error for {sym}: {narr_err}", flush=True)
 
     except Exception as e:
-        print(f"[guidance] error for {sym}: {e}\n{traceback.format_exc()}", flush=True)
-        return JSONResponse({"error": str(e)}, status_code=500)
+        tb = traceback.format_exc()
+        print(f"[guidance] ERROR for {sym}: {e}\n{tb}", flush=True)
+        # Always return 200 so the frontend can parse the response
+        result["note"] = f"Server error fetching guidance for {sym}: {e}"
+        result["analyst_estimates"] = {}
+        result["price_targets"] = None
 
     return JSONResponse(result)
