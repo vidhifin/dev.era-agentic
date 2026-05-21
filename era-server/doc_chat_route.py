@@ -330,6 +330,12 @@ def _get_openai() -> OpenAI:
     return OpenAI(api_key=key, timeout=30.0, max_retries=1)
 
 
+def _get_openai_audio() -> OpenAI:
+    """OpenAI client with extended timeout for Whisper transcription (up to 5 min)."""
+    key = os.environ.get("OPENAI_API_KEY") or None
+    return OpenAI(api_key=key, timeout=300.0, max_retries=2)
+
+
 def _get_anthropic() -> anthropic.Anthropic:
     key = os.environ.get("ANTHROPIC_API_KEY") or None
     return anthropic.Anthropic(api_key=key, timeout=60.0)
@@ -353,8 +359,43 @@ def _build_context(chunks: list[dict], symbol: str) -> str:
     User-provided sources (pool='user') are listed first under a
     USER-PROVIDED header so Claude knows to prioritise them when
     the question is about uploaded content.
+    Also includes an AVAILABLE DOCUMENTS section listing all ingested docs for the symbol.
     """
     lines = ["<sources>"]
+
+    # ── List all available ingested documents for this symbol ──────────────────
+    try:
+        conn = _get_db()
+        if conn:
+            all_docs = conn.execute("""
+                SELECT DISTINCT
+                    dr.doc_id,
+                    dr.label,
+                    dr.doc_type,
+                    dr.doc_date,
+                    dr.fiscal_year
+                FROM doc_registry dr
+                WHERE dr.symbol = ? AND dr.status = 'ingested'
+                ORDER BY dr.doc_date DESC
+            """, [symbol.upper()]).fetchall()
+            
+            if all_docs:
+                lines.append("<!-- AVAILABLE DOCUMENTS FOR THIS STOCK -->")
+                lines.append("[REFERENCE] The following documents have been ingested for " + symbol + ":")
+                for doc_id, label, doc_type, doc_date, fiscal_year in all_docs:
+                    if doc_type == "audio":
+                        doc_type_str = "📹 VIDEO"
+                    elif doc_type == "pdf":
+                        doc_type_str = "📄 DOCUMENT"
+                    else:
+                        doc_type_str = doc_type.upper()
+                    
+                    date_str = f"({doc_date})" if doc_date else f"(FY{fiscal_year})" if fiscal_year else ""
+                    lines.append(f"  • {doc_type_str}: {label} {date_str}")
+                lines.append("")
+            conn.close()
+    except Exception as e:
+        pass  # Non-fatal: if listing fails, just proceed without the available docs section
 
     user_chunks = [c for c in chunks if c.get("pool") == "user"]
     auto_chunks = [c for c in chunks if c.get("pool") != "user"]
@@ -784,7 +825,7 @@ async def upload_document(  # async is fine here — heavy work happens in _stor
 
     # ── Audio / Video → Whisper ───────────────────────────────────────────────
     elif suffix in AUDIO_EXTENSIONS:
-        oai = _get_openai()
+        oai = _get_openai_audio()
         # Write to temp file — Whisper API needs a named file with correct extension
         with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
             tmp.write(data)
@@ -927,7 +968,7 @@ def ingest_url(req: IngestUrlRequest):
 
     # ── Step 2: Whisper transcription ─────────────────────────────────────────
     try:
-        oai = _get_openai()
+        oai = _get_openai_audio()
         with open(actual_path, "rb") as f:
             result = oai.audio.transcriptions.create(
                 model=WHISPER_MODEL,

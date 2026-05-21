@@ -1,3 +1,6 @@
+'''
+
+
 import sqlite3
 import json
 import os
@@ -43,7 +46,7 @@ else:
     print("\n" + "="*70)
 
     # Full short-term memory messages
-'''
+
     print("\n\n=== FULL SHORT-TERM MEMORY MESSAGES ===\n")
     con = sqlite3.connect(db_path, check_same_thread=False)
     rows = con.execute(
@@ -65,7 +68,7 @@ else:
         print("(No sessions found)")
 
     con.close()
-    '''
+    
 
          #── Full long-term memory summaries ────────────────────────────────────
 print("\n\n=== FULL LONG-TERM MEMORY SUMMARIES ===\n")
@@ -86,3 +89,6 @@ else:
             print("(No long-term memory records found)")
 
 con.close()
+
+'''
+
