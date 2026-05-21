@@ -162,30 +162,50 @@ def _upsert_rec(con, row: dict) -> None:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  HTTP helpers
+#  HTTP helpers  — single shared session, warmed up once on the main thread
 # ══════════════════════════════════════════════════════════════════════════════
 
 _session = requests.Session()
 _session.headers.update(HEADERS)
+_session_lock = threading.Lock()   # serialise concurrent requests
 
 
-def _get(url: str, retries: int = 3) -> Optional[requests.Response]:
+def _warmup_session() -> None:
+    """
+    Visit the Trendlyne homepage once so the session gets cookies.
+    Must be called from the main thread before spawning workers.
+    """
+    try:
+        r = _session.get(f"{BASE_URL}/", timeout=10)
+        print(f"[warmup] Session ready (status {r.status_code})", flush=True)
+    except Exception as e:
+        print(f"[warmup] Warning: {e}", flush=True)
+
+
+def _get(url: str, retries: int = 2) -> Optional[requests.Response]:
+    """
+    GET url with retry. Serialises concurrent requests through a lock so the
+    shared session stays consistent across threads.
+    Non-retryable: 403, 404, 405. Rate-limit: 429 backs off and retries.
+    """
+    referer = BASE_URL + "/research-reports/all/"
     for attempt in range(retries):
         try:
-            r = _session.get(url, timeout=15)
+            with _session_lock:
+                r = _session.get(url, timeout=15, headers={"Referer": referer})
             if r.status_code == 200:
                 return r
             if r.status_code == 429:
-                wait = 10 * (attempt + 1)
-                print(f"  [rate-limit] 429 on {url} — sleeping {wait}s", flush=True)
+                wait = 15 * (attempt + 1)
+                print(f"  [rate-limit] 429 — sleeping {wait}s", flush=True)
                 time.sleep(wait)
-            elif r.status_code in (403, 404):
+            elif r.status_code in (403, 404, 405):
                 return None
             else:
                 print(f"  [http] {r.status_code} on {url}", flush=True)
-                time.sleep(2)
+                time.sleep(3)
         except requests.RequestException as e:
-            print(f"  [req-err] {e} on {url}", flush=True)
+            print(f"  [req-err] {e}", flush=True)
             time.sleep(3)
     return None
 
@@ -776,6 +796,7 @@ def run_build(con: duckdb.DuckDBPyConnection,
         id_map = list(id_rows)  # [(sym, tid, slug), ...]
 
         print(f"\n── Phase 2: Fetch reports for {len(id_map)} companies ({workers} parallel workers) ──")
+        _warmup_session()   # establish session cookies before spawning workers
         prune_old_records(con)
 
         # Work queue: each item is (index, symbol, tl_id, slug)
@@ -801,10 +822,14 @@ def run_build(con: duckdb.DuckDBPyConnection,
                 work_q.task_done()
                 time.sleep(SCRAPE_DELAY)  # polite per-worker delay
 
-        # Start worker threads
-        threads = [threading.Thread(target=worker, daemon=True) for _ in range(workers)]
-        for t in threads:
+        # Start worker threads — stagger by 2s so they don't all hit Trendlyne at once
+        threads = []
+        for i in range(workers):
+            t = threading.Thread(target=worker, daemon=True)
+            threads.append(t)
             t.start()
+            if i < workers - 1:
+                time.sleep(2.0)
 
         # Main thread: drain result queue and write to DB
         total_reports = 0
