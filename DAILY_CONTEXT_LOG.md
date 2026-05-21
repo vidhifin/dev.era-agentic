@@ -288,3 +288,21 @@ The scheduled run at approximately 7:30 PM IST on 20 May 2026 confirmed no new Q
 ### Cross-session notes
 
 Today was a lighter day for code changes — the India extension session was setup/planning for GA4 analytics rather than a shipping session, and the Q4 monitor ran clean with no new results. The pending analytics implementation (GA4 + custom DuckDB event log) is the primary open item on the India side. The next three SUNPHARMA, DIVISLAB, and ONGC Q4 results over the following week will close out the FY26 earnings cycle for the watchlist.
+
+---
+
+## [2026-05-21] End-of-Day Context Log
+
+### Sessions active today: 2
+
+#### Session: Stock Analysis extension bugs and features - India
+
+Today's session focused on completing the weekly Trendlyne broker-report scraper infrastructure. The launchd job (`com.era.trendlyne-scraper`) and its shell wrapper (`scrape_trendlyne.sh`) had been built in a prior session and installed via the updated `install_cron.sh`. Mukul confirmed the job appeared in `launchctl list | grep com.era` alongside three other ERA jobs — `com.era.daily-update`, `com.era.dip_monitor`, and `com.era.morning_brief` — with clean exit codes. He then force-ran `scrape_trendlyne.sh` to validate it, which immediately revealed a flag mismatch: the shell script called `trendlyne_scraper.py --reports-only` but the actual argument parser in the script uses `--fetch-reports`. The fix was a one-line `Edit` to `scrape_trendlyne.sh`. With the flag corrected, the scraper ran successfully (435 companies × ~1.5s with 3 workers ≈ 3–4 minutes), writing timestamped progress to `trendlyne_scraper.log`. The session also confirmed that `install_cron.sh` now installs both the daily-update and weekly Trendlyne jobs in a loop, and `--uninstall` removes both. The launchd schedule targets Monday at 7:00 AM IST so broker calls are fresh at market open each week. Key files involved: `scrape_trendlyne.sh` (flag fix), `com.era.trendlyne-scraper.plist`, `install_cron.sh`, `trendlyne_scraper.py`.
+
+#### Session: Q4 results monitor
+
+The scheduled run at 14:09 UTC (19:39 IST) on 21 May 2026 confirmed no new Q4 FY26 results from the 29-stock watchlist. All 26 previously captured stocks remain in `seen_results.json`, which sits at 26 entries. Three tickers are still pending their board meetings: SUNPHARMA (22 May 2026 — tomorrow), DIVISLAB (23 May 2026), and ONGC (26 May 2026). `results_monitor.py --once` exited cleanly (code 0) and `monitor_log.txt` received a new timestamped run entry. With SUNPHARMA's board meeting scheduled for tomorrow, the next monitor run is expected to capture that result. No errors or credential issues this run.
+
+### Cross-session notes
+
+Today's two sessions were operationally focused. The Trendlyne scraper infrastructure is now fully validated and running on its weekly Monday schedule, completing the broker-report data collection layer. The Q4 monitor is in a quiet holding pattern with only three results left before the FY26 earnings cycle closes out — SUNPHARMA tomorrow being the most imminent. The deferred GA4 analytics wiring from yesterday (awaiting the Measurement ID `G-XXXXXXXXXX`) remains the primary open development item on the India extension side.
