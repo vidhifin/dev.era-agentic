@@ -33,13 +33,26 @@ import argparse
 import re
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
 import duckdb
 import requests
 from bs4 import BeautifulSoup
+
+# ── Cutoff: 1st of the previous calendar month ────────────────────────────────
+def _reports_cutoff() -> str:
+    """
+    Returns the cutoff date as 'YYYY-MM-DD': the 1st of the previous month.
+    On 21 May 2026 → '2026-04-01'  (shows all of April + May to date).
+    On 5 Jan 2027  → '2026-12-01'  (wraps year correctly).
+    """
+    today = date.today()
+    if today.month == 1:
+        return date(today.year - 1, 12, 1).isoformat()
+    return date(today.year, today.month - 1, 1).isoformat()
+
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 _DB_PATH = Path(__file__).parent / "in_guidance.duckdb"
@@ -48,7 +61,7 @@ _INDIA_DB = Path(__file__).parent / "india_market.duckdb"
 # ── Config ────────────────────────────────────────────────────────────────────
 SCRAPE_DELAY   = 1.5          # seconds between requests
 MAX_PAGES      = 200          # pages of /research-reports/all/ to walk for ID discovery
-REPORTS_WINDOW = 30           # days: only keep reports this fresh
+REPORTS_WINDOW = 30           # days: fallback — actual cutoff uses _reports_cutoff()
 BASE_URL       = "https://trendlyne.com"
 HEADERS = {
     "User-Agent": (
@@ -205,7 +218,8 @@ def discover_ids_from_all_page(con: duckdb.DuckDBPyConnection,
     Returns number of new/updated IDs discovered.
     """
     total_new = 0
-    cutoff = datetime.now(timezone.utc) - timedelta(days=REPORTS_WINDOW * 4)
+    cutoff_str = _reports_cutoff()
+    cutoff = datetime.strptime(cutoff_str, "%Y-%m-%d").replace(tzinfo=timezone.utc)
 
     for page in range(1, max_pages + 1):
         url = f"{BASE_URL}/research-reports/all/?page={page}"
@@ -234,7 +248,7 @@ def discover_ids_from_all_page(con: duckdb.DuckDBPyConnection,
                         _upsert_id(con, sym, tl_id, slug)
                         total_new += 1
                     con.commit()
-                    print(f"[discover] Oldest date {oldest_date_str} exceeds {REPORTS_WINDOW*4}-day window. Done.", flush=True)
+                    print(f"[discover] Oldest date {oldest_date_str} before cutoff {cutoff_str}. Done.", flush=True)
                     break
             except ValueError:
                 pass
@@ -253,50 +267,119 @@ def discover_ids_from_all_page(con: duckdb.DuckDBPyConnection,
 def discover_id_for_symbol(con: duckdb.DuckDBPyConnection,
                             symbol: str) -> Optional[str]:
     """
-    Try to discover Trendlyne ID for a single NSE ticker by fetching
-    the equity page and looking for the ID in canonical/og-url tags or links.
-    Returns the ID string if found, else None.
+    Try to discover Trendlyne ID for a single NSE ticker using four strategies:
+      1. Fetch /research-reports/post/{symbol}/ — follows redirect containing ID
+      2. Trendlyne search-suggest JSON API
+      3. Scan /research-reports/all/ pages 1-5 for the ticker
+      4. Fetch /equity/{symbol}/ and scan page source
+    Returns the trendlyne_id string if found, else None.
     """
-    url = f"{BASE_URL}/equity/{symbol}/"
-    print(f"[discover] Fetching equity page for {symbol}: {url}", flush=True)
 
-    r = _get(url)
-    if r is None:
-        return None
-
-    soup = BeautifulSoup(r.text, "html.parser")
-
-    # Strategy 1: canonical or og:url tag
-    for tag_name, attr in [("link", "href"), ("meta", "content")]:
-        tag = soup.find(tag_name, rel="canonical") if attr == "href" else soup.find("meta", property="og:url")
-        if tag:
-            val = tag.get(attr, "")
-            m = re.search(r"/(\d+)/", str(val))
-            if m:
-                tl_id = m.group(1)
-                slug = re.search(r"/equity/\d+/([^/]+)/", str(val))
-                slug_str = slug.group(1) if slug else symbol.lower()
-                _upsert_id(con, symbol, tl_id, slug_str)
-                con.commit()
-                return tl_id
-
-    # Strategy 2: look for research-reports/stock/{id}/{symbol}/ links in the page
-    m = _ID_RE.search(r.text)
-    if m and m.group(2) == symbol:
-        tl_id, slug = m.group(1), m.group(3)
-        _upsert_id(con, symbol, tl_id, slug)
-        con.commit()
-        return tl_id
-
-    # Strategy 3: look for data-pk or data-id attributes
-    el = soup.find(attrs={"data-pk": True}) or soup.find(attrs={"data-id": True})
-    if el:
-        tl_id = el.get("data-pk") or el.get("data-id")
-        if tl_id and tl_id.isdigit():
-            _upsert_id(con, symbol, tl_id, symbol.lower())
+    # ── Strategy 1: research-reports/post redirect ────────────────────────────
+    # URL like https://trendlyne.com/research-reports/post/HDFCBANK/ redirects to
+    # https://trendlyne.com/research-reports/post/HDFCBANK/533/hdfc-bank-ltd/
+    url1 = f"{BASE_URL}/research-reports/post/{symbol}/"
+    print(f"[discover] Strategy 1 — post redirect: {url1}", flush=True)
+    r1 = _get(url1)
+    if r1 is not None:
+        # Check the final URL after redirects
+        final_url = r1.url
+        m = re.search(r"/research-reports/post/" + re.escape(symbol) + r"/(\d+)/([^/]+)/",
+                      final_url, re.IGNORECASE)
+        if m:
+            tl_id, slug = m.group(1), m.group(2)
+            print(f"[discover] Found via redirect: id={tl_id} slug={slug}", flush=True)
+            _upsert_id(con, symbol, tl_id, slug)
+            con.commit()
+            return tl_id
+        # Also scan page body for the stock link
+        m2 = re.search(
+            r"/research-reports/stock/(\d+)/" + re.escape(symbol) + r"/([^/\"]+)/",
+            r1.text, re.IGNORECASE
+        )
+        if m2:
+            tl_id, slug = m2.group(1), m2.group(2)
+            print(f"[discover] Found in post-page body: id={tl_id}", flush=True)
+            _upsert_id(con, symbol, tl_id, slug)
             con.commit()
             return tl_id
 
+    time.sleep(SCRAPE_DELAY)
+
+    # ── Strategy 2: Trendlyne search-suggest API ──────────────────────────────
+    # Trendlyne's autocomplete endpoint returns JSON with id/symbol pairs
+    for search_url in [
+        f"{BASE_URL}/api/search-suggest/?q={symbol}",
+        f"{BASE_URL}/search-suggest/?query={symbol}",
+        f"{BASE_URL}/ajax/search/?query={symbol}&format=json",
+    ]:
+        print(f"[discover] Strategy 2 — search API: {search_url}", flush=True)
+        try:
+            rs = _session.get(search_url, timeout=8)
+            if rs.status_code == 200 and rs.headers.get("content-type", "").startswith("application/json"):
+                data = rs.json()
+                # Handle various JSON shapes Trendlyne might return
+                items = data if isinstance(data, list) else data.get("results", data.get("data", []))
+                for item in (items if isinstance(items, list) else []):
+                    sym_check = (item.get("symbol") or item.get("ticker") or "").upper()
+                    if sym_check == symbol:
+                        tl_id = str(item.get("id") or item.get("pk") or "")
+                        slug  = item.get("slug") or symbol.lower()
+                        if tl_id.isdigit():
+                            print(f"[discover] Found via search API: id={tl_id}", flush=True)
+                            _upsert_id(con, symbol, tl_id, slug)
+                            con.commit()
+                            return tl_id
+        except Exception:
+            pass
+        time.sleep(0.5)
+
+    # ── Strategy 3: Scan first 5 pages of /research-reports/all/ ─────────────
+    print(f"[discover] Strategy 3 — scan all-reports pages for {symbol}", flush=True)
+    for page in range(1, 6):
+        url3 = f"{BASE_URL}/research-reports/all/?page={page}"
+        r3 = _get(url3)
+        if r3 is None:
+            break
+        m3 = re.search(
+            r"/research-reports/stock/(\d+)/" + re.escape(symbol) + r"/([^/\"]+)/",
+            r3.text, re.IGNORECASE
+        )
+        if m3:
+            tl_id, slug = m3.group(1), m3.group(2)
+            print(f"[discover] Found on all-reports page {page}: id={tl_id}", flush=True)
+            _upsert_id(con, symbol, tl_id, slug)
+            con.commit()
+            return tl_id
+        time.sleep(SCRAPE_DELAY)
+
+    # ── Strategy 4: Equity page deep scan ────────────────────────────────────
+    url4 = f"{BASE_URL}/equity/{symbol}/"
+    print(f"[discover] Strategy 4 — equity page: {url4}", flush=True)
+    r4 = _get(url4)
+    if r4 is not None:
+        # Any /research-reports/stock/{id}/{symbol}/ in the page
+        m4 = re.search(
+            r"/research-reports/stock/(\d+)/" + re.escape(symbol) + r"/([^/\"']+)/",
+            r4.text, re.IGNORECASE
+        )
+        if m4:
+            tl_id, slug = m4.group(1), m4.group(2)
+            _upsert_id(con, symbol, tl_id, slug)
+            con.commit()
+            return tl_id
+        # data-pk / data-id / data-stockid attributes
+        soup4 = BeautifulSoup(r4.text, "html.parser")
+        for attr_name in ("data-pk", "data-id", "data-stockid", "data-stock-id"):
+            el = soup4.find(attrs={attr_name: True})
+            if el:
+                tl_id = el.get(attr_name, "")
+                if tl_id.isdigit():
+                    _upsert_id(con, symbol, tl_id, symbol.lower())
+                    con.commit()
+                    return tl_id
+
+    print(f"[discover] All strategies exhausted for {symbol} — ID not found", flush=True)
     return None
 
 
@@ -391,78 +474,88 @@ def _parse_reports_page(html: str, symbol: str,
 
 
 def _parse_table_row(cells, symbol: str, cutoff_date: str) -> Optional[dict]:
-    """Parse one <tr> from a research-reports table."""
-    texts = [c.get_text(separator=" ", strip=True) for c in cells]
+    """
+    Parse one <tr> from a Trendlyne per-stock research-reports table.
 
-    # Find date cell
+    Confirmed column layout (from page inspection):
+      Col 0:  empty
+      Col 1:  Date (DD Mon YYYY)
+      Col 2:  Company name link — ALWAYS SKIP (it's the stock, not the broker)
+      Col 3:  Broker name (link to /research-reports/broker/) OR "Consensus" entry
+      Col 4:  LTP (current market price)
+      Col 5:  Target price
+      Col 6:  Previous close + % change — skip
+      Col 7:  Upside %
+      Col 8:  Recommendation (Buy / Hold / Sell)
+      Col 9:  pdf / post / cache action links
+      Col 10: empty
+      Col 11: Expanded details — PDF link + report title + summary snippet
+    """
+    if len(cells) < 9:
+        return None
+
+    # Col 1 → date
     report_date = None
-    for t in texts:
-        m = _DATE_RE.search(t)
-        if m:
-            report_date = _parse_date(m.group(1))
-            break
-
+    m = _DATE_RE.search(cells[1].get_text(strip=True))
+    if m:
+        report_date = _parse_date(m.group(1))
     if not report_date or report_date < cutoff_date:
         return None
 
-    # Find broker (usually a link)
+    # Col 3 → broker  (Col 2 is always the company name — never touch it)
     broker = None
-    for cell in cells:
-        link = cell.find("a", href=re.compile(r"/research-reports/broker/"))
-        if link:
-            broker = link.get_text(strip=True)
-            break
-    if not broker:
-        # Fallback: second non-empty text cell that's not a date or number
-        for t in texts:
-            if t and not re.match(r"^\d", t) and not _DATE_RE.match(t) and len(t) > 3:
-                broker = t
-                break
+    broker_cell = cells[3]
+    broker_link = broker_cell.find("a", href=re.compile(r"/research-reports/broker/", re.I))
+    if broker_link:
+        broker = broker_link.get_text(strip=True)
+    else:
+        # Special case: Trendlyne's own "Consensus Share Price Target" row
+        consensus_link = broker_cell.find("a", href=re.compile(r"/consensus-estimates/", re.I))
+        if consensus_link:
+            broker = "Consensus"
 
     if not broker:
-        return None
+        return None   # Unknown broker — skip rather than store garbage
 
-    # Find target price (numeric)
-    target_price = None
-    ltp = None
+    # Col 4 → LTP,  Col 5 → Target
+    ltp          = _safe_float(cells[4].get_text(strip=True)) if len(cells) > 4 else None
+    target_price = _safe_float(cells[5].get_text(strip=True)) if len(cells) > 5 else None
+
+    # Col 7 → Upside %  (plain number, no % sign on this page)
     upside_pct = None
-    for t in texts:
-        nums = re.findall(r"[\d,]+\.?\d*", t.replace(",", ""))
-        if nums and target_price is None:
-            v = _safe_float(nums[0])
-            if v and v > 10:   # skip tiny numbers — prices are > 10 for Indian stocks
-                if target_price is None:
-                    target_price = v
-                elif ltp is None:
-                    ltp = v
+    if len(cells) > 7:
+        up_text = cells[7].get_text(strip=True)
+        upside_pct = _safe_float(up_text)
 
-    # Find upside %
-    for t in texts:
-        m = re.search(r"([\-\d.]+)%", t)
-        if m:
-            upside_pct = _safe_float(m.group(1))
-            break
-
-    # Find recommendation
+    # Col 8 → Recommendation
     rec_raw = None
-    for t in texts:
-        lower = t.lower()
-        for key in _REC_MAP:
-            if key in lower:
-                rec_raw = _normalise_rec(key)
-                break
-        if rec_raw:
-            break
+    if len(cells) > 8:
+        rec_text = cells[8].get_text(strip=True).lower().strip()
+        if rec_text in _REC_MAP:
+            rec_raw = _normalise_rec(rec_text)
+        else:
+            for key in sorted(_REC_MAP, key=len, reverse=True):
+                if key in rec_text:
+                    rec_raw = _normalise_rec(key)
+                    break
 
-    # Find PDF link
+    # Col 11 → PDF link + summary snippet
     pdf_url = None
-    for cell in cells:
-        pdf_link = cell.find("a", href=re.compile(r"\.pdf|/get-document/"))
+    summary = None
+    if len(cells) > 11:
+        detail_cell = cells[11]
+        pdf_link = detail_cell.find("a", href=re.compile(r"/get-document/post/pdf/"))
         if pdf_link:
             pdf_url = pdf_link.get("href", "")
             if pdf_url and not pdf_url.startswith("http"):
                 pdf_url = BASE_URL + pdf_url
-            break
+        # Summary: last text node in the cell (after broker name)
+        texts = [t.strip() for t in detail_cell.strings if t.strip()]
+        # Filter out social/share noise and keep the descriptive snippet
+        skip = {"Broker Report", "Share on", "Alert", broker}
+        kept = [t for t in texts if t not in skip and len(t) > 20]
+        if kept:
+            summary = kept[-1][:250]  # last non-trivial text = body snippet
 
     return {
         "symbol":         symbol,
@@ -472,7 +565,7 @@ def _parse_table_row(cells, symbol: str, cutoff_date: str) -> Optional[dict]:
         "target_price":   target_price,
         "ltp":            ltp,
         "upside_pct":     upside_pct,
-        "summary":        None,
+        "summary":        summary,
         "pdf_url":        pdf_url,
     }
 
@@ -541,7 +634,7 @@ def fetch_reports_for_symbol(con: duckdb.DuckDBPyConnection,
     Fetch broker reports from Trendlyne per-stock page for the last 30 days.
     Returns number of reports inserted/updated.
     """
-    cutoff_date = (datetime.now() - timedelta(days=REPORTS_WINDOW)).strftime("%Y-%m-%d")
+    cutoff_date = _reports_cutoff()
     url = f"{BASE_URL}/research-reports/stock/{tl_id}/{symbol}/{slug}/"
     print(f"  [reports] Fetching: {url}", flush=True)
 
@@ -573,8 +666,8 @@ def fetch_reports_for_symbol(con: duckdb.DuckDBPyConnection,
 # ══════════════════════════════════════════════════════════════════════════════
 
 def prune_old_records(con: duckdb.DuckDBPyConnection) -> int:
-    """Remove broker_recommendations older than REPORTS_WINDOW days."""
-    cutoff = (datetime.now() - timedelta(days=REPORTS_WINDOW)).strftime("%Y-%m-%d")
+    """Remove broker_recommendations before the start of the previous calendar month."""
+    cutoff = _reports_cutoff()
     result = con.execute(
         "SELECT COUNT(*) FROM broker_recommendations WHERE report_date < ?", [cutoff]
     ).fetchone()[0]
@@ -602,7 +695,7 @@ def show_status(con: duckdb.DuckDBPyConnection) -> None:
     if "broker_recommendations" in tables:
         total = con.execute("SELECT COUNT(*) FROM broker_recommendations").fetchone()[0]
         symbols = con.execute("SELECT COUNT(DISTINCT symbol) FROM broker_recommendations").fetchone()[0]
-        cutoff = (datetime.now() - timedelta(days=REPORTS_WINDOW)).strftime("%Y-%m-%d")
+        cutoff = _reports_cutoff()
         fresh = con.execute(
             "SELECT COUNT(*) FROM broker_recommendations WHERE report_date >= ?", [cutoff]
         ).fetchone()[0]
@@ -616,10 +709,10 @@ def show_status(con: duckdb.DuckDBPyConnection) -> None:
             "SELECT COUNT(*) FROM broker_recommendations WHERE recommendation = 'Sell' AND report_date >= ?", [cutoff]
         ).fetchone()[0]
         print(f"  broker_recommendations: {total:>6} total rows / {symbols} companies")
-        print(f"    Fresh (≤{REPORTS_WINDOW}d):       {fresh:>6} rows")
+        print(f"    Since {cutoff}:      {fresh:>6} rows")
         print(f"    Buy / Hold / Sell:    {buys} / {holds} / {sells}")
 
-        print("\n  Top 10 brokers by report count (last 30 days):")
+        print(f"\n  Top 10 brokers by report count (since {cutoff}):")
         rows = con.execute("""
             SELECT broker, COUNT(*) as n
             FROM broker_recommendations

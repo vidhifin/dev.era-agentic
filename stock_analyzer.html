@@ -5714,7 +5714,7 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
         <th>vs CMP</th>
       </tr></thead>
       <tbody>
-        ${brokerCalls.slice(0, 15).map(c => {
+        ${brokerCalls.map(c => {
           const recClass = !c.recommendation ? 'broker-rec-other'
             : c.recommendation.toLowerCase().includes('buy')  ? 'broker-rec-buy'
             : c.recommendation.toLowerCase().includes('sell') || c.recommendation.toLowerCase().includes('reduce') ? 'broker-rec-sell'
@@ -5724,7 +5724,9 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
             : (c.target_price && px) ? ((c.target_price - px) / px * 100) : null;
           const upColor = upPct == null ? '#9ca3af'
             : upPct >= 0 ? '#059669' : '#dc2626';
-          const dateShort = c.date ? c.date.slice(5).replace('-','/') : '—'; // MM/DD → DD/MM
+          // Format date as DD/MM from YYYY-MM-DD
+          const dateParts = (c.date || '').split('-');
+          const dateShort = dateParts.length === 3 ? dateParts[2]+'/'+dateParts[1] : '—';
           return `<tr>
             <td>${dateShort}</td>
             <td style="font-size:.71rem;color:#374151;max-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.broker||'—'}</td>
@@ -5736,7 +5738,7 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
       </tbody>
     </table>
     <p style="font-size:.68rem;color:#9ca3af;margin-top:6px;">
-      Last 30 days · Source: Trendlyne${bs.as_of ? ' · as of '+bs.as_of : ''}
+      Since 1 ${new Date(bs.as_of||Date.now()).toLocaleString('en-IN',{month:'long'})} · Source: Trendlyne
     </p>`;
   }
 

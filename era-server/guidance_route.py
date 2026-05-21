@@ -172,10 +172,14 @@ def get_in_guidance(ticker: str):
                 r[0] for r in gcon.execute("SHOW TABLES").fetchall()
             }
             if "broker_recommendations" in tables_exist:
-                cutoff = (
-                    __import__("datetime").date.today()
-                    - __import__("datetime").timedelta(days=30)
-                ).isoformat()
+                import datetime as _dt
+                _today = _dt.date.today()
+                # Show from 1st of previous month to today
+                # e.g. on 21 May → from 1 Apr; on 5 Jan → from 1 Dec prev year
+                if _today.month == 1:
+                    cutoff = _dt.date(_today.year - 1, 12, 1).isoformat()
+                else:
+                    cutoff = _dt.date(_today.year, _today.month - 1, 1).isoformat()
 
                 broker_rows = gcon.execute("""
                     SELECT report_date, broker, recommendation,
@@ -183,8 +187,8 @@ def get_in_guidance(ticker: str):
                     FROM   broker_recommendations
                     WHERE  symbol = ?
                       AND  report_date >= ?
-                    ORDER  BY report_date DESC
-                    LIMIT  50
+                    ORDER  BY report_date ASC
+                    LIMIT  100
                 """, [sym, cutoff]).fetchall()
 
                 if broker_rows:
