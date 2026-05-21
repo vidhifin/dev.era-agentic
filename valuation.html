@@ -219,7 +219,7 @@ body{background:var(--bg);color:var(--t1);font-family:-apple-system,BlinkMacSyst
   <div class="hdr-logo">ERA</div>
   <div>
     <div class="hdr-title">Equity Valuation</div>
-    <div class="hdr-sub">DCF · EV/EBITDA · P/E · SOTP · NAV — powered by india_market.duckdb + Screener.in</div>
+    <div class="hdr-sub">DCF · EV/EBITDA · P/E · SOTP · NAV — ERA Valuation Engine</div>
   </div>
   <div class="hdr-right">
     <a href="/" class="back-btn">← Dashboard</a>
@@ -295,7 +295,7 @@ body{background:var(--bg);color:var(--t1);font-family:-apple-system,BlinkMacSyst
       <label>Data Source</label>
       <div class="src-toggle">
         <label><input type="radio" name="src" value="db" checked/> Local DB (fast)</label>
-        <label><input type="radio" name="src" value="screener"/> Screener.in (live)</label>
+        <label><input type="radio" name="src" value="screener"/> Live Fetch</label>
       </div>
     </div>
     <button class="run-btn" id="run-btn" onclick="runValuation()">
@@ -436,7 +436,7 @@ async function runValuation() {
   const otype = document.getElementById('type-sel').value || null;
   const useDb = document.querySelector('input[name="src"]:checked').value === 'db';
 
-  setStatus('loading', `Fetching data for ${ticker}${useDb ? ' from local DB' : ' from Screener.in'}…`);
+  setStatus('loading', `Fetching data for ${ticker}${useDb ? ' from local DB' : ' via live fetch'}…`);
   document.getElementById('run-btn').disabled = true;
   document.getElementById('results').style.display = 'none';
 
@@ -618,7 +618,7 @@ function renderResults(d, useDb, rf, erp, tg) {
       <span class="assume-item">ERP: ${(erp*100).toFixed(1)}%</span>
       <span class="assume-item">Terminal Growth: ${(tg*100).toFixed(1)}%</span>
       <span class="assume-item">Company Type: ${d.company_type}</span>
-      <span class="assume-item">Source: ${useDb ? 'Local DB (DuckDB)' : 'Screener.in'}</span>
+      <span class="assume-item">Source: ${useDb ? 'Local DB (fast)' : 'Live Fetch'}</span>
     </div>`;
 
   const risks = document.getElementById('risks-chips');
@@ -630,7 +630,7 @@ function renderResults(d, useDb, rf, erp, tg) {
   excelBtn.href = `${API}/api/valuation/${d.ticker}/excel?use_local_db=${useDb}${keyQ}`;
   excelBtn.className = 'dl-btn';
   document.getElementById('src-badge').textContent =
-    `Data: ${useDb ? 'india_market.duckdb' : 'screener.in'} · ${d.fetch_date}`;
+    `Data: ${useDb ? 'Local DB' : 'Live Fetch'} · ${d.fetch_date}`;
 
   // Reverse DCF + gap analysis tabs
   renderReverseDCF(d);

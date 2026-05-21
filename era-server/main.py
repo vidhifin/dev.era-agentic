@@ -50,6 +50,8 @@ from analyst_friend_route  import router as analyst_friend_router
 from recommendations_route import router as recommendations_router
 from doc_chat_route        import router as doc_chat_router
 from promise_score_route   import router as promise_score_router
+from guidance_route        import router as guidance_router
+from analytics_route       import router as analytics_router
 from db_connection         import db_available, qry, get_sector
 
 # ── Original agents ───────────────────────────────────────────────────────────
@@ -111,6 +113,8 @@ app.include_router(analyst_friend_router)
 app.include_router(recommendations_router)
 app.include_router(doc_chat_router)
 app.include_router(promise_score_router)
+app.include_router(guidance_router)
+app.include_router(analytics_router)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -265,6 +269,14 @@ def _migrate_broker_tokens():
 _migrate_broker_tokens()
 
 
+@app.get("/analytics")
+def analytics_dashboard(key: str = ""):
+    """Admin analytics dashboard — served as HTML page."""
+    if key != os.getenv("ADMIN_KEY", "Admin123"):
+        return HTMLResponse("<h3 style='font-family:sans-serif;padding:40px'>Unauthorized</h3>", status_code=403)
+    return _serve_html(_html("analytics_dashboard.html"))
+
+
 @app.get("/health")
 def health():
     from db_connection import DB_PATH
@@ -362,9 +374,21 @@ async def synthesize_ticker(req: SynthesizeRequest):
         except Exception:
             pass
 
-    macro_result = await loop.run_in_executor(
-        None, macro_agent.run, ticker, nse_sector
-    )
+    try:
+        macro_result = await loop.run_in_executor(
+            None, macro_agent.run, ticker, nse_sector
+        )
+    except Exception as _macro_err:
+        import traceback
+        print(f"[MacroAgent] RUNTIME ERROR for {ticker}:\n{traceback.format_exc()}", flush=True)
+        from agents.macro_agent import MacroContext
+        macro_result = MacroContext(
+            sector_key="broad_market", sector_label="Broad Market",
+            active_events=[], net_signal="neutral", net_score=0.0,
+            immediate_view="Macro data temporarily unavailable.",
+            medium_term_view="", primary_risks=[], primary_tailwinds=[],
+            cascade_warnings=[],
+        )
 
     card = synthesize(
         ticker=ticker,

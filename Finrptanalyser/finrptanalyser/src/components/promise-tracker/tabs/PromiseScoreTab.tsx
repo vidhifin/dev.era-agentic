@@ -298,7 +298,7 @@ export function PromiseScoreTab({
 
       {/* Footer */}
       <p className="text-[10px] text-[#9ca3af] text-center pb-2">
-        Extracted by Claude Haiku from era_docs.duckdb · Scores are AI-generated estimates
+        Scores are AI-generated estimates based on publicly available company documents
       </p>
     </div>
   );

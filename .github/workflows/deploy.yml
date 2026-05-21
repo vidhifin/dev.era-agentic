@@ -1,0 +1,81 @@
+name: Deploy to EC2
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-ec2
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy era-api
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          port: 22
+          command_timeout: 15m
+          script_stop: true
+          envs: GITHUB_SHA
+          script: |
+            set -euo pipefail
+
+            REPO_DIR="/home/ubuntu/era-agentic"
+            BRANCH="main"
+            PM2_APP="era-api"
+
+            echo "==> Deploying $GITHUB_SHA to $(hostname)"
+            cd "$REPO_DIR"
+
+            echo "==> Fetching latest from origin/$BRANCH"
+            git fetch --prune origin
+            OLD_SHA=$(git rev-parse HEAD)
+            git reset --hard "origin/$BRANCH"
+            NEW_SHA=$(git rev-parse HEAD)
+            echo "    $OLD_SHA -> $NEW_SHA"
+
+            echo "==> Activating virtualenv"
+            # shellcheck source=/dev/null
+            source venv/bin/activate
+
+            echo "==> Installing Python dependencies"
+            pip install --quiet --upgrade pip
+            pip install --quiet -r era-server/requirements.txt
+
+            echo "==> Reloading PM2 app: $PM2_APP"
+            pm2 reload "$PM2_APP" --update-env
+            pm2 save
+
+            echo "==> Deploy script done — health check follows"
+
+      - name: Health check via public domain
+        run: |
+          set -euo pipefail
+          URL="https://era.fintervue.com/health"
+          echo "==> Probing $URL"
+          for attempt in 1 2 3 4 5; do
+            CODE=$(curl --silent --show-error --output /tmp/health.json \
+                        --write-out "%{http_code}" --max-time 10 "$URL" || echo "000")
+            if [ "$CODE" = "200" ]; then
+              echo "    OK ($CODE) on attempt $attempt"
+              cat /tmp/health.json
+              echo
+              exit 0
+            fi
+            echo "    attempt $attempt: HTTP $CODE — retrying in 5s"
+            sleep 5
+          done
+          echo "Health check failed after 5 attempts"
+          cat /tmp/health.json || true
+          exit 1

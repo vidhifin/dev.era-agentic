@@ -1773,6 +1773,116 @@ def build_corporate_actions():
     print(f"   ✅  {len(rows):,} corporate action records saved.\n", flush=True)
 
 
+def _fetch_merger_announcements(symbols: list[str]) -> list:
+    """
+    Fetch merger/amalgamation announcements from NSE corporate announcements API.
+    Calls per-symbol: /api/corporate-announcements?index=equities&symbol=X
+    Filters for desc containing 'amalgamation' or 'merger'.
+    Date format in response: DDMMYYYYHHMMSS (e.g. '01072023073519').
+    """
+    rows = []
+
+    session = req.Session()
+    session.headers.update({
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                      "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Referer": "https://www.nseindia.com/",
+    })
+
+    # Initialise session cookies (NSE bot-protection requires this)
+    try:
+        session.get("https://www.nseindia.com", timeout=15)
+        time.sleep(1.5)
+        session.get("https://www.nseindia.com/companies-listing/corporate-announcements", timeout=15)
+        time.sleep(1.5)
+    except Exception as e:
+        print(f"   ⚠️  NSE session init failed: {e}", flush=True)
+        return rows
+
+    total = len(symbols)
+    saved = 0
+    skipped = 0
+
+    for i, symbol in enumerate(symbols, 1):
+        url = (
+            f"https://www.nseindia.com/api/corporate-announcements"
+            f"?index=equities&symbol={symbol}"
+        )
+        try:
+            r = session.get(url, timeout=15)
+            if not r.ok:
+                skipped += 1
+                time.sleep(SCRAPE_DELAY)
+                continue
+
+            data = r.json()
+            if not isinstance(data, list):
+                skipped += 1
+                time.sleep(SCRAPE_DELAY)
+                continue
+
+            for item in data:
+                desc = str(item.get("desc", "") or "").strip().lower()
+                if "amalgamation" not in desc and "merger" not in desc:
+                    continue
+
+                # Date format: DDMMYYYYHHMMSS
+                raw_dt = str(item.get("dt", "")).strip()
+                date = None
+                if len(raw_dt) >= 8:
+                    try:
+                        date = f"{raw_dt[4:8]}-{raw_dt[2:4]}-{raw_dt[0:2]}"  # → YYYY-MM-DD
+                    except Exception:
+                        pass
+
+                if not date:
+                    # Fall back to an_dt: "01-Jul-2023 07:35:19"
+                    date = _normalise_date(str(item.get("an_dt", "")).split(" ")[0])
+
+                remarks = str(item.get("attchmntText", "") or item.get("desc", "")).strip()
+                if date:
+                    rows.append((symbol, date, "merger", None, remarks[:200] if remarks else None))
+                    saved += 1
+
+            if i % 50 == 0:
+                print(f"   [{i}/{total}] {saved} merger records found so far…", flush=True)
+
+            time.sleep(SCRAPE_DELAY)
+
+        except Exception as e:
+            print(f"   ⚠️  {symbol}: {e}", flush=True)
+            skipped += 1
+            time.sleep(SCRAPE_DELAY)
+            continue
+
+    print(f"   Processed {total} symbols — {saved} merger records, {skipped} skipped.", flush=True)
+    return rows
+
+
+def build_merger_announcements():
+    print("\n🔀  Fetching merger/amalgamation announcements from NSE…", flush=True)
+    print("   This calls the announcements API per symbol (~47 min for all stocks).", flush=True)
+
+    symbols = load_companies()
+    print(f"   {len(symbols)} companies to check.\n", flush=True)
+
+    rows = _fetch_merger_announcements(symbols)
+
+    if not rows:
+        print("   ℹ️   No merger announcements found.", flush=True)
+        return
+
+    con = get_db()
+    con.executemany("""
+        INSERT OR REPLACE INTO corporate_actions (symbol, date, action_type, value, remarks)
+        VALUES (?,?,?,?,?)
+    """, rows)
+    con.close()
+    print(f"   ✅  {len(rows):,} merger records saved to corporate_actions.\n", flush=True)
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  TABLE 5 — SHAREHOLDING  (Screener.in)
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1933,6 +2043,7 @@ def main():
     parser.add_argument("--financials",  action="store_true", help="Refresh financials only")
     parser.add_argument("--shareholding",action="store_true", help="Refresh shareholding only")
     parser.add_argument("--actions",     action="store_true", help="Refresh corporate actions only")
+    parser.add_argument("--mergers",     action="store_true", help="Fetch merger/amalgamation announcements from NSE per-symbol (~47 min)")
     parser.add_argument("--prices",      action="store_true", help="(Re)build price history only")
     parser.add_argument("--reprice",     action="store_true", help="Clear empty fetched_dates and retry missing price dates")
     parser.add_argument("--fill-gap",    action="store_true", help="Fill recent price gap (Jul 2024→now) via yfinance batch")
@@ -2083,8 +2194,13 @@ def main():
     if args.prices or not (args.financials or args.shareholding or args.actions):
         build_price_history(years=args.years)
 
-    if args.actions or not (args.prices or args.financials or args.shareholding):
+    if args.actions or not (args.prices or args.financials or args.shareholding or args.mergers):
         build_corporate_actions()
+
+    if args.mergers:
+        build_merger_announcements()
+        print_stats()
+        return
 
     if args.financials or not (args.prices or args.shareholding or args.actions):
         build_financials(symbols)

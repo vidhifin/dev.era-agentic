@@ -33,6 +33,8 @@ CEMENT       = "cement"
 PAINTS       = "paints"
 CHEMICALS    = "chemicals"
 TECH         = "tech"          # domestic growth tech / fintech / SaaS
+OMC          = "omc"           # oil marketing companies (refiners / retail fuel)
+LOGISTICS    = "logistics"     # freight, courier, fleet operators
 
 # ── Magnitude / timeframe shorthands ─────────────────────────────────────────
 HIGH = "high"
@@ -190,26 +192,48 @@ EVENTS = {
                              "rising prices boost producer revenues; RBI typically hikes repo rate "
                              "in response → widens bank NIMs (lending rates reprice faster than deposits)",
                              HIGH, IMM),
-        "negative": _impacts([FMCG, CONSUMER, PAINTS, REAL_ESTATE, NBFCS],
-                             "higher input costs / borrowing costs squeeze margins and slow loan demand",
-                             HIGH, IMM),
+        "negative": (
+            _impacts([FMCG, CONSUMER, PAINTS, CHEMICALS, AUTOS],
+                     "rising commodity and raw material costs inflate input expenses, compressing gross margins",
+                     HIGH, IMM) +
+            _impacts([REAL_ESTATE, NBFCS],
+                     "RBI typically responds to inflation with rate hikes, raising borrowing costs and slowing loan demand",
+                     HIGH, MED_TERM) +
+            _impacts([AVIATION],
+                     "ATF and fuel costs are closely linked to inflation; rising prices inflate operating costs",
+                     HIGH, IMM)
+        ),
     },
     "inflation_fall": {
         "label":    "Inflation fall",
         "category": "macro",
-        "positive": _impacts([FMCG, CONSUMER, PAINTS, AUTOS], "falling input costs expand profit margins",   HIGH, MED_TERM),
-        "negative": _impacts([COMMODITIES, ENERGY, METALS],    "lower prices reduce revenue per unit sold",   HIGH, MED_TERM),
+        "positive": (
+            _impacts([FMCG, CONSUMER, PAINTS, CHEMICALS, AUTOS],
+                     "falling input and raw material costs directly expand gross margins",
+                     HIGH, MED_TERM) +
+            _impacts([AVIATION],
+                     "lower fuel and input costs reduce operating expenses, providing a direct margin tailwind",
+                     HIGH, MED_TERM)
+        ),
+        "negative": _impacts([COMMODITIES, ENERGY, METALS, BANKS],
+                             "lower commodity prices reduce revenue for producers; for banks, "
+                             "falling inflation signals upcoming RBI rate cuts which compress net interest margins",
+                             HIGH, MED_TERM),
     },
     "interest_rate_hike": {
         "label":    "RBI Rate Hike",
         "category": "macro",
         "positive": _impacts([BANKS],                            "RBI hiking rates widens bank lending margins (NIM improvement)",  MED,  IMM),
-        "negative": _impacts([REAL_ESTATE, TECH, NBFCS, AUTOS], "higher borrowing costs slow loan growth and compress growth stock valuations", HIGH, IMM),
+        "negative": _impacts([REAL_ESTATE, TECH, NBFCS, AUTOS, CONSUMER],
+                             "higher borrowing costs slow loan growth, compress growth valuations, and reduce discretionary spending",
+                             HIGH, IMM),
     },
     "interest_rate_cut": {
         "label":    "RBI Rate Cut",
         "category": "macro",
-        "positive": _impacts([REAL_ESTATE, AUTOS, NBFCS], "cheaper loans stimulate borrowing and consumer spending",  HIGH, MED_TERM),
+        "positive": _impacts([REAL_ESTATE, AUTOS, NBFCS, CONSUMER, CEMENT],
+                             "cheaper credit stimulates borrowing, housing construction, and consumer spending",
+                             HIGH, MED_TERM),
         "negative": _impacts([BANKS],                      "lower rates compress net interest margins for banks",       MED,  MED_TERM),
     },
     "monetary_easing": {
@@ -227,40 +251,152 @@ EVENTS = {
     "unemployment_fall": {
         "label":    "Unemployment fall",
         "category": "macro",
-        "positive": _impacts([CONSUMER, AUTOS, BANKS], "more people earning means more spending",              MED,  MED_TERM),
-        "negative": _impacts([IT],                     "tight labour market pushes up wages, squeezing margins", MED,  MED_TERM),
+        "positive": _impacts([CONSUMER, FMCG, AUTOS, BANKS], "rising employment and wages drive consumer spending across discretionary and staple sectors", MED,  MED_TERM),
+        "negative": _impacts([IT],                              "tight labour market pushes up wages for tech talent, squeezing IT services margins",              MED,  MED_TERM),
     },
     "unemployment_rise": {
         "label":    "Unemployment rise",
         "category": "macro",
         "positive": _impacts([IT],              "lower wage inflation improves outsourcing cost advantage", MED,  MED_TERM),
-        "negative": _impacts([CONSUMER, AUTOS], "job losses reduce consumer spending",                     HIGH, MED_TERM),
+        "negative": _impacts([CONSUMER, FMCG, AUTOS], "rising joblessness reduces household income and discretionary spending",                     HIGH, MED_TERM),
     },
 
     # ── Macro: Currency & Commodities ─────────────────────────────────────────
     "currency_depreciation": {
         "label":    "Currency depreciation (rupee weakens)",
         "category": "macro",
-        "positive": _impacts([IT, PHARMA],                "a weaker rupee means exports earn more in rupee terms",                       HIGH, IMM),
-        "negative": _impacts([ENERGY, AVIATION, BANKS],   "rupee weakness triggers FII outflows and raises forex-linked costs for banks", MED,  IMM),
+        "positive": _impacts([IT, PHARMA],
+                             "a weaker rupee means exports earn more in rupee terms",
+                             HIGH, IMM),
+        "negative": (
+            _impacts([ENERGY, AVIATION, BANKS],
+                     "rupee weakness triggers FII outflows and raises forex-linked costs for banks",
+                     MED, IMM) +
+            _impacts([PAINTS, CHEMICALS, CONSUMER],
+                     "paint and specialty chemical companies source key raw materials (TiO2, solvents, "
+                     "pigments) priced in USD; a weaker rupee directly inflates import costs and "
+                     "compresses gross margins without a corresponding pricing offset in the near term",
+                     HIGH, IMM)
+        ),
     },
     "currency_appreciation": {
         "label":    "Currency appreciation (rupee strengthens)",
         "category": "macro",
-        "positive": _impacts([ENERGY, AVIATION],  "a stronger rupee makes imports cheaper",                    MED,  IMM),
-        "negative": _impacts([IT, PHARMA],         "a stronger rupee reduces rupee value of export earnings",   HIGH, IMM),
+        "positive": (
+            _impacts([ENERGY, AVIATION],
+                     "a stronger rupee makes imports cheaper, reducing fuel and input costs",
+                     MED, IMM) +
+            _impacts([PAINTS, CHEMICALS, CONSUMER],
+                     "rupee appreciation lowers the landed cost of USD-priced raw material imports, "
+                     "directly improving gross margins for import-dependent manufacturers",
+                     MED, IMM)
+        ),
+        "negative": _impacts([IT, PHARMA],
+                             "a stronger rupee reduces rupee value of export earnings",
+                             HIGH, IMM),
     },
     "commodity_price_rise": {
-        "label":    "Commodity price rise",
+        "label":    "Commodity price rise (metals / industrial)",
         "category": "macro",
-        "positive": _impacts([METALS, ENERGY, COMMODITIES, CHEMICALS], "higher commodity prices boost producer revenues", HIGH, IMM),
-        "negative": _impacts([AUTOS, FMCG, PAINTS, AVIATION],          "rising raw material costs squeeze profit margins", HIGH, IMM),
+        "positive": _impacts([METALS, ENERGY, COMMODITIES],
+                             "higher commodity prices directly boost producer revenues and realisations",
+                             HIGH, IMM),
+        "negative": (
+            _impacts([AUTOS, CEMENT, CAPITAL_GOODS],
+                     "steel, aluminium and copper are key manufacturing inputs; higher prices compress operating margins",
+                     HIGH, IMM) +
+            _impacts([FMCG, PAINTS, CONSUMER],
+                     "commodity-linked packaging and raw material costs rise, squeezing gross margins",
+                     MED, IMM)
+        ),
     },
     "commodity_price_fall": {
-        "label":    "Commodity price fall",
+        "label":    "Commodity price fall (metals / industrial)",
         "category": "macro",
-        "positive": _impacts([AUTOS, FMCG, PAINTS, AVIATION],         "cheaper raw materials expand profit margins",       HIGH, MED_TERM),
-        "negative": _impacts([METALS, ENERGY, COMMODITIES, CHEMICALS], "lower prices reduce revenue for commodity sellers", HIGH, IMM),
+        "positive": (
+            _impacts([AUTOS, CEMENT, CAPITAL_GOODS],
+                     "lower steel, aluminium and copper costs reduce input expenses and expand margins",
+                     HIGH, MED_TERM) +
+            _impacts([FMCG, PAINTS, CONSUMER],
+                     "commodity-linked packaging and raw material costs fall, improving gross profitability",
+                     MED, MED_TERM) +
+            _impacts([BANKS],
+                     "lower commodity prices ease cash-flow stress for industrial borrowers, reducing NPA risk",
+                     LOW, MED_TERM)
+        ),
+        "negative": _impacts([METALS, ENERGY, COMMODITIES, CHEMICALS],
+                             "lower prices reduce revenue and realisations for commodity producers",
+                             HIGH, IMM),
+    },
+
+    # ── Macro: Crude Oil (specific — separate from industrial commodity moves) ──
+    "crude_oil_rise": {
+        "label":    "Crude oil / oil price rise",
+        "category": "macro",
+        "positive": _impacts([ENERGY, METALS, COMMODITIES],
+                             "upstream oil producers see higher per-barrel realisations; energy sector revenues rise directly with crude",
+                             HIGH, IMM),
+        "negative": (
+            _impacts([AVIATION],
+                     "aviation turbine fuel (ATF) is a crude derivative and constitutes 30-40% of airline operating costs; "
+                     "each $10/bbl crude rise materially inflates fuel bills",
+                     HIGH, IMM) +
+            _impacts([PAINTS, CONSUMER],
+                     "crude is the primary feedstock for TiO2, solvents, pigments and polymers; "
+                     "oil price rises directly inflate raw material costs and compress gross margins",
+                     HIGH, IMM) +
+            _impacts([CHEMICALS],
+                     "specialty chemical manufacturers use crude-derived feedstocks (benzene, toluene, ethylene); "
+                     "higher crude directly raises input costs and compresses margins",
+                     HIGH, IMM) +
+            _impacts([FMCG],
+                     "packaging materials (plastics, polymers) are crude-linked; "
+                     "oil price rises increase input costs and pressure FMCG margins",
+                     MED, IMM) +
+            _impacts([OMC],
+                     "when crude rises faster than regulated retail fuel prices, OMC refining margins compress "
+                     "and inventory losses hit near-term earnings",
+                     MED, IMM) +
+            _impacts([LOGISTICS],
+                     "diesel constitutes 25-35% of logistics operating costs; crude price rises inflate fuel expense "
+                     "without immediate freight rate pass-through",
+                     HIGH, IMM) +
+            _impacts([AUTOS],
+                     "higher crude raises polymer and rubber input costs; also dampens fuel-cost-sensitive vehicle demand",
+                     MED, MED_TERM)
+        ),
+    },
+    "crude_oil_fall": {
+        "label":    "Crude oil / oil price fall",
+        "category": "macro",
+        "positive": (
+            _impacts([AVIATION],
+                     "ATF cost reduction is the single largest margin lever for airlines; "
+                     "lower crude directly and immediately improves operating profitability",
+                     HIGH, IMM) +
+            _impacts([PAINTS, CONSUMER],
+                     "lower crude reduces the cost of TiO2, solvents, pigments and polymer inputs, "
+                     "expanding gross margins for paint manufacturers",
+                     HIGH, MED_TERM) +
+            _impacts([CHEMICALS],
+                     "lower crude feedstock costs improve margins across specialty chemical manufacturers",
+                     HIGH, MED_TERM) +
+            _impacts([FMCG],
+                     "lower packaging and polymer raw material costs improve FMCG profitability",
+                     MED, MED_TERM) +
+            _impacts([OMC],
+                     "lower crude improves refining margins; inventory gains and potential volume growth support earnings",
+                     MED, IMM) +
+            _impacts([LOGISTICS],
+                     "lower diesel costs reduce the largest operating expense, improving fleet operator profitability",
+                     HIGH, MED_TERM) +
+            _impacts([BANKS],
+                     "lower crude eases inflation and NPA risk from oil-exposed borrowers, supporting credit quality",
+                     LOW, MED_TERM)
+        ),
+        "negative": _impacts([ENERGY, METALS, COMMODITIES],
+                             "upstream producers see lower per-barrel realisations; energy sector revenues decline directly",
+                             HIGH, IMM),
     },
 
     # ── Macro: Government & Geopolitics ──────────────────────────────────────
@@ -410,7 +546,10 @@ EVENTS = {
         "label":    "Margin tightening (risk-off / deleveraging)",
         "category": "market",
         "positive": _impacts([FMCG, UTILITIES, PHARMA], "investors move to stable, low-risk businesses",         MED, IMM),
-        "negative": _impacts([SMALL_CAPS, AUTOS, METALS], "leveraged positions are force-sold, hitting riskier stocks", HIGH, IMM),
+        "negative": _impacts([SMALL_CAPS, AUTOS, METALS, BANKS, NBFCS],
+                             "leveraged positions are force-sold; banks and NBFCs face pressure as "
+                             "leveraged borrowers unwind positions and FII risk-off selling hits financials",
+                             HIGH, IMM),
     },
     "short_squeeze": {
         "label":    "Short squeeze",
@@ -692,9 +831,32 @@ SECTOR_PROFILES = {
     },
     PAINTS: {
         "label":            "Paints",
-        "positive_factors": ["commodity_price_fall", "inflation_fall", "gdp_growth_beat"],
-        "negative_factors": ["commodity_price_rise", "inflation_rise", "competitor_entry"],
-        "character":        "Input cost (TiO2, crude derivatives) + housing demand driven",
+        "positive_factors": ["crude_oil_fall", "commodity_price_fall", "currency_appreciation",
+                             "inflation_fall", "gdp_growth_beat"],
+        "negative_factors": ["crude_oil_rise", "commodity_price_rise", "currency_depreciation",
+                             "inflation_rise", "competitor_entry"],
+        "character":        "Input cost (TiO2, crude derivatives, solvents) + housing demand driven; "
+                            "highly sensitive to crude oil and currency",
+        "defensive":        False,
+    },
+    OMC: {
+        "label":            "Oil Marketing Companies",
+        "positive_factors": ["crude_oil_fall", "commodity_price_fall", "currency_appreciation",
+                             "gdp_growth_beat"],
+        "negative_factors": ["crude_oil_rise", "commodity_price_rise", "currency_depreciation",
+                             "geopolitical_conflict"],
+        "character":        "Refining margin and crude-to-product spread driven; "
+                            "regulated retail pricing creates policy risk on crude rises",
+        "defensive":        False,
+    },
+    LOGISTICS: {
+        "label":            "Logistics",
+        "positive_factors": ["gdp_growth_beat", "crude_oil_fall", "commodity_price_fall",
+                             "govt_spending_increase"],
+        "negative_factors": ["crude_oil_rise", "commodity_price_rise", "currency_depreciation",
+                             "interest_rate_hike"],
+        "character":        "Fuel cost (diesel ~25-35% of opex) and freight volume driven; "
+                            "GDP growth and infrastructure spend sensitive",
         "defensive":        False,
     },
 }
@@ -754,10 +916,11 @@ NSE_SECTOR_TO_KB = {
     "OIL AND GAS":                ENERGY,
     "OIL GAS":                    ENERGY,
     "OIL & GAS":                  ENERGY,
-    "PETROLEUM PRODUCTS":         ENERGY,
-    "REFINERIES":                 ENERGY,
-    "REFINERIES & MARKETING":     ENERGY,
-    "REFINERIES AND MARKETING":   ENERGY,
+    "PETROLEUM PRODUCTS":           OMC,
+    "REFINERIES":                   OMC,
+    "REFINERIES & MARKETING":       OMC,
+    "REFINERIES AND MARKETING":     OMC,
+    "OIL MARKETING":                OMC,
     "OIL EXPLORATION":            ENERGY,
     "OIL EXPLORATION & PRODUCTION": ENERGY,
     "GAS":                        ENERGY,
@@ -786,6 +949,12 @@ NSE_SECTOR_TO_KB = {
     "FINANCIAL SERVICES-NBFC":    NBFCS,
     "HOUSING FINANCE":            NBFCS,
     "INSURANCE":                  NBFCS,
+    # Logistics
+    "LOGISTICS":                  LOGISTICS,
+    "COURIER":                    LOGISTICS,
+    "FREIGHT":                    LOGISTICS,
+    "CARGO":                      LOGISTICS,
+    "TRANSPORTATION":             LOGISTICS,
     # Aviation
     "AIRLINE":                    AVIATION,
     "AVIATION":                   AVIATION,
@@ -851,17 +1020,16 @@ def get_sector_impact(event_id: str, sector_key: str) -> dict:
         if impact["sector"] == sector_key:
             return {"direction": "negative", **{k: v for k, v in impact.items() if k != "sector"}}
 
-    # 2. "broad_market" entry — applies to all sectors, but only if sector is known
-    #    (if sector IS broad_market, we still allow broad_market entries through)
-    for impact in event.get("positive", []):
-        if impact["sector"] == "broad_market":
-            return {"direction": "positive", **{k: v for k, v in impact.items() if k != "sector"}}
-    for impact in event.get("negative", []):
-        if impact["sector"] == "broad_market":
-            return {"direction": "negative", **{k: v for k, v in impact.items() if k != "sector"}}
+    # 2. "broad_market" entry — applies to all sectors, but NOT when the caller
+    #    itself is broad_market (we never spill bank/energy reasoning onto an
+    #    unrelated stock).
+    if sector_key != "broad_market":
+        for impact in event.get("positive", []):
+            if impact["sector"] == "broad_market":
+                return {"direction": "positive", **{k: v for k, v in impact.items() if k != "sector"}}
+        for impact in event.get("negative", []):
+            if impact["sector"] == "broad_market":
+                return {"direction": "negative", **{k: v for k, v in impact.items() if k != "sector"}}
 
-    # 3. Not directly impacted
-    return {"direction": "neutral", "reason": "this sector is not directly affected", "magnitude": LOW, "timeframe": MED_TERM}
-
-
-MAGNITUDE_WEIGHT = {HIGH: 1.0, MED: 0.6, LOW: 0.3}
+    # 3. Not affected — return neutral
+    return {"direction": "neutral", "reason": "", "magnitude": LOW, "timeframe": MED_TERM}

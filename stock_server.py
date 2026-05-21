@@ -9,6 +9,7 @@ Stop:  Ctrl + C
 """
 
 import os, sys, math, time, threading, subprocess, hashlib, json
+from pathlib import Path
 
 # ── Load .env from the same directory as this file ───────────────────────────
 _ENV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
@@ -357,6 +358,19 @@ def stock(ticker):
             for a in annual_data if a["eps"] is not None
         ]
 
+        # All split/bonus events (used by client for chart back-adjustment)
+        splits_rows = qry("""
+            SELECT date, value, remarks
+            FROM   corporate_actions
+            WHERE  symbol      = ?
+              AND  action_type = 'split'
+            ORDER  BY date
+        """, [sym])
+        splits = [
+            {"date": str(r[0]), "ratio": float(r[1]), "remarks": r[2] or ""}
+            for r in splits_rows if r[1]
+        ]
+
         result = {
             "success":      True,
             "symbol":       sym,
@@ -373,6 +387,7 @@ def stock(ticker):
             "volume":       volumes,
             "earnings":     earnings,
             "annual_data":  annual_data,
+            "splits":       splits,
         }
 
         cache_set(sym, result)
@@ -2487,6 +2502,155 @@ def era_chat():
 
     print(f"  /api/era/chat  [{ticker}]  {len(message)} chars → {len(parts)} messages", flush=True)
     return jsonify({"response": answer, "messages": parts})
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  ERA INDIA FORWARD GUIDANCE  — analyst estimates + AI narrative
+# ══════════════════════════════════════════════════════════════════════════════
+
+_IN_GUIDANCE_DB_PATH = Path(os.path.dirname(os.path.abspath(__file__))) / "in_guidance.duckdb"
+_in_guidance_con: "duckdb.DuckDBPyConnection | None" = None
+
+
+def _get_in_guidance_db():
+    global _in_guidance_con
+    if _in_guidance_con is not None:
+        return _in_guidance_con
+    if not _IN_GUIDANCE_DB_PATH.exists():
+        return None
+    try:
+        import duckdb as _ddb
+        _in_guidance_con = _ddb.connect(str(_IN_GUIDANCE_DB_PATH), read_only=True)
+        return _in_guidance_con
+    except Exception:
+        return None
+
+
+@app.route("/api/in-guidance/<ticker>")
+def get_in_guidance(ticker):
+    """
+    Returns analyst consensus estimates + price targets + Claude AI narrative
+    for an NSE-listed company.  Requires in_guidance.duckdb (run in_guidance.py).
+    """
+    sym  = ticker.upper().strip()
+    gcon = _get_in_guidance_db()
+
+    result = {
+        "symbol":            sym,
+        "analyst_estimates": {},
+        "price_targets":     None,
+        "narrative":         None,
+        "note":              None,
+    }
+
+    if gcon is None:
+        result["note"] = f"Guidance DB not found. Run: python3 in_guidance.py --symbol {sym}"
+        return jsonify(result)
+
+    try:
+        # ── 1. Analyst consensus estimates ────────────────────────────────────
+        est_rows = gcon.execute("""
+            SELECT metric, period, period_label, avg_estimate,
+                   low_estimate, high_estimate, num_analysts, growth_pct
+            FROM   analyst_estimates
+            WHERE  symbol = ?
+            ORDER  BY metric, period
+        """, [sym]).fetchall()
+
+        estimates: dict = {}
+        for metric, period, label, avg, low, high, n, growth in est_rows:
+            estimates.setdefault(metric, {})[period] = {
+                "period_label": label,
+                "avg":          avg,
+                "low":          low,
+                "high":         high,
+                "analysts":     n,
+                "growth_pct":   growth,
+            }
+        result["analyst_estimates"] = estimates
+
+        if not estimates:
+            result["note"] = f"No estimates yet for {sym}. Run: python3 in_guidance.py --symbol {sym}"
+            return jsonify(result)
+
+        # ── 2. Analyst price targets ──────────────────────────────────────────
+        pt = gcon.execute("""
+            SELECT mean_target, median_target, high_target, low_target, num_analysts
+            FROM   price_targets
+            WHERE  symbol = ?
+        """, [sym]).fetchone()
+        if pt:
+            result["price_targets"] = {
+                "mean":     pt[0], "median":  pt[1],
+                "high":     pt[2], "low":     pt[3],
+                "analysts": pt[4],
+            }
+
+        # ── 3. Claude AI narrative ────────────────────────────────────────────
+        api_key = os.getenv("ANTHROPIC_API_KEY", "")
+        if api_key:
+            try:
+                import anthropic as _ant
+
+                est     = result["analyst_estimates"]
+                pt_data = result["price_targets"]
+
+                # Fetch company name + current price from main DB
+                co_row  = qry("SELECT company_name, sector FROM companies WHERE symbol=?", [sym])
+                co_name = co_row[0][0] if co_row else sym
+                sector  = co_row[0][1] if co_row else "Unknown"
+                px_row  = qry("SELECT close FROM prices WHERE symbol=? ORDER BY date DESC LIMIT 1", [sym])
+                cmp     = float(px_row[0][0]) if px_row else None
+                cmp_str = f"₹{cmp:,.2f}" if cmp else "N/A"
+
+                eps_now  = (est.get("eps")     or {}).get("0y",  {})
+                eps_next = (est.get("eps")     or {}).get("+1y", {})
+                rev_now  = (est.get("revenue") or {}).get("0y",  {})
+                rev_next = (est.get("revenue") or {}).get("+1y", {})
+
+                def _fmt_rev_cr(v):
+                    if not v: return "N/A"
+                    if v >= 100_000:   return f"₹{v/100_000:.2f}L Cr"
+                    if v >= 1_000:     return f"₹{v/1_000:.1f}K Cr"
+                    return f"₹{v:.0f} Cr"
+
+                facts = f"""Company: {co_name} ({sym}), Sector: {sector}
+Current market price: {cmp_str}
+
+ANALYST CONSENSUS ({eps_now.get('analysts','?')} analysts):
+- EPS current FY:     ₹{eps_now.get('avg', 0):.2f}  ({eps_now.get('growth_pct', 0):+.1f}% YoY)
+- EPS next FY:        ₹{eps_next.get('avg', 0):.2f}  ({eps_next.get('growth_pct', 0):+.1f}% YoY)
+- Revenue current FY: {_fmt_rev_cr(rev_now.get('avg'))}  ({rev_now.get('growth_pct', 0):+.1f}% YoY)
+- Revenue next FY:    {_fmt_rev_cr(rev_next.get('avg'))}  ({rev_next.get('growth_pct', 0):+.1f}% YoY)
+{f"- Analyst price target: ₹{pt_data['mean']:.0f} mean  (range ₹{pt_data['low']:.0f}–₹{pt_data['high']:.0f})" if pt_data else ""}"""
+
+                client = _ant.Anthropic(api_key=api_key)
+                resp   = client.messages.create(
+                    model="claude-haiku-4-5-20251001",
+                    max_tokens=300,
+                    system=(
+                        "You are a financial analyst assistant covering Indian equities. "
+                        "Given structured data about a stock's forward estimates, write a "
+                        "3–4 sentence plain-English summary a retail investor can understand. "
+                        "Cover: (1) what analysts expect for earnings and revenue growth, "
+                        "(2) what the consensus implies for the stock price vs. today, "
+                        "(3) one key insight from the growth trajectory. "
+                        "Be specific with numbers. Use ₹ and crores. "
+                        "No bullet points. No jargon. No disclaimers."
+                    ),
+                    messages=[{"role": "user", "content": facts}],
+                )
+                result["narrative"] = resp.content[0].text.strip()
+
+            except Exception as narr_err:
+                print(f"[in-guidance] narrative error for {sym}: {narr_err}", flush=True)
+
+    except Exception as e:
+        import traceback
+        print(f"[in-guidance] error for {sym}: {e}\n{traceback.format_exc()}", flush=True)
+        return jsonify({"error": str(e)}), 500
+
+    return jsonify(result)
 
 
 # ══════════════════════════════════════════════════════════════════════════════

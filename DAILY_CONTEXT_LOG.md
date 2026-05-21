@@ -222,3 +222,69 @@ Today's scheduled run (7:43 PM IST, 17 May 2026) found no new Q4 FY26 results fr
 ### Cross-session notes
 
 Today was a Sunday refinement and maintenance day. The US II session resolved a methodological inconsistency in the bank valuation engine — DDM and P/B now agree on the retention assumption as Damodaran requires — while the Q4 monitor confirmed another quiet day before BPCL reports on 19 May. The persistent API errors in the US session leave a UI layout bug (FAQ section blocking price graphs) open for Monday. The India HDFC explanation highlights an ongoing data-quality gap affecting all heavily corporate-action-affected stocks in the ERA DB.
+
+---
+
+## [2026-05-18] End-of-Day Context Log
+
+### Sessions active today: 3
+
+#### Session: Stock Analysis extension bugs and features - India
+
+Today's session picked up the HDFCBANK Bhavcopy/yfinance seam problem from a different angle. A SQL query confirmed that 327 stocks have a material ratio between their last pre-seam close and their first post-seam close — the named examples include BAJFINANCE (10.118x), KOTAKBANK (5.010x), WIPRO (2.110x), RELIANCE (1.999x), and HDFCBANK (2.043x) reflecting genuine stock splits and the HDFC-HDFC Bank merger respectively. Rather than implement a display-side correction immediately, Mukul asked whether the corporate actions table could be the authoritative source for the fix instead. The `--actions` flag does not support per-symbol fetching — it makes three HTTP calls to NSE and returns a bulk equities payload — so a full refresh was run: `python3 india_market.py --actions`. The corporate_actions table grew from 14 to 23,929 records, pulling in extensive dividend history for 1,649 companies via the yfinance fallback. However, the July 2023 HDFC Ltd → HDFC Bank amalgamation is not present. This is a fundamental data-source limitation: the NSE API only returns forthcoming and recent actions, while yfinance corporate actions cover only dividends and splits, not special amalgamation events. The conclusion is that the display-side seam correction in `stock_analyzer.html` remains the only practical path. The proposed approach is to auto-detect seam ratios at render time and apply a visual scale to pre-seam prices for any stock where the ratio falls between 0.3 and 15 (covering genuine splits and mergers while excluding extreme outlier penny stocks and illiquid names that appear at the tails). The implementation is pending Mukul's approval to proceed. No code changes landed in this session.
+
+#### Session: Stock analysis extension bugs and features - US II
+
+A short follow-up session. The main work from this session — dynamic schema prompt for the screener so Claude Haiku sees live sector/industry strings from the DB, Graham/Buffett intrinsic value formula (`iv_graham = min(25 × 7yr avg EPS, 20 × TTM EPS)`), and updated autocomplete chips — was already committed and discussed on 17 May. Today Mukul asked for the one-liner to upload the EDGAR database to S3: `cd ~/Desktop/ERA/era-us && python3 upload_db_to_s3.py`. No additional code changes this session.
+
+#### Session: Q4 results monitor
+
+Today's scheduled run (18 May 2026, 14:16 UTC) found no new Q4 FY26 results from the watchlist. All previously tracked stocks remain captured in `seen_results.json` (24 entries). The board-meeting calendar for remaining tickers is: BPCL tomorrow (19 May), SUNPHARMA (22 May), DIVISLAB (23 May), ONGC (26 May). INDIGO's 28-April announcement remains deliberately unlogged — search results continue to conflate Q4 FY26 actuals with FY25 figures, failing the labelling rule. `results_monitor.py --once` exited cleanly (code 0) and a new timestamped entry was appended to `monitor_log.txt`. No changes to `seen_results.json`. BPCL's result tomorrow is the next expected capture.
+
+### Cross-session notes
+
+The India extension and Q4 monitor sessions are both tightly coupled today: the corporate-actions table refresh (23,929 records ingested) was partly motivated by the desire to have accurate split/merger data that would make tomorrow's BPCL result and other upcoming prints show up cleanly in price-adjusted charts. The US II follow-up was minor. The most consequential open item across all sessions remains the display-side seam correction for the 327 split/merger-affected India stocks — once Mukul approves the approach, a single JS function in `stock_analyzer.html` will fix all affected charts without touching the DB.
+
+---
+
+## [2026-05-19] End-of-Day Context Log
+
+### Sessions active today: 4
+
+#### Session: Stock Analysis extension bugs and features - India
+
+The day's main effort on the India extension was building and deploying the analyst guidance database. The ERA India server was stopped via PM2, and `in_guidance.py --build` was launched on the AWS server (13.204.77.2) to populate `in_guidance.duckdb` with forward-looking analyst estimates sourced from yfinance. The build processed all 2,393 companies sequentially with a non-fatal warning — `cannot convert float NaN to integer` — appearing when yfinance returns `NaN` for `numberOfAnalysts` on tickers with no coverage; these companies are stored as zero-value rows and the frontend suppresses them. The build completed successfully: ✓ 2393 ✗ 0, yielding 8,108 estimate rows across 1,918 companies and 249 companies with genuine analyst price targets (large and mid-caps with real sell-side coverage). The server was restarted via `pm2 start era-api` and is online. Git was already in sync — `guidance_route.py`, `main.py`, and `in_guidance.py` were all committed in the earlier push (`a967d14`). The Forward tab at `era.fintervue.com` is now live for all well-covered stocks such as HDFCBANK, TCS, INFY, RELIANCE. Files involved: `era-agentic/in_guidance.duckdb`, `era-server/guidance_route.py`, `era-server/main.py`, `era-agentic/in_guidance.py`.
+
+#### Session: Stock analysis extension bugs and features - US II
+
+This session delivered a significant overhaul to the Excel valuation report generated by the US stock server. The existing single-sheet workbook was replaced with a 6-sheet formula-linked architecture matching the format Mukul had previously described for ITC: Valuation Summary → Assumptions → DCF Full Trace → EV-EBITDA Trace → P/E Trace → Financials. Blue cells are editable inputs, black cells are Excel-formula calculations, and green cells are cross-sheet links — so changing WACC or the growth rate in the Assumptions sheet propagates through DCF projections via `=prev_FCF*(1+growth_rate)` formula chains. The Financials sheet is split into P&L, Balance Sheet, and Cash Flow sections. Sensitivity tables appear on both the P/E and EV-EBITDA sheets. The old workbook-building code block (approximately 400 lines, lines 3409–3807 of `us_stock_server.py`) was deleted and replaced by the new structured builder. Syntax validation passed cleanly. The changes were committed and deployed via `deploy.sh` to `era-us.fintervue.com`. Any ticker's Excel download from the US dashboard now generates the improved format.
+
+#### Session: Q4 results monitor
+
+The scheduled run at 19:43 IST on 19 May 2026 captured two new watchlist results. BPCL Q4 FY26 was announced after market hours today: PAT ₹4,392 Cr (−8% YoY), Revenue approximately ₹1,27,000 Cr (−4% YoY), Gross Refining Margin $6.82/bbl — results impacted by lower refining margins and LPG under-recoveries. INDIGO Q4 FY26 was logged with a note that results were announced on 28 April; the full-year FY26 figures confirmed are Revenue ₹84,676 Cr and PAT ₹3,233 Cr, but the specific quarterly breakdown was not retrievable from public search, so the entry was logged with FY26 totals and estimates. `seen_results.json` moved from 36 to 38 entries. `results_monitor.py --once` ran cleanly (exit 0), and `monitor_log.txt` received a new timestamped entry. Remaining pending tickers: ONGC (board meeting 26 May), SUNPHARMA (board meeting 22 May), DIVISLAB (board meeting 23 May).
+
+#### Session: Miscellaneous
+
+This session covered debugging of the AcEngage interview pipeline for interview 1633724. The pipeline completed transcript generation and answer extraction but failed at submission with a Django `KeyError` on the AcEngage backend — the HTML debug page revealed the backend was doing a direct dict key access on `comment` and/or `dropdown_id` inside the `options[]` array, which had been conditionally removed in a prior fix. The fix in `app/validation.py` restored both `comment` and `dropdown_id` fields to the options payload, matching what the original n8n node sent; the only remaining deliberate change versus n8n is that `option_id` is now an integer rather than a string. A separate bug was also fixed programmatically in `app/answers.py`: the RFL (Reason for Leaving) trigger question — "What triggered your decision to leave?" — was supposed to receive the full verbatim transcript as its answer per instruction #11, but the LLM was only writing the primary reason paragraph. The fix hard-replaces that question's answer with `ctx.verbatim` after LLM extraction, making it deterministic. Earlier in the session, better logging for empty/failed transcription was added to `app/audio.py` to surface exactly what Together.ai returns for silent or malformed audio. All three fixes were committed and pushed to the `acengage_pipeline` repo.
+
+### Cross-session notes
+
+Today had a notable split between the two product lines. The India and US stock-extension sessions both shipped meaningful feature work: the Forward/guidance tab went live on ERA India (249 stocks with real analyst coverage), and the US Excel report was overhauled to a multi-sheet formula-linked format. The Q4 monitor captured BPCL's results as expected (the first pick-up after several consecutive empty runs), and the Miscellaneous session closed out an AcEngage pipeline submission bug. The remaining ERA India near-term items are the display-side seam correction (327 affected stocks, pending approval) and the upcoming SUNPHARMA, DIVISLAB, and ONGC results in the next week.
+
+---
+
+## [2026-05-20] End-of-Day Context Log
+
+### Sessions active today: 2
+
+#### Session: Stock Analysis extension bugs and features - India
+
+Today's session began with a verification pass to confirm that the previous session's 10 commits had all landed on the `main` branch — including the `guidance_route` wiring, `macro_sources` bug fix, Vidhi's macro-climate merge, and legal/copyright footer. All were confirmed deployed on the ERA India server. Mukul then shifted focus to analytics: he wants to understand where users spend time, who logs in and from where, which pages have the highest engagement, and which stocks are searched. Claude proposed a dual-layer approach — Google Analytics 4 for standard traffic and session metrics (geo, time-on-page, traffic source, bounce rate) across all three surfaces (landing page, stock dashboard, Next.js report analyser), plus a custom SQLite event log (`era_analytics.db`) routed via a new `/api/analytics/event` Flask endpoint for stock-specific actions such as stock views, tab switches, searches, logins, chat messages, report uploads, promise score runs, and feedback submissions. The session ended mid-setup while waiting for Mukul to retrieve the GA4 Measurement ID (format `G-XXXXXXXXXX`) from Google Analytics. Mukul had navigated to the GA4 property creation screen and confirmed the property settings looked right (name: "Fintervue Web", timezone: India GMT+5:30). No code changes landed; implementation will proceed once the Measurement ID is shared. Next step: complete GA4 property setup → share Measurement ID → Claude wires GA4 into all three surfaces and builds the custom event endpoint.
+
+#### Session: Q4 results monitor
+
+The scheduled run at approximately 7:30 PM IST on 20 May 2026 confirmed no new Q4 FY26 result announcements from the watchlist. The Python `results_monitor.py --once` script exited cleanly (code 0) with no new entries added — `seen_results.json` remains at 38 entries, unchanged from yesterday's BPCL and INDIGO captures. A new timestamped entry was appended to `monitor_log.txt`. Three watchlist tickers are still awaiting their board meetings: SUNPHARMA (22 May 2026), DIVISLAB (23 May 2026), and ONGC (26 May 2026). All other 26 tracked stocks have been captured in prior runs. No credential issues or script errors were encountered.
+
+### Cross-session notes
+
+Today was a lighter day for code changes — the India extension session was setup/planning for GA4 analytics rather than a shipping session, and the Q4 monitor ran clean with no new results. The pending analytics implementation (GA4 + custom DuckDB event log) is the primary open item on the India side. The next three SUNPHARMA, DIVISLAB, and ONGC Q4 results over the following week will close out the FY26 earnings cycle for the watchlist.
