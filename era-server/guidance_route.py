@@ -10,9 +10,11 @@ Routes:
 
 from __future__ import annotations
 
+import math
 import os
 import traceback
 from pathlib import Path
+from typing import Optional
 
 import duckdb
 from fastapi import APIRouter
@@ -26,15 +28,49 @@ _gcon: "duckdb.DuckDBPyConnection | None" = None
 
 
 def _get_gcon() -> "duckdb.DuckDBPyConnection | None":
+    """
+    Return a cached read-only connection to in_guidance.duckdb.
+    Re-attempts connection on every call until it succeeds — handles the case
+    where the DB didn't exist when the server first started.
+    """
     global _gcon
+    # Validate cached connection with a cheap ping
     if _gcon is not None:
-        return _gcon
+        try:
+            _gcon.execute("SELECT 1")
+            return _gcon
+        except Exception:
+            _gcon = None  # stale — reconnect below
+
     if not _GUIDANCE_DB.exists():
         return None
     try:
         _gcon = duckdb.connect(str(_GUIDANCE_DB), read_only=True)
+        print(f"[guidance] Connected to {_GUIDANCE_DB}", flush=True)
         return _gcon
-    except Exception:
+    except Exception as e:
+        print(f"[guidance] DB connect error: {e}", flush=True)
+        return None
+
+
+def _safe_float(v) -> Optional[float]:
+    """Convert DuckDB numeric to Python float, returns None if null/invalid/nan/inf."""
+    if v is None:
+        return None
+    try:
+        f = float(v)
+        return None if (math.isnan(f) or math.isinf(f)) else f
+    except (TypeError, ValueError):
+        return None
+
+
+def _safe_int(v) -> Optional[int]:
+    """Convert DuckDB integer to Python int, returns None if null/invalid."""
+    if v is None:
+        return None
+    try:
+        return int(v)
+    except (TypeError, ValueError):
         return None
 
 
@@ -48,51 +84,63 @@ def get_in_guidance(ticker: str):
     for an NSE-listed company.  Requires in_guidance.duckdb
     (run: python3 in_guidance.py --symbol TICKER).
     """
-    sym  = ticker.upper().strip()
-    gcon = _get_gcon()
-
-    result = {
-        "symbol":            sym,
-        "analyst_estimates": {},
-        "price_targets":     None,
-        "narrative":         None,
-        "note":              None,
-    }
-
-    if gcon is None:
-        result["note"] = (
-            f"Guidance DB not found at {_GUIDANCE_DB}. "
-            f"Run: python3 in_guidance.py --symbol {sym}"
-        )
-        return JSONResponse(result)
+    sym = ticker.upper().strip()
+    print(f"[guidance] Request for {sym}", flush=True)
 
     try:
-        # ── 1. Analyst consensus estimates ────────────────────────────────────
+        gcon = _get_gcon()
+
+        result = {
+            "symbol":            sym,
+            "analyst_estimates": {},
+            "price_targets":     None,
+            "narrative":         None,
+            "note":              None,
+        }
+
+        if gcon is None:
+            result["note"] = "analyst_estimates_unavailable"
+            return JSONResponse(result)
+
+        # ── 1. Analyst consensus estimates (max 30 days old) ─────────────────
         est_rows = gcon.execute("""
             SELECT metric, period, period_label, avg_estimate,
-                   low_estimate, high_estimate, num_analysts, growth_pct
+                   low_estimate, high_estimate, num_analysts, growth_pct,
+                   fetched_at
             FROM   analyst_estimates
             WHERE  symbol = ?
+              AND  fetched_at >= NOW() - INTERVAL 30 DAY
             ORDER  BY metric, period
         """, [sym]).fetchall()
 
+        print(f"[guidance] {sym}: {len(est_rows)} estimate rows found (≤30 days old)", flush=True)
+
+        # If nothing recent → treat as unavailable (stale data is misleading)
+        if not est_rows:
+            result["note"] = "analyst_estimates_unavailable"
+            return JSONResponse(result)
+
         estimates: dict = {}
-        for metric, period, label, avg, low, high, n, growth in est_rows:
-            estimates.setdefault(metric, {})[period] = {
-                "period_label": label,
-                "avg":          avg,
-                "low":          low,
-                "high":         high,
-                "analysts":     n,
-                "growth_pct":   growth,
+        latest_fetch: str = ""
+        for metric, period, label, avg, low, high, n, growth, fetched_at in est_rows:
+            estimates.setdefault(str(metric), {})[str(period)] = {
+                "period_label": str(label) if label is not None else "",
+                "avg":          _safe_float(avg),
+                "low":          _safe_float(low),
+                "high":         _safe_float(high),
+                "analysts":     _safe_int(n),
+                "growth_pct":   _safe_float(growth),
+                # quarterly flag so narrative knows not to annualise
+                "is_quarterly": str(period) in ("0q", "+1q", "-1q"),
             }
+            if fetched_at and str(fetched_at)[:10] > latest_fetch:
+                latest_fetch = str(fetched_at)[:10]
+
         result["analyst_estimates"] = estimates
+        result["data_as_of"] = latest_fetch
 
         if not estimates:
-            result["note"] = (
-                f"No estimates yet for {sym}. "
-                f"Run: python3 in_guidance.py --symbol {sym}"
-            )
+            result["note"] = "analyst_estimates_unavailable"
             return JSONResponse(result)
 
         # ── 2. Price targets ──────────────────────────────────────────────────
@@ -103,12 +151,89 @@ def get_in_guidance(ticker: str):
         """, [sym]).fetchone()
         if pt:
             result["price_targets"] = {
-                "mean":     pt[0], "median":  pt[1],
-                "high":     pt[2], "low":     pt[3],
-                "analysts": pt[4],
+                "mean":     _safe_float(pt[0]),
+                "median":   _safe_float(pt[1]),
+                "high":     _safe_float(pt[2]),
+                "low":      _safe_float(pt[3]),
+                "analysts": _safe_int(pt[4]),
             }
 
-        # ── 3. Claude Haiku narrative ─────────────────────────────────────────
+        print(f"[guidance] {sym}: price_targets={'yes' if result['price_targets'] else 'no'}", flush=True)
+
+        # ── 3. Trendlyne broker recommendations ───────────────────────────────
+        result["broker_calls"]   = []
+        result["broker_summary"] = None
+
+        _BROKER_DB = Path(__file__).parent.parent / "in_guidance.duckdb"
+        try:
+            # Re-use same gcon (already connected to in_guidance.duckdb)
+            # Check table exists before querying
+            tables_exist = {
+                r[0] for r in gcon.execute("SHOW TABLES").fetchall()
+            }
+            if "broker_recommendations" in tables_exist:
+                import datetime as _dt
+                _today = _dt.date.today()
+                # Show from 1st of previous month to today
+                # e.g. on 21 May → from 1 Apr; on 5 Jan → from 1 Dec prev year
+                if _today.month == 1:
+                    cutoff = _dt.date(_today.year - 1, 12, 1).isoformat()
+                else:
+                    cutoff = _dt.date(_today.year, _today.month - 1, 1).isoformat()
+
+                broker_rows = gcon.execute("""
+                    SELECT report_date, broker, recommendation,
+                           target_price, ltp, upside_pct, pdf_url
+                    FROM   broker_recommendations
+                    WHERE  symbol = ?
+                      AND  report_date >= ?
+                    ORDER  BY report_date ASC
+                    LIMIT  100
+                """, [sym, cutoff]).fetchall()
+
+                if broker_rows:
+                    calls = []
+                    buy_cnt = hold_cnt = sell_cnt = 0
+                    targets = []
+                    for rdate, broker, rec, tgt, ltp_v, upside, pdf in broker_rows:
+                        calls.append({
+                            "date":           str(rdate),
+                            "broker":         str(broker),
+                            "recommendation": str(rec) if rec else None,
+                            "target_price":   _safe_float(tgt),
+                            "ltp":            _safe_float(ltp_v),
+                            "upside_pct":     _safe_float(upside),
+                            "pdf_url":        str(pdf) if pdf else None,
+                        })
+                        r_upper = (rec or "").lower()
+                        if "buy" in r_upper:
+                            buy_cnt += 1
+                        elif "hold" in r_upper or "neutral" in r_upper:
+                            hold_cnt += 1
+                        elif "sell" in r_upper or "reduce" in r_upper:
+                            sell_cnt += 1
+                        if tgt:
+                            v = _safe_float(tgt)
+                            if v:
+                                targets.append(v)
+
+                    result["broker_calls"] = calls
+                    result["broker_summary"] = {
+                        "buy":        buy_cnt,
+                        "hold":       hold_cnt,
+                        "sell":       sell_cnt,
+                        "avg_target": round(sum(targets) / len(targets), 2) if targets else None,
+                        "as_of":      str(broker_rows[0][0]) if broker_rows else None,
+                    }
+                    print(
+                        f"[guidance] {sym}: {len(calls)} broker calls "
+                        f"(buy={buy_cnt} hold={hold_cnt} sell={sell_cnt})",
+                        flush=True
+                    )
+        except Exception as br_err:
+            print(f"[guidance] broker_calls error for {sym}: {br_err}", flush=True)
+
+        # ── 4. Claude Haiku narrative ─────────────────────────────────────────
         api_key = os.getenv("ANTHROPIC_API_KEY", "")
         if api_key:
             try:
@@ -125,10 +250,40 @@ def get_in_guidance(ticker: str):
                 cmp     = float(px_row[0][0]) if px_row else None
                 cmp_str = f"₹{cmp:,.2f}" if cmp else "N/A"
 
-                eps_now  = (est.get("eps")     or {}).get("0y",  {})
-                eps_next = (est.get("eps")     or {}).get("+1y", {})
-                rev_now  = (est.get("revenue") or {}).get("0y",  {})
-                rev_next = (est.get("revenue") or {}).get("+1y", {})
+                # Use same fallback logic as frontend: annual → quarterly → first available
+                def _pick(d: dict, *keys):
+                    for k in keys:
+                        v = d.get(k)
+                        if v: return v
+                    vals = list(d.values())
+                    return vals[0] if vals else {}
+
+                eps_d    = est.get("eps")     or {}
+                rev_d    = est.get("revenue") or {}
+                eps_now  = _pick(eps_d,  "0y", "0q")
+                eps_next = _pick(eps_d,  "+1y", "+1q")
+                rev_now  = _pick(rev_d,  "0y", "0q")
+                rev_next = _pick(rev_d,  "+1y", "+1q")
+
+                # Skip narrative if data is too sparse to be meaningful
+                has_annual_eps = (eps_d.get("0y", {}).get("avg") or 0) != 0
+                has_annual_rev = (rev_d.get("0y", {}).get("avg") or 0) != 0
+                has_eps = (eps_now.get("avg") or 0) != 0 or (eps_next.get("avg") or 0) != 0
+                has_rev = (rev_now.get("avg") or 0) != 0 or (rev_next.get("avg") or 0) != 0
+                total_analysts = max(
+                    eps_now.get("analysts") or 0,
+                    rev_now.get("analysts") or 0,
+                )
+
+                if not has_eps and not has_rev:
+                    result["note"] = "analyst_estimates_unavailable"
+                    print(f"[guidance] {sym}: skipping narrative — no meaningful estimates", flush=True)
+                    return JSONResponse(result)
+
+                # Only quarterly data available — skip narrative (can't annualise)
+                if not has_annual_eps and not has_annual_rev and eps_now.get("is_quarterly"):
+                    print(f"[guidance] {sym}: skipping narrative — quarterly data only, no annual estimates", flush=True)
+                    return JSONResponse(result)
 
                 def _fmt_rev(v):
                     if not v: return "N/A"
@@ -136,22 +291,28 @@ def get_in_guidance(ticker: str):
                     if v >= 1_000:   return f"₹{v/1_000:.1f}K Cr"
                     return f"₹{v:.0f} Cr"
 
+                # Label periods correctly — quarterly estimates must not be described as annual
+                now_label  = "current quarter" if eps_now.get("is_quarterly")  else "current FY"
+                next_label = "next quarter"    if eps_next.get("is_quarterly") else "next FY"
+                rnow_label  = "current quarter" if rev_now.get("is_quarterly")  else "current FY"
+                rnext_label = "next quarter"    if rev_next.get("is_quarterly") else "next FY"
+
                 facts = (
                     f"Company: {co_name} ({sym}), Sector: {sector}\n"
                     f"Current market price: {cmp_str}\n\n"
-                    f"ANALYST CONSENSUS ({eps_now.get('analysts','?')} analysts):\n"
-                    f"- EPS current FY:     ₹{eps_now.get('avg', 0):.2f}"
-                    f"  ({eps_now.get('growth_pct', 0):+.1f}% YoY)\n"
-                    f"- EPS next FY:        ₹{eps_next.get('avg', 0):.2f}"
-                    f"  ({eps_next.get('growth_pct', 0):+.1f}% YoY)\n"
-                    f"- Revenue current FY: {_fmt_rev(rev_now.get('avg'))}"
-                    f"  ({rev_now.get('growth_pct', 0):+.1f}% YoY)\n"
-                    f"- Revenue next FY:    {_fmt_rev(rev_next.get('avg'))}"
-                    f"  ({rev_next.get('growth_pct', 0):+.1f}% YoY)\n"
+                    f"ANALYST CONSENSUS ({total_analysts} analysts):\n"
+                    f"- EPS {now_label}:     ₹{eps_now.get('avg', 0) or 0:.2f}"
+                    f"  ({eps_now.get('growth_pct', 0) or 0:+.1f}% YoY)\n"
+                    f"- EPS {next_label}:        ₹{eps_next.get('avg', 0) or 0:.2f}"
+                    f"  ({eps_next.get('growth_pct', 0) or 0:+.1f}% YoY)\n"
+                    f"- Revenue {rnow_label}: {_fmt_rev(rev_now.get('avg'))}"
+                    f"  ({rev_now.get('growth_pct', 0) or 0:+.1f}% YoY)\n"
+                    f"- Revenue {rnext_label}:    {_fmt_rev(rev_next.get('avg'))}"
+                    f"  ({rev_next.get('growth_pct', 0) or 0:+.1f}% YoY)\n"
                 ) + (
                     f"- Analyst price target: ₹{pt_data['mean']:.0f} mean"
                     f"  (range ₹{pt_data['low']:.0f}–₹{pt_data['high']:.0f})"
-                    if pt_data else ""
+                    if pt_data and pt_data.get("mean") else ""
                 )
 
                 client = _ant.Anthropic(api_key=api_key)
@@ -171,12 +332,22 @@ def get_in_guidance(ticker: str):
                     messages=[{"role": "user", "content": facts}],
                 )
                 result["narrative"] = resp.content[0].text.strip()
+                print(f"[guidance] {sym}: narrative generated OK", flush=True)
 
             except Exception as narr_err:
                 print(f"[guidance] narrative error for {sym}: {narr_err}", flush=True)
+                traceback.print_exc()
 
-    except Exception as e:
-        print(f"[guidance] error for {sym}: {e}\n{traceback.format_exc()}", flush=True)
-        return JSONResponse({"error": str(e)}, status_code=500)
+        print(f"[guidance] {sym}: returning result OK", flush=True)
+        return JSONResponse(result)
 
-    return JSONResponse(result)
+    except BaseException as e:
+        tb = traceback.format_exc()
+        print(f"[guidance] FATAL {type(e).__name__} for {sym}: {e}\n{tb}", flush=True)
+        return JSONResponse({
+            "symbol":            sym,
+            "analyst_estimates": {},
+            "price_targets":     None,
+            "narrative":         None,
+            "note":              f"Server error: {type(e).__name__}: {e}",
+        })

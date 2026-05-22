@@ -1,0 +1,44 @@
+{
+  "investor_slug": "warren-buffett",
+  "investor_name": "Warren Buffett",
+  "entity": "Berkshire Hathaway Inc.",
+  "as_of": "2024-Q4",
+  "source": "SEC 13F Filing — Berkshire Hathaway",
+  "source_url": "https://www.dataroma.com/m/holdings.php?m=BRK",
+  "market": "US",
+  "currency": "USD",
+  "total_value_usd_bn": 267,
+  "holdings_count": 44,
+  "data_note": "Top 15 holdings by allocation. Full portfolio via Berkshire 13F.",
+  "holdings": [
+    { "symbol": "AAPL",  "company_name": "Apple Inc.",                 "sector": "Technology",          "allocation_pct": 28.1, "value_usd_bn": 75.0, "change": "reduced",   "conviction": "high" },
+    { "symbol": "AXP",   "company_name": "American Express Co.",       "sector": "Financials",          "allocation_pct": 15.8, "value_usd_bn": 42.2, "change": "unchanged", "conviction": "high" },
+    { "symbol": "BAC",   "company_name": "Bank of America Corp.",      "sector": "Financials",          "allocation_pct": 11.2, "value_usd_bn": 29.9, "change": "reduced",   "conviction": "high" },
+    { "symbol": "KO",    "company_name": "Coca-Cola Co.",              "sector": "Consumer Staples",    "allocation_pct": 9.3,  "value_usd_bn": 24.8, "change": "unchanged", "conviction": "high" },
+    { "symbol": "CVX",   "company_name": "Chevron Corp.",              "sector": "Energy",              "allocation_pct": 6.1,  "value_usd_bn": 16.3, "change": "reduced",   "conviction": "high" },
+    { "symbol": "OXY",   "company_name": "Occidental Petroleum Corp.", "sector": "Energy",              "allocation_pct": 5.3,  "value_usd_bn": 14.2, "change": "added",     "conviction": "high" },
+    { "symbol": "KHC",   "company_name": "Kraft Heinz Co.",            "sector": "Consumer Staples",    "allocation_pct": 4.1,  "value_usd_bn": 10.9, "change": "unchanged", "conviction": "medium" },
+    { "symbol": "MCO",   "company_name": "Moody's Corp.",              "sector": "Financials",          "allocation_pct": 2.9,  "value_usd_bn": 7.7,  "change": "unchanged", "conviction": "high" },
+    { "symbol": "DVA",   "company_name": "DaVita Inc.",                "sector": "Healthcare",          "allocation_pct": 2.1,  "value_usd_bn": 5.6,  "change": "unchanged", "conviction": "medium" },
+    { "symbol": "CB",    "company_name": "Chubb Ltd.",                 "sector": "Financials",          "allocation_pct": 1.9,  "value_usd_bn": 5.1,  "change": "new",       "conviction": "medium" },
+    { "symbol": "VRSN",  "company_name": "VeriSign Inc.",              "sector": "Technology",          "allocation_pct": 1.5,  "value_usd_bn": 4.0,  "change": "unchanged", "conviction": "medium" },
+    { "symbol": "LLOYDB","company_name": "Lloyd's Banking Group",      "sector": "Financials",          "allocation_pct": 1.2,  "value_usd_bn": 3.2,  "change": "new",       "conviction": "medium" },
+    { "symbol": "AMZN",  "company_name": "Amazon.com Inc.",            "sector": "Technology",          "allocation_pct": 0.9,  "value_usd_bn": 2.4,  "change": "unchanged", "conviction": "low" },
+    { "symbol": "SIRI",  "company_name": "Sirius XM Holdings",        "sector": "Communication",       "allocation_pct": 0.7,  "value_usd_bn": 1.9,  "change": "added",     "conviction": "low" },
+    { "symbol": "OTHER", "company_name": "Other Holdings (29 stocks)", "sector": "Diversified",        "allocation_pct": 8.9,  "value_usd_bn": 23.8, "change": "mixed",     "conviction": "low" }
+  ],
+  "top_sectors": [
+    { "name": "Financials",       "pct": 33.1 },
+    { "name": "Technology",       "pct": 30.5 },
+    { "name": "Consumer Staples", "pct": 13.4 },
+    { "name": "Energy",           "pct": 11.4 },
+    { "name": "Healthcare",       "pct": 2.1  },
+    { "name": "Other",            "pct": 9.5  }
+  ],
+  "key_moves": [
+    "Reduced Apple by ~10% — still largest holding by far",
+    "Added significantly to Occidental Petroleum",
+    "New position in Chubb (insurance — Buffett's wheelhouse)",
+    "Steady on Coca-Cola and American Express — decades-long holds"
+  ]
+}

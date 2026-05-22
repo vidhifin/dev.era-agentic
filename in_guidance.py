@@ -45,7 +45,13 @@ logging.basicConfig(
 # ── Config ─────────────────────────────────────────────────────────────────────
 SCRIPT_DIR   = Path(__file__).parent
 DB_PATH      = SCRIPT_DIR / "in_guidance.duckdb"
-MAIN_DB_PATH = SCRIPT_DIR / "india_market.duckdb"
+
+# Candidate paths for the main market DB (local fallbacks)
+_LOCAL_DB_CANDIDATES = [
+    SCRIPT_DIR / "india_market.duckdb",
+    SCRIPT_DIR.parent / "india_market.duckdb",
+]
+MAIN_DB_PATH = next((p for p in _LOCAL_DB_CANDIDATES if p.exists()), _LOCAL_DB_CANDIDATES[0])
 
 # yfinance rate limit — stay polite
 YF_DELAY     = 0.5   # seconds between requests
@@ -94,58 +100,70 @@ def init_db() -> None:
 
 
 # ── yfinance fetch ──────────────────────────────────────────────────────────────
-def fetch_analyst_estimates(symbol: str) -> dict:
+def fetch_yfinance(symbol: str) -> dict:
     """
-    Fetch analyst consensus EPS, revenue estimates and price targets for an
-    NSE-listed company.  yfinance uses the {SYMBOL}.NS format.
-
-    Revenue from yfinance is in raw INR — we normalise to ₹ Cr (÷1e7) so it
-    matches Screener.in financial data already in the DB.
-
-    Returns:
-        {
-            "eps":           {period → {avg, low, high, analysts, growth_pct}},
-            "revenue":       {period → {avg_cr, low_cr, high_cr, analysts, growth_pct}},
-            "price_targets": {mean, median, high, low} | None,
-        }
+    Fetch analyst consensus EPS, revenue estimates and price targets via yfinance.
+    Revenue normalised to ₹ Cr (÷1e7).
     """
     result: dict = {"eps": {}, "revenue": {}, "price_targets": None}
     yf_sym = symbol.upper() + YF_SUFFIX
+
+    def _safe_float(v, default=0.0):
+        """Convert to float, returning default for None/NaN/inf."""
+        try:
+            f = float(v) if v is not None else default
+            return f if f == f and abs(f) != float('inf') else default
+        except (TypeError, ValueError):
+            return default
+
+    def _safe_int(v, default=0):
+        """Convert to int, returning default for None/NaN."""
+        try:
+            f = float(v) if v is not None else default
+            return int(f) if f == f else default  # f != f → NaN
+        except (TypeError, ValueError):
+            return default
 
     try:
         tk = yf.Ticker(yf_sym)
 
         # ── EPS estimates ──────────────────────────────────────────────────────
-        ee = tk.earnings_estimate
+        # yfinance ≥0.2.50 replaced the property with a method call.
+        try:
+            ee = tk.earnings_estimate
+        except AttributeError:
+            ee = tk.get_earnings_estimate()
         if ee is not None and not ee.empty:
             for period in ee.index:
                 row = ee.loc[period]
                 result["eps"][str(period)] = {
                     "period_label": str(period),
-                    "avg":          float(row.get("avg",    0) or 0),
-                    "low":          float(row.get("low",    0) or 0),
-                    "high":         float(row.get("high",   0) or 0),
-                    "analysts":     int(row.get("numberOfAnalysts", 0) or 0),
-                    "growth_pct":   float(row.get("growth", 0) or 0) * 100,
+                    "avg":          _safe_float(row.get("avg")),
+                    "low":          _safe_float(row.get("low")),
+                    "high":         _safe_float(row.get("high")),
+                    "analysts":     _safe_int(row.get("numberOfAnalysts")),
+                    "growth_pct":   _safe_float(row.get("growth")) * 100,
                 }
 
         # ── Revenue estimates (normalise to ₹ Cr) ─────────────────────────────
-        re_df = tk.revenue_estimate
+        # Same dual-API support for revenue_estimate / get_revenue_estimate()
+        try:
+            re_df = tk.revenue_estimate
+        except AttributeError:
+            re_df = tk.get_revenue_estimate()
         if re_df is not None and not re_df.empty:
             for period in re_df.index:
                 row = re_df.loc[period]
                 def _to_cr(v):
-                    f = float(v or 0)
-                    # yfinance may already return Cr-scale for some tickers;
-                    # heuristic: if avg looks like raw INR (>1e10), convert
+                    f = _safe_float(v)
                     return f / INR_TO_CR if f > 1e10 else f
                 result["revenue"][str(period)] = {
                     "period_label": str(period),
-                    "avg":          _to_cr(row.get("avg",  0)),
-                    "low":          _to_cr(row.get("low",  0)),
-                    "high":         _to_cr(row.get("high", 0)),
-                    "analysts":     int(row.get("numberOfAnalysts", 0) or 0),
-                    "growth_pct":   float(row.get("growth", 0) or 0) * 100,
+                    "avg":          _to_cr(row.get("avg")),
+                    "low":          _to_cr(row.get("low")),
+                    "high":         _to_cr(row.get("high")),
+                    "analysts":     _safe_int(row.get("numberOfAnalysts")),
+                    "growth_pct":   _safe_float(row.get("growth")) * 100,
                 }
 
         # ── Price targets ──────────────────────────────────────────────────────
@@ -163,6 +181,132 @@ def fetch_analyst_estimates(symbol: str) -> dict:
         log.warning("[%s] yfinance error: %s", symbol, e)
 
     return result
+
+
+# ── Financial Modeling Prep (FMP) fetch ────────────────────────────────────────
+def fetch_fmp(symbol: str) -> dict:
+    """
+    Fetch analyst estimates from Financial Modeling Prep (FMP).
+    Requires FMP_API_KEY env var (free tier: 250 calls/day at financialmodelingprep.com).
+
+    FMP uses {SYMBOL}.NS for Indian NSE stocks.
+    Revenue is in INR units — normalised to ₹ Cr (÷1e7).
+
+    Returns same shape as fetch_yfinance().
+    """
+    import os, requests as _req
+
+    api_key = os.getenv("FMP_API_KEY", "").strip()
+    if not api_key:
+        return {"eps": {}, "revenue": {}, "price_targets": None}
+
+    result: dict = {"eps": {}, "revenue": {}, "price_targets": None}
+    fmp_sym = symbol.upper() + ".NS"
+    base    = "https://financialmodelingprep.com/api/v3"
+
+    # ── Analyst estimates (annual) ─────────────────────────────────────────────
+    try:
+        resp = _req.get(
+            f"{base}/analyst-estimates/{fmp_sym}",
+            params={"apikey": api_key, "period": "annual", "limit": 4},
+            timeout=10,
+        )
+        if resp.status_code == 200:
+            rows = resp.json()
+            # FMP returns newest-first; we want current FY (index 0) and next FY (index 1)
+            # but only if the date is in the current or next calendar year
+            from datetime import date
+            cur_year = date.today().year
+            for i, row in enumerate(rows[:4]):
+                est_date = str(row.get("date", ""))
+                est_year = int(est_date[:4]) if est_date else 0
+                if est_year < cur_year:
+                    continue  # skip past estimates
+                period_key = "0y" if est_year == cur_year else "+1y"
+
+                def _cr(v):
+                    f = float(v or 0)
+                    return f / INR_TO_CR if f > 1e10 else f
+
+                # EPS
+                avg_eps = float(row.get("estimatedEpsAvg") or 0)
+                if avg_eps:
+                    result["eps"][period_key] = {
+                        "period_label": period_key,
+                        "avg":   avg_eps,
+                        "low":   float(row.get("estimatedEpsLow")  or 0),
+                        "high":  float(row.get("estimatedEpsHigh") or 0),
+                        "analysts":   int(row.get("numberAnalystEstimatedEps") or 0),
+                        "growth_pct": float(row.get("estimatedEpsGrowth") or 0) * 100,
+                    }
+
+                # Revenue
+                avg_rev = _cr(row.get("estimatedRevenueAvg"))
+                if avg_rev:
+                    result["revenue"][period_key] = {
+                        "period_label": period_key,
+                        "avg":   avg_rev,
+                        "low":   _cr(row.get("estimatedRevenueLow")),
+                        "high":  _cr(row.get("estimatedRevenueHigh")),
+                        "analysts":   int(row.get("numberAnalystEstimatedRevenue") or 0),
+                        "growth_pct": float(row.get("estimatedRevenueGrowth") or 0) * 100,
+                    }
+
+    except Exception as e:
+        log.warning("[%s] FMP estimates error: %s", symbol, e)
+
+    # ── Price targets ──────────────────────────────────────────────────────────
+    try:
+        resp = _req.get(
+            f"{base}/price-target-consensus/{fmp_sym}",
+            params={"apikey": api_key},
+            timeout=10,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            if isinstance(data, list) and data:
+                data = data[0]
+            if isinstance(data, dict) and data.get("targetConsensus"):
+                result["price_targets"] = {
+                    "mean":    float(data.get("targetConsensus") or 0),
+                    "median":  float(data.get("targetMedian")    or 0),
+                    "high":    float(data.get("targetHigh")      or 0),
+                    "low":     float(data.get("targetLow")       or 0),
+                    "current": 0.0,
+                }
+    except Exception as e:
+        log.warning("[%s] FMP price-target error: %s", symbol, e)
+
+    log.info("[%s] FMP: eps=%d periods, rev=%d periods, PT=%s",
+             symbol, len(result["eps"]), len(result["revenue"]),
+             "yes" if result["price_targets"] else "no")
+    return result
+
+
+# ── Combined fetch (yfinance + FMP fallback) ────────────────────────────────────
+def fetch_analyst_estimates(symbol: str) -> dict:
+    """
+    Try yfinance first. If annual EPS/revenue estimates are missing,
+    supplement with FMP data. FMP requires FMP_API_KEY env var.
+    """
+    yf  = fetch_yfinance(symbol)
+    has_annual_eps = any(k in ("0y", "+1y") for k in yf["eps"])
+    has_annual_rev = any(k in ("0y", "+1y") for k in yf["revenue"])
+
+    if has_annual_eps and has_annual_rev:
+        # yfinance has everything — use it as-is
+        return yf
+
+    log.info("[%s] yfinance missing annual estimates — trying FMP fallback", symbol)
+    fmp = fetch_fmp(symbol)
+
+    # Merge: prefer yfinance where it has data, fill gaps from FMP
+    merged = {
+        "eps":           {**fmp["eps"],     **yf["eps"]},
+        "revenue":       {**fmp["revenue"], **yf["revenue"]},
+        "price_targets": yf["price_targets"] or fmp["price_targets"],
+    }
+    return merged
 
 
 def save_estimates(symbol: str, est: dict, con: duckdb.DuckDBPyConnection) -> None:
@@ -235,16 +379,45 @@ def refresh_company(symbol: str) -> None:
 
 # ── Company list ────────────────────────────────────────────────────────────────
 def get_all_symbols() -> list[str]:
-    if not MAIN_DB_PATH.exists():
-        log.error("Main DB not found: %s — run india_market.py --financials first", MAIN_DB_PATH)
-        return []
-    con = duckdb.connect(str(MAIN_DB_PATH), read_only=True)
-    try:
-        return [r[0] for r in con.execute(
-            "SELECT symbol FROM companies ORDER BY symbol"
-        ).fetchall()]
-    finally:
-        con.close()
+    """
+    Load full company list from:
+      1. Local india_market.duckdb (if found next to this script or one level up)
+      2. MotherDuck (if MOTHERDUCK_TOKEN env var is set)
+    """
+    import os
+
+    # ── Local file ─────────────────────────────────────────────────────────────
+    if MAIN_DB_PATH.exists():
+        con = duckdb.connect(str(MAIN_DB_PATH), read_only=True)
+        try:
+            return [r[0] for r in con.execute(
+                "SELECT symbol FROM companies ORDER BY symbol"
+            ).fetchall()]
+        finally:
+            con.close()
+
+    # ── MotherDuck fallback ────────────────────────────────────────────────────
+    md_token = os.getenv("MOTHERDUCK_TOKEN", "").strip()
+    md_db    = os.getenv("MOTHERDUCK_DB", "india_market_updated_07052026").strip()
+    if md_token:
+        log.info("Local DB not found — connecting to MotherDuck (%s)", md_db)
+        try:
+            con = duckdb.connect(f"md:{md_db}")
+            rows = [r[0] for r in con.execute(
+                "SELECT symbol FROM companies ORDER BY symbol"
+            ).fetchall()]
+            con.close()
+            return rows
+        except Exception as e:
+            log.error("MotherDuck connection failed: %s", e)
+            return []
+
+    log.error(
+        "No company DB found. Tried: %s\n"
+        "Set MOTHERDUCK_TOKEN env var or place india_market.duckdb next to this script.",
+        MAIN_DB_PATH,
+    )
+    return []
 
 
 # ── CLI helpers ─────────────────────────────────────────────────────────────────

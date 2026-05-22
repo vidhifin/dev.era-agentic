@@ -1,0 +1,37 @@
+{
+  "investor_slug": "vijay-kedia",
+  "investor_name": "Vijay Kedia",
+  "entity": "Kedia Securities",
+  "as_of": "2024-Q3",
+  "source": "BSE Shareholding Disclosures",
+  "source_url": "https://www.screener.in/investor/Vijay-Kishanlal-Kedia/",
+  "market": "IN",
+  "currency": "INR",
+  "total_value_cr": 1100,
+  "holdings_count": 8,
+  "data_note": "Highly concentrated portfolio — typically 6-10 stocks. SMILE framework: Small-in-size, Medium-in-experience, Large-in-aspiration, Extra-large-in-market-potential.",
+  "holdings": [
+    { "symbol": "ELECON",   "company_name": "Elecon Engineering Co.",       "sector": "Capital Goods",      "allocation_pct": 26.4, "value_cr": 290, "change": "unchanged", "conviction": "high",   "stake_pct": 5.2  },
+    { "symbol": "ATUL",     "company_name": "Atul Ltd.",                    "sector": "Chemicals",          "allocation_pct": 18.7, "value_cr": 206, "change": "unchanged", "conviction": "high",   "stake_pct": 1.1  },
+    { "symbol": "REPCO",    "company_name": "Repco Home Finance",           "sector": "Finance",            "allocation_pct": 14.3, "value_cr": 157, "change": "reduced",   "conviction": "medium", "stake_pct": 3.8  },
+    { "symbol": "CERA",     "company_name": "Cera Sanitaryware",            "sector": "Consumer Durables",  "allocation_pct": 13.6, "value_cr": 150, "change": "unchanged", "conviction": "high",   "stake_pct": 2.4  },
+    { "symbol": "MAHSEAMLES","company_name": "Maharashtra Seamless",        "sector": "Metals & Mining",    "allocation_pct": 9.8,  "value_cr": 108, "change": "added",     "conviction": "medium", "stake_pct": 2.9  },
+    { "symbol": "TITAGARH", "company_name": "Titagarh Rail Systems",        "sector": "Capital Goods",      "allocation_pct": 8.4,  "value_cr": 92,  "change": "new",       "conviction": "medium", "stake_pct": 1.2  },
+    { "symbol": "GLOBALVEC","company_name": "Global Vectra Helicorp",       "sector": "Consumer Services",  "allocation_pct": 5.2,  "value_cr": 57,  "change": "unchanged", "conviction": "medium", "stake_pct": 4.1  },
+    { "symbol": "OTHER",    "company_name": "Other Holdings",               "sector": "Diversified",        "allocation_pct": 3.6,  "value_cr": 40,  "change": "mixed",     "conviction": "low",    "stake_pct": null }
+  ],
+  "top_sectors": [
+    { "name": "Capital Goods",     "pct": 34.8 },
+    { "name": "Chemicals",         "pct": 18.7 },
+    { "name": "Finance",           "pct": 14.3 },
+    { "name": "Consumer Durables", "pct": 13.6 },
+    { "name": "Metals & Mining",   "pct": 9.8  },
+    { "name": "Other",             "pct": 8.8  }
+  ],
+  "key_moves": [
+    "New position in Titagarh Rail Systems — railway capex theme",
+    "Added Maharashtra Seamless — energy infrastructure steel pipes",
+    "Reducing Repco Home — selective profit booking",
+    "Long-term hold on Elecon — industrial gearbox duopoly"
+  ]
+}

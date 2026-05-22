@@ -74,13 +74,90 @@ PDF_EXTENSIONS     = {".pdf"}
 WHISPER_MODEL      = "whisper-1"
 WHISPER_PRICE      = 0.006 / 60  # $ per second (≈$0.006/min)
 
-# yt-dlp is used for URL ingestion (YouTube, Twitter/X, Loom, earnings webcasts, etc.)
-# Install with: pip install yt-dlp
+# yt-dlp is used for non-YouTube URL ingestion (Loom, Twitter/X, earnings webcasts, etc.)
+# For YouTube, we use youtube-transcript-api (no auth, no bot detection).
+# Install with: pip install yt-dlp youtube-transcript-api
 try:
     import yt_dlp  # type: ignore
     _YTDLP_OK = True
 except ImportError:
     _YTDLP_OK = False
+
+try:
+    from youtube_transcript_api import YouTubeTranscriptApi  # type: ignore
+    try:
+        from youtube_transcript_api import NoTranscriptFound, TranscriptsDisabled  # type: ignore
+    except ImportError:
+        # v0.6.0+ moved exceptions
+        from youtube_transcript_api._errors import NoTranscriptFound, TranscriptsDisabled  # type: ignore
+    _YT_TRANSCRIPT_OK = True
+except ImportError:
+    _YT_TRANSCRIPT_OK = False
+
+import re as _re
+
+def _extract_yt_video_id(url: str) -> str | None:
+    """Return YouTube video ID from any YouTube URL, or None if not a YouTube URL."""
+    patterns = [
+        r"(?:youtube\.com/watch\?.*v=|youtu\.be/)([A-Za-z0-9_-]{11})",
+        r"youtube\.com/embed/([A-Za-z0-9_-]{11})",
+        r"youtube\.com/shorts/([A-Za-z0-9_-]{11})",
+    ]
+    for pat in patterns:
+        m = _re.search(pat, url)
+        if m:
+            return m.group(1)
+    return None
+
+def _fetch_yt_transcript(video_id: str) -> tuple[str, str]:
+    """
+    Fetch YouTube transcript via Supadata API (handles AWS IP blocks transparently).
+    Falls back to a clear error if SUPADATA_API_KEY is not set.
+    Returns (transcript_text, video_title).
+    """
+    import requests as _requests
+
+    # Get video title via YouTube oEmbed (no auth required, works from AWS)
+    title = video_id
+    try:
+        r = _requests.get(
+            "https://www.youtube.com/oembed",
+            params={"url": f"https://www.youtube.com/watch?v={video_id}", "format": "json"},
+            timeout=5,
+        )
+        title = r.json().get("title", video_id)
+    except Exception:
+        pass
+
+    api_key = os.getenv("SUPADATA_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError(
+            "SUPADATA_API_KEY not set. Get a free key at supadata.ai and add it to your .env file."
+        )
+
+    import requests as _requests
+    resp = _requests.get(
+        "https://api.supadata.ai/v1/youtube/transcript",
+        params={"videoId": video_id},
+        headers={"x-api-key": api_key},
+        timeout=30,
+    )
+    if resp.status_code == 403:
+        raise RuntimeError(f"Supadata API key rejected (403). Key in use: {api_key[:8]}...")
+    resp.raise_for_status()
+    data = resp.json()
+
+    # Supadata returns {"content": [...], "lang": "en", ...}
+    content = data.get("content", [])
+    if isinstance(content, list):
+        text = " ".join(s.get("text", "") for s in content).strip()
+    else:
+        text = str(content).strip()
+
+    if not text:
+        raise RuntimeError("Supadata returned an empty transcript for this video.")
+
+    return text, title
 
 # ── System prompt — zero hallucination ───────────────────────────────────────
 SYSTEM_PROMPT = """You are a financial document analyst for Indian-listed companies.
@@ -899,95 +976,101 @@ class IngestUrlRequest(BaseModel):
 @router.post("/api/doc-chat/ingest-url")
 def ingest_url(req: IngestUrlRequest):
     """
-    Download a video/audio URL (YouTube, Loom, Twitter/X, earnings webcasts, etc.),
-    transcribe with OpenAI Whisper, then chunk/embed/store into era_docs.duckdb.
+    Ingest a video/audio URL into era_docs.duckdb.
 
-    Requires yt-dlp: pip install yt-dlp
+    YouTube URLs  → youtube-transcript-api (free, no auth, no bot detection)
+    Other URLs    → yt-dlp download + OpenAI Whisper transcription
     """
-    if not _YTDLP_OK:
-        return JSONResponse(
-            {"error": "yt-dlp is not installed on the server. Run: pip install yt-dlp"},
-            status_code=501,
-        )
-
     symbol  = req.symbol.strip().upper()
     url     = req.url.strip()
 
     if not url:
         return JSONResponse({"error": "url is required"}, status_code=400)
 
-    # ── Step 1: download audio via yt-dlp ─────────────────────────────────────
-    tmpdir = tempfile.mkdtemp(prefix="era_url_")
-    tmp_audio = os.path.join(tmpdir, "audio.m4a")
-    video_title = url  # fallback label
+    transcript   = ""
+    video_title  = url  # fallback label
 
-    try:
-        ydl_opts = {
-            "format":            "bestaudio/best",
-            "outtmpl":           tmp_audio,
-            "quiet":             True,
-            "no_warnings":       True,
-            "postprocessors": [{
-                "key":            "FFmpegExtractAudio",
-                "preferredcodec": "m4a",
-            }],
-        }
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=True)
-            video_title = info.get("title") or info.get("id") or url
-
-        # yt-dlp may append .m4a to the output path
-        actual_path = tmp_audio if os.path.exists(tmp_audio) else tmp_audio + ".m4a"
-        if not os.path.exists(actual_path):
-            # Fallback: find any audio file in tmpdir
-            candidates = [
-                os.path.join(tmpdir, f)
-                for f in os.listdir(tmpdir)
-                if os.path.isfile(os.path.join(tmpdir, f))
-            ]
-            if not candidates:
-                return JSONResponse(
-                    {"error": "yt-dlp produced no output file. The URL may be private or unsupported."},
-                    status_code=422,
-                )
-            actual_path = candidates[0]
-
-        file_size_mb = os.path.getsize(actual_path) / (1024 * 1024)
-        log.info(f"[{symbol}] Downloaded '{video_title}' ({file_size_mb:.1f} MB) from {url}")
-
-    except yt_dlp.utils.DownloadError as e:
-        return JSONResponse(
-            {"error": f"yt-dlp download failed: {e}"},
-            status_code=422,
-        )
-    except Exception as e:
-        return JSONResponse(
-            {"error": f"Download error: {e}"},
-            status_code=500,
-        )
-
-    # ── Step 2: Whisper transcription ─────────────────────────────────────────
-    try:
-        oai = _get_openai_audio()
-        with open(actual_path, "rb") as f:
-            result = oai.audio.transcriptions.create(
-                model=WHISPER_MODEL,
-                file=f,
-                response_format="text",
-            )
-        transcript = str(result).strip()
-    except Exception as e:
-        return JSONResponse({"error": f"Whisper transcription failed: {e}"}, status_code=500)
-    finally:
-        # Clean up temp files regardless of outcome
+    # ── Path A: YouTube — use Supadata transcript API (works from AWS) ────────
+    yt_video_id = _extract_yt_video_id(url)
+    if yt_video_id:
         try:
-            import shutil
-            shutil.rmtree(tmpdir, ignore_errors=True)
-        except Exception:
-            pass
+            transcript, video_title = _fetch_yt_transcript(yt_video_id)
+        except RuntimeError as e:
+            return JSONResponse({"error": str(e)}, status_code=422)
+        except Exception as e:
+            return JSONResponse({"error": f"YouTube transcript fetch failed: {e}"}, status_code=422)
+
+        log.info(f"[{symbol}] Fetched YouTube transcript '{video_title}' ({len(transcript)} chars)")
+
+    # ── Path B: Non-YouTube — yt-dlp + Whisper ────────────────────────────────
+    else:
+        if not _YTDLP_OK:
+            return JSONResponse(
+                {"error": "yt-dlp is not installed on the server. Run: pip install yt-dlp"},
+                status_code=501,
+            )
+
+        tmpdir = tempfile.mkdtemp(prefix="era_url_")
+        tmp_audio = os.path.join(tmpdir, "audio.m4a")
+
+        try:
+            ydl_opts = {
+                "format":            "bestaudio/best",
+                "outtmpl":           tmp_audio,
+                "quiet":             True,
+                "no_warnings":       True,
+                "postprocessors": [{
+                    "key":            "FFmpegExtractAudio",
+                    "preferredcodec": "m4a",
+                }],
+            }
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+                video_title = info.get("title") or info.get("id") or url
+
+            actual_path = tmp_audio if os.path.exists(tmp_audio) else tmp_audio + ".m4a"
+            if not os.path.exists(actual_path):
+                candidates = [
+                    os.path.join(tmpdir, f)
+                    for f in os.listdir(tmpdir)
+                    if os.path.isfile(os.path.join(tmpdir, f))
+                ]
+                if not candidates:
+                    return JSONResponse(
+                        {"error": "Download produced no output file. The URL may be private or unsupported."},
+                        status_code=422,
+                    )
+                actual_path = candidates[0]
+
+            file_size_mb = os.path.getsize(actual_path) / (1024 * 1024)
+            log.info(f"[{symbol}] Downloaded '{video_title}' ({file_size_mb:.1f} MB) from {url}")
+
+        except yt_dlp.utils.DownloadError as e:
+            return JSONResponse({"error": f"Download failed: {e}"}, status_code=422)
+        except Exception as e:
+            return JSONResponse({"error": f"Download error: {e}"}, status_code=500)
+
+        # Whisper transcription
+        try:
+            oai = _get_openai_audio()
+            with open(actual_path, "rb") as f:
+                result = oai.audio.transcriptions.create(
+                    model=WHISPER_MODEL,
+                    file=f,
+                    response_format="text",
+                )
+            transcript = str(result).strip()
+        except Exception as e:
+            return JSONResponse({"error": f"Whisper transcription failed: {e}"}, status_code=500)
+        finally:
+            try:
+                import shutil
+                shutil.rmtree(tmpdir, ignore_errors=True)
+            except Exception:
+                pass
 
     if not transcript:
-        return JSONResponse({"error": "Whisper returned an empty transcript."}, status_code=422)
+        return JSONResponse({"error": "No transcript content could be extracted."}, status_code=422)
 
     # ── Step 3: chunk / embed / store ─────────────────────────────────────────
     effective_label = req.label.strip() or video_title

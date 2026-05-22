@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.era.trendlyne-scraper</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <!-- UPDATE THIS PATH if you move the ERA folder -->
+        <string>/Users/mukulpandit/Desktop/ERA/era-agentic/scrape_trendlyne.sh</string>
+    </array>
+
+    <!-- Every Monday at 7:00 AM IST (launchd uses local time = IST on this Mac) -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Weekday</key>
+        <integer>1</integer>
+        <key>Hour</key>
+        <integer>7</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
+
+    <!-- Do NOT run immediately on load (only on schedule) -->
+    <key>RunAtLoad</key>
+    <false/>
+
+    <key>StandardOutPath</key>
+    <string>/Users/mukulpandit/Desktop/ERA/era-agentic/trendlyne_scraper.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/Users/mukulpandit/Desktop/ERA/era-agentic/trendlyne_scraper.log</string>
+
+    <!-- Don't restart immediately if it fails (wait 5 min) -->
+    <key>ThrottleInterval</key>
+    <integer>300</integer>
+</dict>
+</plist>

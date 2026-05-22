@@ -118,6 +118,40 @@ if [ -n "$AWS" ]; then
         PID_USER=""
     fi
 
+    # ── broker_calls.duckdb — broker tables only (safe to overwrite on server) ──
+    # We export ONLY the trendlyne_ids + broker_recommendations tables from
+    # in_guidance.duckdb to a separate file so the server's analyst_estimates
+    # (populated by in_guidance.py --build on the server) are never overwritten.
+    IN_GUIDANCE="$SCRIPT_DIR/era-agentic/in_guidance.duckdb"
+    BROKER_EXPORT="/tmp/era_broker_calls.duckdb"
+    PID_GUIDANCE=""
+    if [ -f "$IN_GUIDANCE" ]; then
+        "$PYTHON" - <<'PYEOF' "$IN_GUIDANCE" "$BROKER_EXPORT" >> "$LOG_FILE" 2>&1
+import sys, duckdb, shutil
+src, dst = sys.argv[1], sys.argv[2]
+src_con = duckdb.connect(src, read_only=True)
+dst_con = duckdb.connect(dst)
+for tbl in ("trendlyne_ids", "broker_recommendations"):
+    try:
+        rows = src_con.execute(f"SELECT * FROM {tbl}").df()
+        dst_con.execute(f"DROP TABLE IF EXISTS {tbl}")
+        dst_con.execute(f"CREATE TABLE {tbl} AS SELECT * FROM rows")
+        print(f"  exported {tbl}: {len(rows)} rows")
+    except Exception as e:
+        print(f"  skipped {tbl}: {e}")
+dst_con.close(); src_con.close()
+PYEOF
+        if [ -f "$BROKER_EXPORT" ]; then
+            "$AWS" s3 cp "$BROKER_EXPORT" \
+                "$S3_BUCKET/era_broker_calls.duckdb" \
+                --storage-class STANDARD_IA \
+                >> "$LOG_FILE" 2>&1 &
+            PID_GUIDANCE=$!
+        fi
+    else
+        echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] in_guidance.duckdb not found — skipping broker export" >> "$LOG_FILE"
+    fi
+
     # ── Wait for all uploads ───────────────────────────────────────
     S3_OK=true
 
@@ -139,6 +173,14 @@ if [ -n "$AWS" ]; then
         wait $PID_USER
         if [ $? -ne 0 ]; then
             echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] era_user.duckdb upload FAILED ⚠️" >> "$LOG_FILE"
+            S3_OK=false
+        fi
+    fi
+
+    if [ -n "$PID_GUIDANCE" ]; then
+        wait $PID_GUIDANCE
+        if [ $? -ne 0 ]; then
+            echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] in_guidance.duckdb upload FAILED ⚠️" >> "$LOG_FILE"
             S3_OK=false
         fi
     fi

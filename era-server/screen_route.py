@@ -211,6 +211,11 @@ screener AS (
         ROUND((fl.eps        - fp.eps)        / NULLIF(ABS(fp.eps),        0.001) * 100, 1) AS eps_growth,
         ROUND((fl.revenue    - fp.revenue)    / NULLIF(fp.revenue,         0.001) * 100, 1) AS rev_growth,
         ROUND((fl.net_profit - fp.net_profit) / NULLIF(ABS(fp.net_profit), 0.001) * 100, 1) AS pat_growth,
+        -- PEG ratio: PE ÷ EPS_growth (NULL when growth <= 0 or PE invalid)
+        ROUND(
+            (pl.current_price / NULLIF(fl.eps, 0))
+            / NULLIF((fl.eps - fp.eps) / NULLIF(ABS(fp.eps), 0.001) * 100, 0),
+        2) AS peg_ratio,
         ROUND(p52.high_52w, 2) AS high_52w,
         ROUND(p52.low_52w,  2) AS low_52w,
         ROUND((pl.current_price - p52.high_52w) / NULLIF(p52.high_52w, 0) * 100, 1) AS pct_from_52w_high,
@@ -245,15 +250,24 @@ Rules:
 - display_cols: always include symbol, company_name, sector, price; add relevant metrics.
 - Never use subqueries. Reference only columns listed below.
 
-═══ SANITY GUARDS (apply automatically unless query explicitly asks for distressed/loss-making stocks) ═══
-pe filter      → also add AND pe > 0 AND pe < 1000
-pb filter      → also add AND pb > 0 AND bvps > 0
-roe filter     → also add AND roe > 0 AND roe < 500 AND equity > 0
-roce filter    → also add AND roce > 0 AND equity + debt > 0
-de_ratio       → "low debt" → use de_ratio BETWEEN 0 AND X | "debt-free" → de_ratio BETWEEN 0 AND 0.1
-eps_growth     → also add AND eps_3yr_avg > 0 (avoids distorted growth from a loss base)
-pat_margin     → also add AND revenue > 0
-return_Xy_pct  → also add AND return_Xy_pct IS NOT NULL (company must have existed X years ago)
+═══ CRITICAL RULE: APPLY EVERY FILTER THE USER SPECIFIES ═══
+Never drop a user-specified condition. If the user says "ROE above 15%", the where_clause MUST contain roe > 15.
+If the user says "PE below 30", the where_clause MUST contain pe < 30. Do not omit any stated threshold.
+
+═══ SANITY GUARDS (always ADD these alongside the user's own filter — never replace it) ═══
+pe filter      → keep user's pe threshold AND add: pe > 0 AND pe < 1000
+                 Example: "PE below 30" → pe < 30 AND pe > 0 AND pe < 1000
+pb filter      → keep user's pb threshold AND add: pb > 0 AND bvps > 0
+roe filter     → keep user's roe threshold AND add: roe < 500 AND equity > 0
+                 Example: "ROE above 15%" → roe > 15 AND roe < 500 AND equity > 0
+                 WRONG: roe > 0 AND roe < 500 (this drops the user's 15% threshold!)
+roce filter    → keep user's roce threshold AND add: roce < 500 AND equity + debt > 0
+de_ratio       → "low debt" → de_ratio BETWEEN 0 AND X | "debt-free" → de_ratio BETWEEN 0 AND 0.1
+eps_growth     → keep user's eps_growth threshold AND add: eps_3yr_avg > 0 (avoids distorted growth from a loss base)
+pat_margin     → keep user's pat_margin threshold AND add: revenue > 0
+peg_ratio      → use peg_ratio column directly. Add: peg_ratio IS NOT NULL AND eps_growth > 0
+                 Example: "PEG below 2" → peg_ratio < 2 AND peg_ratio IS NOT NULL AND eps_growth > 0
+return_Xy_pct  → keep user's return threshold AND add: return_Xy_pct IS NOT NULL
 
 ═══ RETURN / MULTIBAGGER COLUMNS ═══
 return_1y_pct   % price return over last 1 year   (NULL if listed <1 yr ago)
@@ -323,8 +337,18 @@ Price:      price, high_52w, low_52w, pct_from_52w_high
 Returns:    return_1y_pct(%), return_3y_pct(%), return_5y_pct(%), return_10y_pct(%)
 EPS:        eps, eps_3yr_avg, eps_5yr_avg, eps_7yr_avg
 Financials: revenue, net_profit, ebitda, debt, equity, assets, cash, ocf, fcf, capex, bvps, shares_cr, market_cap_cr
-Ratios:     pe, de_ratio, pb, pat_margin(%), ebitda_margin(%), roe(%), roce(%), fcf_to_pat(%)
-Growth YoY: eps_growth(%), rev_growth(%), pat_growth(%)"""
+Ratios:     pe, de_ratio, pb, pat_margin(%), ebitda_margin(%), roe(%), roce(%), fcf_to_pat(%), peg_ratio
+Growth YoY: eps_growth(%), rev_growth(%), pat_growth(%)
+
+═══ EXAMPLE WHERE CLAUSES ═══
+"EPS growth >15%, PE <30, ROE >15%, PEG <2":
+  eps_growth > 15 AND eps_3yr_avg > 0 AND pe < 30 AND pe > 0 AND roe > 15 AND roe < 500 AND equity > 0 AND peg_ratio < 2 AND peg_ratio IS NOT NULL
+
+"FMCG with ROE >20% and low debt":
+  sector = 'Fast Moving Consumer Goods' AND roe > 20 AND roe < 500 AND equity > 0 AND de_ratio BETWEEN 0 AND 1
+
+"IT companies with revenue growth >20% and margin >20%":
+  sector = 'Information Technology' AND rev_growth > 20 AND pat_margin > 20 AND revenue > 0"""
 
 
 class ScreenRequest(BaseModel):

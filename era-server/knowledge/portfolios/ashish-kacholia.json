@@ -1,0 +1,42 @@
+{
+  "investor_slug": "ashish-kacholia",
+  "investor_name": "Ashish Kacholia",
+  "entity": "Lucky Investment Managers",
+  "as_of": "2024-Q3",
+  "source": "BSE Shareholding Disclosures",
+  "source_url": "https://www.screener.in/investor/Ashish-Kacholia/",
+  "market": "IN",
+  "currency": "INR",
+  "total_value_cr": 2800,
+  "holdings_count": 38,
+  "data_note": "Only holdings ≥1% disclosed. Small-cap specialist — many positions below public disclosure threshold.",
+  "holdings": [
+    { "symbol": "RKFORGE",   "company_name": "Ramkrishna Forgings",        "sector": "Capital Goods",      "allocation_pct": 9.2,  "value_cr": 258,  "change": "unchanged", "conviction": "high",   "stake_pct": 5.4  },
+    { "symbol": "EPIGRAL",   "company_name": "Epigral Ltd.",               "sector": "Chemicals",          "allocation_pct": 7.8,  "value_cr": 218,  "change": "added",     "conviction": "high",   "stake_pct": 4.2  },
+    { "symbol": "PENIND",    "company_name": "Pen India Ltd.",             "sector": "Media",              "allocation_pct": 6.4,  "value_cr": 179,  "change": "unchanged", "conviction": "high",   "stake_pct": 8.7  },
+    { "symbol": "NETWORK18", "company_name": "Network18 Media",           "sector": "Media",              "allocation_pct": 5.6,  "value_cr": 157,  "change": "reduced",   "conviction": "medium", "stake_pct": 1.3  },
+    { "symbol": "IGPL",      "company_name": "IG Petrochemicals",         "sector": "Chemicals",          "allocation_pct": 5.1,  "value_cr": 143,  "change": "unchanged", "conviction": "high",   "stake_pct": 6.1  },
+    { "symbol": "WPIL",      "company_name": "WPIL Ltd.",                  "sector": "Capital Goods",      "allocation_pct": 4.7,  "value_cr": 132,  "change": "added",     "conviction": "high",   "stake_pct": 5.9  },
+    { "symbol": "FOODSIN",   "company_name": "Foods & Inns Ltd.",          "sector": "FMCG",               "allocation_pct": 4.3,  "value_cr": 120,  "change": "unchanged", "conviction": "medium", "stake_pct": 7.3  },
+    { "symbol": "VAIBHAVGBL","company_name": "Vaibhav Global Ltd.",       "sector": "Consumer Durables",  "allocation_pct": 3.9,  "value_cr": 109,  "change": "reduced",   "conviction": "medium", "stake_pct": 2.1  },
+    { "symbol": "SAFARI",    "company_name": "Safari Industries",          "sector": "Consumer Durables",  "allocation_pct": 3.5,  "value_cr": 98,   "change": "added",     "conviction": "medium", "stake_pct": 3.6  },
+    { "symbol": "KIRIINDUS", "company_name": "Kiri Industries",            "sector": "Chemicals",          "allocation_pct": 3.2,  "value_cr": 90,   "change": "unchanged", "conviction": "medium", "stake_pct": 4.8  },
+    { "symbol": "HIMATSEIDE","company_name": "Himatsingka Seide",          "sector": "Textiles",           "allocation_pct": 2.8,  "value_cr": 78,   "change": "new",       "conviction": "medium", "stake_pct": 2.3  },
+    { "symbol": "HGINFRA",   "company_name": "H.G. Infra Engineering",    "sector": "Construction",       "allocation_pct": 2.4,  "value_cr": 67,   "change": "added",     "conviction": "medium", "stake_pct": 1.7  },
+    { "symbol": "OTHER",     "company_name": "Other Holdings (26 stocks)","sector": "Diversified",        "allocation_pct": 41.1, "value_cr": 1151, "change": "mixed",     "conviction": "low",    "stake_pct": null }
+  ],
+  "top_sectors": [
+    { "name": "Capital Goods",     "pct": 13.9 },
+    { "name": "Chemicals",         "pct": 16.1 },
+    { "name": "Media",             "pct": 12.0 },
+    { "name": "Consumer Durables", "pct": 7.4  },
+    { "name": "FMCG",              "pct": 4.3  },
+    { "name": "Other",             "pct": 46.3 }
+  ],
+  "key_moves": [
+    "Added to Epigral — specialty chemicals with strong ROCE",
+    "New position in Himatsingka Seide — textiles turnaround",
+    "Added to WPIL — engineering play on water infrastructure",
+    "Reducing Network18 — exiting media concentration"
+  ]
+}
