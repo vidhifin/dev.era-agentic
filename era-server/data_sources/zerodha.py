@@ -84,6 +84,17 @@ def _kite_headers() -> dict:
 
 
 # ── Public API ────────────────────────────────────────────────────────────────
+def has_credentials() -> bool:
+    """
+    Check if Zerodha credentials are available without printing warnings.
+    Returns True if both API_KEY and ACCESS_TOKEN are set, False otherwise.
+    """
+    _load_env()
+    api_key = os.environ.get("KITE_API_KEY",      "").strip() or os.environ.get("ZERODHA_API_KEY", "").strip()
+    token   = os.environ.get("KITE_ACCESS_TOKEN", "").strip() or os.environ.get("ZERODHA_ACCESS_TOKEN", "").strip()
+    return bool(api_key and token)
+
+
 def get_status() -> dict:
     """
     Verify Zerodha connection by calling Kite /user/profile.
@@ -122,13 +133,14 @@ def get_holdings(access_token: Optional[str] = None) -> list:
     """
     Fetches holdings from Zerodha Kite API.
     Returns list of holding dicts, or empty list on failure.
+    Silently returns empty list if credentials are not configured.
     """
     _load_env()
     token   = access_token or os.getenv("KITE_ACCESS_TOKEN") or os.getenv("ZERODHA_ACCESS_TOKEN")
     api_key = os.getenv("KITE_API_KEY") or os.getenv("ZERODHA_API_KEY")
 
     if not token or not api_key:
-        print("[Zerodha] Missing KITE_ACCESS_TOKEN or KITE_API_KEY")
+        # Silently return empty list when credentials not configured
         return []
 
     try:

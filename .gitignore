@@ -54,6 +54,9 @@ yarn-error.log*
 *.key
 secrets/
 config/secrets*
+**/.env
+.env
+era-server/.env
 
 # ── IDE ──────────────────────────────────────────────────────────
 .vscode/
