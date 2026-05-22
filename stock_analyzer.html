@@ -2382,8 +2382,8 @@
   <input id="ticker" style="display:none" maxlength="30" autocomplete="off"/>
   <div id="ac-dropdown" style="display:none"></div>
   <nav class="hdr-nav">
-    <button id="nav-news"      class="hdr-nav-btn active"  onclick="switchMainTab('news')">&#x1F4F0; News</button>
-    <button id="nav-valuation" class="hdr-nav-btn"         onclick="switchMainTab('valuation')">&#x1F4CA; Markets</button>
+    <button id="nav-news"      class="hdr-nav-btn"        onclick="switchMainTab('news')">&#x1F4F0; News</button>
+    <button id="nav-valuation" class="hdr-nav-btn active" onclick="switchMainTab('valuation')">&#x1F4CA; Markets</button>
     <button id="nav-ve"        class="hdr-nav-btn"        onclick="switchMainTab('ve')">&#x1F4C8; Valuation Engine</button>
     <button id="nav-reports"   class="hdr-nav-btn"        onclick="switchMainTab('reports')">&#x1F4CB; Report Analysis</button>
     <button id="nav-macro"     class="hdr-nav-btn"        onclick="switchMainTab('macro')">&#x1F310; Macro Explorer</button>
@@ -2423,7 +2423,7 @@
 <div class="co-header" id="co-header" style="display:none;"></div>
 
 <!-- NEWS TAB -->
-<div id="main-tab-news" class="main-tab-pane">
+<div id="main-tab-news" class="main-tab-pane" style="display:none;">
   <!-- Header -->
   <div style="padding:18px 24px 0;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
     <div>
@@ -10006,12 +10006,10 @@ function showLanding() {
   var sc = document.getElementById('stock-content');
   if (l)  l.style.display = '';
   if (sc) sc.style.display = 'none';
-  switchMainTab('news');
-  // Prefetch news in background so tab is instant on first visit
-  setTimeout(() => {
-    if (typeof loadMarketNews  === 'function') loadMarketNews(false);
-    if (typeof loadMyStockNews === 'function') loadMyStockNews(false);
-  }, 800);
+  switchMainTab('valuation');
+  // Prefetch news silently in background — ready by the time user clicks News tab
+  if (typeof loadMarketNews  === 'function') loadMarketNews(false);
+  if (typeof loadMyStockNews === 'function') loadMyStockNews(false);
 }
 function hideLanding() {
   var l  = document.getElementById('landing');
