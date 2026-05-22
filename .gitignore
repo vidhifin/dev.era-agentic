@@ -1,5 +1,5 @@
 # ── Databases (too large / contain personal data) ───────────────
-
+*.duckdb
 *.duckdb.wal
 *.db
 *.sqlite
