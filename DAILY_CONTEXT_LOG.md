@@ -306,3 +306,29 @@ The scheduled run at 14:09 UTC (19:39 IST) on 21 May 2026 confirmed no new Q4 FY
 ### Cross-session notes
 
 Today's two sessions were operationally focused. The Trendlyne scraper infrastructure is now fully validated and running on its weekly Monday schedule, completing the broker-report data collection layer. The Q4 monitor is in a quiet holding pattern with only three results left before the FY26 earnings cycle closes out — SUNPHARMA tomorrow being the most imminent. The deferred GA4 analytics wiring from yesterday (awaiting the Measurement ID `G-XXXXXXXXXX`) remains the primary open development item on the India extension side.
+
+---
+
+## [2026-05-22] End-of-Day Context Log
+
+### Sessions active today: 4
+
+#### Session: Stock Analysis extension bugs and features - India
+
+Today's session on the India extension covered two distinct areas. The first was a news-tab UX fix: the Markets tab was reinstated as the default landing view so users no longer see a blank flash on load, while a background prefetch for the News tab was wired in at page load — by the time the user navigates to News it is already populated and feels instant. The commit message was "News: revert to Markets as default, prefetch news in background on load", touching `stock_analyzer.html` and `era-server/main.py`. Following that, Mukul shifted focus back to the SOTP (Sum-of-the-Parts) valuation feature, which had been deferred. As the session is still running, the SOTP work began with a read of the relevant code to understand the current valuation engine state, and Claude then started building a promoter-stakes scraper (reading existing scraper headers and rate-limiting patterns). This session remains in progress; the promoter-stakes data is needed as one of the inputs for the SOTP valuation segment model. Key files touched: `stock_analyzer.html`, `era-server/main.py`. The promoter-stakes scraper and SOTP implementation are the active pending items.
+
+#### Session: Stock analysis extension bugs and features - US II
+
+Today's session closed out the GA4 analytics integration that had been pending since 20 May when the Measurement ID was not yet available. The GA4 property ID `G-RW0873N968` was wired into all four pages of the US extension. The session also fixed an `sqlite3` import error in the analytics module and ensured that `eraTrack` custom events are instrumented across every page. After the changes were committed locally (commit `4d1de12`), the workflow hit a confusion where the EC2 pull-and-restart commands were accidentally run on the Mac; Claude corrected the two-step process — `git push` from Mac first, then SSH into EC2 for `git pull && sudo systemctl restart era-us`. The final verification (`git log`, `git status`) confirmed `4d1de12` was already on GitHub and EC2 had the latest. GA4 will now track real-time page views, sessions, and geography; custom `eraTrack` events (stock_view, tab_switch, screener_run, etc.) will populate the Events dashboard. Visit `era-us.fintervue.com/analytics?key=Admin123` to see custom event KPIs.
+
+#### Session: Q4 results monitor
+
+Today's scheduled run at 7:30 PM IST (22 May 2026) captured two results. SUNPHARMA Q4 FY26 was announced today: PAT up 26.2% YoY to ₹2,714 Cr, revenue up 13.6% YoY to ₹14,560 Cr, EBITDA margin at 27.1% (down from 28.7% a year ago), US sales down 1.1% YoY to $459M, full-year FY26 EBITDA margin improved to 30.3%, total FY26 dividend ₹16/share. Additionally, DIVISLAB Q4 FY26 (29 Apr 2026 announcement, missed in prior runs) was backfilled: revenue +12.2% YoY to ₹2,585 Cr, PAT +23% YoY to ₹662 Cr, EBITDA margin expanding to 34.27%, with Unit III commencement supporting the FY27 outlook. `seen_results.json` now holds 31 entries. `monitor_log.txt` was updated and `results_monitor.py` exited cleanly. Only ONGC remains pending, with its board meeting scheduled for 26 May 2026.
+
+#### Session: Miscellaneous
+
+This session addressed two Renege-interview bugs in the AcEngage pipeline. The first was a root-cause fix for a recurring `ValueError` at `/tata_dialer/interview_response/`: Renege interviews were using `_generate_generic_verbatim`, which only passes the transcript to the LLM without a list of valid reason IDs. The LLM returned an empty string for `reasonforleavingcode`, which became `interview_status: ""` in the payload — crashing AcEngage's Django `int("")` call on every attempt. The fix introduced `_generate_renege_verbatim()` in `verbatim.py`, which passes the full `reason_id_label_map` (199 entries) to the LLM, mirroring the Exits path. The `"(reason code missing)"` string fallback was also removed, and a guard was added in `answers.py` to drop `interview_status` from the payload if it is empty or non-numeric, replacing a crash with a logged warning. The second bug was that the verbatim was not being injected into the Renege trigger question ("Please briefly explain why you did not join the organization?"). The `_force_verbatim_into_rfl` keyword matcher only contained Exit-interview phrases and silently skipped the Renege question. Adding `"did not join"` and `"briefly explain"` to the matcher resolves this — the full verbatim now overwrites the LLM's one-liner answer for that question. Both fixes were committed to the `acengage_pipeline` repo. The session also confirmed the pipeline supports 12 concurrent jobs (via `asyncio.Semaphore(12)`, configurable via `MAX_CONCURRENT_JOBS` env var).
+
+### Cross-session notes
+
+Today's most significant cross-session theme is the closure of two long-running open items: GA4 analytics is now live on the US extension (wired since the Measurement ID was retrieved), and SUNPHARMA's Q4 FY26 result — anticipated since May 19 — was captured by the monitor as expected. The India extension session remains actively in progress with SOTP valuation as the next major feature. With ONGC the only Q4 watchlist result still outstanding (26 May), the FY26 earnings monitoring cycle is nearly complete.
