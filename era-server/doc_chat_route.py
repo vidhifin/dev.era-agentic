@@ -111,31 +111,39 @@ def _extract_yt_video_id(url: str) -> str | None:
 
 def _fetch_yt_transcript(video_id: str) -> tuple[str, str]:
     """
-    Fetch transcript for a YouTube video using youtube-transcript-api.
-    Returns (transcript_text, video_title). Raises NoTranscriptFound or TranscriptsDisabled on failure.
+    Fetch YouTube transcript via Supadata API (handles AWS IP blocks transparently).
+    Falls back to a clear error if SUPADATA_API_KEY is not set.
+    Returns (transcript_text, video_title).
     """
-    # Get video title via YouTube oEmbed (no auth required)
+    import urllib.request, json as _json
+
+    # Get video title via YouTube oEmbed (no auth required, works from AWS)
     title = video_id
     try:
-        import urllib.request, json as _json
         oembed_url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={video_id}&format=json"
         with urllib.request.urlopen(oembed_url, timeout=5) as r:
             title = _json.loads(r.read()).get("title", video_id)
     except Exception:
         pass
 
-    # Fetch transcript — works across youtube-transcript-api v0.5.x and v0.6.x+
-    try:
-        # v0.6.0+ uses instance-based API
-        api = YouTubeTranscriptApi()
-        fetched = api.fetch(video_id, languages=["en", "en-US", "en-GB", "en-IN", "hi"])
-        text = " ".join(getattr(s, "text", s.get("text", "") if isinstance(s, dict) else "") for s in fetched).strip()
-    except TypeError:
-        # Fallback: v0.5.x class-method API
-        segments = YouTubeTranscriptApi.get_transcript(  # type: ignore[attr-defined]
-            video_id, languages=["en", "en-US", "en-GB", "en-IN", "hi"]
+    api_key = os.getenv("SUPADATA_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError(
+            "SUPADATA_API_KEY not set. Get a free key at supadata.ai and add it to your .env file."
         )
-        text = " ".join(s.get("text", "") for s in segments).strip()
+
+    req = urllib.request.Request(
+        f"https://api.supadata.ai/v1/youtube/transcript?videoId={video_id}&text=true",
+        headers={"x-api-key": api_key},
+    )
+    with urllib.request.urlopen(req, timeout=30) as r:
+        data = _json.loads(r.read())
+
+    # Supadata returns {"content": "full transcript text", ...} when text=true
+    text = data.get("content", "").strip()
+    if not text:
+        raise RuntimeError("Supadata returned an empty transcript for this video.")
+
     return text, title
 
 # ── System prompt — zero hallucination ───────────────────────────────────────
@@ -969,26 +977,13 @@ def ingest_url(req: IngestUrlRequest):
     transcript   = ""
     video_title  = url  # fallback label
 
-    # ── Path A: YouTube — use transcript API (no cookies, no download) ─────────
+    # ── Path A: YouTube — use Supadata transcript API (works from AWS) ────────
     yt_video_id = _extract_yt_video_id(url)
     if yt_video_id:
-        if not _YT_TRANSCRIPT_OK:
-            return JSONResponse(
-                {"error": "youtube-transcript-api is not installed. Run: pip install youtube-transcript-api"},
-                status_code=501,
-            )
         try:
             transcript, video_title = _fetch_yt_transcript(yt_video_id)
-        except TranscriptsDisabled:
-            return JSONResponse(
-                {"error": "This YouTube video has captions disabled. Cannot ingest."},
-                status_code=422,
-            )
-        except NoTranscriptFound:
-            return JSONResponse(
-                {"error": "No transcript found for this YouTube video. It may be a live stream or have no captions."},
-                status_code=422,
-            )
+        except RuntimeError as e:
+            return JSONResponse({"error": str(e)}, status_code=422)
         except Exception as e:
             return JSONResponse({"error": f"YouTube transcript fetch failed: {e}"}, status_code=422)
 
