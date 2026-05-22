@@ -45,7 +45,8 @@ def _pip(*args):
     )
 
 for _pkg, _imp in [("flask", "flask"), ("flask-cors", "flask_cors"),
-                   ("duckdb", "duckdb"), ("kiteconnect", "kiteconnect")]:
+                   ("duckdb", "duckdb"), ("kiteconnect", "kiteconnect"),
+                   ("feedparser", "feedparser")]:
     try:
         __import__(_imp)
     except ImportError:
@@ -2651,6 +2652,141 @@ ANALYST CONSENSUS ({eps_now.get('analysts','?')} analysts):
         return jsonify({"error": str(e)}), 500
 
     return jsonify(result)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  MARKET NEWS  (Google News RSS → Claude Haiku insights)
+# ══════════════════════════════════════════════════════════════════════════════
+_market_news_cache: dict = {"ts": 0, "data": None}
+_MARKET_NEWS_TTL = 900   # 15 minutes
+
+_MARKET_NEWS_QUERIES = [
+    ("Nifty 50 stock market India", "index"),
+    ("Indian economy RBI interest rate", "macro"),
+    ("NSE BSE India stock earnings results", "earnings"),
+    ("FII DII flow India market", "flows"),
+]
+
+_MARKET_NEWS_PROMPT = """You are a financial news analyst specialising in Indian equity markets.
+
+You will receive a batch of news headlines and snippets from multiple categories. For each DISTINCT news event that is genuinely market-moving:
+1. Categorise the news theme: one of [earnings, regulatory, strategic, macro, flows, index, other]
+2. Assess impact on Indian equities overall: positive / negative / neutral
+3. Assess time horizon: immediate (0-1 week) or long_term (beyond 1 week)
+4. Write a single concise insight (max 22 words) that tells an investor WHAT this means for Indian markets — include WHY it matters.
+
+DEDUPLICATION RULE: If multiple articles cover the same event, report it ONLY ONCE using the most informative version.
+
+Return a JSON array only — no explanation, no markdown. Maximum 8 items. Format:
+[
+  {
+    "headline": "<original headline>",
+    "theme": "<theme>",
+    "impact": "<positive|negative|neutral>",
+    "timeframe": "<immediate|long_term>",
+    "insight": "<your one-line investor insight>",
+    "url": ""
+  },
+  ...
+]
+
+Filter out: live price trackers, intraday tips, non-market content.
+If no articles are worth keeping, return [].
+"""
+
+
+def _fetch_market_rss(query: str, max_items: int = 5) -> list:
+    try:
+        import feedparser, requests as _req
+        url = f"https://news.google.com/rss/search?q={_req.utils.quote(query)}&hl=en-IN&gl=IN&ceid=IN:en"
+        feed = feedparser.parse(url)
+        out = []
+        noise = ["live update", "stock price today", "share price", "intraday", "nse bse price"]
+        for entry in feed.entries[:max_items * 2]:
+            hl = entry.get("title", "").replace("]]>", "").strip()
+            if not hl or any(kw in hl.lower() for kw in noise):
+                continue
+            out.append({
+                "headline": hl,
+                "snippet":  entry.get("summary", "")[:180],
+                "url":      entry.get("link", ""),
+            })
+            if len(out) >= max_items:
+                break
+        return out
+    except Exception as e:
+        print(f"[market-news] RSS error for '{query}': {e}", flush=True)
+        return []
+
+
+@app.route("/api/market-news")
+def get_market_news():
+    import time as _time
+    global _market_news_cache
+    now = _time.time()
+    if _market_news_cache["data"] and now - _market_news_cache["ts"] < _MARKET_NEWS_TTL:
+        return jsonify(_market_news_cache["data"])
+
+    all_articles = []
+    for query, category in _MARKET_NEWS_QUERIES:
+        for art in _fetch_market_rss(query, max_items=4):
+            art["category"] = category
+            all_articles.append(art)
+
+    if not all_articles:
+        return jsonify({"items": [], "error": "No articles fetched"})
+
+    api_key = os.getenv("ANTHROPIC_API_KEY")
+    if not api_key:
+        items = [
+            {"headline": a["headline"], "theme": a["category"], "impact": "neutral",
+             "timeframe": "immediate", "insight": a["headline"][:80], "url": a.get("url", "")}
+            for a in all_articles[:8]
+        ]
+        return jsonify({"items": items})
+
+    articles_text = "\n".join(
+        [f"{i+1}. [{a['category']}] {a['headline']} — {a['snippet']}" for i, a in enumerate(all_articles)]
+    )
+    url_map = {a["headline"]: a.get("url", "") for a in all_articles}
+
+    try:
+        import anthropic as _ant
+        client = _ant.Anthropic(api_key=api_key)
+        resp = client.messages.create(
+            model="claude-haiku-4-5-20251001",
+            max_tokens=1200,
+            messages=[{"role": "user", "content": f"{_MARKET_NEWS_PROMPT}\n\nArticles:\n{articles_text}"}],
+        )
+        raw = resp.content[0].text.strip()
+        # strip fences
+        if raw.startswith("```"):
+            raw = "\n".join(raw.split("\n")[1:-1]).strip()
+        start, end = raw.find("["), raw.rfind("]")
+        if start != -1 and end > start:
+            raw = raw[start:end + 1]
+        parsed = json.loads(raw)
+        for item in parsed:
+            hl = item.get("headline", "")
+            if not item.get("url"):
+                item["url"] = url_map.get(hl, "")
+                if not item["url"]:
+                    words = set(hl.lower().split()[:5])
+                    for ah, au in url_map.items():
+                        if len(words & set(ah.lower().split())) >= 3:
+                            item["url"] = au
+                            break
+        result = {"items": parsed, "fetched_at": int(now)}
+        _market_news_cache = {"ts": now, "data": result}
+        return jsonify(result)
+    except Exception as e:
+        print(f"[market-news] Claude error: {e}", flush=True)
+        fallback = [
+            {"headline": a["headline"], "theme": a["category"], "impact": "neutral",
+             "timeframe": "immediate", "insight": a["headline"][:80], "url": a.get("url", "")}
+            for a in all_articles[:8]
+        ]
+        return jsonify({"items": fallback, "error": str(e)})
 
 
 # ══════════════════════════════════════════════════════════════════════════════
