@@ -84,7 +84,12 @@ except ImportError:
     _YTDLP_OK = False
 
 try:
-    from youtube_transcript_api import YouTubeTranscriptApi, NoTranscriptFound, TranscriptsDisabled  # type: ignore
+    from youtube_transcript_api import YouTubeTranscriptApi  # type: ignore
+    try:
+        from youtube_transcript_api import NoTranscriptFound, TranscriptsDisabled  # type: ignore
+    except ImportError:
+        # v0.6.0+ moved exceptions
+        from youtube_transcript_api._errors import NoTranscriptFound, TranscriptsDisabled  # type: ignore
     _YT_TRANSCRIPT_OK = True
 except ImportError:
     _YT_TRANSCRIPT_OK = False
@@ -119,12 +124,18 @@ def _fetch_yt_transcript(video_id: str) -> tuple[str, str]:
     except Exception:
         pass
 
-    # Fetch transcript — try English first, then any available language
-    segments = YouTubeTranscriptApi.get_transcript(
-        video_id,
-        languages=["en", "en-US", "en-GB", "en-IN", "hi"]
-    )
-    text = " ".join(s.get("text", "") for s in segments).strip()
+    # Fetch transcript — works across youtube-transcript-api v0.5.x and v0.6.x+
+    try:
+        # v0.6.0+ uses instance-based API
+        api = YouTubeTranscriptApi()
+        fetched = api.fetch(video_id, languages=["en", "en-US", "en-GB", "en-IN", "hi"])
+        text = " ".join(getattr(s, "text", s.get("text", "") if isinstance(s, dict) else "") for s in fetched).strip()
+    except TypeError:
+        # Fallback: v0.5.x class-method API
+        segments = YouTubeTranscriptApi.get_transcript(  # type: ignore[attr-defined]
+            video_id, languages=["en", "en-US", "en-GB", "en-IN", "hi"]
+        )
+        text = " ".join(s.get("text", "") for s in segments).strip()
     return text, title
 
 # ── System prompt — zero hallucination ───────────────────────────────────────
