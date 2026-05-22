@@ -107,31 +107,23 @@ def _extract_yt_video_id(url: str) -> str | None:
 def _fetch_yt_transcript(video_id: str) -> tuple[str, str]:
     """
     Fetch transcript for a YouTube video using youtube-transcript-api.
-    Returns (transcript_text, video_title). Raises on failure.
-    Priority: manual English → auto English → any available language.
+    Returns (transcript_text, video_title). Raises NoTranscriptFound or TranscriptsDisabled on failure.
     """
-    # Get video title via yt-dlp info (no download) or fallback to video ID
+    # Get video title via YouTube oEmbed (no auth required)
     title = video_id
-    if _YTDLP_OK:
-        try:
-            with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "skip_download": True}) as ydl:
-                info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
-                title = info.get("title") or video_id
-        except Exception:
-            pass
-
-    # Fetch transcript
-    transcript_list = YouTubeTranscriptApi.list_transcripts(video_id)
     try:
-        transcript = transcript_list.find_transcript(["en"])
-    except NoTranscriptFound:
-        # Try any language (auto-translated to English if possible)
-        transcript = transcript_list.find_generated_transcript(
-            transcript_list._generated_transcripts.keys()
-            or transcript_list._manually_created_transcripts.keys()
-        )
+        import urllib.request, json as _json
+        oembed_url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={video_id}&format=json"
+        with urllib.request.urlopen(oembed_url, timeout=5) as r:
+            title = _json.loads(r.read()).get("title", video_id)
+    except Exception:
+        pass
 
-    segments = transcript.fetch()
+    # Fetch transcript — try English first, then any available language
+    segments = YouTubeTranscriptApi.get_transcript(
+        video_id,
+        languages=["en", "en-US", "en-GB", "en-IN", "hi"]
+    )
     text = " ".join(s.get("text", "") for s in segments).strip()
     return text, title
 
