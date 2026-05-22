@@ -424,27 +424,29 @@ _MARKET_NEWS_QUERIES = [
 
 _MARKET_NEWS_PROMPT = """You are a financial news analyst specialising in Indian equity markets.
 
-You will receive a batch of news headlines and snippets from multiple categories. For each DISTINCT news event that is genuinely market-moving:
+You will receive a batch of news headlines with their article numbers. For each DISTINCT news event that is genuinely market-moving:
 1. Categorise the news theme: one of [earnings, regulatory, strategic, macro, flows, index, other]
 2. Assess impact on Indian equities overall: positive / negative / neutral
 3. Assess time horizon: immediate (0-1 week) or long_term (beyond 1 week)
-4. Write a single concise insight (max 22 words) that tells an investor WHAT this means for Indian markets — include WHY it matters.
+4. Write a single concise insight (max 22 words) that tells an investor WHAT this means — include WHY it matters.
 
-DEDUPLICATION RULE: If multiple articles cover the same event, report it ONLY ONCE using the most informative version.
+DEDUPLICATION RULE: If multiple articles cover the same event, report it ONLY ONCE using the most recent/authoritative version.
 
-Return a JSON array only — no explanation, no markdown. Maximum 8 items. Format:
+CONFLICT RESOLUTION RULE: If two articles directly contradict each other on the same topic (e.g. one says "rates to rise", another says "rates to stay low"), DO NOT include both. Pick the more recent article (higher article number = more recent). If you cannot determine recency, pick the one from a more authoritative source (RBI, SEBI, government over opinion pieces). Never show contradictory signals on the same topic.
+
+Return a JSON array only — no explanation, no markdown. Maximum 8 items. Use the article_id field to map back metadata. Format:
 [
   {
+    "article_id": <integer — the number from the input>,
     "headline": "<original headline>",
     "theme": "<theme>",
     "impact": "<positive|negative|neutral>",
     "timeframe": "<immediate|long_term>",
-    "insight": "<your one-line investor insight>",
-    "url": ""
+    "insight": "<your one-line investor insight>"
   }
 ]
 
-Filter out: live price trackers, intraday tips, non-market content.
+Filter out: live price trackers, intraday tips, non-market content, opinion pieces with no factual basis.
 If no articles are worth keeping, return [].
 """
 
@@ -453,15 +455,47 @@ def _fetch_market_rss(query: str, max_items: int = 5) -> list:
     try:
         import feedparser
         import requests as _req
+        import calendar
+        from datetime import datetime, timezone, timedelta
+
         _NOISE = ["live update", "stock price today", "share price", "intraday", "nse bse price"]
+        _CUTOFF = datetime.now(timezone.utc) - timedelta(days=30)
+
         url = f"https://news.google.com/rss/search?q={_req.utils.quote(query)}&hl=en-IN&gl=IN&ceid=IN:en"
         feed = feedparser.parse(url)
         out = []
-        for entry in feed.entries[:max_items * 2]:
+        for entry in feed.entries[:max_items * 3]:
             hl = entry.get("title", "").replace("]]>", "").strip()
             if not hl or any(kw in hl.lower() for kw in _NOISE):
                 continue
-            out.append({"headline": hl, "snippet": entry.get("summary", "")[:180], "url": entry.get("link", "")})
+
+            # Parse publication date — skip articles older than 30 days
+            pub_date = None
+            pub_str  = ""
+            pt = entry.get("published_parsed")
+            if pt:
+                try:
+                    pub_date = datetime.fromtimestamp(calendar.timegm(pt), tz=timezone.utc)
+                    if pub_date < _CUTOFF:
+                        continue
+                    pub_str = pub_date.strftime("%-d %b %Y")
+                except Exception:
+                    pass
+
+            # Extract source name from title suffix "Headline - Source Name"
+            source = ""
+            if " - " in hl:
+                parts = hl.rsplit(" - ", 1)
+                hl     = parts[0].strip()
+                source = parts[1].strip()
+
+            out.append({
+                "headline": hl,
+                "snippet":  entry.get("summary", "")[:180],
+                "url":      entry.get("link", ""),
+                "pub_date": pub_str,
+                "source":   source,
+            })
             if len(out) >= max_items:
                 break
         return out
@@ -537,26 +571,28 @@ async def get_market_news():
     if not all_articles:
         return JSONResponse({"items": [], "error": "No articles fetched"})
 
+    # Build indexed article list (1-based) for Haiku — newer articles have higher IDs
+    articles_text = "\n".join(
+        [f"{i+1}. [{a['category']}] {a['headline']} — {a['snippet']}"
+         for i, a in enumerate(all_articles)]
+    )
+
     api_key = os.getenv("ANTHROPIC_API_KEY")
     if not api_key:
         items = [
             {"headline": a["headline"], "theme": a["category"], "impact": "neutral",
-             "timeframe": "immediate", "insight": a["headline"][:80], "url": a.get("url", "")}
+             "timeframe": "immediate", "insight": a["headline"][:80],
+             "url": a.get("url", ""), "pub_date": a.get("pub_date", ""), "source": a.get("source", "")}
             for a in all_articles[:8]
         ]
         return JSONResponse({"items": items})
-
-    articles_text = "\n".join(
-        [f"{i+1}. [{a['category']}] {a['headline']} — {a['snippet']}" for i, a in enumerate(all_articles)]
-    )
-    url_map = {a["headline"]: a.get("url", "") for a in all_articles}
 
     try:
         import anthropic as _ant
         client = _ant.Anthropic(api_key=api_key)
         resp = client.messages.create(
             model="claude-haiku-4-5-20251001",
-            max_tokens=1200,
+            max_tokens=1400,
             messages=[{"role": "user", "content": f"{_MARKET_NEWS_PROMPT}\n\nArticles:\n{articles_text}"}],
         )
         raw = resp.content[0].text.strip()
@@ -566,16 +602,27 @@ async def get_market_news():
         if start != -1 and end > start:
             raw = raw[start:end + 1]
         parsed = _json_mod.loads(raw)
+
+        # Map article_id back to url / pub_date / source
         for item in parsed:
-            hl = item.get("headline", "")
-            if not item.get("url"):
-                item["url"] = url_map.get(hl, "")
-                if not item["url"]:
+            aid = item.pop("article_id", None)
+            if aid and 1 <= aid <= len(all_articles):
+                src = all_articles[aid - 1]
+                item["url"]      = src.get("url", "")
+                item["pub_date"] = src.get("pub_date", "")
+                item["source"]   = src.get("source", "")
+            else:
+                # Fuzzy fallback by headline match
+                hl = item.get("headline", "")
+                item["url"] = ""; item["pub_date"] = ""; item["source"] = ""
+                for a in all_articles:
                     words = set(hl.lower().split()[:5])
-                    for ah, au in url_map.items():
-                        if len(words & set(ah.lower().split())) >= 3:
-                            item["url"] = au
-                            break
+                    if len(words & set(a["headline"].lower().split())) >= 3:
+                        item["url"]      = a.get("url", "")
+                        item["pub_date"] = a.get("pub_date", "")
+                        item["source"]   = a.get("source", "")
+                        break
+
         result = {"items": parsed, "fetched_at": int(now)}
         _market_news_cache = {"ts": now, "data": result}
         return JSONResponse(result)
@@ -583,7 +630,8 @@ async def get_market_news():
         print(f"[market-news] Claude error: {e}", flush=True)
         fallback = [
             {"headline": a["headline"], "theme": a["category"], "impact": "neutral",
-             "timeframe": "immediate", "insight": a["headline"][:80], "url": a.get("url", "")}
+             "timeframe": "immediate", "insight": a["headline"][:80],
+             "url": a.get("url", ""), "pub_date": a.get("pub_date", ""), "source": a.get("source", "")}
             for a in all_articles[:8]
         ]
         return JSONResponse({"items": fallback, "error": str(e)})
