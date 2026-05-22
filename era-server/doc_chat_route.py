@@ -133,14 +133,20 @@ def _fetch_yt_transcript(video_id: str) -> tuple[str, str]:
         )
 
     req = urllib.request.Request(
-        f"https://api.supadata.ai/v1/youtube/transcript?videoId={video_id}&text=true",
+        f"https://api.supadata.ai/v1/youtube/transcript?videoId={video_id}",
         headers={"x-api-key": api_key},
     )
     with urllib.request.urlopen(req, timeout=30) as r:
         data = _json.loads(r.read())
 
-    # Supadata returns {"content": "full transcript text", ...} when text=true
-    text = data.get("content", "").strip()
+    # Supadata returns {"content": [...], "lang": "en", ...}
+    # content is a list of {"text": "...", "offset": ms, "duration": ms}
+    content = data.get("content", [])
+    if isinstance(content, list):
+        text = " ".join(s.get("text", "") for s in content).strip()
+    else:
+        text = str(content).strip()
+
     if not text:
         raise RuntimeError("Supadata returned an empty transcript for this video.")
 
