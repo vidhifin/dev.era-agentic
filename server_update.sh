@@ -48,8 +48,18 @@ PYEOF
 echo "$(date '+%Y-%m-%d %H:%M:%S')  DB latest date: $LAST_DATE" >> "$LOG_FILE"
 
 cd "$REPO_DIR" || exit 1
+
+# Stop ERA server so DuckDB lock is released
+echo "$(date '+%Y-%m-%d %H:%M:%S')  Stopping ERA server…" >> "$LOG_FILE"
+pm2 stop era-api >> "$LOG_FILE" 2>&1
+sleep 2
+
 "$PYTHON" india_market.py --fill-gap --gap-from "$LAST_DATE" >> "$LOG_FILE" 2>&1
 PRICE_CODE=$?
+
+# Always restart ERA server
+echo "$(date '+%Y-%m-%d %H:%M:%S')  Restarting ERA server…" >> "$LOG_FILE"
+pm2 restart era-api >> "$LOG_FILE" 2>&1 || pm2 start era-api >> "$LOG_FILE" 2>&1
 
 if [ $PRICE_CODE -eq 0 ]; then
     echo "$(date '+%Y-%m-%d %H:%M:%S')  [1/2] Price gap fill done ✅" >> "$LOG_FILE"
