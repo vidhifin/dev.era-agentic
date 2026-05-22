@@ -115,14 +115,17 @@ def _fetch_yt_transcript(video_id: str) -> tuple[str, str]:
     Falls back to a clear error if SUPADATA_API_KEY is not set.
     Returns (transcript_text, video_title).
     """
-    import urllib.request, json as _json
+    import requests as _requests
 
     # Get video title via YouTube oEmbed (no auth required, works from AWS)
     title = video_id
     try:
-        oembed_url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={video_id}&format=json"
-        with urllib.request.urlopen(oembed_url, timeout=5) as r:
-            title = _json.loads(r.read()).get("title", video_id)
+        r = _requests.get(
+            "https://www.youtube.com/oembed",
+            params={"url": f"https://www.youtube.com/watch?v={video_id}", "format": "json"},
+            timeout=5,
+        )
+        title = r.json().get("title", video_id)
     except Exception:
         pass
 
@@ -132,15 +135,19 @@ def _fetch_yt_transcript(video_id: str) -> tuple[str, str]:
             "SUPADATA_API_KEY not set. Get a free key at supadata.ai and add it to your .env file."
         )
 
-    req = urllib.request.Request(
-        f"https://api.supadata.ai/v1/youtube/transcript?videoId={video_id}",
+    import requests as _requests
+    resp = _requests.get(
+        "https://api.supadata.ai/v1/youtube/transcript",
+        params={"videoId": video_id},
         headers={"x-api-key": api_key},
+        timeout=30,
     )
-    with urllib.request.urlopen(req, timeout=30) as r:
-        data = _json.loads(r.read())
+    if resp.status_code == 403:
+        raise RuntimeError(f"Supadata API key rejected (403). Key in use: {api_key[:8]}...")
+    resp.raise_for_status()
+    data = resp.json()
 
     # Supadata returns {"content": [...], "lang": "en", ...}
-    # content is a list of {"text": "...", "offset": ms, "duration": ms}
     content = data.get("content", [])
     if isinstance(content, list):
         text = " ".join(s.get("text", "") for s in content).strip()
