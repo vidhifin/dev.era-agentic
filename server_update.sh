@@ -1,0 +1,82 @@
+#!/bin/bash
+# ─────────────────────────────────────────────────────────────────
+#  ERA — Server daily price update
+#  Cron: 30 11 * * 1-5  (5:00 PM IST, Mon–Fri)
+#
+#  Pipeline:
+#    1. Fill price gap from last available date → today  (yfinance)
+#    2. Upload india_market.duckdb → S3
+# ─────────────────────────────────────────────────────────────────
+
+REPO_DIR="/home/ubuntu/era-agentic"
+DB_PATH="$REPO_DIR/india_market.duckdb"
+PYTHON="$REPO_DIR/venv/bin/python3"
+LOG_FILE="$REPO_DIR/server_update.log"
+S3_BUCKET="s3://era-market-db"
+
+echo "" >> "$LOG_FILE"
+echo "════════════════════════════════════════" >> "$LOG_FILE"
+echo "$(date '+%Y-%m-%d %H:%M:%S IST')  ERA server update starting" >> "$LOG_FILE"
+
+# ── Sanity checks ─────────────────────────────────────────────────
+if [ ! -x "$PYTHON" ]; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S')  ERROR: Python not found at $PYTHON" >> "$LOG_FILE"
+    exit 1
+fi
+
+if [ ! -f "$DB_PATH" ]; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S')  ERROR: DB not found at $DB_PATH" >> "$LOG_FILE"
+    exit 1
+fi
+
+# ── Step 1: Fill price gap from last available date → today ───────
+echo "$(date '+%Y-%m-%d %H:%M:%S')  [1/2] Filling price gap…" >> "$LOG_FILE"
+
+# Compute last available date in DB
+LAST_DATE=$("$PYTHON" - <<'PYEOF'
+import duckdb, sys
+try:
+    con = duckdb.connect("/home/ubuntu/era-agentic/india_market.duckdb", read_only=True)
+    row = con.execute("SELECT MAX(date) FROM prices").fetchone()
+    con.close()
+    print(str(row[0])[:10] if row and row[0] else "2024-07-06")
+except Exception as e:
+    print("2024-07-06")
+PYEOF
+)
+
+echo "$(date '+%Y-%m-%d %H:%M:%S')  DB latest date: $LAST_DATE" >> "$LOG_FILE"
+
+cd "$REPO_DIR" || exit 1
+"$PYTHON" india_market.py --fill-gap --gap-from "$LAST_DATE" >> "$LOG_FILE" 2>&1
+PRICE_CODE=$?
+
+if [ $PRICE_CODE -eq 0 ]; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S')  [1/2] Price gap fill done ✅" >> "$LOG_FILE"
+else
+    echo "$(date '+%Y-%m-%d %H:%M:%S')  [1/2] Price gap fill FAILED (exit $PRICE_CODE) ❌" >> "$LOG_FILE"
+    echo "$(date '+%Y-%m-%d %H:%M:%S')  Aborting — skipping S3 upload." >> "$LOG_FILE"
+    echo "════════════════════════════════════════" >> "$LOG_FILE"
+    exit $PRICE_CODE
+fi
+
+# ── Step 2: Upload DB → S3 ────────────────────────────────────────
+echo "$(date '+%Y-%m-%d %H:%M:%S')  [2/2] Uploading DB to S3…" >> "$LOG_FILE"
+
+if command -v aws &>/dev/null; then
+    aws s3 cp "$DB_PATH" "$S3_BUCKET/india_market.duckdb" \
+        --storage-class STANDARD_IA >> "$LOG_FILE" 2>&1
+    S3_CODE=$?
+
+    if [ $S3_CODE -eq 0 ]; then
+        echo "$(date '+%Y-%m-%d %H:%M:%S')  [2/2] S3 upload done ✅" >> "$LOG_FILE"
+    else
+        echo "$(date '+%Y-%m-%d %H:%M:%S')  [2/2] S3 upload FAILED (exit $S3_CODE) ⚠️" >> "$LOG_FILE"
+    fi
+else
+    echo "$(date '+%Y-%m-%d %H:%M:%S')  [2/2] aws CLI not found — skipping S3 upload" >> "$LOG_FILE"
+fi
+
+echo "$(date '+%Y-%m-%d %H:%M:%S')  ERA server update complete" >> "$LOG_FILE"
+echo "════════════════════════════════════════" >> "$LOG_FILE"
+exit 0
