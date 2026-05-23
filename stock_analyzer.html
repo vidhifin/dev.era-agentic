@@ -7619,6 +7619,9 @@ function doPlot(payload, peArr) {
   // This gives true log spacing: 5→10 = 25→50 = 50→100 (each is ×2).
   if (hasPE) {
     const validPE  = peArr.filter(v => v != null && v > 0);
+    // Store globally so setPeriod can rescale yaxis2 when the time range changes
+    _lastPeArr    = peArr;
+    _lastDatesArr = dates;
 
     if (validPE.length > 0) {
       // Transform: plot log10 values on linear axis
@@ -7753,51 +7756,6 @@ function doPlot(payload, peArr) {
     },
   });
 
-  // ── Dynamic P/E axis rescaling ─────────────────────────────────────────────
-  // When the user changes the visible X range (range-selector buttons, drag-zoom,
-  // or double-click reset), recompute yaxis2 to fit only the P/E values that are
-  // actually in the new window.  This mirrors how TradingView/Yahoo Finance work.
-  if (hasPE && peArr.some(v => v != null && v > 0)) {
-    const _chartEl  = $('chart');
-    const _peArrRef = peArr;       // closure over current render's data
-    const _datesRef = dates;
-    let   _peRlLock = false;       // guard against relayout-triggered re-entry
-
-    _chartEl.on('plotly_relayout', function(ev) {
-      if (_peRlLock) return;
-
-      // Determine the new X window
-      let x0, x1;
-      if ('xaxis.range[0]' in ev) {
-        x0 = new Date(ev['xaxis.range[0]']);
-        x1 = new Date(ev['xaxis.range[1]']);
-      } else if (ev['xaxis.autorange']) {
-        // "All" button or double-click reset → use full date range
-        x0 = new Date(_datesRef[0]);
-        x1 = new Date(_datesRef.at(-1));
-      } else {
-        return; // not an X-range event (e.g. toolbar click), ignore
-      }
-
-      // Collect raw P/E values visible in the new window for axis ranging.
-      // Using raw (not smoothed) ensures peaks are never clipped even when
-      // the smoothed line is lower than the actual data maximum.
-      const visP = [];
-      for (let i = 0; i < _datesRef.length; i++) {
-        const d = new Date(_datesRef[i]);
-        if (d >= x0 && d <= x1 && _peArrRef[i] != null && _peArrRef[i] > 0)
-          visP.push(_peArrRef[i]);
-      }
-      if (visP.length < 5) return;
-
-      const newMin = Math.log10(Math.max(Math.min(...visP) * 0.88, 0.5)) - 0.06;
-      const newMax = Math.log10(Math.max(...visP) * 1.18)                + 0.10;
-
-      _peRlLock = true;
-      Plotly.relayout('chart', { 'yaxis2.range': [newMin, newMax] })
-            .finally(() => { _peRlLock = false; });
-    });
-  }
 }
 
 
@@ -7902,6 +7860,22 @@ function setPeriod(btn, p) {
     'xaxis2.range': [start, now],
   }).catch(() => {});
 
+  // Rescale P/E (yaxis2) to fit only the values visible in the new time window.
+  // Without this the axis is stuck at the initial 3Y range and spikes get clipped.
+  if (_lastPeArr && _lastDatesArr) {
+    const visP = _lastDatesArr.reduce((acc, d, i) => {
+      if (d >= start && d <= now && _lastPeArr[i] != null && _lastPeArr[i] > 0)
+        acc.push(_lastPeArr[i]);
+      return acc;
+    }, []);
+    if (visP.length >= 5) {
+      const mn = Math.min(...visP), mx = Math.max(...visP);
+      const lo = Math.log10(Math.max(mn * 0.88, 0.5)) - 0.06;
+      const hi = Math.log10(mx * 1.18) + 0.10;
+      Plotly.relayout('chart', { 'yaxis2.range': [lo, hi] }).catch(() => {});
+    }
+  }
+
   // ── % return badge + dynamic line colour ─────────────────────────────────
   const badge = document.getElementById('period-return-badge');
   if (_lastStockPayload && badge) {
@@ -7940,6 +7914,8 @@ let _currentPeriod = '5y';
 let _currentValSym   = null;   // symbol currently loaded in valuation section
 let _sectorCmpState  = 'idle'; // 'idle' | 'loading' | 'done' | 'error'
 let _lastStockPayload = null;  // cached main stock API response (for adjclose P/E fix)
+let _lastPeArr        = null;  // raw P/E array from last renderChart (for yaxis2 rescaling)
+let _lastDatesArr     = null;  // dates array from last renderChart (for yaxis2 rescaling)
 
 // ── Log scale toggle ───────────────────────────────────────────────────────
 function toggleLogScale(btn) {
