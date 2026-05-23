@@ -48,6 +48,15 @@ CACHE_TTL_H = 24   # hours before re-extracting
 # ── EV/EBIT multiples by segment type (India market, May 2026) ────────────────
 # Sources: NSE sector medians, analyst consensus, Damodaran India dataset
 SEGMENT_MULTIPLES: dict[str, float] = {
+    # Banking
+    "retail_banking":       22.0,   # retail / consumer banking franchise
+    "wholesale_banking":    18.0,   # corporate / institutional banking
+    "treasury":             15.0,   # treasury / investments / ALM
+    "banking":              20.0,   # generic banking (use when not further split)
+    # Insurance
+    "life_insurance":       28.0,   # life insurance (India: HDFC Life, SBI Life trade at ~28-35x)
+    "general_insurance":    22.0,   # non-life / P&C insurance
+    "insurance":            25.0,   # generic insurance
     # Capital goods / power equipment
     "capital_goods":        28.0,   # transformers, switchgear, T&D equipment
     "defence":              35.0,   # defence electronics, systems
@@ -57,7 +66,7 @@ SEGMENT_MULTIPLES: dict[str, float] = {
     # Consumer
     "fmcg":                 45.0,   # consumer staples (soaps, foods, cigarettes)
     "consumer_durables":    30.0,   # ACs, washing machines, appliances
-    "retail":               22.0,   # modern retail, supermarkets
+    "retail":               22.0,   # modern retail / supermarkets (NOT retail banking)
     # Infrastructure / utilities
     "ports":                20.0,   # port operations
     "airports":             25.0,   # airport concessions
@@ -68,7 +77,7 @@ SEGMENT_MULTIPLES: dict[str, float] = {
     # Services
     "telecom":              10.0,   # wireless/wireline telco
     "it_services":          20.0,   # IT outsourcing, software services
-    "financial_services":   18.0,   # NBFC, insurance, asset mgmt
+    "financial_services":   18.0,   # NBFC, asset mgmt, wealth mgmt
     "real_estate":          15.0,   # residential/commercial developers
     "hospitality":          18.0,   # hotels, resorts
     "agribusiness":         15.0,   # agri inputs, food processing
@@ -242,10 +251,14 @@ def _get_market_data(symbol: str) -> dict:
 
         debt          = (fin[0] or 0) if fin else 0
         cash          = (fin[1] or 0) if fin else 0
-        shares_fin    = (fin[2] or 0) if fin else 0
+        shares_raw    = (fin[2] or 0) if fin else 0
         equity        = (fin[3] or 0) if fin else 0
         net_debt      = debt - cash
-        shares        = shares_fin or (shares_row[0] / 1e7 if shares_row and shares_row[0] else 0)
+        # shares_outstanding is stored as absolute count (e.g. 7.3 billion for ICICI).
+        # Divide by 1e7 to convert to crores (consistent with how revenue/profit are in ₹ Cr).
+        shares_fin_cr = shares_raw / 1e7 if shares_raw > 0 else 0
+        shares_sh_cr  = shares_row[0] / 1e7 if (shares_row and shares_row[0]) else 0
+        shares        = shares_fin_cr or shares_sh_cr
         current_price = price_row[0] if price_row else 0
         market_cap    = current_price * shares if (current_price and shares) else 0
 
@@ -282,7 +295,9 @@ Return ONLY a valid JSON object with this structure:
   "segments": [
     {{
       "segment_name": "<exact name from report>",
-      "segment_type": "<one of: capital_goods | industrial_machinery | defence | \
+      "segment_type": "<one of: retail_banking | wholesale_banking | treasury | banking | \
+life_insurance | general_insurance | insurance | \
+capital_goods | industrial_machinery | defence | \
 semiconductors | electronics_mfg | fmcg | consumer_durables | retail | ports | \
 airports | power_generation | renewables | oil_gas | petrochemicals | telecom | \
 it_services | financial_services | real_estate | hospitality | agribusiness | \
