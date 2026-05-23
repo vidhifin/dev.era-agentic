@@ -288,10 +288,17 @@ def _score_promise(symbol: str, promise: dict, actual_chunks: list[dict],
         f'  "actual_value": actual result found, or "Not found"\n'
         f'  "actual_text" : key quote ≤80 words, or ""\n'
         f'  "reasoning"   : 1-2 sentences explaining the verdict\n\n'
-        f"Verdict guide:\n"
-        f"  MET         = achieved ≥90 % of target, or clearly exceeded\n"
-        f"  MISSED      = fell meaningfully short of target\n"
-        f"  UNMEASURED  = target too vague, or no clear actual data in documents\n\nJSON:"
+        f"Verdict guide — read ALL rules carefully before deciding:\n"
+        f"  MET         = achieved ≥90% of target OR exceeded it OR substantially surpassed it.\n"
+        f"                IMPORTANT: if the actual result is LARGER than the target (e.g. target\n"
+        f"                was 60,000 and actual is 2.5 million), that is MET — not MISSED.\n"
+        f"                Also MET if a long-term target (e.g. 'by 2030') has already been\n"
+        f"                exceeded ahead of schedule, or the company has upgraded the target\n"
+        f"                upward because they surpassed the original.\n"
+        f"  MISSED      = fell meaningfully SHORT of target (actual < 90% of target).\n"
+        f"                Do NOT use MISSED when the actual exceeds the target.\n"
+        f"  UNMEASURED  = target is too vague to quantify, or no relevant data exists in\n"
+        f"                the FY{delivery_year} documents at all.\n\nJSON:"
     )
 
     client = _get_anthropic()
