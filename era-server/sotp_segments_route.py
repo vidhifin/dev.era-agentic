@@ -45,55 +45,217 @@ EMBED_MODEL = "text-embedding-3-small"
 EMBED_DIM   = 512
 CACHE_TTL_H = 24   # hours before re-extracting
 
-# ── EV/EBIT multiples by segment type (India market, May 2026) ────────────────
-# NOTE: These are approximate multiples based on Claude's training knowledge of Indian
-# market historical trading ranges as of ~2024-2025. They are NOT computed from live
-# NSE data or pulled directly from the Damodaran dataset at runtime. For production use,
-# validate and update these against the Damodaran India dataset (freely available at
-# pages.stern.nyu.edu/~adamodar/) or compute from india_market.duckdb price×EPS joins.
+# ── Hardcoded fallback multiples (used only when peer computation fails) ──────
+# These are last-resort fallbacks — the live peer computation below is always
+# preferred. These values are approximate and based on general market knowledge.
 SEGMENT_MULTIPLES: dict[str, float] = {
-    # Banking
-    "retail_banking":       22.0,   # retail / consumer banking franchise
-    "wholesale_banking":    18.0,   # corporate / institutional banking
-    "treasury":             15.0,   # treasury / investments / ALM
-    "banking":              20.0,   # generic banking (use when not further split)
+    # Banking (rejected at route level — listed here only for completeness)
+    "retail_banking":       22.0,
+    "wholesale_banking":    18.0,
+    "treasury":             15.0,
+    "banking":              20.0,
     # Insurance
-    "life_insurance":       28.0,   # life insurance (India: HDFC Life, SBI Life trade at ~28-35x)
-    "general_insurance":    22.0,   # non-life / P&C insurance
-    "insurance":            25.0,   # generic insurance
-    # Capital goods / power equipment
-    "capital_goods":        28.0,   # transformers, switchgear, T&D equipment
-    "defence":              35.0,   # defence electronics, systems
-    "industrial_machinery": 22.0,   # motors, pumps, compressors, drives
-    "semiconductors":       40.0,   # OSAT, fabs, chip design
-    "electronics_mfg":      25.0,   # EMS, PCB, consumer electronics
+    "life_insurance":       28.0,
+    "general_insurance":    22.0,
+    "insurance":            25.0,
+    # Capital goods
+    "capital_goods":        28.0,
+    "defence":              35.0,
+    "industrial_machinery": 22.0,
+    "semiconductors":       35.0,
+    "electronics_mfg":      25.0,
     # Consumer
-    "fmcg":                 45.0,   # consumer staples (soaps, foods, cigarettes)
-    "consumer_durables":    30.0,   # ACs, washing machines, appliances
-    "retail":               22.0,   # modern retail / supermarkets (NOT retail banking)
+    "fmcg_cigarettes":      30.0,   # tobacco — separate from packaged foods
+    "fmcg":                 25.0,   # packaged foods, personal care, staples
+    "consumer_durables":    27.0,
+    "retail":               22.0,
     # Infrastructure / utilities
-    "ports":                20.0,   # port operations
-    "airports":             25.0,   # airport concessions
-    "power_generation":     14.0,   # thermal, hydro generation
-    "renewables":           20.0,   # solar, wind, green energy
-    "oil_gas":              10.0,   # upstream E&P, refining
-    "petrochemicals":       12.0,   # specialty chemicals, polymers
+    "ports":                20.0,
+    "airports":             25.0,
+    "power_generation":     28.0,
+    "renewables":           28.0,
+    "oil_gas":              11.0,
+    "petrochemicals":       22.0,
+    "paper":                16.0,   # paperboards, paper & packaging
     # Services
-    "telecom":              10.0,   # wireless/wireline telco
-    "it_services":          20.0,   # IT outsourcing, software services
-    "financial_services":   18.0,   # NBFC, asset mgmt, wealth mgmt
-    "real_estate":          15.0,   # residential/commercial developers
-    "hospitality":          18.0,   # hotels, resorts
-    "agribusiness":         15.0,   # agri inputs, food processing
-    "media":                16.0,   # broadcasting, OTT, print
-    "pharma":               25.0,   # generics, API, formulations
-    "cement":               14.0,   # cement, building materials
-    "steel":                 8.0,   # steel, metals
-    "logistics":            18.0,   # 3PL, freight, express
+    "telecom":              37.0,
+    "it_services":          22.0,
+    "financial_services":   26.0,
+    "real_estate":          22.0,
+    "hospitality":          23.0,
+    "agribusiness":         22.0,
+    "media":                20.0,
+    "pharma":               36.0,
+    "cement":               18.0,
+    "steel":                19.0,
+    "logistics":            21.0,
     # Catch-all
-    "others":               15.0,
-    "default":              18.0,
+    "others":               20.0,
+    "default":              22.0,
 }
+
+# ── Pure-play peer groups for live EV/EBIT computation ────────────────────────
+# For each segment_type, NSE symbols of companies whose *entire* business IS
+# that segment. Median EV/EBIT of these peers becomes the segment multiple.
+# Computed live from india_market.duckdb (prices × financials). Refreshed every 24h.
+PEER_GROUPS: dict[str, list[str]] = {
+    "fmcg_cigarettes":  ["GODFRYPHLP", "VSTIND"],
+    "fmcg":             ["BRITANNIA", "NESTLEIND", "MARICO", "DABUR", "EMAMILTD",
+                         "HINDUNILVR", "COLPAL", "GODREJCP"],
+    "capital_goods":    ["LT", "SIEMENS", "ABB", "BHEL", "THERMAX",
+                         "AIAENG", "GRINDWELL"],
+    "industrial_machinery": ["CUMMINSIND", "ELGIEQUIP", "TIMKEN", "SKFINDIA", "SCHAEFFLER"],
+    "defence":          ["HAL", "BEL", "BEML", "MTARTECH"],
+    "pharma":           ["SUNPHARMA", "DRREDDY", "CIPLA", "DIVISLAB", "LUPIN",
+                         "AUROPHARMA", "TORNTPHARM"],
+    "it_services":      ["TCS", "INFY", "WIPRO", "HCLTECH", "TECHM", "MPHASIS", "LTTS"],
+    "power_generation": ["NTPC", "TATAPOWER", "CESC", "TORNTPOWER", "NHPC"],
+    "renewables":       ["ADANIGREEN", "SJVN"],
+    "oil_gas":          ["ONGC", "BPCL", "HINDPETRO", "IOC", "OIL"],
+    "petrochemicals":   ["PIDILITIND", "DEEPAKNTR", "GNFC", "AARTIIND"],
+    "cement":           ["ULTRACEMCO", "SHREECEM", "ACC", "AMBUJACEM",
+                         "RAMCOCEM", "JKCEMENT"],
+    "steel":            ["TATASTEEL", "JSWSTEEL", "SAIL", "NMDC"],
+    "agribusiness":     ["PIIND", "RALLIS", "BAYERCROP", "DHANUKA",
+                         "COROMANDEL", "CHAMBLFERT"],
+    "hospitality":      ["INDHOTEL", "EIHOTEL", "LEMONTREE", "CHALET"],
+    "real_estate":      ["DLF", "GODREJPROP", "PRESTIGE", "BRIGADE",
+                         "SOBHA", "OBEROIRLTY"],
+    "financial_services": ["BAJFINANCE", "CHOLAFIN", "MUTHOOTFIN",
+                           "MANAPPURAM", "SUNDARMFIN", "SHRIRAMFIN"],
+    "telecom":          ["BHARTIARTL"],
+    "media":            ["ZEEL", "SUNTV", "PVRINOX"],
+    "logistics":        ["BLUEDART", "ALLCARGO", "DELHIVERY"],
+    "consumer_durables": ["VOLTAS", "BLUESTARCO", "WHIRLPOOL", "CROMPTON", "HAVELLS"],
+    "retail":           ["DMART", "TRENT", "SHOPERSTOP"],
+    "ports":            ["ADANIPORTS", "GPPL"],
+    "life_insurance":   ["HDFCLIFE", "SBILIFE", "ICICIPRULI"],
+    "general_insurance": ["ICICIGI", "STARHEALTH", "NIACL"],
+    "semiconductors":   ["KAYNES", "SYRMA", "PGEL"],
+    "electronics_mfg":  ["DIXON", "AMBER", "KAYNES"],
+    "paper":            ["JKPAPER", "WSTCSTPAPR", "TNPL", "ANDHRAPAP"],
+}
+
+# ── Live peer multiple computation ────────────────────────────────────────────
+_peer_multiples_cache: dict[str, float] = {}
+_peer_multiples_ts:    Optional[datetime] = None
+_PEER_CACHE_TTL_H = 24
+
+
+def _compute_peer_multiples() -> dict[str, float]:
+    """
+    Query india_market.duckdb for latest EV/EBIT of each peer-group symbol.
+    EV  = (latest_price × shares_outstanding / 1e7) + debt − cash_equivalents  [₹ Cr]
+    EBIT = ebitda − depreciation_amortisation                                   [₹ Cr]
+    Returns segment_type → median EV/EBIT across valid peers.
+    """
+    all_symbols = list({s for syms in PEER_GROUPS.values() for s in syms})
+    if not all_symbols:
+        return {}
+    try:
+        import db_config
+        con = db_config.connect(read_only=True)
+        try:
+            placeholders = ",".join(["?" for _ in all_symbols])
+            rows = con.execute(f"""
+                WITH latest_price AS (
+                    SELECT p.symbol, p.close
+                    FROM   prices p
+                    INNER JOIN (
+                        SELECT symbol, MAX(date) AS max_date
+                        FROM   prices GROUP BY symbol
+                    ) lp ON p.symbol = lp.symbol AND p.date = lp.max_date
+                ),
+                latest_fin AS (
+                    SELECT f.*
+                    FROM   financials f
+                    INNER JOIN (
+                        SELECT symbol, MAX(year) AS max_year
+                        FROM   financials
+                        WHERE  quarter = 0 AND year >= 2023
+                        GROUP  BY symbol
+                    ) lf ON f.symbol = lf.symbol AND f.year = lf.max_year
+                    WHERE  f.quarter = 0
+                )
+                SELECT
+                    f.symbol,
+                    CASE WHEN (f.ebitda - f.depreciation_amortisation) > 0
+                         THEN (
+                             (p.close * f.shares_outstanding / 1e7)
+                             + f.debt
+                             - COALESCE(f.cash_equivalents, 0)
+                         ) / (f.ebitda - f.depreciation_amortisation)
+                         ELSE NULL END AS ev_ebit
+                FROM   latest_fin f
+                JOIN   latest_price p ON p.symbol = f.symbol
+                WHERE  f.symbol IN ({placeholders})
+                  AND  f.ebitda IS NOT NULL
+                  AND  f.depreciation_amortisation IS NOT NULL
+                  AND  f.shares_outstanding IS NOT NULL
+                  AND  f.shares_outstanding > 0
+                  AND  f.debt IS NOT NULL
+            """, all_symbols).fetchall()
+        finally:
+            con.close()
+
+        # Build symbol → ev_ebit map (sanity filter: 5x – 200x)
+        sym_map: dict[str, float] = {}
+        for symbol, ev_ebit in rows:
+            if ev_ebit is not None and 5.0 <= ev_ebit <= 200.0:
+                sym_map[symbol] = ev_ebit
+
+        log.info("peer multiples: got EV/EBIT for %d / %d symbols",
+                 len(sym_map), len(all_symbols))
+
+        # Compute median per segment type
+        result: dict[str, float] = {}
+        for seg_type, symbols in PEER_GROUPS.items():
+            values = sorted(sym_map[s] for s in symbols if s in sym_map)
+            if not values:
+                continue
+            n = len(values)
+            median = (
+                (values[n // 2 - 1] + values[n // 2]) / 2
+                if n % 2 == 0 else values[n // 2]
+            )
+            result[seg_type] = round(median, 1)
+            log.debug("peer multiple %s → %.1fx  (n=%d peers: %s)",
+                      seg_type, median, n, [s for s in symbols if s in sym_map])
+        return result
+
+    except Exception as e:
+        log.warning("_compute_peer_multiples failed: %s", e)
+        return {}
+
+
+def _get_peer_multiples() -> dict[str, float]:
+    """Return cached peer multiples, refreshing every 24h."""
+    global _peer_multiples_cache, _peer_multiples_ts
+    now = datetime.now(timezone.utc)
+    if (
+        _peer_multiples_ts is None
+        or not _peer_multiples_cache
+        or (now - _peer_multiples_ts).total_seconds() > _PEER_CACHE_TTL_H * 3600
+    ):
+        computed = _compute_peer_multiples()
+        if computed:
+            _peer_multiples_cache = computed
+            _peer_multiples_ts    = now
+            log.info("peer multiples cache refreshed: %d segment types", len(computed))
+    return _peer_multiples_cache
+
+
+def _resolve_multiple(seg_type: str) -> tuple[float, str]:
+    """
+    Return (multiple, source) for a segment type.
+    Priority: live peer median → hardcoded fallback → default.
+    """
+    peers = _get_peer_multiples()
+    if seg_type in peers:
+        return peers[seg_type], "peer_group"
+    fallback = SEGMENT_MULTIPLES.get(seg_type, SEGMENT_MULTIPLES["default"])
+    source   = "fallback" if seg_type in SEGMENT_MULTIPLES else "default"
+    return fallback, source
 
 # ── Schema ───────────────────────────────────────────────────────────────────
 
@@ -219,6 +381,28 @@ def _save_cache(symbol: str, fiscal_year: int, result: dict) -> None:
         conn.close()
 
 
+# ── Bank sector check ─────────────────────────────────────────────────────────
+
+def _is_banking_sector(symbol: str) -> bool:
+    """Return True if company is a bank/NBFC based on sector/industry in companies table."""
+    try:
+        import db_config
+        con = db_config.connect(read_only=True)
+        try:
+            row = con.execute(
+                "SELECT sector, industry FROM companies WHERE symbol = ?", [symbol]
+            ).fetchone()
+        finally:
+            con.close()
+        if row:
+            sector   = (row[0] or "").lower()
+            industry = (row[1] or "").lower()
+            return "bank" in sector or "bank" in industry
+        return False
+    except Exception:
+        return False
+
+
 # ── Net debt + shares from india_market.duckdb ────────────────────────────────
 
 def _get_market_data(symbol: str) -> dict:
@@ -302,8 +486,8 @@ Return ONLY a valid JSON object with this structure:
       "segment_type": "<one of: retail_banking | wholesale_banking | treasury | banking | \
 life_insurance | general_insurance | insurance | \
 capital_goods | industrial_machinery | defence | \
-semiconductors | electronics_mfg | fmcg | consumer_durables | retail | ports | \
-airports | power_generation | renewables | oil_gas | petrochemicals | telecom | \
+semiconductors | electronics_mfg | fmcg_cigarettes | fmcg | consumer_durables | retail | ports | \
+airports | power_generation | renewables | oil_gas | petrochemicals | paper | telecom | \
 it_services | financial_services | real_estate | hospitality | agribusiness | \
 media | pharma | cement | steel | logistics | others>",
       "revenue_cr": <number or null>,
@@ -322,6 +506,10 @@ Rules:
 - If EBIT is not directly stated but segment revenue and margin are given, compute it.
 - If a value is genuinely absent, use null (not 0).
 - segment_type must be one of the listed options — pick the closest match.
+- Use "fmcg_cigarettes" ONLY for tobacco/cigarette segments. Use "fmcg" for all other \
+  consumer staples (packaged foods, personal care, beverages, household products).
+- Use "paper" for paperboards, paper & packaging segments.
+- Use "power_generation" for thermal/hydro/nuclear power; "renewables" for solar/wind.
 
 REPORT EXCERPTS:
 {context}
@@ -363,17 +551,19 @@ def _extract_segments(symbol: str, chunks: list[str], year: int) -> Optional[dic
 # ── Valuation math ────────────────────────────────────────────────────────────
 
 def _apply_multiples(segments: list[dict]) -> list[dict]:
-    """Add ev_cr and multiple to each segment dict."""
+    """Add ev_cr, ev_multiple, and multiple_source to each segment dict."""
     enriched = []
     for seg in segments:
-        stype    = seg.get("segment_type", "default")
-        multiple = SEGMENT_MULTIPLES.get(stype, SEGMENT_MULTIPLES["default"])
-        ebit     = seg.get("ebit_cr")
-        if ebit is not None and ebit > 0:
-            ev_cr = round(ebit * multiple, 2)
-        else:
-            ev_cr = None
-        enriched.append({**seg, "ev_multiple": multiple, "ev_cr": ev_cr})
+        stype            = seg.get("segment_type", "default")
+        multiple, source = _resolve_multiple(stype)
+        ebit             = seg.get("ebit_cr")
+        ev_cr            = round(ebit * multiple, 2) if (ebit is not None and ebit > 0) else None
+        enriched.append({
+            **seg,
+            "ev_multiple":     multiple,
+            "ev_cr":           ev_cr,
+            "multiple_source": source,   # "peer_group" | "fallback" | "default"
+        })
     return enriched
 
 
@@ -455,7 +645,19 @@ async def sotp_segments(symbol: str, year: Optional[int] = None):
                 "has_docs": False,
             }, status_code=404)
 
-        # 3. Check cache
+        # 3. Early bank rejection — check sector before touching cache or LLM
+        if _is_banking_sector(symbol):
+            return JSONResponse({
+                "error": (
+                    f"{symbol} is a banking company. EV/EBIT segment SOTP is not applicable "
+                    f"for banks — use the Valuation Engine's DCF and P/B models instead."
+                ),
+                "is_bank": True,
+                "has_docs": True,
+                "fiscal_year": fiscal_year,
+            }, status_code=404)
+
+        # 4. Check cache
         cached = _load_cache(symbol, fiscal_year, docs_conn)
         if cached:
             log.info("sotp_segments cache hit: %s FY%d", symbol, fiscal_year)
@@ -533,11 +735,12 @@ async def sotp_segments(symbol: str, year: Optional[int] = None):
             "market_data":  mkt,
             "cached":       False,
             "methodology":  (
-                "Segment EV = Segment EBIT × Industry EV/EBIT multiple. "
+                "Segment EV = Segment EBIT × EV/EBIT multiple. "
                 "Equity Value = Σ Segment EVs − Net Debt. "
                 "IV/share = Equity Value ÷ Shares Outstanding. "
-                "Multiples are approximate estimates based on Indian market historical "
-                "trading ranges; validate against Damodaran India dataset before use."
+                "Multiples computed live from NSE pure-play peer medians "
+                "(india_market.duckdb, refreshed every 24h). "
+                "Fallback to sector estimates where peer data is unavailable."
             ),
         }
 
