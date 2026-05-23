@@ -7445,19 +7445,6 @@ function doPlot(payload, peArr) {
       showticklabels: !hasEPS,
       dtick: 'M12', tickformat: '%b %Y',
       showline: true, zeroline: false,
-      rangeselector: {
-        buttons: [
-          { count: 1,  label: '1Y',  step: 'year', stepmode: 'backward' },
-          { count: 3,  label: '3Y',  step: 'year', stepmode: 'backward' },
-          { count: 5,  label: '5Y',  step: 'year', stepmode: 'backward' },
-          { count: 10, label: '10Y', step: 'year', stepmode: 'backward' },
-          { step: 'all', label: 'All' },
-        ],
-        activecolor: 'rgba(109,40,217,0.15)',
-        bgcolor: '#ffffff', bordercolor: '#e2e8f0', borderwidth: 1,
-        font: { size: 10, color: '#64748b', family: 'Inter,sans-serif' },
-        x: 0.0, xanchor: 'left', y: 1.0, yanchor: 'bottom',
-      },
       range: (() => {
         const now = new Date();
         const d3 = new Date(); d3.setFullYear(d3.getFullYear() - 3);
@@ -7671,14 +7658,8 @@ function doPlot(payload, peArr) {
         return acc;
       }, []);
       // Fall back to full history if the 3Y window has too few data points.
-      // Use smoothed values for axis range so extreme raw spikes don't blow the scale.
-      const _initPE  = _init3YPE.length >= 20 ? _init3YPE : validPE;
-      const _initSmth = dates.reduce((acc, d, i) => {
-        if (new Date(d).getTime() >= _cutoff3Y && peArrLogSmooth[i] !== null) acc.push(Math.pow(10, peArrLogSmooth[i]));
-        return acc;
-      }, []);
-      const _rangeBase = _initSmth.length >= 20 ? _initSmth : _initPE;
-      const [minLogPE, maxLogPE] = _peLogRange(_rangeBase);
+      const _initPE = _init3YPE.length >= 20 ? _init3YPE : validPE;
+      const [minLogPE, maxLogPE] = _peLogRange(_initPE);
       layout.yaxis2.range = [minLogPE, maxLogPE];
 
       // Tick labels: span the FULL history so every zoom level has correct labels.
@@ -7798,12 +7779,14 @@ function doPlot(payload, peArr) {
         return; // not an X-range event (e.g. toolbar click), ignore
       }
 
-      // Collect smoothed P/E values visible in the new window for axis ranging
+      // Collect raw P/E values visible in the new window for axis ranging.
+      // Using raw (not smoothed) ensures peaks are never clipped even when
+      // the smoothed line is lower than the actual data maximum.
       const visP = [];
       for (let i = 0; i < _datesRef.length; i++) {
         const d = new Date(_datesRef[i]);
-        if (d >= x0 && d <= x1 && peArrLogSmooth[i] !== null)
-          visP.push(Math.pow(10, peArrLogSmooth[i]));
+        if (d >= x0 && d <= x1 && _peArrRef[i] != null && _peArrRef[i] > 0)
+          visP.push(_peArrRef[i]);
       }
       if (visP.length < 5) return;
 
