@@ -19,6 +19,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from typing import Optional
@@ -53,6 +54,7 @@ from promise_score_route   import router as promise_score_router
 from guidance_route        import router as guidance_router
 from analytics_route            import router as analytics_router
 from investor_discovery_route   import router as investor_discovery_router
+from sotp_segments_route        import router as sotp_segments_router
 from db_connection              import db_available, qry, get_sector
 
 # ── Original agents ───────────────────────────────────────────────────────────
@@ -77,20 +79,44 @@ def _html(name: str) -> Path:
 _FINRPT_BASE = os.getenv("FINRPT_BASE_URL", "http://localhost:3000")
 
 
+# ── In-memory HTML cache (keyed by path → (mtime, rendered_bytes)) ────────────
+# Avoids reading + string-manipulating 643 KB on every page load.
+# Invalidates automatically when the file is updated on disk.
+_html_cache: dict = {}
+
 def _serve_html(path: Path) -> HTMLResponse:
     """
     Serve an HTML file with ERA runtime config injected just before </head>.
-    This lets us configure reportBase without hardcoding localhost in the HTML.
+    Result is cached in memory and invalidated on file modification.
+    GZipMiddleware compresses the response transparently.
+    Cache-Control: public, max-age=300 lets the browser cache for 5 minutes —
+    safe because the HTML is identical across ticker changes (ticker is a URL param
+    read by JS at runtime, not baked into the HTML).
     """
-    html = path.read_text(encoding="utf-8")
-    cfg  = (
-        f'<script>window._ERA_CFG=({{"reportBase":"{_FINRPT_BASE}"}});</script>\n'
+    mtime = path.stat().st_mtime
+    entry = _html_cache.get(str(path))
+    if entry is None or entry[0] != mtime:
+        html = path.read_text(encoding="utf-8")
+        cfg  = (
+            f'<script>window._ERA_CFG=({{"reportBase":"{_FINRPT_BASE}"}});</script>\n'
+        )
+        html = html.replace("</head>", cfg + "</head>", 1)
+        _html_cache[str(path)] = (mtime, html)
+    else:
+        html = entry[1]
+    return HTMLResponse(
+        content=html,
+        headers={"Cache-Control": "public, max-age=300"},
     )
-    html = html.replace("</head>", cfg + "</head>", 1)
-    return HTMLResponse(content=html)
 
 
 app = FastAPI(title="ERA Unified Server", version="3.0.0")
+
+# GZip compression — applied to all text/html and application/json responses >= 500 bytes.
+# stock_analyzer.html:  643 KB → ~150 KB  (76% reduction)
+# /api/stock JSON:      ~80 KB  → ~15 KB   (81% reduction)
+# Must be added BEFORE CORS so it wraps the full response stack.
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 app.add_middleware(
     CORSMiddleware,
@@ -117,6 +143,7 @@ app.include_router(promise_score_router)
 app.include_router(guidance_router)
 app.include_router(analytics_router)
 app.include_router(investor_discovery_router)
+app.include_router(sotp_segments_router)
 
 
 # ══════════════════════════════════════════════════════════════════════════════

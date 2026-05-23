@@ -10612,21 +10612,39 @@ function _loadSOTP(sym) {
   if (sotpNav)  sotpNav.style.display  = 'none';
   if (sotpPane) sotpPane.innerHTML = '';
 
-  fetch(API + '/api/sotp/' + encodeURIComponent(sym) + _adminKP())
-    .then(function(r) {
-      if (r.status === 404) return null;      // not a conglomerate — silently skip
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.json();
-    })
-    .then(function(data) {
-      if (!data || !data.listed_stakes || !data.listed_stakes.length) return;
-      if (sotpNav) sotpNav.style.display = 'block';
-      if (sotpPane) sotpPane.innerHTML = _renderSOTPPane(data);
-    })
-    .catch(function(e) { console.warn('[SOTP]', e); });
+  // Fetch both endpoints in parallel:
+  // 1. /api/sotp/       — listed subsidiary stakes (promoter holdings)
+  // 2. /api/sotp-segments/ — segment P&L from annual report RAG
+  var stakesFetch = fetch(API + '/api/sotp/' + encodeURIComponent(sym) + _adminKP())
+    .then(function(r) { return (r.status === 404 || !r.ok) ? null : r.json(); })
+    .catch(function() { return null; });
+
+  var segFetch = fetch(API + '/api/sotp-segments/' + encodeURIComponent(sym) + _adminKP())
+    .then(function(r) { return (r.status === 404 || r.status === 422 || !r.ok) ? null : r.json(); })
+    .catch(function() { return null; });
+
+  Promise.all([stakesFetch, segFetch]).then(function(results) {
+    var stakesData = results[0];
+    var segData    = results[1];
+    var hasStakes  = stakesData && stakesData.listed_stakes && stakesData.listed_stakes.length;
+    var hasSegs    = segData && segData.segments && segData.segments.length;
+
+    if (!hasStakes && !hasSegs) return;  // nothing to show — keep tab hidden
+
+    if (sotpNav) sotpNav.style.display = 'block';
+    if (sotpPane) sotpPane.innerHTML = _renderSOTPPane(stakesData, segData);
+  });
 }
 
-function _renderSOTPPane(d) {
+function _renderSOTPPane(d, segData) {
+  // segData may be present even when d (listed stakes) is null
+  var segSection = _renderSegmentSOTP(segData, d);
+
+  // If no listed stakes data, show only segment SOTP
+  if (!d || !d.listed_stakes || !d.listed_stakes.length) {
+    return '<div style="padding:16px;">' + segSection + '</div>';
+  }
+
   var stakes   = d.listed_stakes || [];
   var totalVal = d.total_stake_value_cr || 0;
   var mktCap   = d.market_cap_cr;
@@ -10958,7 +10976,134 @@ function _renderSOTPPane(d) {
     '<div style="font-weight:700;font-size:.92rem;margin-bottom:4px;">🏢 Sum-of-the-Parts — ' + d.company_name + '</div>' +
     '<div style="font-size:.72rem;color:#9ca3af;margin-bottom:12px;">Promoter stakes data from NSE disclosures · As of ' + (stakes[0] && stakes[0].quarter_end ? stakes[0].quarter_end.slice(0,7) : 'latest') + '</div>' +
     verdictHtml + summaryHtml + tableHtml + noteHtml + peerHtml + methodFooter +
+    (segSection ? '<div style="margin-top:20px;border-top:2px dashed #e1e4e8;padding-top:16px;">' + segSection + '</div>' : '') +
     '</div>';
+}
+
+// ── Segment-based SOTP renderer ──────────────────────────────────────────
+function _renderSegmentSOTP(seg, stakesData) {
+  if (!seg || !seg.segments || !seg.segments.length) return '';
+
+  var v        = seg.valuation || {};
+  var segments = seg.segments;
+  var px       = v.current_price || 0;
+  var ivps     = v.iv_per_share;
+  var upside   = v.upside_pct;
+  var verdict  = v.verdict || 'Insufficient Data';
+
+  // Verdict colours
+  var vClr, vBg, vBorder;
+  if      (verdict === 'Undervalued')           { vClr = '#065f46'; vBg = '#d1fae5'; vBorder = '#6ee7b7'; }
+  else if (verdict === 'Moderately Undervalued'){ vClr = '#047857'; vBg = '#ecfdf5'; vBorder = '#a7f3d0'; }
+  else if (verdict === 'Overvalued')            { vClr = '#991b1b'; vBg = '#fee2e2'; vBorder = '#fca5a5'; }
+  else if (verdict === 'Moderately Overvalued') { vClr = '#b91c1c'; vBg = '#fef2f2'; vBorder = '#fca5a5'; }
+  else                                           { vClr = '#1e40af'; vBg = '#eff6ff'; vBorder = '#bfdbfe'; }
+
+  // ── Verdict banner ────────────────────────────────────────────────────
+  var verdictHtml = '';
+  if (ivps && px > 0) {
+    var uStr = (upside >= 0 ? '+' : '') + upside.toFixed(1) + '%';
+    verdictHtml =
+      '<div style="background:' + vBg + ';border:1.5px solid ' + vBorder + ';border-radius:10px;padding:14px 16px;margin-bottom:14px;">' +
+        '<div style="font-size:.68rem;color:' + vClr + ';font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;">Segment SOTP Verdict</div>' +
+        '<div style="font-size:1.18rem;font-weight:900;color:' + vClr + ';">' + verdict + '</div>' +
+        '<div style="margin-top:8px;display:flex;gap:24px;flex-wrap:wrap;">' +
+          '<div><div style="font-size:.65rem;color:#6e7891;margin-bottom:1px;">Segment SOTP Intrinsic Value</div>' +
+            '<div style="font-size:1.05rem;font-weight:800;color:' + vClr + ';">₹' + Math.round(ivps).toLocaleString('en-IN') + '/share</div></div>' +
+          '<div><div style="font-size:.65rem;color:#6e7891;margin-bottom:1px;">Current Price</div>' +
+            '<div style="font-size:1.05rem;font-weight:700;color:#374151;">₹' + Math.round(px).toLocaleString('en-IN') + '/share</div></div>' +
+          '<div><div style="font-size:.65rem;color:#6e7891;margin-bottom:1px;">Upside / (Downside)</div>' +
+            '<div style="font-size:1.05rem;font-weight:800;color:' + vClr + ';">' + uStr + '</div></div>' +
+          (v.total_segment_ev_cr ? '<div><div style="font-size:.65rem;color:#6e7891;margin-bottom:1px;">Total Segment EV</div>' +
+            '<div style="font-size:1.05rem;font-weight:700;color:#374151;">' + _inr(v.total_segment_ev_cr) + '</div></div>' : '') +
+        '</div>' +
+        '<div style="margin-top:10px;padding-top:8px;border-top:1px solid ' + vBorder + ';font-size:.74rem;color:#374151;line-height:1.55;">' +
+          '<strong>What this means:</strong> ' +
+          (upside > 5
+            ? 'Based on segment-level EV/EBIT multiples, the market is underpricing ' + (seg.symbol || '') + '. Each business unit is valued independently at its industry-appropriate multiple.'
+            : upside < -5
+            ? (seg.symbol || '') + ' appears to be trading at a premium to the sum of its parts. The market may be pricing in future growth or synergies beyond what current segment earnings justify.'
+            : (seg.symbol || '') + ' is trading broadly in line with the sum of its parts at current segment earnings.') +
+        '</div>' +
+      '</div>';
+  }
+
+  // ── Segment breakdown table ───────────────────────────────────────────
+  var totalEv = v.total_segment_ev_cr || 0;
+  var segRows = segments.map(function(s) {
+    var rev   = s.revenue_cr != null   ? '₹' + s.revenue_cr.toLocaleString('en-IN', {maximumFractionDigits:0}) + ' Cr' : '—';
+    var ebit  = s.ebit_cr != null      ? '₹' + s.ebit_cr.toLocaleString('en-IN',    {maximumFractionDigits:0}) + ' Cr' : '—';
+    var margin= s.ebit_margin_pct != null ? s.ebit_margin_pct.toFixed(1) + '%' : (s.ebit_cr && s.revenue_cr ? (s.ebit_cr/s.revenue_cr*100).toFixed(1)+'%' : '—');
+    var mult  = s.ev_multiple ? s.ev_multiple + 'x' : '—';
+    var ev    = s.ev_cr != null ? '₹' + s.ev_cr.toLocaleString('en-IN', {maximumFractionDigits:0}) + ' Cr' : '—';
+    var evPct = (totalEv > 0 && s.ev_cr != null) ? (s.ev_cr/totalEv*100).toFixed(1)+'%' : '—';
+    return '<tr style="border-bottom:1px solid #f0f2f5;">' +
+      '<td style="padding:8px 10px;font-size:.78rem;">' +
+        '<div style="font-weight:600;color:#1a1f36;">' + s.segment_name + '</div>' +
+        '<div style="font-size:.65rem;color:#9ca3af;margin-top:1px;">' + (s.segment_type||'').replace(/_/g,' ') + '</div>' +
+      '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.78rem;color:#374151;">' + rev + '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.78rem;color:#374151;">' + ebit + '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.78rem;color:#6e7891;">' + margin + '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.78rem;color:#7c3aed;font-weight:600;">' + mult + '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.78rem;font-weight:700;color:#059669;">' + ev + '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.72rem;color:#9ca3af;">' + evPct + '</td>' +
+    '</tr>';
+  }).join('');
+
+  var tableHtml =
+    '<table style="width:100%;border-collapse:collapse;margin-bottom:12px;">' +
+      '<thead><tr style="border-bottom:2px solid #e1e4e8;background:#f8f9fb;">' +
+        '<th style="padding:7px 10px;text-align:left;font-size:.7rem;color:#6e7891;font-weight:600;">Segment</th>' +
+        '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#6e7891;font-weight:600;">Revenue</th>' +
+        '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#6e7891;font-weight:600;">EBIT</th>' +
+        '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#6e7891;font-weight:600;">Margin</th>' +
+        '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#7c3aed;font-weight:600;">EV/EBIT ×</th>' +
+        '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#059669;font-weight:600;">Segment EV</th>' +
+        '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#6e7891;font-weight:600;">% of EV</th>' +
+      '</tr></thead>' +
+      '<tbody>' + segRows + '</tbody>' +
+      '<tfoot><tr style="border-top:2px solid #e1e4e8;background:#f8f9fb;">' +
+        '<td colspan="5" style="padding:8px 10px;font-size:.78rem;font-weight:700;">Total Segment EV</td>' +
+        '<td style="padding:8px 10px;text-align:right;font-size:.82rem;font-weight:800;color:#059669;">' + (totalEv ? '₹' + Math.round(totalEv).toLocaleString('en-IN') + ' Cr' : '—') + '</td>' +
+        '<td style="padding:8px 10px;text-align:right;font-size:.72rem;color:#9ca3af;">100%</td>' +
+      '</tr></tfoot>' +
+    '</table>';
+
+  // ── EV → Equity bridge ────────────────────────────────────────────────
+  var nd   = v.net_debt_cr;
+  var eqv  = v.equity_value_cr;
+  var shr  = v.shares_cr;
+  var bridgeHtml = '';
+  if (nd != null && eqv != null && shr) {
+    bridgeHtml =
+      '<div style="background:#f8f9fb;border:1px solid #e1e4e8;border-radius:8px;padding:12px 14px;margin-bottom:12px;">' +
+        '<div style="font-size:.76rem;font-weight:700;color:#374151;margin-bottom:8px;">EV → Equity Bridge</div>' +
+        '<table style="width:100%;font-size:.76rem;border-collapse:collapse;">' +
+          '<tr><td style="padding:3px 0;color:#6e7891;">Total Segment EV</td><td style="text-align:right;font-weight:600;color:#374151;">' + _inr(totalEv) + '</td></tr>' +
+          '<tr><td style="padding:3px 0;color:#dc2626;">  (−) Net Debt</td><td style="text-align:right;font-weight:600;color:#dc2626;">' + (nd >= 0 ? '(' + _inr(nd) + ')' : '+ ' + _inr(Math.abs(nd))) + '</td></tr>' +
+          '<tr style="border-top:1.5px solid #e1e4e8;"><td style="padding:5px 0;font-weight:700;color:#1a1f36;">Equity Value</td><td style="text-align:right;font-weight:800;color:#1a4db7;">' + _inr(eqv) + '</td></tr>' +
+          '<tr><td style="padding:3px 0;color:#6e7891;">Shares Outstanding</td><td style="text-align:right;color:#374151;">' + shr.toFixed(2) + ' Cr</td></tr>' +
+          '<tr style="border-top:1.5px solid #e1e4e8;"><td style="padding:5px 0;font-weight:700;color:#1a1f36;">Intrinsic Value / Share</td><td style="text-align:right;font-weight:800;font-size:.92rem;color:' + vClr + ';">₹' + (ivps ? Math.round(ivps).toLocaleString('en-IN') : '—') + '</td></tr>' +
+        '</table>' +
+      '</div>';
+  }
+
+  // ── Notes + methodology footer ────────────────────────────────────────
+  var notesHtml = seg.notes
+    ? '<div style="font-size:.72rem;color:#6e7891;margin-bottom:8px;font-style:italic;">Note: ' + seg.notes + '</div>'
+    : '';
+
+  var footerHtml =
+    '<div style="font-size:.68rem;color:#9ca3af;line-height:1.5;border-top:1px solid #f0f2f5;padding-top:8px;">' +
+      '<strong>Methodology:</strong> ' + (seg.methodology || 'Segment EV = EBIT × EV/EBIT multiple. Equity Value = Σ Segment EVs − Net Debt. IV/share = Equity Value ÷ Shares.') +
+      ' Multiples sourced from NSE sector medians and Damodaran India dataset. Segment financials extracted from FY' + (seg.fiscal_year || '') + ' Annual Report.' +
+      (seg.cached ? ' <em>(cached result)</em>' : '') +
+    '</div>';
+
+  return '<div style="font-weight:700;font-size:.88rem;margin-bottom:4px;">📐 Segment-Based SOTP (FY' + (seg.fiscal_year||'') + ' Annual Report)</div>' +
+    '<div style="font-size:.7rem;color:#9ca3af;margin-bottom:12px;">Each business unit valued at its industry EV/EBIT multiple · Extracted from annual report via AI</div>' +
+    verdictHtml + tableHtml + bridgeHtml + notesHtml + footerHtml;
 }
 
 // ══════════════════════════════════════════════════════════════════════════
