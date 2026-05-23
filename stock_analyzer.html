@@ -2411,7 +2411,7 @@
   </div>
 </header>
 
-<div class="srv-banner" id="srv-banner"><span>&#x23F3;</span><span>Connecting to local data server&hellip;</span></div>
+<div class="srv-banner" id="srv-banner" style="display:none"></div>
 <div class="status-box" id="msg-box"></div>
 <div id="stock-bar">
   <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;">
@@ -2563,7 +2563,7 @@
         <button class="period-btn active" onclick="setPeriod(this,'5y')">5Y</button>
         <button class="period-btn"        onclick="setPeriod(this,'10y')">10Y</button>
         <button class="period-btn"        onclick="setPeriod(this,'all')">ALL</button>
-        <button class="period-btn" id="log-scale-btn" onclick="toggleLogScale(this)" title="Log scale">Log</button>
+        <!-- Log button removed: P/E axis is already on log scale (manual transform) -->
         <span id="period-return-badge" style="display:none;"></span>
       </div>
       <div id="chart"></div>
@@ -7083,8 +7083,14 @@ let _serverReady = false;
 
 async function checkServer() {
   const b = $('srv-banner');
-  b.className = 'srv-banner';
-  b.innerHTML = '⏳ &nbsp;Connecting to local data server…';
+  const isLocal = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+  // On production, hide the banner while connecting — only show it on failure
+  if (isLocal) {
+    b.className = 'srv-banner';
+    b.innerHTML = '⏳ &nbsp;Connecting to ERA data server…';
+  } else {
+    b.style.display = 'none';
+  }
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
@@ -7092,12 +7098,17 @@ async function checkServer() {
     clearTimeout(timer);
     const j = await r.json();
     _serverReady = true;
-    b.className = 'srv-banner ok';
-    b.innerHTML = `✅ &nbsp;<strong>Server connected</strong> — `
-      + `${(j.db_rows||0).toLocaleString()} price rows · `
-      + `${(j.companies||0).toLocaleString()} companies · `
-      + `${(j.fin_records||0).toLocaleString()} financial records · `
-      + `Latest: ${j.newest_date || '—'}`;
+    // On production: keep banner hidden after success (clean UX)
+    // On local: show the green connected status
+    if (isLocal) {
+      b.style.display = '';
+      b.className = 'srv-banner ok';
+      b.innerHTML = `✅ &nbsp;<strong>Server connected</strong> — `
+        + `${(j.db_rows||0).toLocaleString()} price rows · `
+        + `${(j.companies||0).toLocaleString()} companies · `
+        + `${(j.fin_records||0).toLocaleString()} financial records · `
+        + `Latest: ${j.newest_date || '—'}`;
+    }
     loadSymbols();   // pre-load autocomplete now that server is ready
 
     // ── Data freshness check ──────────────────────────────────────────
@@ -7114,10 +7125,11 @@ async function checkServer() {
       }
     }
   } catch {
+    b.style.display = '';
     b.className = 'srv-banner error';
-    b.innerHTML = '⚠️ &nbsp;<strong>Server not running.</strong> &nbsp;'
-      + 'In Terminal, cd to your ERA folder and run: &nbsp;<code>python3 stock_server.py</code>'
-      + '&nbsp; — retrying in 5 s…';
+    b.innerHTML = isLocal
+      ? '⚠️ &nbsp;<strong>Server not running.</strong> &nbsp;In Terminal, cd to your ERA folder and run: &nbsp;<code>python3 stock_server.py</code>&nbsp; — retrying in 5 s…'
+      : '⚠️ &nbsp;<strong>Unable to reach ERA server.</strong> &nbsp;Please try refreshing in a moment.';
     setTimeout(checkServer, 5000);   // auto-retry
   }
 }
@@ -7451,13 +7463,16 @@ function doPlot(payload, peArr) {
       tickcolor: 'transparent',
     },
 
-    // ── P/E axis (overlaying price, left side) ─────────────────────────────
+    // ── P/E axis (overlaying price, left side) ──────────────────────────────
+    // Uses a linear axis but MANUALLY log-transformed data (log10(PE) values).
+    // Custom tickvals/ticktext set to nice P/E numbers — gives true log spacing
+    // reliably across all Plotly versions without depending on type:'log' on
+    // an overlaid secondary axis (which Plotly often ignores).
     yaxis2: {
       title: { text: '', font: TF, standoff: 4 },
       overlaying: 'y', side: 'left',
       showgrid: false, zeroline: false, showline: false,
       tickfont: { ...TF, color: 'rgba(124,58,237,0.65)', size: 9.5 },
-      ticksuffix: 'x',
       tickcolor: 'transparent',
     },
 
@@ -7598,61 +7613,113 @@ function doPlot(payload, peArr) {
     connectgaps: false,
   });
 
-  // ── 3. P/E line (WebGL, right axis, overlaying price) ─────────────────────
+  // ── 3. P/E line (manual log scale on linear axis) ─────────────────────────
+  // Plotly silently ignores type:'log' on overlaid secondary axes — so we
+  // manually plot log10(PE) on a linear yaxis2 and set custom tick labels.
+  // This gives true log spacing: 5→10 = 25→50 = 50→100 (each is ×2).
   if (hasPE) {
-    const validPE = peArr.filter(v => v != null).sort((a, b) => a - b);
+    const validPE  = peArr.filter(v => v != null && v > 0);
 
-    // Use the 75th-percentile P/E as the "normal" anchor for median reference
-    // (trimmed so turnaround spikes don't inflate the median misleadingly).
-    const p75idx  = Math.floor(validPE.length * 0.75);
-    const trimmed = validPE.slice(0, p75idx + 1);
-    const medPE   = trimmed.length ? trimmed[Math.floor(trimmed.length / 2)] : null;
+    if (validPE.length > 0) {
+      // Transform: plot log10 values on linear axis
+      const peArrLog = peArr.map(v => (v != null && v > 0) ? Math.log10(v) : null);
 
-    // Axis cap: show up to 1.5× the 90th-percentile value, min 40x, max 150x.
-    // This keeps turnaround-stock charts readable without losing context.
-    const p90PE   = validPE[Math.floor(validPE.length * 0.90)] || 60;
-    const peAxisMax = Math.max(40, Math.min(150, Math.ceil(p90PE * 1.5 / 10) * 10));
-    layout.yaxis2.range = [0, peAxisMax];
+      // ── Smart axis ceiling: anchor to last 3 years so historical spikes don't
+      // dominate. Values above the ceiling are clipped (line exits top of chart).
+      // Hover still shows real P/E for every date — it comes from price-trace
+      // customdata and is completely unaffected by the axis clipping.
+      const _3yrMs     = 3 * 365.25 * 24 * 3600 * 1000;
+      const _cutoff    = Date.now() - _3yrMs;
+      const _recentPE  = dates.reduce((acc, d, i) => {
+        if (new Date(d).getTime() >= _cutoff && peArr[i] != null && peArr[i] > 0) acc.push(peArr[i]);
+        return acc;
+      }, []);
+      // Fall back to full history if recent window is too thin (new listings, etc.)
+      const _basePE    = _recentPE.length >= 30 ? _recentPE : validPE;
+      const _sortedB   = [..._basePE].sort((a, b) => a - b);
+      const _p90Base   = _sortedB[Math.floor(_sortedB.length * 0.90)] || _sortedB.at(-1);
+      const _latestPE  = validPE.at(-1) || _p90Base;
+      const _minAllPE  = Math.min(...validPE);
 
-    traces.push({
-      x: dates, y: peArr,
-      type: 'scattergl', mode: 'lines',
-      name: 'P/E (trailing)',
-      line: { color: 'rgba(124,58,237,0.7)', width: 1.5, dash: 'solid', shape: 'spline', smoothing: 0.3 },
-      hoverinfo: 'skip',
-      connectgaps: false,
-      xaxis: 'x', yaxis: 'y2',
-    });
+      // Ceiling: latest PE must fit; p90 of recent window must fit; floor at 15×
+      const _ceilPE    = Math.max(_p90Base * 1.35, _latestPE * 2.5, 15);
 
-    // Disclaimer: only shown when splits exist
-    if (hasSplits) {
-      layout.annotations.push({
-        text: hasAdj
-          ? 'Price and P/E both on back-adjusted basis (yfinance). ✂ markers show original split/bonus dates.'
-          : 'P/E computed on back-adjusted prices. Price chart is raw (yfinance data unavailable for adjustment).',
-        xref: 'paper', yref: 'paper',
-        x: 0.5, y: -0.01, xanchor: 'center', yanchor: 'top',
-        font: { size: 9, color: '#9ca3af' }, showarrow: false,
+      const minLogPE   = Math.log10(Math.max(_minAllPE * 0.85, 0.5));
+      const maxLogPE   = Math.log10(_ceilPE);
+
+      layout.yaxis2.range = [minLogPE - 0.06, maxLogPE + 0.10];
+
+      // Custom ticks: pick "nice" P/E values that fall in the visible range
+      const _nicePE = [1,2,3,4,5,6,7,8,10,12,15,20,25,30,40,50,60,75,100,125,150,200,250,300,400,500];
+      const _pad    = 0.18;
+      const _inRng  = _nicePE.filter(v => {
+        const l = Math.log10(v);
+        return l >= minLogPE - _pad && l <= maxLogPE + _pad;
       });
-    }
+      if (_inRng.length > 0) {
+        layout.yaxis2.tickmode = 'array';
+        layout.yaxis2.tickvals = _inRng.map(v => Math.log10(v));
+        layout.yaxis2.ticktext = _inRng.map(v => `${v}x`);
+      }
 
-    // Median P/E reference — on yaxis2 (use trimmed median so outliers don't skew it)
-    if (medPE && medPE <= peAxisMax) {
-      layout.shapes.push({
-        type: 'line', xref: 'x', yref: 'y2',
-        x0: dates[0], x1: dates.at(-1),
-        y0: medPE, y1: medPE,
-        line: { color: 'rgba(124,58,237,0.18)', width: 1, dash: 'dot' },
+      // If historical peak exceeds the visible ceiling, show a small note
+      const _maxActualPE = Math.max(...validPE);
+      if (_maxActualPE > _ceilPE * 0.92) {
+        layout.annotations.push({
+          text: `↑ Hist. peak: ${_maxActualPE.toFixed(0)}×`,
+          xref: 'paper', yref: 'y2',
+          x: 0.001, y: maxLogPE + 0.06,
+          xanchor: 'left', yanchor: 'top',
+          font: { size: 8.5, color: 'rgba(124,58,237,0.55)', family: 'Inter,sans-serif' },
+          showarrow: false,
+        });
+      }
+
+      // Median P/E
+      const sortedPE = [...validPE].sort((a, b) => a - b);
+      const medPE    = sortedPE[Math.floor(sortedPE.length / 2)] || null;
+
+      // P/E line — log10-transformed values on linear axis
+      traces.push({
+        x: dates, y: peArrLog,
+        type: 'scattergl', mode: 'lines',
+        name: 'P/E (trailing)',
+        line: { color: 'rgba(109,40,217,1)', width: 2.5, dash: 'solid', shape: 'spline', smoothing: 0.3 },
+        hoverinfo: 'skip',
+        connectgaps: false,
+        xaxis: 'x', yaxis: 'y2',
       });
-      layout.annotations.push({
-        text: `Med P/E ${medPE.toFixed(0)}x`,
-        xref: 'paper', yref: 'y2',
-        x: 0.998, y: medPE,
-        xanchor: 'right', yanchor: 'bottom',
-        font: { size: 9, color: 'rgba(124,58,237,0.55)', family: 'Inter,sans-serif' },
-        showarrow: false,
-      });
-    }
+
+      // Disclaimer: only shown when splits exist
+      if (hasSplits) {
+        layout.annotations.push({
+          text: hasAdj
+            ? 'Price and P/E both on back-adjusted basis (yfinance). ✂ markers show original split/bonus dates.'
+            : 'P/E computed on back-adjusted prices. Price chart is raw (yfinance data unavailable for adjustment).',
+          xref: 'paper', yref: 'paper',
+          x: 0.5, y: -0.01, xanchor: 'center', yanchor: 'top',
+          font: { size: 9, color: '#9ca3af' }, showarrow: false,
+        });
+      }
+
+      // Median P/E reference line — only shown when it falls within the visible axis range
+      if (medPE && medPE <= _ceilPE * 1.05) {
+        layout.shapes.push({
+          type: 'line', xref: 'x', yref: 'y2',
+          x0: dates[0], x1: dates.at(-1),
+          y0: Math.log10(medPE), y1: Math.log10(medPE),
+          line: { color: 'rgba(124,58,237,0.18)', width: 1, dash: 'dot' },
+        });
+        layout.annotations.push({
+          text: `Med P/E ${medPE.toFixed(0)}x`,
+          xref: 'paper', yref: 'y2',
+          x: 0.998, y: Math.log10(medPE),
+          xanchor: 'right', yanchor: 'bottom',
+          font: { size: 9, color: 'rgba(124,58,237,0.55)', family: 'Inter,sans-serif' },
+          showarrow: false,
+        });
+      }
+    } // end if (validPE.length > 0)
   }
 
   // ── 4. EPS bars (bottom strip, like volume) ────────────────────────────────
@@ -8143,6 +8210,7 @@ function _renderEraAnalysis(d) {
           <span class="era-news-sent ${sntCls}">${sntLbl}</span>
           ${theme ? `<span style="color:var(--t2)">${theme}</span>` : ''}
           ${n.timeframe ? `<span style="color:var(--t2)">${n.timeframe.replace(/_/g,' ')}</span>` : ''}
+          ${n.pub_date ? `<span style="margin-left:auto;color:var(--t3);font-size:.68rem;">${n.pub_date}</span>` : ''}
         </div>
       </div>`;
     }).join('');
@@ -10555,17 +10623,18 @@ function _renderSOTPPane(d) {
       '</div>';
   };
 
+  var stakePct = (mktCap != null && mktCap > 0) ? (totalVal / mktCap * 100) : null;
   var summaryHtml = '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">' +
-    mkS('Listed Stakes Value', _inr(totalVal) + ' Cr',
-        sotpPs != null ? '₹' + sotpPs.toLocaleString('en-IN', {maximumFractionDigits:0}) + ' per share' : '', '#1a4db7') +
+    mkS('Listed Stakes Value', _inr(totalVal),
+        sotpPs != null ? '₹' + sotpPs.toLocaleString('en-IN', {maximumFractionDigits:0}) + '/share' : '', '#1a4db7') +
     (coreVal != null ? mkS('Implied Core Business',
-        _inr(Math.max(coreVal, 0)) + ' Cr',
-        corePs != null ? '₹' + corePs.toLocaleString('en-IN', {maximumFractionDigits:0}) + ' per share' : '',
+        _inr(Math.max(coreVal, 0)),
+        corePs != null ? '₹' + corePs.toLocaleString('en-IN', {maximumFractionDigits:0}) + '/share' : '',
         coreVal < 0 ? '#dc2626' : '#059669') : '') +
-    (mktCap != null ? mkS('Parent Market Cap', _inr(mktCap) + ' Cr', '') : '') +
-    (disc != null ? mkS('Conglomerate Discount', disc.toFixed(1) + '%',
-        disc > 20 ? 'Significant discount to NAV' : disc > 5 ? 'Moderate discount' : 'Trading near NAV',
-        disc > 20 ? '#7c2d12' : disc > 5 ? '#713f12' : '#065f46') : '') +
+    (mktCap != null ? mkS('Parent Market Cap', _inr(mktCap), '') : '') +
+    (stakePct != null ? mkS('Stakes / Mkt Cap', stakePct.toFixed(1) + '%',
+        stakePct > 50 ? 'Majority via listed subs' : stakePct > 20 ? 'Significant listed subs' : 'Small listed sub exposure',
+        stakePct > 50 ? '#1a4db7' : stakePct > 20 ? '#713f12' : '#374151') : '') +
     '</div>';
 
   // ── Subsidiary table ─────────────────────────────────────────────────
@@ -10584,10 +10653,10 @@ function _renderSOTPPane(d) {
         s.stake_pct.toFixed(2) + '%' +
       '</td>' +
       '<td style="padding:8px 10px;text-align:right;font-size:.8rem;color:#374151;">' +
-        (hasMktCap ? '₹' + _inr(s.subsidiary_mktcap_cr) + ' Cr' : '—') +
+        (hasMktCap ? _inr(s.subsidiary_mktcap_cr) : '—') +
       '</td>' +
       '<td style="padding:8px 10px;text-align:right;font-size:.8rem;font-weight:700;color:#059669;">' +
-        (hasStakeV ? '₹' + _inr(s.stake_value_cr) + ' Cr' : '—') +
+        (hasStakeV ? _inr(s.stake_value_cr) : '—') +
       '</td>' +
       '<td style="padding:8px 10px;text-align:right;font-size:.75rem;color:#9ca3af;">' +
         pct +
@@ -10606,7 +10675,7 @@ function _renderSOTPPane(d) {
     '<tbody>' + rows + '</tbody>' +
     '<tfoot><tr style="border-top:2px solid #e1e4e8;background:#f8f9fb;">' +
       '<td colspan="3" style="padding:8px 10px;font-size:.78rem;font-weight:700;">Total Listed Stakes</td>' +
-      '<td style="padding:8px 10px;text-align:right;font-size:.82rem;font-weight:800;color:#1a4db7;">₹' + _inr(totalVal) + ' Cr</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.82rem;font-weight:800;color:#1a4db7;">' + _inr(totalVal) + '</td>' +
       '<td style="padding:8px 10px;text-align:right;font-size:.75rem;color:#9ca3af;">100%</td>' +
     '</tr></tfoot>' +
     '</table>';
@@ -10614,12 +10683,12 @@ function _renderSOTPPane(d) {
   // ── Explanation ──────────────────────────────────────────────────────
   var noteHtml = coreVal != null
     ? '<div style="margin-top:12px;padding:10px 14px;background:#eff6ff;border-radius:7px;border:1px solid #bfdbfe;font-size:.78rem;color:#374151;line-height:1.6;">' +
-        '<strong>How to read this:</strong> ' + d.company_name + ' is trading at ₹' + _inr(mktCap || 0) + ' Cr market cap. ' +
-        'Its listed stakes alone are worth ₹' + _inr(totalVal) + ' Cr. ' +
+        '<strong>How to read this:</strong> ' + d.company_name + ' is trading at ' + _inr(mktCap || 0) + ' market cap. ' +
+        'Its listed stakes alone are worth ' + _inr(totalVal) + '. ' +
         'That implies the market is valuing its core standalone business at ' +
         (coreVal < 0
-          ? '<span style="color:#dc2626;font-weight:700;">a negative ₹' + _inr(Math.abs(coreVal)) + ' Cr</span> — a deep conglomerate discount.'
-          : '<span style="font-weight:700;">₹' + _inr(coreVal) + ' Cr</span>' + (disc != null ? ', a ' + disc.toFixed(1) + '% discount to the sum of parts.' : '.')) +
+          ? '<span style="color:#dc2626;font-weight:700;">a negative ' + _inr(Math.abs(coreVal)) + '</span> — a deep conglomerate discount.'
+          : '<span style="font-weight:700;">' + _inr(coreVal) + '</span>' + (stakePct != null ? ', with listed stakes covering ' + stakePct.toFixed(1) + '% of market cap.' : '.')) +
       '</div>'
     : '';
 
