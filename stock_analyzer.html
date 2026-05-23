@@ -10627,13 +10627,15 @@ function _loadSOTP(sym) {
 }
 
 function _renderSOTPPane(d) {
-  var stakes = d.listed_stakes || [];
+  var stakes   = d.listed_stakes || [];
   var totalVal = d.total_stake_value_cr || 0;
   var mktCap   = d.market_cap_cr;
   var coreVal  = d.implied_core_value_cr;
-  var disc     = d.conglomerate_discount_pct;
   var sotpPs   = d.sotp_listed_per_share;
   var corePs   = d.implied_core_per_share;
+  var px       = d.current_price || 0;
+  var p        = d.peer_metrics;
+  var pm       = d.parent_metrics;
 
   // ── Summary cards ────────────────────────────────────────────────────
   var mkS = function(lbl, val, sub, clr) {
@@ -10713,12 +10715,106 @@ function _renderSOTPPane(d) {
       '</div>'
     : '';
 
-  // ── Peer Comparison ──────────────────────────────────────────────────────
+  // ── Step 1: Gather all SOTP IV estimates ────────────────────────────────
+  // Collect every SOTP IV we can compute, then average → single verdict.
+  var sotpIVEstimates = [];   // { label, iv }
+  var dcfCoreModel = null;
+
+  // A) Peer comp P/B & P/E approaches (from backend)
+  if (p && sotpPs != null && px > 0) {
+    if (p.sotp_fair_pb != null) sotpIVEstimates.push({ label: 'Peer P/B',  iv: p.sotp_fair_pb });
+    if (p.sotp_fair_pe != null) sotpIVEstimates.push({ label: 'Peer P/E',  iv: p.sotp_fair_pe });
+  }
+
+  // B) DCF-based SOTP (core DCF from valuation engine + stakes per share)
+  if (window._lastValResult && sotpPs != null && px > 0) {
+    var _models = window._lastValResult.models || [];
+    ['Bank FCFE DCF', 'DCF'].forEach(function(m) {
+      if (!dcfCoreModel) dcfCoreModel = _models.find(function(r){
+        return r.method === m && r.iv > 0 && !(r.details && r.details._skipped);
+      });
+    });
+    if (!dcfCoreModel) dcfCoreModel = _models.find(function(r){
+      return r.iv > 0 && !(r.details && r.details._skipped);
+    });
+    if (dcfCoreModel && dcfCoreModel.iv > 0) {
+      sotpIVEstimates.push({ label: dcfCoreModel.method, iv: dcfCoreModel.iv + sotpPs });
+    }
+  }
+
+  // Compute average SOTP IV and verdict
+  var sotpIVAvg   = null;
+  var sotpUpside  = null;
+  var sotpVerdict = null;
+  var verdictColor, verdictBg, verdictBorder;
+  if (sotpIVEstimates.length > 0 && px > 0) {
+    sotpIVAvg  = sotpIVEstimates.reduce(function(s, e){ return s + e.iv; }, 0) / sotpIVEstimates.length;
+    sotpUpside = (sotpIVAvg - px) / px * 100;
+    if      (sotpUpside >  20) { sotpVerdict = 'Undervalued';        verdictColor = '#065f46'; verdictBg = '#d1fae5'; verdictBorder = '#6ee7b7'; }
+    else if (sotpUpside >   5) { sotpVerdict = 'Moderately Undervalued'; verdictColor = '#047857'; verdictBg = '#ecfdf5'; verdictBorder = '#a7f3d0'; }
+    else if (sotpUpside < -20) { sotpVerdict = 'Overvalued';          verdictColor = '#991b1b'; verdictBg = '#fee2e2'; verdictBorder = '#fca5a5'; }
+    else if (sotpUpside < -5)  { sotpVerdict = 'Moderately Overvalued'; verdictColor = '#b91c1c'; verdictBg = '#fef2f2'; verdictBorder = '#fca5a5'; }
+    else                        { sotpVerdict = 'Fairly Valued';       verdictColor = '#1e40af'; verdictBg = '#eff6ff'; verdictBorder = '#bfdbfe'; }
+  }
+
+  // ── Step 2: Verdict banner (shown FIRST — the one thing a retail user needs) ──
+  var verdictHtml = '';
+  if (sotpIVAvg != null && sotpUpside != null) {
+    var upsideStr = (sotpUpside >= 0 ? '+' : '') + sotpUpside.toFixed(1) + '%';
+    var ivStr     = '₹' + Math.round(sotpIVAvg).toLocaleString('en-IN');
+    var methodStr = sotpIVEstimates.map(function(e){ return e.label; }).join(' · ');
+
+    verdictHtml =
+      '<div style="background:' + verdictBg + ';border:1.5px solid ' + verdictBorder + ';border-radius:10px;padding:14px 16px;margin-bottom:14px;">' +
+        '<div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
+          // Left: verdict + IV
+          '<div>' +
+            '<div style="font-size:.68rem;color:' + verdictColor + ';font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;">SOTP Verdict</div>' +
+            '<div style="font-size:1.18rem;font-weight:900;color:' + verdictColor + ';letter-spacing:-.01em;">' + sotpVerdict + '</div>' +
+            '<div style="margin-top:8px;display:flex;gap:20px;flex-wrap:wrap;">' +
+              '<div>' +
+                '<div style="font-size:.65rem;color:#6e7891;margin-bottom:1px;">SOTP Intrinsic Value</div>' +
+                '<div style="font-size:1.05rem;font-weight:800;color:' + verdictColor + ';">' + ivStr + '/share</div>' +
+              '</div>' +
+              '<div>' +
+                '<div style="font-size:.65rem;color:#6e7891;margin-bottom:1px;">Current Price</div>' +
+                '<div style="font-size:1.05rem;font-weight:700;color:#374151;">₹' + Math.round(px).toLocaleString('en-IN') + '/share</div>' +
+              '</div>' +
+              '<div>' +
+                '<div style="font-size:.65rem;color:#6e7891;margin-bottom:1px;">Upside / (Downside)</div>' +
+                '<div style="font-size:1.05rem;font-weight:800;color:' + verdictColor + ';">' + upsideStr + '</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          // Right: method pills
+          '<div style="text-align:right;">' +
+            '<div style="font-size:.65rem;color:#6e7891;margin-bottom:4px;">Methods averaged</div>' +
+            sotpIVEstimates.map(function(e){
+              return '<div style="display:inline-block;background:white;border:1px solid ' + verdictBorder + ';border-radius:20px;' +
+                'padding:2px 8px;font-size:.68rem;font-weight:600;color:' + verdictColor + ';margin:2px;">' +
+                e.label + ' <span style="color:#374151;">₹' + Math.round(e.iv).toLocaleString('en-IN') + '</span></div>';
+            }).join('') +
+          '</div>' +
+        '</div>' +
+        // One-line plain-English summary
+        '<div style="margin-top:10px;padding-top:8px;border-top:1px solid ' + verdictBorder + ';font-size:.76rem;color:#374151;line-height:1.55;">' +
+          '<strong>What this means:</strong> ' +
+          (sotpUpside > 5
+            ? 'Buying ' + d.company_name.split(' ')[0] + ' at ₹' + Math.round(px).toLocaleString('en-IN') + ' gives you the core business ' +
+              (p ? 'at a discount to its peer-benchmarked value' : 'below its intrinsic value') +
+              (sotpPs != null ? ', plus ₹' + Math.round(sotpPs).toLocaleString('en-IN') + '/share in listed subsidiaries at market price.' : '.')
+            : sotpUpside < -5
+            ? d.company_name.split(' ')[0] + ' appears to be trading at a premium to its sum-of-parts value. ' +
+              'The market may be pricing in growth that isn\'t yet reflected in book value or earnings.'
+            : d.company_name.split(' ')[0] + '\'s current price is broadly in line with its sum-of-parts intrinsic value. ' +
+              (sotpPs != null ? 'The ₹' + Math.round(sotpPs).toLocaleString('en-IN') + '/share in listed subsidiaries provides a tangible floor to downside risk.' : '')) +
+        '</div>' +
+      '</div>';
+  }
+
+  // ── Peer Comparison detail (shown below verdict as "how we got here") ─────
   var peerHtml = '';
-  var p = d.peer_metrics;
-  var pm = d.parent_metrics;
-  if (p && pm && sotpPs != null && mktCap != null) {
-    var px = d.current_price || 0;
+  if (p && pm && sotpPs != null && mktCap != null && px > 0) {
     var mkCell = function(val, good, bad) {
       // val: number or null. good=true means green, bad=true means red
       if (val == null) return '<td style="text-align:right;color:#9ca3af;">—</td>';
@@ -10846,96 +10942,22 @@ function _renderSOTPPane(d) {
       '</div>';
   }
 
-  // ── SOTP Intrinsic Value derivation ───────────────────────────────────────
-  // Pulls core business IV from the already-computed valuation result,
-  // then adds listed stakes per share to derive a bottom-up SOTP price target.
-  var sotpValHtml = '';
-  var eraReadHtml = '';
-  var px = (window._lastValResult && window._lastValResult.current_price) ? window._lastValResult.current_price : 0;
-
-  if (window._lastValResult && sotpPs != null && px > 0) {
-    var models = window._lastValResult.models || [];
-    // Prefer Bank FCFE DCF → DCF → any non-skipped model
-    var coreModel = null;
-    ['Bank FCFE DCF', 'DCF'].forEach(function(m) {
-      if (!coreModel) coreModel = models.find(function(r){ return r.method === m && r.iv > 0 && !(r.details && r.details._skipped); });
-    });
-    if (!coreModel) coreModel = models.find(function(r){ return r.iv > 0 && !(r.details && r.details._skipped); });
-
-    if (coreModel && coreModel.iv > 0) {
-      var coreIV  = coreModel.iv;
-      var sotpIV  = coreIV + sotpPs;
-      var upside  = (sotpIV - px) / px * 100;
-      var isUp    = upside >= 0;
-      var verdict = upside > 20  ? 'Significantly Undervalued' :
-                    upside > 5   ? 'Moderately Undervalued'    :
-                    upside < -20 ? 'Significantly Overvalued'  :
-                    upside < -5  ? 'Moderately Overvalued'     : 'Fairly Valued';
-      var vColor  = isUp ? '#059669' : '#dc2626';
-
-      sotpValHtml =
-        '<div style="margin-top:14px;padding:14px 16px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;">' +
-          '<div style="font-size:.8rem;font-weight:700;color:#065f46;margin-bottom:10px;">📐 SOTP Intrinsic Value</div>' +
-          '<table style="width:100%;font-size:.79rem;border-collapse:collapse;">' +
-            '<tr>' +
-              '<td style="padding:4px 0;color:#374151;">Core Business <span style="color:#9ca3af;font-size:.72rem;">(' + coreModel.method + ')</span></td>' +
-              '<td style="text-align:right;font-weight:600;color:#1a1f36;">₹' + Math.round(coreIV).toLocaleString('en-IN') + '/share</td>' +
-            '</tr>' +
-            '<tr>' +
-              '<td style="padding:4px 0;color:#374151;">+ Listed Subsidiary Stakes <span style="color:#9ca3af;font-size:.72rem;">(market price)</span></td>' +
-              '<td style="text-align:right;font-weight:600;color:#1a4db7;">₹' + Math.round(sotpPs).toLocaleString('en-IN') + '/share</td>' +
-            '</tr>' +
-            '<tr style="border-top:1.5px solid #6ee7b7;">' +
-              '<td style="padding:6px 0 4px;font-weight:700;color:#065f46;">= SOTP Intrinsic Value</td>' +
-              '<td style="text-align:right;font-weight:800;font-size:.9rem;color:#065f46;">₹' + Math.round(sotpIV).toLocaleString('en-IN') + '/share</td>' +
-            '</tr>' +
-            '<tr>' +
-              '<td style="padding:3px 0;color:#6e7891;">Current Market Price</td>' +
-              '<td style="text-align:right;color:#6e7891;">₹' + Math.round(px).toLocaleString('en-IN') + '/share</td>' +
-            '</tr>' +
-            '<tr>' +
-              '<td style="padding:3px 0;font-weight:600;">Implied Upside / (Downside)</td>' +
-              '<td style="text-align:right;font-weight:800;color:' + vColor + ';">' +
-                (isUp ? '+' : '') + upside.toFixed(1) + '% &nbsp;·&nbsp; ' + verdict +
-              '</td>' +
-            '</tr>' +
-          '</table>' +
-          '<div style="margin-top:10px;font-size:.72rem;color:#6e7891;line-height:1.55;border-top:1px solid #d1fae5;padding-top:8px;">' +
-            '<strong style="color:#374151;">Methodology:</strong> SOTP IV = Core franchise value (' + coreModel.method + ') + listed stakes marked to market. ' +
-            'The core business is valued independently via a discounted cash flow to equity model; subsidiary stakes use current NSE prices × parent\'s stake %. ' +
-            'This approach surfaces value that a single-model DCF can miss when significant wealth sits inside listed subsidiaries.' +
-          '</div>' +
-        '</div>';
-
-      // ── ERA qualitative read ───────────────────────────────────────────────
-      var floorPct = (sotpPs / px * 100);
-      var corePct  = 100 - floorPct;
-      var shortName = d.company_name.split(' ')[0];
-      var stakeStr = stakes.map(function(s){ return s.subsidiary_symbol; }).join(', ');
-      eraReadHtml =
-        '<div style="margin-top:10px;padding:10px 14px;background:#fefce8;border:1px solid #fde68a;border-radius:7px;font-size:.76rem;color:#374151;line-height:1.65;">' +
-          '<strong>💡 ERA Read:</strong> ' +
-          'Listed stakes (' + stakeStr + ') represent <strong>₹' + Math.round(sotpPs).toLocaleString('en-IN') + '/share</strong> (' + floorPct.toFixed(1) + '% of CMP), ' +
-          'providing a partial downside floor backed by publicly traded assets. ' +
-          'The remaining <strong>' + corePct.toFixed(1) + '%</strong> of market value is attributable to the core ' + shortName + ' franchise. ' +
-          (coreVal != null && coreVal > 0 && corePs != null
-            ? 'At ₹' + Math.round(corePs).toLocaleString('en-IN') + '/share, the market\'s implied core valuation compares to ' +
-              'the model\'s standalone DCF IV of ₹' + Math.round(coreIV).toLocaleString('en-IN') + '/share — ' +
-              (coreIV > corePs * 1.05 ? 'suggesting the core business alone is undervalued relative to its intrinsic worth.' :
-               coreIV < corePs * 0.95 ? 'suggesting the market may be pricing optimism into the core franchise.' :
-               'broadly in line with intrinsic estimates.') + ' '
-            : '') +
-          'Investors buying at current levels effectively acquire the listed subs at market value and pay ' +
-          (coreIV > 0 ? '₹' + Math.round(coreIV).toLocaleString('en-IN') + '/share' : 'separately') +
-          ' for the standalone business.' +
-        '</div>';
-    }
-  }
+  // ── Methodology footnote ─────────────────────────────────────────────────
+  var methodFooter = sotpIVEstimates.length > 0
+    ? '<div style="margin-top:12px;font-size:.68rem;color:#9ca3af;line-height:1.5;border-top:1px solid #f0f2f5;padding-top:8px;">' +
+        '<strong>Methodology:</strong> SOTP IV is the average of ' + sotpIVEstimates.length + ' method(s): ' +
+        sotpIVEstimates.map(function(e){
+          return e.label + ' (₹' + Math.round(e.iv).toLocaleString('en-IN') + ')';
+        }).join(', ') + '. ' +
+        'Peer multiples applied to parent\'s consolidated book value / EPS. Stakes valued at current NSE market prices × parent\'s disclosed stake %. ' +
+        'Core P/B uses implied core price (CMP − stakes/share) as numerator — approximation using consolidated figures.' +
+      '</div>'
+    : '';
 
   return '<div style="padding:16px;">' +
-    '<div style="font-weight:700;font-size:.92rem;margin-bottom:12px;">🏢 Sum-of-the-Parts — ' + d.company_name + '</div>' +
-    '<div style="font-size:.72rem;color:#9ca3af;margin-bottom:14px;">Promoter stakes data from NSE disclosures · As of ' + (stakes[0] && stakes[0].quarter_end ? stakes[0].quarter_end.slice(0,7) : 'latest') + '</div>' +
-    summaryHtml + tableHtml + noteHtml + peerHtml + sotpValHtml + eraReadHtml +
+    '<div style="font-weight:700;font-size:.92rem;margin-bottom:4px;">🏢 Sum-of-the-Parts — ' + d.company_name + '</div>' +
+    '<div style="font-size:.72rem;color:#9ca3af;margin-bottom:12px;">Promoter stakes data from NSE disclosures · As of ' + (stakes[0] && stakes[0].quarter_end ? stakes[0].quarter_end.slice(0,7) : 'latest') + '</div>' +
+    verdictHtml + summaryHtml + tableHtml + noteHtml + peerHtml + methodFooter +
     '</div>';
 }
 
