@@ -10701,7 +10701,7 @@ function _renderSOTPPane(d) {
     '</tr></tfoot>' +
     '</table>';
 
-  // ── Explanation ──────────────────────────────────────────────────────
+  // ── "How to read" explanation ─────────────────────────────────────────────
   var noteHtml = coreVal != null
     ? '<div style="margin-top:12px;padding:10px 14px;background:#eff6ff;border-radius:7px;border:1px solid #bfdbfe;font-size:.78rem;color:#374151;line-height:1.6;">' +
         '<strong>How to read this:</strong> ' + d.company_name + ' is trading at ' + _inr(mktCap || 0) + ' market cap. ' +
@@ -10713,10 +10713,96 @@ function _renderSOTPPane(d) {
       '</div>'
     : '';
 
+  // ── SOTP Intrinsic Value derivation ───────────────────────────────────────
+  // Pulls core business IV from the already-computed valuation result,
+  // then adds listed stakes per share to derive a bottom-up SOTP price target.
+  var sotpValHtml = '';
+  var eraReadHtml = '';
+  var px = (window._lastValResult && window._lastValResult.current_price) ? window._lastValResult.current_price : 0;
+
+  if (window._lastValResult && sotpPs != null && px > 0) {
+    var models = window._lastValResult.models || [];
+    // Prefer Bank FCFE DCF → DCF → any non-skipped model
+    var coreModel = null;
+    ['Bank FCFE DCF', 'DCF'].forEach(function(m) {
+      if (!coreModel) coreModel = models.find(function(r){ return r.method === m && r.iv > 0 && !(r.details && r.details._skipped); });
+    });
+    if (!coreModel) coreModel = models.find(function(r){ return r.iv > 0 && !(r.details && r.details._skipped); });
+
+    if (coreModel && coreModel.iv > 0) {
+      var coreIV  = coreModel.iv;
+      var sotpIV  = coreIV + sotpPs;
+      var upside  = (sotpIV - px) / px * 100;
+      var isUp    = upside >= 0;
+      var verdict = upside > 20  ? 'Significantly Undervalued' :
+                    upside > 5   ? 'Moderately Undervalued'    :
+                    upside < -20 ? 'Significantly Overvalued'  :
+                    upside < -5  ? 'Moderately Overvalued'     : 'Fairly Valued';
+      var vColor  = isUp ? '#059669' : '#dc2626';
+
+      sotpValHtml =
+        '<div style="margin-top:14px;padding:14px 16px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;">' +
+          '<div style="font-size:.8rem;font-weight:700;color:#065f46;margin-bottom:10px;">📐 SOTP Intrinsic Value</div>' +
+          '<table style="width:100%;font-size:.79rem;border-collapse:collapse;">' +
+            '<tr>' +
+              '<td style="padding:4px 0;color:#374151;">Core Business <span style="color:#9ca3af;font-size:.72rem;">(' + coreModel.method + ')</span></td>' +
+              '<td style="text-align:right;font-weight:600;color:#1a1f36;">₹' + Math.round(coreIV).toLocaleString('en-IN') + '/share</td>' +
+            '</tr>' +
+            '<tr>' +
+              '<td style="padding:4px 0;color:#374151;">+ Listed Subsidiary Stakes <span style="color:#9ca3af;font-size:.72rem;">(market price)</span></td>' +
+              '<td style="text-align:right;font-weight:600;color:#1a4db7;">₹' + Math.round(sotpPs).toLocaleString('en-IN') + '/share</td>' +
+            '</tr>' +
+            '<tr style="border-top:1.5px solid #6ee7b7;">' +
+              '<td style="padding:6px 0 4px;font-weight:700;color:#065f46;">= SOTP Intrinsic Value</td>' +
+              '<td style="text-align:right;font-weight:800;font-size:.9rem;color:#065f46;">₹' + Math.round(sotpIV).toLocaleString('en-IN') + '/share</td>' +
+            '</tr>' +
+            '<tr>' +
+              '<td style="padding:3px 0;color:#6e7891;">Current Market Price</td>' +
+              '<td style="text-align:right;color:#6e7891;">₹' + Math.round(px).toLocaleString('en-IN') + '/share</td>' +
+            '</tr>' +
+            '<tr>' +
+              '<td style="padding:3px 0;font-weight:600;">Implied Upside / (Downside)</td>' +
+              '<td style="text-align:right;font-weight:800;color:' + vColor + ';">' +
+                (isUp ? '+' : '') + upside.toFixed(1) + '% &nbsp;·&nbsp; ' + verdict +
+              '</td>' +
+            '</tr>' +
+          '</table>' +
+          '<div style="margin-top:10px;font-size:.72rem;color:#6e7891;line-height:1.55;border-top:1px solid #d1fae5;padding-top:8px;">' +
+            '<strong style="color:#374151;">Methodology:</strong> SOTP IV = Core franchise value (' + coreModel.method + ') + listed stakes marked to market. ' +
+            'The core business is valued independently via a discounted cash flow to equity model; subsidiary stakes use current NSE prices × parent\'s stake %. ' +
+            'This approach surfaces value that a single-model DCF can miss when significant wealth sits inside listed subsidiaries.' +
+          '</div>' +
+        '</div>';
+
+      // ── ERA qualitative read ───────────────────────────────────────────────
+      var floorPct = (sotpPs / px * 100);
+      var corePct  = 100 - floorPct;
+      var shortName = d.company_name.split(' ')[0];
+      var stakeStr = stakes.map(function(s){ return s.subsidiary_symbol; }).join(', ');
+      eraReadHtml =
+        '<div style="margin-top:10px;padding:10px 14px;background:#fefce8;border:1px solid #fde68a;border-radius:7px;font-size:.76rem;color:#374151;line-height:1.65;">' +
+          '<strong>💡 ERA Read:</strong> ' +
+          'Listed stakes (' + stakeStr + ') represent <strong>₹' + Math.round(sotpPs).toLocaleString('en-IN') + '/share</strong> (' + floorPct.toFixed(1) + '% of CMP), ' +
+          'providing a partial downside floor backed by publicly traded assets. ' +
+          'The remaining <strong>' + corePct.toFixed(1) + '%</strong> of market value is attributable to the core ' + shortName + ' franchise. ' +
+          (coreVal != null && coreVal > 0 && corePs != null
+            ? 'At ₹' + Math.round(corePs).toLocaleString('en-IN') + '/share, the market\'s implied core valuation compares to ' +
+              'the model\'s standalone DCF IV of ₹' + Math.round(coreIV).toLocaleString('en-IN') + '/share — ' +
+              (coreIV > corePs * 1.05 ? 'suggesting the core business alone is undervalued relative to its intrinsic worth.' :
+               coreIV < corePs * 0.95 ? 'suggesting the market may be pricing optimism into the core franchise.' :
+               'broadly in line with intrinsic estimates.') + ' '
+            : '') +
+          'Investors buying at current levels effectively acquire the listed subs at market value and pay ' +
+          (coreIV > 0 ? '₹' + Math.round(coreIV).toLocaleString('en-IN') + '/share' : 'separately') +
+          ' for the standalone business.' +
+        '</div>';
+    }
+  }
+
   return '<div style="padding:16px;">' +
     '<div style="font-weight:700;font-size:.92rem;margin-bottom:12px;">🏢 Sum-of-the-Parts — ' + d.company_name + '</div>' +
     '<div style="font-size:.72rem;color:#9ca3af;margin-bottom:14px;">Promoter stakes data from NSE disclosures · As of ' + (stakes[0] && stakes[0].quarter_end ? stakes[0].quarter_end.slice(0,7) : 'latest') + '</div>' +
-    summaryHtml + tableHtml + noteHtml +
+    summaryHtml + tableHtml + noteHtml + sotpValHtml + eraReadHtml +
     '</div>';
 }
 
