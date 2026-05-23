@@ -332,3 +332,21 @@ This session addressed two Renege-interview bugs in the AcEngage pipeline. The f
 ### Cross-session notes
 
 Today's most significant cross-session theme is the closure of two long-running open items: GA4 analytics is now live on the US extension (wired since the Measurement ID was retrieved), and SUNPHARMA's Q4 FY26 result — anticipated since May 19 — was captured by the monitor as expected. The India extension session remains actively in progress with SOTP valuation as the next major feature. With ONGC the only Q4 watchlist result still outstanding (26 May), the FY26 earnings monitoring cycle is nearly complete.
+
+---
+
+## [2026-05-23] End-of-Day Context Log
+
+### Sessions active today: 2
+
+#### Session: Stock Analysis extension bugs and features - India
+
+Today's session addressed the deployment of the `era_docs.duckdb` embeddings database to the EC2 server, specifically for the CGPOWER (CG Power and Industrial Solutions) company whose documents had just been ingested locally via `ingest_company.py CGPOWER`. Claude confirmed that the CGPOWER embeddings were successfully saved — PDFs had been downloaded to `era-agentic/docs/CGPOWER/` and embeddings stored in `era_docs.duckdb` (the `doc_registry` and `doc_chunks` tables), with the file now at 731 MB (gitignored via `*.duckdb`, so it does not travel via git). Two options for getting the database onto EC2 were presented: Option 1 — `scp` the entire 731 MB file in one shot (recommended, ensures all companies including CGPOWER are present on the server), and Option 2 — SSH in and run `ingest_company.py CGPOWER` directly on EC2 (cleaner but only adds CGPOWER, leaving other companies unchanged). Mukul attempted the `scp` command to `ubuntu@13.204.77.2` but hit a `Permission denied (publickey)` error because the SSH key flag was not specified. The fix is `scp -i <key.pem>`, and Claude guided Mukul to locate the key in `~/Downloads/` using `ls ~/Downloads/*.pem`. The session ended with Mukul tracking down the key filename. No code changes to the main codebase; the pending action is completing the `scp` copy to EC2 so the document-chat feature has CGPOWER context available on the server.
+
+#### Session: Q4 results monitor
+
+The scheduled run at 7:30 PM IST on 23 May 2026 found no new Q4 FY26 results from the watchlist. Claude reviewed the current state of `seen_results.json` — 38 entries covering all 29 watchlist stocks — and confirmed that all stocks except ONGC are accounted for. ONGC's board meeting is confirmed for 26 May 2026 and has not yet announced. `results_monitor.py --once` ran cleanly (exit code 0) and `monitor_log.txt` was updated with a new timestamped entry. No changes to `seen_results.json` were required this run. With ONGC the only remaining pending ticker, the FY26 earnings monitoring cycle is now one result away from completion.
+
+### Cross-session notes
+
+Today was operationally quiet with no new code shipped. The India extension session was focused on deployment logistics (getting `era_docs.duckdb` onto EC2), and the Q4 monitor confirmed the expected steady state — one result (ONGC on 26 May) away from closing out the FY26 earnings cycle. The SOTP valuation work and promoter-stakes scraper from the previous India session remain the active open development items.
