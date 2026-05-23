@@ -7643,7 +7643,7 @@ function doPlot(payload, peArr) {
       // days (~1 quarter) makes regime changes look like gradual curves instead of
       // overnight cliffs, matching how the trend actually evolved.
       // Hover still shows the REAL P/E (from price-trace customdata) — unaffected.
-      const _SMTH = 90;
+      const _SMTH = 180;
       const peArrLogSmooth = peArrLog.map((v, i) => {
         if (v === null) return null;
         let sum = 0, cnt = 0;
