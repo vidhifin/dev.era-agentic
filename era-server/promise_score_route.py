@@ -459,15 +459,19 @@ async def promise_score(
             log.warning("Batch embed failed: %s", exc)
             embeddings = [[] for _ in promises]
 
-        # Step 3: retrieve actual chunks + score each promise in parallel
-        def _score_one(idx: int) -> dict:
+        # Step 3: retrieve actual chunks + score each promise sequentially
+        # (DuckDB connections are not thread-safe — parallel executors sharing
+        #  the same conn caused intermittent 500s on companies with many promises)
+        breakdown: list[dict] = []
+        for idx in range(len(promises)):
             promise = promises[idx]
             emb     = embeddings[idx]
             actual_chunks = _sim_search(symbol, emb, delivery_year, conn) if emb else []
-            return _score_promise(symbol, promise, actual_chunks, promise_year, delivery_year)
-
-        futures = [loop.run_in_executor(None, _score_one, i) for i in range(len(promises))]
-        breakdown: list[dict] = list(await asyncio.gather(*futures))
+            scored = await loop.run_in_executor(
+                None, partial(_score_promise, symbol, promise, actual_chunks,
+                              promise_year, delivery_year)
+            )
+            breakdown.append(scored)
 
         # Step 4: aggregate
         met        = sum(1 for p in breakdown if p.get("verdict") == "MET")
