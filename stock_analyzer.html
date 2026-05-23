@@ -7434,7 +7434,7 @@ function doPlot(payload, peArr) {
       font: { size: 11, color: '#475569' },
     },
 
-    // ── Shared x-axis (main panel) — default to last 5 years ───────────────
+    // ── Shared x-axis (main panel) — default to last 3 years ───────────────
     xaxis: {
       domain: [0, 1], anchor: 'y',
       showgrid: false, linecolor: CL,          // NO vertical grid lines
@@ -7445,10 +7445,23 @@ function doPlot(payload, peArr) {
       showticklabels: !hasEPS,
       dtick: 'M12', tickformat: '%b %Y',
       showline: true, zeroline: false,
+      rangeselector: {
+        buttons: [
+          { count: 1,  label: '1Y',  step: 'year', stepmode: 'backward' },
+          { count: 3,  label: '3Y',  step: 'year', stepmode: 'backward' },
+          { count: 5,  label: '5Y',  step: 'year', stepmode: 'backward' },
+          { count: 10, label: '10Y', step: 'year', stepmode: 'backward' },
+          { step: 'all', label: 'All' },
+        ],
+        activecolor: 'rgba(109,40,217,0.15)',
+        bgcolor: '#ffffff', bordercolor: '#e2e8f0', borderwidth: 1,
+        font: { size: 10, color: '#64748b', family: 'Inter,sans-serif' },
+        x: 0.0, xanchor: 'left', y: 1.0, yanchor: 'bottom',
+      },
       range: (() => {
         const now = new Date();
-        const d5 = new Date(); d5.setFullYear(d5.getFullYear() - 5);
-        return [d5.toISOString().slice(0,10), now.toISOString().slice(0,10)];
+        const d3 = new Date(); d3.setFullYear(d3.getFullYear() - 3);
+        return [d3.toISOString().slice(0,10), now.toISOString().slice(0,10)];
       })(),
     },
 
@@ -7624,55 +7637,38 @@ function doPlot(payload, peArr) {
       // Transform: plot log10 values on linear axis
       const peArrLog = peArr.map(v => (v != null && v > 0) ? Math.log10(v) : null);
 
-      // ── Smart axis ceiling: anchor to last 3 years so historical spikes don't
-      // dominate. Values above the ceiling are clipped (line exits top of chart).
-      // Hover still shows real P/E for every date — it comes from price-trace
-      // customdata and is completely unaffected by the axis clipping.
-      const _3yrMs     = 3 * 365.25 * 24 * 3600 * 1000;
-      const _cutoff    = Date.now() - _3yrMs;
-      const _recentPE  = dates.reduce((acc, d, i) => {
-        if (new Date(d).getTime() >= _cutoff && peArr[i] != null && peArr[i] > 0) acc.push(peArr[i]);
+      // ── Helper: compute yaxis2 log range from a set of P/E values ──────────
+      const _peLogRange = (peSet) => {
+        const mn = Math.min(...peSet);
+        const mx = Math.max(...peSet);
+        return [Math.log10(Math.max(mn * 0.88, 0.5)) - 0.06,
+                Math.log10(mx * 1.18)                 + 0.10];
+      };
+
+      // Initial axis range: base on the DEFAULT 3Y visible window so the chart
+      // opens clean. When the user changes the X range (rangeselector or drag),
+      // the plotly_relayout listener below re-runs this for the new window.
+      const _3yrMs    = 3 * 365.25 * 24 * 3600 * 1000;
+      const _cutoff3Y = Date.now() - _3yrMs;
+      const _init3YPE = dates.reduce((acc, d, i) => {
+        if (new Date(d).getTime() >= _cutoff3Y && peArr[i] != null && peArr[i] > 0) acc.push(peArr[i]);
         return acc;
       }, []);
-      // Fall back to full history if recent window is too thin (new listings, etc.)
-      const _basePE    = _recentPE.length >= 30 ? _recentPE : validPE;
-      const _sortedB   = [..._basePE].sort((a, b) => a - b);
-      const _p90Base   = _sortedB[Math.floor(_sortedB.length * 0.90)] || _sortedB.at(-1);
-      const _latestPE  = validPE.at(-1) || _p90Base;
-      const _minAllPE  = Math.min(...validPE);
+      // Fall back to full history if the 3Y window has too few data points
+      const _initPE  = _init3YPE.length >= 20 ? _init3YPE : validPE;
+      const [minLogPE, maxLogPE] = _peLogRange(_initPE);
+      layout.yaxis2.range = [minLogPE, maxLogPE];
 
-      // Ceiling: latest PE must fit; p90 of recent window must fit; floor at 15×
-      const _ceilPE    = Math.max(_p90Base * 1.35, _latestPE * 2.5, 15);
-
-      const minLogPE   = Math.log10(Math.max(_minAllPE * 0.85, 0.5));
-      const maxLogPE   = Math.log10(_ceilPE);
-
-      layout.yaxis2.range = [minLogPE - 0.06, maxLogPE + 0.10];
-
-      // Custom ticks: pick "nice" P/E values that fall in the visible range
+      // Tick labels: span the FULL history so every zoom level has correct labels.
+      // Plotly only renders ticks that fall within the current axis range.
       const _nicePE = [1,2,3,4,5,6,7,8,10,12,15,20,25,30,40,50,60,75,100,125,150,200,250,300,400,500];
-      const _pad    = 0.18;
-      const _inRng  = _nicePE.filter(v => {
-        const l = Math.log10(v);
-        return l >= minLogPE - _pad && l <= maxLogPE + _pad;
-      });
-      if (_inRng.length > 0) {
+      const _allMin = Math.min(...validPE);
+      const _allMax = Math.max(...validPE);
+      const _allTks = _nicePE.filter(v => v >= _allMin * 0.7 && v <= _allMax * 1.4);
+      if (_allTks.length > 0) {
         layout.yaxis2.tickmode = 'array';
-        layout.yaxis2.tickvals = _inRng.map(v => Math.log10(v));
-        layout.yaxis2.ticktext = _inRng.map(v => `${v}x`);
-      }
-
-      // If historical peak exceeds the visible ceiling, show a small note
-      const _maxActualPE = Math.max(...validPE);
-      if (_maxActualPE > _ceilPE * 0.92) {
-        layout.annotations.push({
-          text: `↑ Hist. peak: ${_maxActualPE.toFixed(0)}×`,
-          xref: 'paper', yref: 'y2',
-          x: 0.001, y: maxLogPE + 0.06,
-          xanchor: 'left', yanchor: 'top',
-          font: { size: 8.5, color: 'rgba(124,58,237,0.55)', family: 'Inter,sans-serif' },
-          showarrow: false,
-        });
+        layout.yaxis2.tickvals = _allTks.map(v => Math.log10(v));
+        layout.yaxis2.ticktext = _allTks.map(v => `${v}x`);
       }
 
       // Median P/E
@@ -7702,8 +7698,8 @@ function doPlot(payload, peArr) {
         });
       }
 
-      // Median P/E reference line — only shown when it falls within the visible axis range
-      if (medPE && medPE <= _ceilPE * 1.05) {
+      // Median P/E reference line — always draw; will scroll off-screen on narrow ranges
+      if (medPE) {
         layout.shapes.push({
           type: 'line', xref: 'x', yref: 'y2',
           x0: dates[0], x1: dates.at(-1),
@@ -7753,6 +7749,50 @@ function doPlot(payload, peArr) {
       width: 1400, height: 620, scale: 2,
     },
   });
+
+  // ── Dynamic P/E axis rescaling ─────────────────────────────────────────────
+  // When the user changes the visible X range (range-selector buttons, drag-zoom,
+  // or double-click reset), recompute yaxis2 to fit only the P/E values that are
+  // actually in the new window.  This mirrors how TradingView/Yahoo Finance work.
+  if (hasPE && peArr.some(v => v != null && v > 0)) {
+    const _chartEl  = $('chart');
+    const _peArrRef = peArr;       // closure over current render's data
+    const _datesRef = dates;
+    let   _peRlLock = false;       // guard against relayout-triggered re-entry
+
+    _chartEl.on('plotly_relayout', function(ev) {
+      if (_peRlLock) return;
+
+      // Determine the new X window
+      let x0, x1;
+      if ('xaxis.range[0]' in ev) {
+        x0 = new Date(ev['xaxis.range[0]']);
+        x1 = new Date(ev['xaxis.range[1]']);
+      } else if (ev['xaxis.autorange']) {
+        // "All" button or double-click reset → use full date range
+        x0 = new Date(_datesRef[0]);
+        x1 = new Date(_datesRef.at(-1));
+      } else {
+        return; // not an X-range event (e.g. toolbar click), ignore
+      }
+
+      // Collect P/E values visible in the new window
+      const visP = [];
+      for (let i = 0; i < _datesRef.length; i++) {
+        const d = new Date(_datesRef[i]);
+        if (d >= x0 && d <= x1 && _peArrRef[i] != null && _peArrRef[i] > 0)
+          visP.push(_peArrRef[i]);
+      }
+      if (visP.length < 5) return;
+
+      const newMin = Math.log10(Math.max(Math.min(...visP) * 0.88, 0.5)) - 0.06;
+      const newMax = Math.log10(Math.max(...visP) * 1.18)                + 0.10;
+
+      _peRlLock = true;
+      Plotly.relayout('chart', { 'yaxis2.range': [newMin, newMax] })
+            .finally(() => { _peRlLock = false; });
+    });
+  }
 }
 
 
