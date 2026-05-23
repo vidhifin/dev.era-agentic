@@ -219,6 +219,10 @@ def _scrape_promoter_entities(symbol: str, session: requests.Session) -> list[di
                             pct = float(str(pct_str).replace(",", "").replace("%", "").strip())
                         except (ValueError, TypeError):
                             continue
+                        # Skip zero-stake disclosures (global subsidiaries
+                        # listed in filings with no economic stake)
+                        if pct <= 0:
+                            continue
                         records.append({
                             "promoter_name": entity_name,
                             "stake_pct":     pct,
@@ -475,12 +479,23 @@ def print_status():
         print(f"    Resolved to symbol:    {resolved:,} / {proms:,}")
         print(f"    Latest quarter:        {latest}")
 
-        print(f"\n    Top 15 parent companies (most listed subsidiaries):")
+        zero_rows = con.execute(
+            "SELECT COUNT(*) FROM promoter_stakes WHERE stake_pct = 0"
+        ).fetchone()[0]
+        meaningful = con.execute(
+            "SELECT COUNT(*) FROM promoter_stakes WHERE stake_pct > 0"
+        ).fetchone()[0]
+        print(f"    Meaningful rows (>0%):  {meaningful:,}")
+        print(f"    Zero-stake rows:        {zero_rows:,}  (use --clean-zeros to purge)")
+
+        print(f"\n    Top 15 parent companies by listed subsidiaries (stake > 0%):")
         rows = con.execute("""
-            SELECT promoter_symbol, COUNT(*) as subsidiaries,
-                   STRING_AGG(subsidiary_symbol, ', ') as subs
+            SELECT promoter_symbol,
+                   COUNT(DISTINCT subsidiary_symbol) as subsidiaries,
+                   STRING_AGG(DISTINCT subsidiary_symbol, ', ') as subs
             FROM promoter_stakes
             WHERE promoter_symbol IS NOT NULL
+              AND stake_pct > 0
             GROUP BY promoter_symbol
             ORDER BY subsidiaries DESC
             LIMIT 15
@@ -497,9 +512,15 @@ def print_status():
 # ══════════════════════════════════════════════════════════════════════════════
 #  SOTP LOOKUP HELPER  (used by valuation engine)
 # ══════════════════════════════════════════════════════════════════════════════
-def get_listed_subsidiaries(parent_symbol: str, con=None) -> list[dict]:
+def get_listed_subsidiaries(parent_symbol: str, con=None,
+                            min_stake: float = 0.01) -> list[dict]:
     """
-    Returns all listed companies where parent_symbol is a promoter.
+    Returns all listed companies where parent_symbol is a promoter
+    with a meaningful stake (>= min_stake %).
+
+    Filters out 0.00% disclosures — these appear in promoter filings
+    for global subsidiaries / related entities with no economic stake.
+
     Each dict: {subsidiary_symbol, promoter_name, stake_pct, quarter_end}
     Used by SOTPModel to find what listed stakes a parent company holds.
     """
@@ -512,20 +533,22 @@ def get_listed_subsidiaries(parent_symbol: str, con=None) -> list[dict]:
             SELECT subsidiary_symbol, promoter_name, stake_pct, quarter_end
             FROM promoter_stakes
             WHERE promoter_symbol = ?
+              AND stake_pct >= ?
             ORDER BY quarter_end DESC, stake_pct DESC
-        """, [parent_symbol]).fetchall()
+        """, [parent_symbol, min_stake]).fetchall()
 
-        # Deduplicate — keep only latest quarter per subsidiary
+        # Deduplicate — keep highest stake per subsidiary (in case of
+        # multiple promoter entities from same parent holding same sub)
         seen: dict[str, dict] = {}
         for sub_sym, prom_name, stake, qtr in rows:
-            if sub_sym not in seen:
+            if sub_sym not in seen or stake > seen[sub_sym]["stake_pct"]:
                 seen[sub_sym] = {
                     "subsidiary_symbol": sub_sym,
                     "promoter_name":     prom_name,
                     "stake_pct":         stake,
                     "quarter_end":       str(qtr),
                 }
-        return list(seen.values())
+        return sorted(seen.values(), key=lambda x: x["stake_pct"], reverse=True)
 
     finally:
         if close_after:
@@ -549,6 +572,8 @@ if __name__ == "__main__":
                         help="Store all available quarters, not just the latest")
     parser.add_argument("--reset",        action="store_true",
                         help="Drop and recreate promoter_stakes table (fresh start)")
+    parser.add_argument("--clean-zeros",  action="store_true",
+                        help="Delete all rows where stake_pct = 0 (noise from promoter filings)")
     args = parser.parse_args()
 
     if args.status:
@@ -564,6 +589,15 @@ if __name__ == "__main__":
         con.execute("DROP TABLE IF EXISTS promoter_stakes")
         con.close()
         print("[reset] promoter_stakes table dropped", flush=True)
+
+    if args.clean_zeros:
+        con = get_db()
+        n = con.execute("SELECT COUNT(*) FROM promoter_stakes WHERE stake_pct = 0").fetchone()[0]
+        con.execute("DELETE FROM promoter_stakes WHERE stake_pct = 0")
+        con.close()
+        print(f"[clean-zeros] Deleted {n:,} zero-stake rows", flush=True)
+        print_status()
+        sys.exit(0)
 
     init_table()
 

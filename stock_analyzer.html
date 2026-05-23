@@ -2716,6 +2716,7 @@
           <button class="val-nav-btn" id="vnav-rdcf"   onclick="switchValTab('rdcf')" style="display:none">🔄 Reverse DCF</button>
           <button class="val-nav-btn" id="vnav-gap"    onclick="switchValTab('gap')"  style="display:none">🔍 Why the gap?</button>
           <button class="val-nav-btn"                  onclick="switchValTab('assumptions')">⚙ Assumptions</button>
+          <button class="val-nav-btn" id="vnav-sotp"  onclick="switchValTab('sotp')" style="display:none">🏢 SOTP</button>
           <div class="val-sidebar-spacer"></div>
           <div class="val-sidebar-footer">
             <a id="val-excel-link" href="#" target="_blank"
@@ -2828,6 +2829,7 @@
           <div id="val-tab-rdcf"        class="val-tab-pane"></div>
           <div id="val-tab-gap"         class="val-tab-pane"></div>
           <div id="val-tab-assumptions" class="val-tab-pane"></div>
+          <div id="val-tab-sotp"        class="val-tab-pane"></div>
 
         </div><!-- /.val-content-area -->
       </div><!-- /#val-body -->
@@ -10503,6 +10505,8 @@ function _renderFullValuation(d, sym, results) {
   if(typeof _renderValReverseDCF==='function') _renderValReverseDCF(d);
   if(typeof _renderValGapAnalysis==='function') _renderValGapAnalysis(d);
   if(typeof _initValChat==='function') _initValChat(d, sym);
+  // Kick off SOTP in background — shows nav button if data exists
+  _loadSOTP(sym);
   _currentValSym = sym; _sectorCmpState = 'idle';
   var stEl=document.getElementById('val-tab-sector'); if(stEl) stEl.innerHTML='';
   if(results) results.style.display='block';
@@ -10510,6 +10514,120 @@ function _renderFullValuation(d, sym, results) {
   // Show re-run button (small, in footer area)
   var genW = document.getElementById('val-generate-wrap');
   if (genW) genW.style.display = 'none';  // keep hidden after results
+}
+
+// ── SOTP loader + renderer ───────────────────────────────────────────────
+function _loadSOTP(sym) {
+  var sotpNav  = document.getElementById('vnav-sotp');
+  var sotpPane = document.getElementById('val-tab-sotp');
+  if (sotpNav)  sotpNav.style.display  = 'none';
+  if (sotpPane) sotpPane.innerHTML = '';
+
+  fetch(API + '/api/sotp/' + encodeURIComponent(sym) + _adminKP())
+    .then(function(r) {
+      if (r.status === 404) return null;      // not a conglomerate — silently skip
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    })
+    .then(function(data) {
+      if (!data || !data.listed_stakes || !data.listed_stakes.length) return;
+      if (sotpNav) sotpNav.style.display = 'block';
+      if (sotpPane) sotpPane.innerHTML = _renderSOTPPane(data);
+    })
+    .catch(function(e) { console.warn('[SOTP]', e); });
+}
+
+function _renderSOTPPane(d) {
+  var stakes = d.listed_stakes || [];
+  var totalVal = d.total_stake_value_cr || 0;
+  var mktCap   = d.market_cap_cr;
+  var coreVal  = d.implied_core_value_cr;
+  var disc     = d.conglomerate_discount_pct;
+  var sotpPs   = d.sotp_listed_per_share;
+  var corePs   = d.implied_core_per_share;
+
+  // ── Summary cards ────────────────────────────────────────────────────
+  var mkS = function(lbl, val, sub, clr) {
+    return '<div style="flex:1;min-width:120px;background:#f8f9fb;border:1px solid #e1e4e8;border-radius:8px;padding:10px 14px;">' +
+      '<div style="font-size:.68rem;color:#6e7891;margin-bottom:2px;">' + lbl + '</div>' +
+      '<div style="font-size:1.05rem;font-weight:700;color:' + (clr||'#1a1f36') + ';">' + val + '</div>' +
+      (sub ? '<div style="font-size:.66rem;color:#9ca3af;margin-top:1px;">' + sub + '</div>' : '') +
+      '</div>';
+  };
+
+  var summaryHtml = '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">' +
+    mkS('Listed Stakes Value', _inr(totalVal) + ' Cr',
+        sotpPs != null ? '₹' + sotpPs.toLocaleString('en-IN', {maximumFractionDigits:0}) + ' per share' : '', '#1a4db7') +
+    (coreVal != null ? mkS('Implied Core Business',
+        _inr(Math.max(coreVal, 0)) + ' Cr',
+        corePs != null ? '₹' + corePs.toLocaleString('en-IN', {maximumFractionDigits:0}) + ' per share' : '',
+        coreVal < 0 ? '#dc2626' : '#059669') : '') +
+    (mktCap != null ? mkS('Parent Market Cap', _inr(mktCap) + ' Cr', '') : '') +
+    (disc != null ? mkS('Conglomerate Discount', disc.toFixed(1) + '%',
+        disc > 20 ? 'Significant discount to NAV' : disc > 5 ? 'Moderate discount' : 'Trading near NAV',
+        disc > 20 ? '#7c2d12' : disc > 5 ? '#713f12' : '#065f46') : '') +
+    '</div>';
+
+  // ── Subsidiary table ─────────────────────────────────────────────────
+  var rows = stakes.map(function(s) {
+    var hasMktCap = s.subsidiary_mktcap_cr != null;
+    var hasStakeV = s.stake_value_cr != null;
+    var pct       = totalVal > 0 && hasStakeV
+                    ? (s.stake_value_cr / totalVal * 100).toFixed(1) + '%'
+                    : '—';
+    return '<tr style="border-bottom:1px solid #f0f2f5;">' +
+      '<td style="padding:8px 10px;font-weight:600;font-size:.8rem;">' +
+        '<div>' + s.subsidiary_symbol + '</div>' +
+        '<div style="font-size:.68rem;color:#6e7891;font-weight:400;">' + (s.subsidiary_name || '') + '</div>' +
+      '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.8rem;color:#1a4db7;font-weight:700;">' +
+        s.stake_pct.toFixed(2) + '%' +
+      '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.8rem;color:#374151;">' +
+        (hasMktCap ? '₹' + _inr(s.subsidiary_mktcap_cr) + ' Cr' : '—') +
+      '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.8rem;font-weight:700;color:#059669;">' +
+        (hasStakeV ? '₹' + _inr(s.stake_value_cr) + ' Cr' : '—') +
+      '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.75rem;color:#9ca3af;">' +
+        pct +
+      '</td>' +
+    '</tr>';
+  }).join('');
+
+  var tableHtml = '<table style="width:100%;border-collapse:collapse;">' +
+    '<thead><tr style="border-bottom:2px solid #e1e4e8;">' +
+      '<th style="padding:7px 10px;text-align:left;font-size:.72rem;color:#6e7891;font-weight:600;">Subsidiary</th>' +
+      '<th style="padding:7px 10px;text-align:right;font-size:.72rem;color:#6e7891;font-weight:600;">Stake</th>' +
+      '<th style="padding:7px 10px;text-align:right;font-size:.72rem;color:#6e7891;font-weight:600;">Sub. Mkt Cap</th>' +
+      '<th style="padding:7px 10px;text-align:right;font-size:.72rem;color:#6e7891;font-weight:600;">Stake Value</th>' +
+      '<th style="padding:7px 10px;text-align:right;font-size:.72rem;color:#6e7891;font-weight:600;">% of Total</th>' +
+    '</tr></thead>' +
+    '<tbody>' + rows + '</tbody>' +
+    '<tfoot><tr style="border-top:2px solid #e1e4e8;background:#f8f9fb;">' +
+      '<td colspan="3" style="padding:8px 10px;font-size:.78rem;font-weight:700;">Total Listed Stakes</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.82rem;font-weight:800;color:#1a4db7;">₹' + _inr(totalVal) + ' Cr</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.75rem;color:#9ca3af;">100%</td>' +
+    '</tr></tfoot>' +
+    '</table>';
+
+  // ── Explanation ──────────────────────────────────────────────────────
+  var noteHtml = coreVal != null
+    ? '<div style="margin-top:12px;padding:10px 14px;background:#eff6ff;border-radius:7px;border:1px solid #bfdbfe;font-size:.78rem;color:#374151;line-height:1.6;">' +
+        '<strong>How to read this:</strong> ' + d.company_name + ' is trading at ₹' + _inr(mktCap || 0) + ' Cr market cap. ' +
+        'Its listed stakes alone are worth ₹' + _inr(totalVal) + ' Cr. ' +
+        'That implies the market is valuing its core standalone business at ' +
+        (coreVal < 0
+          ? '<span style="color:#dc2626;font-weight:700;">a negative ₹' + _inr(Math.abs(coreVal)) + ' Cr</span> — a deep conglomerate discount.'
+          : '<span style="font-weight:700;">₹' + _inr(coreVal) + ' Cr</span>' + (disc != null ? ', a ' + disc.toFixed(1) + '% discount to the sum of parts.' : '.')) +
+      '</div>'
+    : '';
+
+  return '<div style="padding:16px;">' +
+    '<div style="font-weight:700;font-size:.92rem;margin-bottom:12px;">🏢 Sum-of-the-Parts — ' + d.company_name + '</div>' +
+    '<div style="font-size:.72rem;color:#9ca3af;margin-bottom:14px;">Promoter stakes data from NSE disclosures · As of ' + (stakes[0] && stakes[0].quarter_end ? stakes[0].quarter_end.slice(0,7) : 'latest') + '</div>' +
+    summaryHtml + tableHtml + noteHtml +
+    '</div>';
 }
 
 // ══════════════════════════════════════════════════════════════════════════

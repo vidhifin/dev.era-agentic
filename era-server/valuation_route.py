@@ -63,6 +63,13 @@ router = APIRouter()
 
 _VALUATION_HTML = _PROJECT_DIR / "valuation.html"
 
+# ── SOTP helper import ────────────────────────────────────────────────────────
+try:
+    from scrape_promoter_stakes import get_listed_subsidiaries as _get_subs
+    _SOTP_AVAILABLE = True
+except ImportError:
+    _SOTP_AVAILABLE = False
+
 
 # ── Request / Response models ─────────────────────────────────────────────────
 class ValuationRequest(BaseModel):
@@ -849,6 +856,168 @@ async def valuation_stream(
             'Connection':       'keep-alive',
         },
     )
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  GET /api/sotp/{symbol} — Sum-of-the-Parts valuation
+# ══════════════════════════════════════════════════════════════════════════════
+@router.get("/api/sotp/{symbol}")
+async def sotp_valuation(symbol: str, _role: str = Depends(require_analyst)):
+    """
+    Sum-of-the-Parts breakdown for a conglomerate / holding company.
+
+    For each listed company where {symbol} appears as a promoter:
+      - Fetches latest market cap from DuckDB prices + shares_outstanding
+      - Calculates parent's stake value = market_cap × stake%
+    Also returns implied core business value = parent market cap − total stake value.
+
+    Returns 404 if no listed subsidiaries found.
+    """
+    import sys as _sys
+    # Ensure scrape_promoter_stakes is importable from parent dir
+    if str(_PROJECT_DIR) not in _sys.path:
+        _sys.path.insert(0, str(_PROJECT_DIR))
+
+    symbol = symbol.upper().strip()
+
+    try:
+        import db_config
+        con = db_config.connect(read_only=True)
+    except Exception as e:
+        return JSONResponse(status_code=503, content={"error": f"DB connection failed: {e}"})
+
+    try:
+        # ── 1. Get listed subsidiaries ────────────────────────────────────────
+        if not _SOTP_AVAILABLE:
+            return JSONResponse(status_code=503,
+                content={"error": "scrape_promoter_stakes not available — ensure table is populated."})
+
+        subs = _get_subs(symbol, con=con)
+        if not subs:
+            return JSONResponse(status_code=404, content={
+                "error": f"No listed subsidiaries found for {symbol}. "
+                         "Either it's not a conglomerate or the promoter_stakes table "
+                         "doesn't have data yet."
+            })
+
+        # ── 2. For each subsidiary: market cap + stake value ──────────────────
+        enriched = []
+        for s in subs:
+            sub_sym = s["subsidiary_symbol"]
+
+            # Company name
+            name_row = con.execute(
+                "SELECT company_name FROM companies WHERE symbol = ?", [sub_sym]
+            ).fetchone()
+            sub_name = name_row[0] if name_row else sub_sym
+
+            # Latest price
+            px_row = con.execute(
+                "SELECT close, date FROM prices WHERE symbol = ? ORDER BY date DESC LIMIT 1",
+                [sub_sym]
+            ).fetchone()
+            latest_price = px_row[0] if px_row else None
+            price_date   = str(px_row[1])[:10] if px_row else None
+
+            # Shares outstanding (latest annual, non-null)
+            sh_row = con.execute("""
+                SELECT shares_outstanding FROM financials
+                WHERE symbol = ? AND quarter = 0
+                  AND shares_outstanding IS NOT NULL AND shares_outstanding > 0
+                ORDER BY year DESC LIMIT 1
+            """, [sub_sym]).fetchone()
+            shares = sh_row[0] if sh_row else None
+
+            # Market cap in crores  (price × shares / 1e7)
+            mkt_cap_cr   = round(latest_price * shares / 1e7, 0) if (latest_price and shares) else None
+            stake_val_cr = round(mkt_cap_cr * s["stake_pct"] / 100, 0) if mkt_cap_cr else None
+
+            enriched.append({
+                "subsidiary_symbol":    sub_sym,
+                "subsidiary_name":      sub_name,
+                "promoter_name":        s["promoter_name"],
+                "stake_pct":            round(s["stake_pct"], 2),
+                "quarter_end":          s["quarter_end"],
+                "current_price":        round(latest_price, 2) if latest_price else None,
+                "price_date":           price_date,
+                "shares_outstanding":   round(shares / 1e7, 2) if shares else None,  # in Cr
+                "subsidiary_mktcap_cr": mkt_cap_cr,
+                "stake_value_cr":       stake_val_cr,
+            })
+
+        # Sort by stake value descending
+        enriched.sort(key=lambda x: x["stake_value_cr"] or 0, reverse=True)
+
+        total_stake_value = sum(
+            x["stake_value_cr"] for x in enriched if x["stake_value_cr"]
+        )
+
+        # ── 3. Parent company data ────────────────────────────────────────────
+        parent_name_row = con.execute(
+            "SELECT company_name FROM companies WHERE symbol = ?", [symbol]
+        ).fetchone()
+        parent_name = parent_name_row[0] if parent_name_row else symbol
+
+        parent_px_row = con.execute(
+            "SELECT close FROM prices WHERE symbol = ? ORDER BY date DESC LIMIT 1", [symbol]
+        ).fetchone()
+        parent_price = parent_px_row[0] if parent_px_row else None
+
+        parent_sh_row = con.execute("""
+            SELECT shares_outstanding FROM financials
+            WHERE symbol = ? AND quarter = 0
+              AND shares_outstanding IS NOT NULL AND shares_outstanding > 0
+            ORDER BY year DESC LIMIT 1
+        """, [symbol]).fetchone()
+        parent_shares = parent_sh_row[0] if parent_sh_row else None
+
+        parent_mktcap_cr = (
+            round(parent_price * parent_shares / 1e7, 0)
+            if (parent_price and parent_shares) else None
+        )
+
+        # ── 4. SOTP summary ───────────────────────────────────────────────────
+        implied_core_cr = (
+            round(parent_mktcap_cr - total_stake_value, 0)
+            if parent_mktcap_cr else None
+        )
+        implied_core_per_share = (
+            round(implied_core_cr * 1e7 / parent_shares, 2)
+            if (implied_core_cr and parent_shares) else None
+        )
+        sotp_per_share = (
+            round(total_stake_value * 1e7 / parent_shares, 2)
+            if (parent_shares and total_stake_value) else None
+        )
+        conglomerate_discount_pct = (
+            round((1 - parent_mktcap_cr / (total_stake_value + max(implied_core_cr, 0))) * 100, 1)
+            if (parent_mktcap_cr and implied_core_cr and implied_core_cr > 0) else None
+        )
+
+        return {
+            "symbol":           symbol,
+            "company_name":     parent_name,
+            "current_price":    round(parent_price, 2) if parent_price else None,
+            "shares_cr":        round(parent_shares / 1e7, 2) if parent_shares else None,
+            "market_cap_cr":    parent_mktcap_cr,
+            "listed_stakes":    enriched,
+            "listed_stakes_count":       len(enriched),
+            "total_stake_value_cr":      round(total_stake_value, 0),
+            "implied_core_value_cr":     implied_core_cr,
+            "implied_core_per_share":    implied_core_per_share,
+            "sotp_listed_per_share":     sotp_per_share,
+            "conglomerate_discount_pct": conglomerate_discount_pct,
+        }
+
+    except Exception as e:
+        import traceback as _tb
+        _tb.print_exc()
+        return JSONResponse(status_code=500, content={"error": str(e)})
+    finally:
+        try:
+            con.close()
+        except Exception:
+            pass
 
 
 # ══════════════════════════════════════════════════════════════════════════════
