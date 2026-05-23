@@ -70,6 +70,77 @@ try:
 except ImportError:
     _SOTP_AVAILABLE = False
 
+# ── Blended beta cache (from company_betas table) ─────────────────────────────
+import time as _time
+import db_config as _db_config
+
+_beta_cache: dict  = {}
+_beta_cache_ts: float = 0.0
+_BETA_TTL: float   = 86400.0   # 24 hours
+
+def _get_blended_beta(ticker: str, ctype: str = None) -> tuple:
+    """
+    Return (beta_value, beta_source) for a ticker.
+
+    All company types — including banks, insurance, and asset managers — use the
+    blended beta from company_betas (50% Blume OLS + 50% Damodaran levered).
+
+    Rationale for removing the bank exception:
+      - Damodaran sector betas are calibrated on US/mature markets (Bank Money Center = 0.586).
+        Indian banks face higher NPA cycles, RBI rate sensitivity, and credit risk → higher β.
+      - Blume-adjusted OLS regression is purely observational (price co-movement vs Nifty 50).
+        It requires no Hamada relevering, so the deposit-as-leverage concern doesn't apply.
+      - Damodaran levered bank beta is still used as the 50% fundamental anchor.
+
+    Fallback → ext.infer_beta() if table missing or symbol not found.
+    Cache refreshes every 24 hours.
+    """
+    global _beta_cache, _beta_cache_ts
+
+    now = _time.time()
+    if now - _beta_cache_ts > _BETA_TTL:
+        try:
+            con = _db_config.connect(read_only=True)
+            rows = con.execute(
+                "SELECT symbol, blended_beta FROM company_betas WHERE blended_beta IS NOT NULL"
+            ).fetchall()
+            con.close()
+            _beta_cache    = {r[0]: float(r[1]) for r in rows} if rows else {}
+            _beta_cache_ts = now
+            if _beta_cache:
+                print(f"[beta] Loaded {len(_beta_cache)} blended betas from company_betas", flush=True)
+            else:
+                # Table exists but is empty — retry in 5 min, not 24h
+                _beta_cache_ts = now - _BETA_TTL + 300
+                print(f"[beta] WARNING: company_betas is empty — will retry in 5 min", flush=True)
+        except Exception as e:
+            _beta_cache    = {}
+            # On error, retry in 5 min rather than waiting 24h
+            _beta_cache_ts = now - _BETA_TTL + 300
+            print(f"[beta] ERROR loading company_betas: {e}", flush=True)
+
+    blended = _beta_cache.get(ticker.upper())
+    if blended is not None:
+        return blended, "blended (regression + Damodaran)"
+    return None, "damodaran_only"
+
+
+def _build_assumptions(ticker: str, ctype: str, ext, req) -> dict:
+    """Build the assumptions dict using blended beta where available."""
+    blended, source = _get_blended_beta(ticker, ctype) if _EA_AVAILABLE else (None, "unavailable")
+    beta = blended if blended is not None else (ext.infer_beta(ctype) if _EA_AVAILABLE else 1.0)
+    return {
+        "risk_free_rate":    req.risk_free_rate,
+        "equity_risk_prem":  req.equity_risk_prem,
+        "terminal_growth":   req.terminal_growth,
+        "corporate_tax":     INDIA_CORPORATE_TAX if _EA_AVAILABLE else 0.25,
+        "beta":              round(beta, 3),
+        "beta_source":       source,
+        "ke":                round(req.risk_free_rate + beta * req.equity_risk_prem, 4),
+        "sector_multiples":  SECTOR_BENCHMARKS.get(ctype, {}) if _EA_AVAILABLE else {},
+        "valuation_methods": None,   # filled in by caller
+    }
+
 
 # ── Request / Response models ─────────────────────────────────────────────────
 class ValuationRequest(BaseModel):
@@ -349,13 +420,18 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(require_anal
 
         ext       = FinancialDataExtractor(raw)
 
+        # ── Blended beta override (regression + Damodaran) ────────────────────
+        _blended, _bsource = _get_blended_beta(ticker, ctype)
+        _beta_override = _blended if _blended is not None else ext.infer_beta(ctype)
+        _model_overrides = {'beta': _beta_override}
+
         # ── Decision tree: select models with rationale ───────────────────────
         selection = select_models_with_rationale(ext, ctype, raw)
         methods   = (selection['selected']
                      if selection['selected']
                      else VALUATION_METHODS.get(ctype, ['DCF']))
 
-        results   = run_all_models(ext, ctype, methods)
+        results   = run_all_models(ext, ctype, methods, overrides=_model_overrides)
         expl      = generate_explanation(
             raw["company_info"].get("name", ticker), ctype, results,
             raw.get("key_metrics", {})
@@ -425,11 +501,11 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(require_anal
             "equity_risk_prem":  req.equity_risk_prem,
             "terminal_growth":   req.terminal_growth,
             "corporate_tax":     INDIA_CORPORATE_TAX if _EA_AVAILABLE else 0.25,
-            # Use actual inferred beta (Damodaran relevered), not static sector fallback
-            "beta":              round(ext.infer_beta(ctype), 3) if _EA_AVAILABLE else 1.0,
-            "ke":                round(req.risk_free_rate + ext.infer_beta(ctype) * req.equity_risk_prem, 4) if _EA_AVAILABLE else None,
+            "beta":              round(_beta_override, 3),
+            "beta_source":       _bsource,
+            "ke":                round(req.risk_free_rate + _beta_override * req.equity_risk_prem, 4),
             "sector_multiples":  SECTOR_BENCHMARKS.get(ctype, {}) if _EA_AVAILABLE else {},
-            "valuation_methods": methods,   # reflects decision tree, not static default
+            "valuation_methods": methods,
         },
         "financials": {
             "profit_loss":   raw.get("profit_loss",   {"headers": [], "rows": {}}),
@@ -700,6 +776,14 @@ async def valuation_stream(
             yield _evt({'type': 'step', 'step': 3,
                         'msg': 'Running Damodaran model-selection decision tree…'})
             ext = FinancialDataExtractor(raw)
+
+            # ── Blended beta override (same logic as POST /api/valuation) ─
+            _blended_sse, _bsource_sse = _get_blended_beta(ticker, ctype)
+            _beta_ov = _blended_sse if _blended_sse is not None else ext.infer_beta(ctype)
+            _ov = {'beta': _beta_ov}
+            print(f"[SSE beta] {ticker}: blended={_blended_sse} → override={_beta_ov:.4f} ({_bsource_sse})",
+                  flush=True)
+
             selection = await loop.run_in_executor(
                 None, lambda: select_models_with_rationale(ext, ctype, raw)
             )
@@ -724,7 +808,7 @@ async def valuation_stream(
                     # run_all_models is CPU-bound; run in executor so the event
                     # loop can flush model_start immediately before blocking
                     r_list = await loop.run_in_executor(
-                        None, lambda m=method: run_all_models(ext, ctype, [m])
+                        None, lambda m=method: run_all_models(ext, ctype, [m], overrides=_ov)
                     )
                     if r_list:
                         r = r_list[0]
@@ -765,7 +849,7 @@ async def valuation_stream(
             gap_reasons = []
             try:
                 rdcf = await loop.run_in_executor(
-                    None, lambda: reverse_dcf_growth(ext, wacc=ext.wacc(),
+                    None, lambda: reverse_dcf_growth(ext, wacc=ext.wacc(beta=_beta_ov),
                                                      tg=ea.INDIA_TERMINAL_GROWTH)
                 )
             except Exception:
@@ -820,14 +904,12 @@ async def valuation_stream(
                 },
                 'sanity':          sanity,
                 'assumptions': {
-                    'risk_free_rate':   ea.INDIA_RISK_FREE_RATE,
-                    'equity_risk_prem': ea.INDIA_MARKET_PREMIUM,
-                    'terminal_growth':  ea.INDIA_TERMINAL_GROWTH,
-                    'corporate_tax':    ea.INDIA_CORPORATE_TAX,
-                    'beta':             round(ext.infer_beta(ctype), 3),
-                    'ke':               round(ea.INDIA_RISK_FREE_RATE
-                                              + ext.infer_beta(ctype) * ea.INDIA_MARKET_PREMIUM, 4),
-                    'sector_multiples':  SECTOR_BENCHMARKS.get(ctype, {}),
+                    **_build_assumptions(ticker, ctype, ext,
+                                        type('R', (), {
+                                            'risk_free_rate':   ea.INDIA_RISK_FREE_RATE,
+                                            'equity_risk_prem': ea.INDIA_MARKET_PREMIUM,
+                                            'terminal_growth':  ea.INDIA_TERMINAL_GROWTH,
+                                        })()),
                     'valuation_methods': methods,
                 },
                 'shareholding': raw.get('shareholding', {}),
@@ -856,6 +938,70 @@ async def valuation_stream(
             'Connection':       'keep-alive',
         },
     )
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  GET /api/debug/beta/{ticker} — Beta diagnostic
+# ══════════════════════════════════════════════════════════════════════════════
+@router.get("/api/debug/beta/{ticker}")
+async def debug_beta(ticker: str, _role: str = Depends(require_analyst)):
+    """
+    Diagnostic: shows what beta _get_blended_beta() would return for a ticker,
+    the cache state, and a sample of rows from company_betas.
+    Useful for verifying the blended beta pipeline on the server.
+    """
+    ticker = ticker.upper().strip().replace(".NS", "").replace(".BO", "")
+
+    # Force cache reload for this call
+    global _beta_cache, _beta_cache_ts
+    old_ts   = _beta_cache_ts
+    old_size = len(_beta_cache)
+
+    # Temporarily expire cache to force a fresh load
+    _beta_cache_ts = 0.0
+    blended, source = _get_blended_beta(ticker)
+    new_size = len(_beta_cache)
+
+    # Sample rows from the table directly
+    sample_rows = []
+    table_exists = False
+    try:
+        con = _db_config.connect(read_only=True)
+        # Check table exists
+        tbl = con.execute(
+            "SELECT count(*) FROM information_schema.tables "
+            "WHERE table_name = 'company_betas'"
+        ).fetchone()
+        table_exists = bool(tbl and tbl[0] > 0)
+
+        if table_exists:
+            sample = con.execute(
+                "SELECT symbol, blended_beta, regression_beta, damodaran_beta, r_squared, n_obs "
+                "FROM company_betas WHERE symbol = ? LIMIT 1", [ticker]
+            ).fetchall()
+            sample_rows = [
+                {"symbol": r[0], "blended_beta": r[1], "regression_beta": r[2],
+                 "damodaran_beta": r[3], "r_squared": r[4], "n_obs": r[5]}
+                for r in sample
+            ]
+        con.close()
+    except Exception as e:
+        pass
+
+    return {
+        "ticker":        ticker,
+        "blended_beta":  blended,
+        "beta_source":   source,
+        "cache_was_size": old_size,
+        "cache_now_size": new_size,
+        "table_exists":  table_exists,
+        "db_path":       _db_config.db_target(),
+        "ticker_row":    sample_rows,
+        "verdict": (
+            "✅ Blended beta found in company_betas" if blended is not None
+            else "⚠️  Ticker not in company_betas — Damodaran fallback will be used"
+        ),
+    }
 
 
 # ══════════════════════════════════════════════════════════════════════════════
