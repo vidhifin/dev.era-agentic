@@ -46,7 +46,11 @@ EMBED_DIM   = 512
 CACHE_TTL_H = 24   # hours before re-extracting
 
 # ── EV/EBIT multiples by segment type (India market, May 2026) ────────────────
-# Sources: NSE sector medians, analyst consensus, Damodaran India dataset
+# NOTE: These are approximate multiples based on Claude's training knowledge of Indian
+# market historical trading ranges as of ~2024-2025. They are NOT computed from live
+# NSE data or pulled directly from the Damodaran dataset at runtime. For production use,
+# validate and update these against the Damodaran India dataset (freely available at
+# pages.stern.nyu.edu/~adamodar/) or compute from india_market.duckdb price×EPS joins.
 SEGMENT_MULTIPLES: dict[str, float] = {
     # Banking
     "retail_banking":       22.0,   # retail / consumer banking franchise
@@ -486,6 +490,31 @@ async def sotp_segments(symbol: str, year: Optional[int] = None):
                 "fiscal_year": fiscal_year,
             }, status_code=422)
 
+        # 5b. Detect if this is a banking-dominated company and reject early.
+        #     EV/EBIT segment SOTP is fundamentally invalid for banks because:
+        #     - Segment "results" use internal FTP-allocated NII, not consolidated P&L
+        #     - EV/EBIT is not a valid bank valuation metric (P/B or P/E is)
+        #     - Sum of segment results << actual net profit (provisions sit outside segments)
+        banking_types = {"retail_banking", "wholesale_banking", "treasury", "banking"}
+        segs = extraction.get("segments", [])
+        banking_seg_count = sum(1 for s in segs if s.get("segment_type", "") in banking_types)
+        is_bank_dominated = banking_seg_count >= 2 or (
+            banking_seg_count >= 1 and len(segs) <= 3
+        )
+
+        if is_bank_dominated:
+            return JSONResponse({
+                "error": (
+                    f"{symbol} is a banking company. EV/EBIT segment SOTP is not applicable "
+                    f"for banks — segment P&L uses internal Funds Transfer Pricing (FTP) "
+                    f"allocation, not consolidated profitability. Use the Valuation Engine's "
+                    f"DCF and P/B models instead."
+                ),
+                "is_bank": True,
+                "has_docs": True,
+                "fiscal_year": fiscal_year,
+            }, status_code=404)
+
         # 6. Apply multiples
         segments_valued = _apply_multiples(extraction["segments"])
 
@@ -507,7 +536,8 @@ async def sotp_segments(symbol: str, year: Optional[int] = None):
                 "Segment EV = Segment EBIT × Industry EV/EBIT multiple. "
                 "Equity Value = Σ Segment EVs − Net Debt. "
                 "IV/share = Equity Value ÷ Shares Outstanding. "
-                "Multiples sourced from NSE sector medians and Damodaran India dataset (2025)."
+                "Multiples are approximate estimates based on Indian market historical "
+                "trading ranges; validate against Damodaran India dataset before use."
             ),
         }
 
