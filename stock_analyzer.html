@@ -7637,6 +7637,22 @@ function doPlot(payload, peArr) {
       // Transform: plot log10 values on linear axis
       const peArrLog = peArr.map(v => (v != null && v > 0) ? Math.log10(v) : null);
 
+      // ── 90-day trailing moving average in log space ────────────────────────
+      // P/E computed from annual EPS is a step-function — it snaps abruptly when
+      // yearly results are published. Smoothing the VISUAL line over 90 trading
+      // days (~1 quarter) makes regime changes look like gradual curves instead of
+      // overnight cliffs, matching how the trend actually evolved.
+      // Hover still shows the REAL P/E (from price-trace customdata) — unaffected.
+      const _SMTH = 90;
+      const peArrLogSmooth = peArrLog.map((v, i) => {
+        if (v === null) return null;
+        let sum = 0, cnt = 0;
+        for (let j = Math.max(0, i - _SMTH + 1); j <= i; j++) {
+          if (peArrLog[j] !== null) { sum += peArrLog[j]; cnt++; }
+        }
+        return cnt > 0 ? sum / cnt : null;
+      });
+
       // ── Helper: compute yaxis2 log range from a set of P/E values ──────────
       const _peLogRange = (peSet) => {
         const mn = Math.min(...peSet);
@@ -7654,9 +7670,15 @@ function doPlot(payload, peArr) {
         if (new Date(d).getTime() >= _cutoff3Y && peArr[i] != null && peArr[i] > 0) acc.push(peArr[i]);
         return acc;
       }, []);
-      // Fall back to full history if the 3Y window has too few data points
+      // Fall back to full history if the 3Y window has too few data points.
+      // Use smoothed values for axis range so extreme raw spikes don't blow the scale.
       const _initPE  = _init3YPE.length >= 20 ? _init3YPE : validPE;
-      const [minLogPE, maxLogPE] = _peLogRange(_initPE);
+      const _initSmth = dates.reduce((acc, d, i) => {
+        if (new Date(d).getTime() >= _cutoff3Y && peArrLogSmooth[i] !== null) acc.push(Math.pow(10, peArrLogSmooth[i]));
+        return acc;
+      }, []);
+      const _rangeBase = _initSmth.length >= 20 ? _initSmth : _initPE;
+      const [minLogPE, maxLogPE] = _peLogRange(_rangeBase);
       layout.yaxis2.range = [minLogPE, maxLogPE];
 
       // Tick labels: span the FULL history so every zoom level has correct labels.
@@ -7675,9 +7697,9 @@ function doPlot(payload, peArr) {
       const sortedPE = [...validPE].sort((a, b) => a - b);
       const medPE    = sortedPE[Math.floor(sortedPE.length / 2)] || null;
 
-      // P/E line — log10-transformed values on linear axis
+      // P/E line — smoothed log10 values; hover shows real P/E via price customdata
       traces.push({
-        x: dates, y: peArrLog,
+        x: dates, y: peArrLogSmooth,
         type: 'scattergl', mode: 'lines',
         name: 'P/E (trailing)',
         line: { color: 'rgba(109,40,217,1)', width: 2.5, dash: 'solid', shape: 'spline', smoothing: 0.3 },
@@ -7776,12 +7798,12 @@ function doPlot(payload, peArr) {
         return; // not an X-range event (e.g. toolbar click), ignore
       }
 
-      // Collect P/E values visible in the new window
+      // Collect smoothed P/E values visible in the new window for axis ranging
       const visP = [];
       for (let i = 0; i < _datesRef.length; i++) {
         const d = new Date(_datesRef[i]);
-        if (d >= x0 && d <= x1 && _peArrRef[i] != null && _peArrRef[i] > 0)
-          visP.push(_peArrRef[i]);
+        if (d >= x0 && d <= x1 && peArrLogSmooth[i] !== null)
+          visP.push(Math.pow(10, peArrLogSmooth[i]));
       }
       if (visP.length < 5) return;
 
