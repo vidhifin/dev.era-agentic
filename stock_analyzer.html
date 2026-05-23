@@ -10889,8 +10889,8 @@ function _renderSOTPPane(d) {
     peerHtml =
       '<div style="margin-top:14px;padding:14px 16px;background:#faf5ff;border:1px solid #e9d5ff;border-radius:8px;">' +
         '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">' +
-          '<div style="font-size:.8rem;font-weight:700;color:#581c87;">🔄 Peer Comp — vs ' + (p.name || p.symbol) + '</div>' +
-          '<div style="font-size:.68rem;color:#9ca3af;">' + p.symbol + ' · pure-play benchmark</div>' +
+          '<div style="font-size:.8rem;font-weight:700;color:#581c87;">📊 Sector Benchmark — ' + (p.name || p.symbol) + '</div>' +
+          '<div style="font-size:.68rem;color:#9ca3af;">' + (p.n_companies ? p.n_companies + ' companies · ' : '') + 'median multiples</div>' +
         '</div>' +
 
         // Multiples side-by-side
@@ -10898,8 +10898,8 @@ function _renderSOTPPane(d) {
           '<thead><tr style="border-bottom:1.5px solid #e9d5ff;">' +
             '<th style="padding:4px 0;text-align:left;font-weight:600;color:#6e7891;">Metric</th>' +
             '<th style="padding:4px 6px;text-align:right;font-weight:600;color:#1a4db7;">' + d.company_name.split(' ')[0] + ' Core</th>' +
-            '<th style="padding:4px 0;text-align:right;font-weight:600;color:#581c87;">' + (p.name || p.symbol).split(' ')[0] + '</th>' +
-            '<th style="padding:4px 0;text-align:right;font-weight:600;color:#6e7891;">vs Peer</th>' +
+            '<th style="padding:4px 0;text-align:right;font-weight:600;color:#581c87;">Sector Median</th>' +
+            '<th style="padding:4px 0;text-align:right;font-weight:600;color:#6e7891;">vs Benchmark</th>' +
           '</tr></thead>' +
           '<tbody>' +
             '<tr>' +
@@ -10919,7 +10919,7 @@ function _renderSOTPPane(d) {
 
         // SOTP fair value build-up
         (sotpFairRows
-          ? '<div style="font-size:.76rem;font-weight:600;color:#6e7891;margin-bottom:4px;border-top:1px solid #e9d5ff;padding-top:8px;">SOTP Fair Value (applying peer multiples to ' + d.company_name.split(' ')[0] + '\'s book / earnings + stakes at market)</div>' +
+          ? '<div style="font-size:.76rem;font-weight:600;color:#6e7891;margin-bottom:4px;border-top:1px solid #e9d5ff;padding-top:8px;">SOTP Fair Value (sector median multiples applied to ' + d.company_name.split(' ')[0] + '\'s book / earnings + stakes at market)</div>' +
             '<table style="width:100%;font-size:.78rem;border-collapse:collapse;margin-bottom:8px;">' +
               '<thead><tr style="border-bottom:1px solid #e9d5ff;">' +
                 '<th style="text-align:left;padding:3px 0;font-weight:600;color:#6e7891;">Approach</th>' +
@@ -10937,8 +10937,8 @@ function _renderSOTPPane(d) {
             '</div>'
           : '') +
 
-        '<div style="font-size:.68rem;color:#9ca3af;margin-top:8px;">Peer multiples: latest closing price ÷ consolidated book value per share / EPS from most recent annual results. ' +
-          'Core P/B uses implied core price (parent CMP − stakes/share) as numerator — approximation using consolidated book.</div>' +
+        '<div style="font-size:.68rem;color:#9ca3af;margin-top:8px;">Sector benchmark: median P/B and P/E across all profitable companies in the same sector (excl. this company). ' +
+          'Core P/B uses implied core price (CMP − stakes/share) as numerator — approximation using consolidated book value.</div>' +
       '</div>';
   }
 
@@ -10949,8 +10949,8 @@ function _renderSOTPPane(d) {
         sotpIVEstimates.map(function(e){
           return e.label + ' (₹' + Math.round(e.iv).toLocaleString('en-IN') + ')';
         }).join(', ') + '. ' +
-        'Peer multiples applied to parent\'s consolidated book value / EPS. Stakes valued at current NSE market prices × parent\'s disclosed stake %. ' +
-        'Core P/B uses implied core price (CMP − stakes/share) as numerator — approximation using consolidated figures.' +
+        'Sector benchmark = median P/B and P/E of all profitable listed companies in same sector (excl. this company). ' +
+        'Applied to consolidated book value / EPS. Stakes valued at current NSE market prices × parent\'s disclosed stake %.' +
       '</div>'
     : '';
 

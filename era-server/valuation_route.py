@@ -1046,6 +1046,15 @@ async def sotp_valuation(symbol: str, _role: str = Depends(require_analyst)):
                          "doesn't have data yet."
             })
 
+        # Filter out self-referential entries (e.g. HDFCBANK holding HDFCBANK,
+        # RELIANCE appearing as its own promoter — cross-holdings / treasury shares).
+        subs = [s for s in subs if s["subsidiary_symbol"].upper() != symbol.upper()]
+        if not subs:
+            return JSONResponse(status_code=404, content={
+                "error": f"No external listed subsidiaries found for {symbol} "
+                         "(all entries were self-referential cross-holdings)."
+            })
+
         # ── 2. For each subsidiary: market cap + stake value ──────────────────
         enriched = []
         for s in subs:
@@ -1193,49 +1202,76 @@ async def sotp_valuation(symbol: str, _role: str = Depends(require_analyst)):
         parent_metrics["core_pb"] = parent_core_pb
         parent_metrics["core_pe"] = parent_core_pe
 
-        # ── 6. Peer comparable ────────────────────────────────────────────────
-        # Sector → best pure-play peer (can be overridden via query param later)
-        _SECTOR_PEER = {
-            "Banks":              "HDFCBANK",
-            "Finance":            "BAJFINANCE",
-            "Financial Services": "BAJFINANCE",
-            "Insurance":          "HDFCLIFE",
-            "Capital Markets":    "MOTILALOFS",
-            "Diversified":        "HDFCBANK",   # fallback for holding companies
-        }
+        # ── 6. Sector benchmark multiples (median P/B and P/E across all sector peers) ──
+        # No single-company peer picking — use the full sector distribution.
+        # Median is robust to outliers; eps > 1 filter drops loss-making micro-caps.
         parent_sector = parent_metrics.get("sector", "")
-        peer_ticker = next(
-            (v for k, v in _SECTOR_PEER.items() if k.lower() in parent_sector.lower()),
-            None
-        )
-        # Don't compare a company against itself
-        if peer_ticker and peer_ticker.upper() == symbol.upper():
-            peer_ticker = None
+        peer_metrics  = None   # renamed to benchmark in spirit, kept as peer_metrics for API compat
 
-        peer_metrics = None
-        if peer_ticker:
+        if parent_sector:
             try:
-                peer_metrics = _get_key_metrics(peer_ticker)
-                # Peer-based SOTP fair value:
-                #   core_fair_value_ps = peer_pb × parent_bvps   (primary: P/B)
-                #   sotp_fair_value_ps = core_fair_value_ps + sotp_per_share
-                if (peer_metrics.get("pb") and parent_metrics.get("bvps")
-                        and sotp_per_share is not None and parent_price):
-                    core_fair_pb  = round(peer_metrics["pb"] * parent_metrics["bvps"], 2)
-                    sotp_fair_pb  = round(core_fair_pb + sotp_per_share, 2)
-                    upside_pb     = round((sotp_fair_pb - parent_price) / parent_price * 100, 1)
-                    peer_metrics["sotp_fair_pb"] = sotp_fair_pb
-                    peer_metrics["core_fair_pb"] = core_fair_pb
-                    peer_metrics["upside_pb"]    = upside_pb
-                if (peer_metrics.get("pe") and parent_metrics.get("eps")
-                        and sotp_per_share is not None and parent_price):
-                    core_fair_pe  = round(peer_metrics["pe"] * parent_metrics["eps"], 2)
-                    sotp_fair_pe  = round(core_fair_pe + sotp_per_share, 2)
-                    upside_pe     = round((sotp_fair_pe - parent_price) / parent_price * 100, 1)
-                    peer_metrics["sotp_fair_pe"] = sotp_fair_pe
-                    peer_metrics["core_fair_pe"] = core_fair_pe
-                    peer_metrics["upside_pe"]    = upside_pe
-            except Exception:
+                bmark = con.execute("""
+                    WITH ranked_px AS (
+                        SELECT symbol, close,
+                               ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY date DESC) AS rn
+                        FROM prices
+                    ),
+                    ranked_fin AS (
+                        SELECT symbol, book_value_per_share, eps,
+                               ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY year DESC) AS rn
+                        FROM financials
+                        WHERE quarter = 0
+                          AND book_value_per_share IS NOT NULL AND book_value_per_share > 0
+                          AND eps IS NOT NULL AND eps > 1
+                    )
+                    SELECT
+                        MEDIAN(px.close / fin.book_value_per_share) AS median_pb,
+                        MEDIAN(px.close / fin.eps)                   AS median_pe,
+                        COUNT(*)                                      AS n_companies
+                    FROM companies c
+                    JOIN ranked_px  px  ON px.symbol  = c.symbol AND px.rn  = 1
+                    JOIN ranked_fin fin ON fin.symbol = c.symbol AND fin.rn = 1
+                    WHERE c.sector = ?
+                      AND px.close > 0
+                      AND c.symbol != ?
+                """, [parent_sector, symbol]).fetchone()
+
+                if bmark and bmark[2] and bmark[2] >= 3:   # need at least 3 companies
+                    med_pb = float(bmark[0]) if bmark[0] else None
+                    med_pe = float(bmark[1]) if bmark[1] else None
+                    n_cos  = int(bmark[2])
+
+                    peer_metrics = {
+                        "symbol":      "SECTOR",
+                        "name":        f"Sector Median ({parent_sector})",
+                        "sector":      parent_sector,
+                        "pb":          round(med_pb, 2) if med_pb else None,
+                        "pe":          round(med_pe, 2) if med_pe else None,
+                        "n_companies": n_cos,
+                        "is_benchmark": True,
+                    }
+
+                    # Benchmark-based SOTP fair value
+                    if (med_pb and parent_metrics.get("bvps")
+                            and sotp_per_share is not None and parent_price):
+                        core_fair_pb = round(med_pb * parent_metrics["bvps"], 2)
+                        sotp_fair_pb = round(core_fair_pb + sotp_per_share, 2)
+                        peer_metrics["core_fair_pb"] = core_fair_pb
+                        peer_metrics["sotp_fair_pb"] = sotp_fair_pb
+                        peer_metrics["upside_pb"]    = round(
+                            (sotp_fair_pb - parent_price) / parent_price * 100, 1)
+
+                    if (med_pe and parent_metrics.get("eps")
+                            and sotp_per_share is not None and parent_price):
+                        core_fair_pe = round(med_pe * parent_metrics["eps"], 2)
+                        sotp_fair_pe = round(core_fair_pe + sotp_per_share, 2)
+                        peer_metrics["core_fair_pe"] = core_fair_pe
+                        peer_metrics["sotp_fair_pe"] = sotp_fair_pe
+                        peer_metrics["upside_pe"]    = round(
+                            (sotp_fair_pe - parent_price) / parent_price * 100, 1)
+
+            except Exception as _be:
+                print(f"[SOTP] Sector benchmark computation failed for {symbol}: {_be}", flush=True)
                 peer_metrics = None
 
         return {
