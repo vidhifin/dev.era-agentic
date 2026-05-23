@@ -488,9 +488,10 @@ async def promise_score(
             "Insufficient Data"
         )
 
-        _save_to_cache(symbol, promise_year, delivery_year, breakdown)
-
-        return {
+        # Close the read-only connection BEFORE saving to cache —
+        # DuckDB won't allow a read-write connection while a read-only
+        # connection to the same file is still open.
+        result = {
             "symbol": symbol,
             "promise_year": promise_year,
             "delivery_year": delivery_year,
@@ -512,9 +513,14 @@ async def promise_score(
             },
             "breakdown": breakdown,
         }
+        conn.close()
+        conn = None   # prevent double-close in finally block
+        _save_to_cache(symbol, promise_year, delivery_year, breakdown)
+        return result
 
     except Exception as exc:
         log.exception("Promise score error for %s: %s", symbol, exc)
         return JSONResponse({"error": str(exc)}, status_code=500)
     finally:
-        conn.close()
+        if conn is not None:
+            conn.close()
