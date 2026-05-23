@@ -10713,6 +10713,139 @@ function _renderSOTPPane(d) {
       '</div>'
     : '';
 
+  // ── Peer Comparison ──────────────────────────────────────────────────────
+  var peerHtml = '';
+  var p = d.peer_metrics;
+  var pm = d.parent_metrics;
+  if (p && pm && sotpPs != null && mktCap != null) {
+    var px = d.current_price || 0;
+    var mkCell = function(val, good, bad) {
+      // val: number or null. good=true means green, bad=true means red
+      if (val == null) return '<td style="text-align:right;color:#9ca3af;">—</td>';
+      var c = good ? '#059669' : bad ? '#dc2626' : '#374151';
+      return '<td style="text-align:right;font-weight:600;color:' + c + ';">' + val + '</td>';
+    };
+
+    // Multiples comparison table
+    var pbParent = pm.core_pb != null ? pm.core_pb.toFixed(1) + 'x' : '—';
+    var pbPeer   = p.pb  != null ? p.pb.toFixed(1)  + 'x' : '—';
+    var peParent = pm.core_pe != null ? pm.core_pe.toFixed(1) + 'x' : '—';
+    var pePeer   = p.pe  != null ? p.pe.toFixed(1)  + 'x' : '—';
+
+    // Discount/premium vs peer
+    var pbDisc = (pm.core_pb != null && p.pb != null)
+      ? ((pm.core_pb - p.pb) / p.pb * 100).toFixed(1) : null;
+    var peDisc = (pm.core_pe != null && p.pe != null)
+      ? ((pm.core_pe - p.pe) / p.pe * 100).toFixed(1) : null;
+
+    var discLabel = function(disc) {
+      if (disc == null) return '';
+      var n = parseFloat(disc);
+      var clr = n < 0 ? '#059669' : '#dc2626';
+      var word = n < 0 ? 'discount' : 'premium';
+      return ' <span style="color:' + clr + ';font-size:.68rem;">(' + Math.abs(n).toFixed(1) + '% ' + word + ' to peer)</span>';
+    };
+
+    // SOTP fair value rows
+    var sotpFairRows = '';
+    if (p.sotp_fair_pb != null && px > 0) {
+      var upPb = p.upside_pb;
+      var upPbClr = upPb >= 0 ? '#059669' : '#dc2626';
+      sotpFairRows +=
+        '<tr>' +
+          '<td style="padding:4px 0 4px 12px;color:#374151;font-size:.76rem;">SOTP Fair Value (P/B approach)</td>' +
+          '<td style="text-align:right;font-weight:700;color:#1a4db7;">₹' + Math.round(p.sotp_fair_pb).toLocaleString('en-IN') + '</td>' +
+          '<td style="text-align:right;font-size:.75rem;color:' + upPbClr + ';font-weight:700;">' +
+            (upPb >= 0 ? '+' : '') + upPb.toFixed(1) + '%</td>' +
+        '</tr>';
+    }
+    if (p.sotp_fair_pe != null && px > 0) {
+      var upPe = p.upside_pe;
+      var upPeClr = upPe >= 0 ? '#059669' : '#dc2626';
+      sotpFairRows +=
+        '<tr>' +
+          '<td style="padding:4px 0 4px 12px;color:#374151;font-size:.76rem;">SOTP Fair Value (P/E approach)</td>' +
+          '<td style="text-align:right;font-weight:700;color:#1a4db7;">₹' + Math.round(p.sotp_fair_pe).toLocaleString('en-IN') + '</td>' +
+          '<td style="text-align:right;font-size:.75rem;color:' + upPeClr + ';font-weight:700;">' +
+            (upPe >= 0 ? '+' : '') + upPe.toFixed(1) + '%</td>' +
+        '</tr>';
+    }
+
+    // Qualitative takeaway
+    var takeaway = '';
+    if (pbDisc != null) {
+      var pbDiscN = parseFloat(pbDisc);
+      var peerShortName = (p.name || p.symbol).split(' ')[0];
+      var parentShortName = (d.company_name || symbol).split(' ')[0];
+      if (pbDiscN < -15) {
+        takeaway = parentShortName + '\'s core banking franchise trades at a <strong>' + Math.abs(pbDiscN).toFixed(1) + '% P/B discount</strong> to ' + peerShortName + '. ' +
+          'If the market re-rated the core to ' + peerShortName + '\'s multiple, the implied upside (including subsidiary stakes) would be ' +
+          (p.upside_pb != null ? '<strong style="color:#059669;">' + (p.upside_pb >= 0 ? '+' : '') + p.upside_pb.toFixed(1) + '%</strong>.' : 'significant.');
+      } else if (pbDiscN > 15) {
+        takeaway = parentShortName + '\'s core trades at a <strong style="color:#dc2626;">' + Math.abs(pbDiscN).toFixed(1) + '% P/B premium</strong> to ' + peerShortName + ', ' +
+          'suggesting the market is pricing in superior quality or faster growth for ' + parentShortName + '\'s standalone franchise.';
+      } else {
+        takeaway = parentShortName + '\'s implied core franchise is trading broadly in line with ' + peerShortName + ' on a P/B basis (' + pbDisc + '%), ' +
+          'meaning the subsidiary stakes (' + (sotpPs != null ? '₹' + Math.round(sotpPs).toLocaleString('en-IN') + '/share' : '') + ') represent additional value on top of a fairly-priced core.';
+      }
+    }
+
+    peerHtml =
+      '<div style="margin-top:14px;padding:14px 16px;background:#faf5ff;border:1px solid #e9d5ff;border-radius:8px;">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">' +
+          '<div style="font-size:.8rem;font-weight:700;color:#581c87;">🔄 Peer Comp — vs ' + (p.name || p.symbol) + '</div>' +
+          '<div style="font-size:.68rem;color:#9ca3af;">' + p.symbol + ' · pure-play benchmark</div>' +
+        '</div>' +
+
+        // Multiples side-by-side
+        '<table style="width:100%;font-size:.78rem;border-collapse:collapse;margin-bottom:10px;">' +
+          '<thead><tr style="border-bottom:1.5px solid #e9d5ff;">' +
+            '<th style="padding:4px 0;text-align:left;font-weight:600;color:#6e7891;">Metric</th>' +
+            '<th style="padding:4px 6px;text-align:right;font-weight:600;color:#1a4db7;">' + d.company_name.split(' ')[0] + ' Core</th>' +
+            '<th style="padding:4px 0;text-align:right;font-weight:600;color:#581c87;">' + (p.name || p.symbol).split(' ')[0] + '</th>' +
+            '<th style="padding:4px 0;text-align:right;font-weight:600;color:#6e7891;">vs Peer</th>' +
+          '</tr></thead>' +
+          '<tbody>' +
+            '<tr>' +
+              '<td style="padding:4px 0;color:#374151;">P/Book</td>' +
+              '<td style="padding:4px 6px;text-align:right;font-weight:600;color:#1a4db7;">' + pbParent + '</td>' +
+              '<td style="text-align:right;font-weight:600;color:#581c87;">' + pbPeer + '</td>' +
+              '<td style="text-align:right;font-size:.74rem;">' + (pbDisc != null ? (parseFloat(pbDisc) < 0 ? '<span style="color:#059669;">' + pbDisc + '%</span>' : '<span style="color:#dc2626;">+' + pbDisc + '%</span>') : '—') + '</td>' +
+            '</tr>' +
+            '<tr>' +
+              '<td style="padding:4px 0;color:#374151;">P/Earnings</td>' +
+              '<td style="padding:4px 6px;text-align:right;font-weight:600;color:#1a4db7;">' + peParent + '</td>' +
+              '<td style="text-align:right;font-weight:600;color:#581c87;">' + pePeer + '</td>' +
+              '<td style="text-align:right;font-size:.74rem;">' + (peDisc != null ? (parseFloat(peDisc) < 0 ? '<span style="color:#059669;">' + peDisc + '%</span>' : '<span style="color:#dc2626;">+' + peDisc + '%</span>') : '—') + '</td>' +
+            '</tr>' +
+          '</tbody>' +
+        '</table>' +
+
+        // SOTP fair value build-up
+        (sotpFairRows
+          ? '<div style="font-size:.76rem;font-weight:600;color:#6e7891;margin-bottom:4px;border-top:1px solid #e9d5ff;padding-top:8px;">SOTP Fair Value (applying peer multiples to ' + d.company_name.split(' ')[0] + '\'s book / earnings + stakes at market)</div>' +
+            '<table style="width:100%;font-size:.78rem;border-collapse:collapse;margin-bottom:8px;">' +
+              '<thead><tr style="border-bottom:1px solid #e9d5ff;">' +
+                '<th style="text-align:left;padding:3px 0;font-weight:600;color:#6e7891;">Approach</th>' +
+                '<th style="text-align:right;padding:3px 6px;font-weight:600;color:#6e7891;">SOTP IV</th>' +
+                '<th style="text-align:right;font-weight:600;color:#6e7891;">vs CMP ₹' + Math.round(px).toLocaleString('en-IN') + '</th>' +
+              '</tr></thead>' +
+              '<tbody>' + sotpFairRows + '</tbody>' +
+            '</table>'
+          : '') +
+
+        // Takeaway
+        (takeaway
+          ? '<div style="font-size:.74rem;color:#374151;line-height:1.6;background:#f5f3ff;border-radius:5px;padding:8px 10px;">' +
+              '💡 ' + takeaway +
+            '</div>'
+          : '') +
+
+        '<div style="font-size:.68rem;color:#9ca3af;margin-top:8px;">Peer multiples: latest closing price ÷ consolidated book value per share / EPS from most recent annual results. ' +
+          'Core P/B uses implied core price (parent CMP − stakes/share) as numerator — approximation using consolidated book.</div>' +
+      '</div>';
+  }
+
   // ── SOTP Intrinsic Value derivation ───────────────────────────────────────
   // Pulls core business IV from the already-computed valuation result,
   // then adds listed stakes per share to derive a bottom-up SOTP price target.
@@ -10802,7 +10935,7 @@ function _renderSOTPPane(d) {
   return '<div style="padding:16px;">' +
     '<div style="font-weight:700;font-size:.92rem;margin-bottom:12px;">🏢 Sum-of-the-Parts — ' + d.company_name + '</div>' +
     '<div style="font-size:.72rem;color:#9ca3af;margin-bottom:14px;">Promoter stakes data from NSE disclosures · As of ' + (stakes[0] && stakes[0].quarter_end ? stakes[0].quarter_end.slice(0,7) : 'latest') + '</div>' +
-    summaryHtml + tableHtml + noteHtml + sotpValHtml + eraReadHtml +
+    summaryHtml + tableHtml + noteHtml + peerHtml + sotpValHtml + eraReadHtml +
     '</div>';
 }
 

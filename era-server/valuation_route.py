@@ -1140,6 +1140,104 @@ async def sotp_valuation(symbol: str, _role: str = Depends(require_analyst)):
             if (parent_mktcap_cr and implied_core_cr and implied_core_cr > 0) else None
         )
 
+        # ── 5. Parent key metrics (for peer comparison) ───────────────────────
+        def _get_key_metrics(sym: str):
+            """Fetch latest price, book value/share, EPS, shares from DuckDB."""
+            px_r = con.execute(
+                "SELECT close FROM prices WHERE symbol = ? ORDER BY date DESC LIMIT 1", [sym]
+            ).fetchone()
+            fin_r = con.execute("""
+                SELECT book_value_per_share, eps, shares_outstanding
+                FROM   financials
+                WHERE  symbol = ? AND quarter = 0
+                  AND  (book_value_per_share IS NOT NULL OR eps IS NOT NULL)
+                ORDER  BY year DESC LIMIT 1
+            """, [sym]).fetchone()
+            nm_r = con.execute(
+                "SELECT company_name, sector FROM companies WHERE symbol = ?", [sym]
+            ).fetchone()
+            px   = float(px_r[0]) if px_r else None
+            bvps = float(fin_r[0]) if fin_r and fin_r[0] else None
+            eps  = float(fin_r[1]) if fin_r and fin_r[1] else None
+            sh   = float(fin_r[2]) if fin_r and fin_r[2] else None
+            name = nm_r[0] if nm_r else sym
+            sect = nm_r[1] if nm_r else ""
+            mktcap = round(px * sh / 1e7, 0) if (px and sh) else None
+            return {
+                "symbol":   sym,
+                "name":     name,
+                "sector":   sect,
+                "price":    round(px, 2) if px else None,
+                "bvps":     round(bvps, 2) if bvps else None,
+                "eps":      round(eps, 2) if eps else None,
+                "mktcap_cr": mktcap,
+                "pb":       round(px / bvps, 2) if (px and bvps and bvps > 0) else None,
+                "pe":       round(px / eps,  2) if (px and eps  and eps  > 0) else None,
+            }
+
+        parent_metrics = _get_key_metrics(symbol)
+
+        # Implied-core multiples: denominator is parent's total bvps/eps.
+        # Note: consolidated bvps includes subsidiary equity — this is an
+        # approximation; a true standalone would require segmental data.
+        parent_core_pb = (
+            round(implied_core_per_share / parent_metrics["bvps"], 2)
+            if (implied_core_per_share and parent_metrics.get("bvps")
+                and parent_metrics["bvps"] > 0) else None
+        )
+        parent_core_pe = (
+            round(implied_core_per_share / parent_metrics["eps"], 2)
+            if (implied_core_per_share and parent_metrics.get("eps")
+                and parent_metrics["eps"] > 0) else None
+        )
+        parent_metrics["core_pb"] = parent_core_pb
+        parent_metrics["core_pe"] = parent_core_pe
+
+        # ── 6. Peer comparable ────────────────────────────────────────────────
+        # Sector → best pure-play peer (can be overridden via query param later)
+        _SECTOR_PEER = {
+            "Banks":              "HDFCBANK",
+            "Finance":            "BAJFINANCE",
+            "Financial Services": "BAJFINANCE",
+            "Insurance":          "HDFCLIFE",
+            "Capital Markets":    "MOTILALOFS",
+            "Diversified":        "HDFCBANK",   # fallback for holding companies
+        }
+        parent_sector = parent_metrics.get("sector", "")
+        peer_ticker = next(
+            (v for k, v in _SECTOR_PEER.items() if k.lower() in parent_sector.lower()),
+            None
+        )
+        # Don't compare a company against itself
+        if peer_ticker and peer_ticker.upper() == symbol.upper():
+            peer_ticker = None
+
+        peer_metrics = None
+        if peer_ticker:
+            try:
+                peer_metrics = _get_key_metrics(peer_ticker)
+                # Peer-based SOTP fair value:
+                #   core_fair_value_ps = peer_pb × parent_bvps   (primary: P/B)
+                #   sotp_fair_value_ps = core_fair_value_ps + sotp_per_share
+                if (peer_metrics.get("pb") and parent_metrics.get("bvps")
+                        and sotp_per_share is not None and parent_price):
+                    core_fair_pb  = round(peer_metrics["pb"] * parent_metrics["bvps"], 2)
+                    sotp_fair_pb  = round(core_fair_pb + sotp_per_share, 2)
+                    upside_pb     = round((sotp_fair_pb - parent_price) / parent_price * 100, 1)
+                    peer_metrics["sotp_fair_pb"] = sotp_fair_pb
+                    peer_metrics["core_fair_pb"] = core_fair_pb
+                    peer_metrics["upside_pb"]    = upside_pb
+                if (peer_metrics.get("pe") and parent_metrics.get("eps")
+                        and sotp_per_share is not None and parent_price):
+                    core_fair_pe  = round(peer_metrics["pe"] * parent_metrics["eps"], 2)
+                    sotp_fair_pe  = round(core_fair_pe + sotp_per_share, 2)
+                    upside_pe     = round((sotp_fair_pe - parent_price) / parent_price * 100, 1)
+                    peer_metrics["sotp_fair_pe"] = sotp_fair_pe
+                    peer_metrics["core_fair_pe"] = core_fair_pe
+                    peer_metrics["upside_pe"]    = upside_pe
+            except Exception:
+                peer_metrics = None
+
         return {
             "symbol":           symbol,
             "company_name":     parent_name,
@@ -1153,6 +1251,8 @@ async def sotp_valuation(symbol: str, _role: str = Depends(require_analyst)):
             "implied_core_per_share":    implied_core_per_share,
             "sotp_listed_per_share":     sotp_per_share,
             "conglomerate_discount_pct": conglomerate_discount_pct,
+            "parent_metrics":            parent_metrics,
+            "peer_metrics":              peer_metrics,
         }
 
     except Exception as e:
