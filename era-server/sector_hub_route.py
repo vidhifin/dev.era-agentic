@@ -227,9 +227,13 @@ def _get_benchmark_returns() -> dict:
                 df = yf.download(ticker, start=str(start), end=str(end),
                                  progress=False, auto_adjust=True)
                 if df.empty:
+                    print(f"[sector-hub] bench {label}: empty dataframe", flush=True)
                     continue
-                col    = "Close" if "Close" in df.columns else df.columns[0]
-                closes = df[col].dropna()
+                # yfinance >= 0.2.x returns MultiIndex columns: ("Close", ticker)
+                # Flatten to single-level so "Close" key works
+                if hasattr(df.columns, 'nlevels') and df.columns.nlevels > 1:
+                    df.columns = [c[0] if isinstance(c, tuple) else c for c in df.columns]
+                closes = df["Close"].dropna() if "Close" in df.columns else df.iloc[:, 0].dropna()
                 dts    = list(closes.index)
                 vals   = list(closes.values)
                 ret: dict = {}
