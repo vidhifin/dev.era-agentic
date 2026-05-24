@@ -583,6 +583,32 @@
       border-radius:0 0 var(--radius) var(--radius);
       box-shadow:var(--shadow);
     }
+    /* ── SECTOR SUB-TABS ─────────────────────────────────────────────────── */
+    .sec-sub-btn {
+      padding:9px 18px; font-size:.78rem; font-weight:600;
+      border:none; background:none; cursor:pointer;
+      color:var(--t2); border-bottom:2px solid transparent;
+      margin-bottom:-1px; white-space:nowrap;
+      transition:color .15s; font-family:inherit;
+    }
+    .sec-sub-btn:hover { color:#0d9488; }
+    .sec-sub-btn.active { color:#0d9488; border-bottom-color:#0d9488; }
+    .sec-pane { background:var(--card); }
+    .sec-metric-card {
+      background:var(--bg); border:1px solid var(--border); border-radius:9px;
+      padding:10px 14px; min-width:140px; flex:0 0 auto;
+    }
+    .sec-metric-lbl { font-size:.67rem; color:var(--t2); font-weight:600; margin-bottom:3px; text-transform:uppercase; letter-spacing:.03em; }
+    .sec-metric-val { font-size:1.1rem; font-weight:800; color:var(--t1); }
+    .sec-metric-chg { font-size:.7rem; margin-top:2px; }
+    .sec-metric-chg.up   { color:var(--green-l); }
+    .sec-metric-chg.down { color:var(--red); }
+    .cmp-table { width:100%; border-collapse:collapse; font-size:.8rem; }
+    .cmp-table th { background:var(--bg); font-size:.68rem; color:var(--t2); font-weight:700; text-transform:uppercase; letter-spacing:.04em; padding:8px 10px; border-bottom:2px solid var(--border); }
+    .cmp-table td { padding:9px 10px; border-bottom:1px solid var(--border); }
+    .cmp-table tr:hover td { background:#f0fdfa; }
+    .cmp-best  { background:#dcfce7 !important; color:#15803d; font-weight:700; }
+    .cmp-worst { background:#fef3c7 !important; color:#b45309; }
     /* ── NEWS LAYOUT ──────────────────────────────────────────────────────── */
     .news-layout {
       display:flex; gap:0; align-items:flex-start; min-height:calc(100vh - 130px);
@@ -2391,6 +2417,7 @@
     <button id="nav-learn"     class="hdr-nav-btn"        onclick="switchMainTab('learn')">&#x1F4DA; Learning</button>
     <button id="nav-screener"  class="hdr-nav-btn"        onclick="switchMainTab('screener')">&#x1F50D; Screener</button>
     <button id="nav-recs"      class="hdr-nav-btn"        onclick="switchMainTab('recs')">&#x1F4CC; Recommendations</button>
+    <button id="nav-sectors"   class="hdr-nav-btn"        onclick="switchMainTab('sectors')" style="color:#0d9488;font-weight:700;">&#x1F3DB; Sectors</button>
   </nav>
   <div class="hdr-right">
     <button id="finding-btn" onclick="openFindingModal()" style="display:none">&#x1F4DD; Feedback</button>
@@ -2670,9 +2697,10 @@
   <div id="ve-content-wrap" style="display:none;">
   <div id="bottom-tabs-wrap" style="display:block;">
     <div class="btab-bar">
-      <button id="btab-valuation" class="btab-btn active" onclick="switchBottomTab('valuation')">&#x1F4CA; Valuation Analysis</button>
-      <button id="btab-era"       class="btab-btn"        onclick="switchBottomTab('era')">&#x1F52E; ERA Intelligence</button>
-      <button id="btab-analyst"   class="btab-btn"        onclick="switchBottomTab('analyst')">&#x1F916; AI Analyst Friend</button>
+      <button id="btab-valuation"  class="btab-btn active" onclick="switchBottomTab('valuation')">&#x1F4CA; Valuation Analysis</button>
+      <button id="btab-era"        class="btab-btn"        onclick="switchBottomTab('era')">&#x1F52E; ERA Intelligence</button>
+      <button id="btab-analyst"    class="btab-btn"        onclick="switchBottomTab('analyst')">&#x1F916; AI Analyst Friend</button>
+      <button id="btab-peerlens"   class="btab-btn"        onclick="switchBottomTab('peerlens')" style="color:#0d9488;font-weight:700;letter-spacing:-.01em;">&#x1F441; Peer Lens</button>
     </div>
 <!-- ── Pane 1: Equity Valuation ─────────────────────────────── -->
   <div id="btab-pane-valuation" class="btab-pane">
@@ -2943,6 +2971,57 @@
       </div>
     </div>
   </div><!-- /#btab-pane-analyst -->
+
+  <!-- ── Pane 4: Peer Lens ─────────────────────────────────────── -->
+  <div id="btab-pane-peerlens" class="btab-pane" style="display:none;">
+    <div style="padding:14px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;">
+      <div>
+        <span style="font-size:.95rem;font-weight:800;color:#0d9488;font-variant-numeric:tabular-nums;">&#x1F441; Peer Lens</span>
+        <span style="font-size:.72rem;color:var(--t2);margin-left:10px;font-weight:500;">How does this stock rank within its sector?</span>
+      </div>
+      <button id="pl-refresh-btn" onclick="plLoad()" style="margin-left:auto;padding:6px 14px;background:#f0fdfa;color:#0d9488;border:1px solid #99f6e4;border-radius:8px;cursor:pointer;font-size:.78rem;font-weight:700;font-family:inherit;">&#x21BB; Refresh</button>
+    </div>
+
+    <div id="pl-loading" style="display:none;padding:30px 24px;display:flex;align-items:center;gap:10px;color:var(--t2);font-size:.84rem;">
+      <div style="width:16px;height:16px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
+      Loading sector peer data…
+    </div>
+
+    <div id="pl-error" style="display:none;background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;margin:16px 20px;padding:12px 16px;color:#be123c;font-size:.83rem;"></div>
+
+    <div id="pl-content" style="display:none;">
+      <!-- Sector badge + rank -->
+      <div id="pl-meta" style="padding:12px 20px 0;display:flex;align-items:center;gap:12px;flex-wrap:wrap;"></div>
+
+      <!-- Ranking table — current company highlighted -->
+      <div style="padding:12px 20px;">
+        <div style="font-size:.78rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;margin-bottom:8px;">Sector Ranking by Composite Score</div>
+        <div style="overflow-x:auto;">
+          <table id="pl-table" style="width:100%;border-collapse:collapse;font-size:.8rem;">
+            <thead>
+              <tr style="border-bottom:2px solid var(--border);">
+                <th style="text-align:left;padding:6px 8px;color:var(--t2);font-weight:600;width:36px;">#</th>
+                <th style="text-align:left;padding:6px 8px;color:var(--t2);font-weight:600;">Company</th>
+                <th style="text-align:right;padding:6px 8px;color:var(--t2);font-weight:600;">Score</th>
+                <th style="text-align:right;padding:6px 8px;color:var(--t2);font-weight:600;">ROE%</th>
+                <th style="text-align:right;padding:6px 8px;color:var(--t2);font-weight:600;">PAT%</th>
+                <th style="text-align:right;padding:6px 8px;color:var(--t2);font-weight:600;">Rev CAGR</th>
+                <th style="text-align:right;padding:6px 8px;color:var(--t2);font-weight:600;">D/E</th>
+                <th style="text-align:right;padding:6px 8px;color:var(--t2);font-weight:600;">P/E</th>
+                <th style="text-align:right;padding:6px 8px;color:var(--t2);font-weight:600;">Mkt Cap ₹Cr</th>
+              </tr>
+            </thead>
+            <tbody id="pl-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Score methodology note -->
+      <div style="margin:0 20px 16px;padding:10px 14px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;font-size:.72rem;color:#0f766e;">
+        <strong>Score methodology:</strong> <span id="pl-score-note"></span>
+      </div>
+    </div>
+  </div><!-- /#btab-pane-peerlens -->
 
   </div><!-- /#bottom-tabs-wrap -->
   </div><!-- /#ve-content-wrap -->
@@ -3338,6 +3417,142 @@
     </div>
   </div>
 </div>
+
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<!--  SECTORS TAB                                                            -->
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<div id="main-tab-sectors" class="main-tab-pane" style="display:none;">
+
+  <!-- Header -->
+  <div style="padding:14px 24px 0;background:var(--card);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:10;">
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-bottom:12px;">
+      <div>
+        <div style="font-size:1rem;font-weight:800;color:#0d9488;">&#x1F3DB; Sector Intelligence</div>
+        <div style="font-size:.7rem;color:var(--t2);margin-top:2px;">Explore sectors · Compare companies · Macro context · All from live DB</div>
+      </div>
+      <!-- Sector picker -->
+      <div style="margin-left:auto;display:flex;align-items:center;gap:8px;">
+        <select id="sec-picker" onchange="secOnPick()" style="padding:6px 12px;border:1px solid var(--border);border-radius:8px;font-size:.82rem;font-family:inherit;cursor:pointer;background:var(--card);">
+          <option value="">— Select Sector —</option>
+        </select>
+      </div>
+    </div>
+    <!-- Sub-tab bar -->
+    <div style="display:flex;gap:0;border-top:1px solid var(--border);">
+      <button id="sec-sub-top"     class="sec-sub-btn active" onclick="secSubTab('top')">&#x1F3C6; Top Companies</button>
+      <button id="sec-sub-compare" class="sec-sub-btn"         onclick="secSubTab('compare')">&#x2194; Compare</button>
+      <button id="sec-sub-macro"   class="sec-sub-btn"         onclick="secSubTab('macro')">&#x1F4C9; Macro Impact</button>
+      <button id="sec-sub-cal"     class="sec-sub-btn"         onclick="secSubTab('cal')">&#x1F4C5; Calendar</button>
+      <button id="sec-sub-outlook" class="sec-sub-btn"         onclick="secSubTab('outlook')">&#x1F52D; Outlook</button>
+    </div>
+  </div>
+
+  <!-- No sector state -->
+  <div id="sec-no-pick" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:340px;gap:14px;color:var(--t2);text-align:center;padding:24px;">
+    <div style="font-size:2.4rem;">&#x1F3DB;</div>
+    <div style="font-size:.95rem;font-weight:700;color:var(--t1);">Pick a sector to explore</div>
+    <div style="font-size:.82rem;color:var(--t2);max-width:380px;line-height:1.6;">
+      Select any NSE sector from the dropdown above to see top companies, peer comparison, macro context and AI outlook — all from our live database.
+    </div>
+  </div>
+
+  <!-- Sub-tab panes -->
+  <div id="sec-panes" style="display:none;">
+
+    <!-- ── Top Companies ─────────────────────────────────────────────── -->
+    <div id="sec-pane-top" class="sec-pane">
+      <div style="padding:14px 20px 6px;display:flex;align-items:center;gap:10px;">
+        <div style="font-size:.78rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;">Top 15 by Composite Score</div>
+        <div id="sec-top-loading" style="display:none;width:14px;height:14px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
+      </div>
+      <div style="overflow-x:auto;padding:0 20px 20px;">
+        <table id="sec-top-table" style="width:100%;border-collapse:collapse;font-size:.8rem;">
+          <thead>
+            <tr style="border-bottom:2px solid var(--border);">
+              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;width:32px;">#</th>
+              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Company</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">Score</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">Price ₹</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">Mkt Cap ₹Cr</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">ROE%</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">PAT%</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">Rev CAGR</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">D/E</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">P/E</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">EV/EBITDA</th>
+            </tr>
+          </thead>
+          <tbody id="sec-top-tbody"></tbody>
+        </table>
+      </div>
+      <div id="sec-top-note" style="margin:0 20px 16px;padding:9px 14px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;font-size:.72rem;color:#0f766e;display:none;"></div>
+    </div>
+
+    <!-- ── Compare ────────────────────────────────────────────────────── -->
+    <div id="sec-pane-compare" class="sec-pane" style="display:none;">
+      <div style="padding:14px 20px 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div style="font-size:.78rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;">Compare Companies</div>
+        <input id="sec-cmp-input" placeholder="e.g. INFY,TCS,WIPRO" style="padding:6px 12px;border:1px solid var(--border);border-radius:8px;font-size:.8rem;font-family:inherit;width:240px;text-transform:uppercase;" />
+        <button onclick="secLoadCompare()" style="padding:6px 14px;background:#0d9488;color:#fff;border:none;border-radius:8px;font-size:.8rem;font-weight:700;cursor:pointer;font-family:inherit;">Compare</button>
+        <div id="sec-cmp-loading" style="display:none;width:14px;height:14px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
+        <span style="font-size:.7rem;color:var(--t3);">Up to 5 symbols, comma-separated. Leave blank for top 3.</span>
+      </div>
+      <div id="sec-cmp-wrap" style="overflow-x:auto;padding:0 20px 20px;"></div>
+    </div>
+
+    <!-- ── Macro Impact ───────────────────────────────────────────────── -->
+    <div id="sec-pane-macro" class="sec-pane" style="display:none;">
+      <div style="padding:14px 20px 8px;display:flex;align-items:center;gap:10px;">
+        <div style="font-size:.78rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;">Macro Impact</div>
+        <div id="sec-mac-loading" style="display:none;width:14px;height:14px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
+        <span style="font-size:.7rem;color:var(--t3);margin-left:auto;">Data from india_market.duckdb &middot; Analysis by Haiku (cached 24h)</span>
+      </div>
+      <div id="sec-mac-indicators" style="display:flex;flex-wrap:wrap;gap:10px;padding:0 20px 12px;"></div>
+      <div id="sec-mac-narration" style="margin:0 20px 16px;padding:14px 16px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;font-size:.83rem;color:var(--t1);line-height:1.65;display:none;"></div>
+    </div>
+
+    <!-- ── Calendar ───────────────────────────────────────────────────── -->
+    <div id="sec-pane-cal" class="sec-pane" style="display:none;">
+      <div style="padding:14px 20px 8px;display:flex;align-items:center;gap:10px;">
+        <div style="font-size:.78rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;">Corporate Actions &amp; Calendar</div>
+        <div id="sec-cal-loading" style="display:none;width:14px;height:14px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
+      </div>
+      <div id="sec-cal-cycle" style="margin:0 20px 10px;padding:10px 14px;border-radius:8px;font-size:.8rem;display:none;"></div>
+      <div style="overflow-x:auto;padding:0 20px 20px;">
+        <table id="sec-cal-table" style="width:100%;border-collapse:collapse;font-size:.8rem;">
+          <thead>
+            <tr style="border-bottom:2px solid var(--border);">
+              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Date</th>
+              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Symbol</th>
+              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Company</th>
+              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Action</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">Value ₹</th>
+              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Remarks</th>
+            </tr>
+          </thead>
+          <tbody id="sec-cal-tbody"></tbody>
+        </table>
+        <div id="sec-cal-empty" style="display:none;padding:20px;text-align:center;color:var(--t2);font-size:.83rem;">No recent corporate actions found in database for this sector.</div>
+      </div>
+      <div style="padding:0 20px 16px;font-size:.7rem;color:var(--t3);">Showing corporate actions (dividends, splits, bonuses) from last 6 months · Source: india_market.duckdb</div>
+    </div>
+
+    <!-- ── Outlook ────────────────────────────────────────────────────── -->
+    <div id="sec-pane-outlook" class="sec-pane" style="display:none;">
+      <div style="padding:14px 20px 8px;display:flex;align-items:center;gap:10px;">
+        <div style="font-size:.78rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;">Sector Outlook</div>
+        <div id="sec-out-loading" style="display:none;width:14px;height:14px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
+        <span style="font-size:.7rem;color:var(--t3);margin-left:auto;">From DB numbers only · Haiku narration cached 24h</span>
+      </div>
+      <!-- Aggregate stats strip -->
+      <div id="sec-out-agg" style="display:flex;flex-wrap:wrap;gap:10px;padding:0 20px 12px;"></div>
+      <!-- AI narration -->
+      <div id="sec-out-text" style="margin:0 20px 16px;padding:16px 18px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;font-size:.85rem;color:var(--t1);line-height:1.7;display:none;"></div>
+      <div style="padding:0 20px 16px;font-size:.7rem;color:var(--t3);">Analysis powered by Claude Haiku on live DB data. Not investment advice.</div>
+    </div>
+
+  </div><!-- /#sec-panes -->
+</div><!-- /#main-tab-sectors -->
 
 
 <script>
@@ -9977,7 +10192,7 @@ let _activeMainTab = 'valuation';
 
 function switchMainTab(tab) {
   _activeMainTab = tab;
-  const tabs = ['news','valuation','ve','reports','macro','signals','learn','screener','recs'];
+  const tabs = ['news','valuation','ve','reports','macro','signals','learn','screener','recs','sectors'];
   tabs.forEach(t => {
     const btn  = document.getElementById('nav-' + t);
     const pane = document.getElementById('main-tab-' + t);
@@ -10067,19 +10282,26 @@ function switchMainTab(tab) {
     if (tab === 'macro')   { switchMainTab('macro');   return; }
     if (tab === 'signals') { switchMainTab('signals'); return; }
     if (tab === 'reports') { switchMainTab('reports'); return; }
-    // valuation / era / analyst: stay in Valuation Engine main tab
+    // valuation / era / analyst / peerlens: stay in Valuation Engine main tab
     if (typeof _orig === 'function') {
       _orig(tab);
     } else {
-      ['btab-pane-valuation','btab-pane-era','btab-pane-analyst'].forEach(function(id) {
+      ['btab-pane-valuation','btab-pane-era','btab-pane-analyst','btab-pane-peerlens'].forEach(function(id) {
         var el = document.getElementById(id);
         if (el) el.style.display = id === 'btab-pane-' + tab ? 'block' : 'none';
       });
-      ['btab-valuation','btab-era','btab-analyst'].forEach(function(id) {
+      ['btab-valuation','btab-era','btab-analyst','btab-peerlens'].forEach(function(id) {
         var btn = document.getElementById(id);
         if (btn) btn.classList.toggle('active', id === 'btab-' + tab);
       });
     }
+    // Peer Lens: also show/hide its own pane (extra guarantee when _orig runs)
+    var plPane = document.getElementById('btab-pane-peerlens');
+    if (plPane) plPane.style.display = (tab === 'peerlens') ? 'block' : 'none';
+    var plBtn  = document.getElementById('btab-peerlens');
+    if (plBtn)  plBtn.classList.toggle('active', tab === 'peerlens');
+    // Auto-load Peer Lens data when switching to it
+    if (tab === 'peerlens') { if (typeof plLoad === 'function') plLoad(); }
     // Auto-fill ticker from currently loaded stock when switching to AI Analyst
     if (tab === 'analyst' && typeof _deepTabTicker === 'string' && _deepTabTicker) {
       var inp = document.getElementById('af-ticker');
@@ -12846,6 +13068,489 @@ function _ie(str) {
   if (str == null) return '';
   return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
+</script>
+
+<!-- ═══════════════════════════════════════════════════════════════════════
+     SECTOR INTELLIGENCE  +  PEER LENS  —  isolated module
+════════════════════════════════════════════════════════════════════════ -->
+<script>
+(function() {
+'use strict';
+
+// ── State ────────────────────────────────────────────────────────────────
+var _secCurrentSlug   = '';
+var _secCurrentSub    = 'top';
+var _secSectorsLoaded = false;
+var _secTopLoaded     = {};    // slug → true when loaded
+var _secMacLoaded     = {};
+var _secCalLoaded     = {};
+var _secOutLoaded     = {};
+
+// ── Fmt helpers ──────────────────────────────────────────────────────────
+function _fv(v, dec, sfx) {
+  if (v == null || isNaN(v)) return '—';
+  return parseFloat(v).toFixed(dec != null ? dec : 1) + (sfx || '');
+}
+function _fm(v) {  // format large ₹Cr values
+  if (v == null) return '—';
+  if (v >= 1e5)  return '₹' + (v/1e5).toFixed(1) + 'L Cr';
+  if (v >= 1000) return '₹' + (v/1000).toFixed(1) + 'K Cr';
+  return '₹' + parseFloat(v).toFixed(0) + ' Cr';
+}
+function _fc(v) {  // change arrow
+  if (v == null) return '';
+  return v >= 0 ? '<span class="sec-metric-chg up">▲ ' + _fv(v,2,'%') + '</span>'
+                : '<span class="sec-metric-chg down">▼ ' + _fv(Math.abs(v),2,'%') + '</span>';
+}
+
+// ── Score bar ─────────────────────────────────────────────────────────────
+function _scoreBar(score) {
+  var pct  = Math.min(100, Math.max(0, score));
+  var col  = pct >= 70 ? '#0d9488' : pct >= 45 ? '#f59e0b' : '#ef4444';
+  return '<div style="display:inline-flex;align-items:center;gap:6px;">'
+       + '<div style="width:60px;height:7px;background:#e5e7eb;border-radius:4px;overflow:hidden;">'
+       + '<div style="width:' + pct + '%;height:100%;background:' + col + ';border-radius:4px;"></div></div>'
+       + '<span style="font-size:.78rem;font-weight:700;color:' + col + ';">' + pct.toFixed(1) + '</span>'
+       + '</div>';
+}
+
+// ── Load sector list ──────────────────────────────────────────────────────
+async function secLoadList() {
+  if (_secSectorsLoaded) return;
+  try {
+    var r = await fetch(API + '/api/sector-hub/sectors');
+    if (!r.ok) throw new Error(r.status);
+    var d = await r.json();
+    var sel = document.getElementById('sec-picker');
+    if (!sel) return;
+    (d.sectors || []).forEach(function(s) {
+      var opt = document.createElement('option');
+      opt.value = s.slug;
+      opt.textContent = s.sector + ' (' + s.company_count + ')';
+      sel.appendChild(opt);
+    });
+    _secSectorsLoaded = true;
+  } catch(e) { console.warn('[Sectors] list load error:', e); }
+}
+
+// ── On sector pick ────────────────────────────────────────────────────────
+window.secOnPick = function() {
+  var sel  = document.getElementById('sec-picker');
+  var slug = sel ? sel.value : '';
+  if (!slug) return;
+  _secCurrentSlug = slug;
+  document.getElementById('sec-no-pick').style.display  = 'none';
+  document.getElementById('sec-panes').style.display    = 'block';
+  // Reset loaded state for new sector
+  delete _secTopLoaded[slug];
+  delete _secMacLoaded[slug];
+  delete _secCalLoaded[slug];
+  delete _secOutLoaded[slug];
+  secSubTab(_secCurrentSub);  // reload active sub-tab
+};
+
+// ── Sub-tab switch ────────────────────────────────────────────────────────
+window.secSubTab = function(sub) {
+  _secCurrentSub = sub;
+  ['top','compare','macro','cal','outlook'].forEach(function(s) {
+    var btn  = document.getElementById('sec-sub-' + s);
+    var pane = document.getElementById('sec-pane-' + s);
+    if (btn)  btn.classList.toggle('active', s === sub);
+    if (pane) pane.style.display = (s === sub) ? 'block' : 'none';
+  });
+  if (!_secCurrentSlug) return;
+  if (sub === 'top')     secLoadTop();
+  if (sub === 'macro')   secLoadMacro();
+  if (sub === 'cal')     secLoadCal();
+  if (sub === 'outlook') secLoadOutlook();
+  // compare: loads on button click
+};
+
+// ── TOP COMPANIES ─────────────────────────────────────────────────────────
+async function secLoadTop() {
+  var slug = _secCurrentSlug;
+  if (!slug || _secTopLoaded[slug]) return;
+  var spin = document.getElementById('sec-top-loading');
+  var tbody = document.getElementById('sec-top-tbody');
+  if (spin) spin.style.display = 'inline-block';
+  if (tbody) tbody.innerHTML = '';
+  try {
+    var r = await fetch(API + '/api/sector-hub/' + encodeURIComponent(slug) + '/companies');
+    if (!r.ok) throw new Error(r.status);
+    var d = await r.json();
+    var rows = d.companies || [];
+    var html = '';
+    rows.forEach(function(c, i) {
+      var isCur = (typeof _deepTabTicker !== 'undefined' && _deepTabTicker && c.symbol === _deepTabTicker);
+      html += '<tr style="' + (isCur ? 'background:#f0fdfa;font-weight:700;' : '') + 'border-bottom:1px solid var(--border);cursor:pointer;" '
+           + 'onclick="window.location.href=\'/?ticker=' + _ie(c.symbol) + '&key=' + (_ERA_KEY||'') + '\'" title="Open ' + _ie(c.symbol) + '">'
+           + '<td style="padding:7px 8px;color:var(--t2);">' + (i+1) + '</td>'
+           + '<td style="padding:7px 8px;">'
+           +   '<div style="font-weight:700;color:' + (isCur ? '#0d9488' : 'var(--t1)') + ';">' + _ie(c.symbol) + '</div>'
+           +   '<div style="font-size:.7rem;color:var(--t2);">' + _ie(c.company_name || '') + '</div>'
+           + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _scoreBar(c.score) + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _fv(c.price, 1) + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _fm(c.market_cap) + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _fv(c.roe, 1, '%') + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _fv(c.pat_margin, 1, '%') + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _fv(c.rev_cagr, 1, '%') + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _fv(c.de_ratio, 2, 'x') + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _fv(c.pe, 1, 'x') + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _fv(c.ev_ebitda, 1, 'x') + '</td>'
+           + '</tr>';
+    });
+    if (tbody) tbody.innerHTML = html || '<tr><td colspan="11" style="padding:20px;text-align:center;color:var(--t2);">No data found for this sector.</td></tr>';
+    var note = document.getElementById('sec-top-note');
+    if (note && d.score_note) {
+      note.textContent = d.score_note;
+      note.style.display = 'block';
+    }
+    _secTopLoaded[slug] = true;
+  } catch(e) {
+    if (tbody) tbody.innerHTML = '<tr><td colspan="11" style="padding:16px;color:#be123c;">Error: ' + e.message + '</td></tr>';
+    console.warn('[Sectors] top load error:', e);
+  }
+  if (spin) spin.style.display = 'none';
+}
+
+// ── COMPARE ───────────────────────────────────────────────────────────────
+window.secLoadCompare = async function() {
+  var slug    = _secCurrentSlug;
+  var inp     = document.getElementById('sec-cmp-input');
+  var symbols = inp ? inp.value.trim() : '';
+  var spin    = document.getElementById('sec-cmp-loading');
+  var wrap    = document.getElementById('sec-cmp-wrap');
+  if (!slug) return;
+  if (spin) spin.style.display = 'inline-block';
+  if (wrap) wrap.innerHTML = '';
+  try {
+    var url = API + '/api/sector-hub/' + encodeURIComponent(slug) + '/compare';
+    if (symbols) url += '?symbols=' + encodeURIComponent(symbols);
+    var r = await fetch(url);
+    if (!r.ok) throw new Error(r.status);
+    var d = await r.json();
+    _renderCompare(d, wrap);
+  } catch(e) {
+    if (wrap) wrap.innerHTML = '<div style="padding:16px;color:#be123c;">Error: ' + e.message + '</div>';
+    console.warn('[Sectors] compare error:', e);
+  }
+  if (spin) spin.style.display = 'none';
+};
+
+function _renderCompare(d, wrap) {
+  if (!wrap) return;
+  var cos = d.companies || [];
+  if (!cos.length) { wrap.innerHTML = '<div style="padding:20px;color:var(--t2);">No companies found.</div>'; return; }
+
+  var ROWS = [
+    { key:'revenue_cr',     label:'Revenue (₹ Cr)',    fmt: function(v){ return _fm(v); } },
+    { key:'ebitda_margin',  label:'EBITDA Margin',      fmt: function(v){ return _fv(v,1,'%'); } },
+    { key:'pat_margin',     label:'PAT Margin',         fmt: function(v){ return _fv(v,1,'%'); } },
+    { key:'roe',            label:'ROE',                fmt: function(v){ return _fv(v,1,'%'); } },
+    { key:'de_ratio',       label:'D/E Ratio',          fmt: function(v){ return _fv(v,2,'x'); } },
+    { key:'pe',             label:'P/E',                fmt: function(v){ return _fv(v,1,'x'); } },
+    { key:'pb',             label:'P/B',                fmt: function(v){ return _fv(v,2,'x'); } },
+    { key:'ev_ebitda',      label:'EV/EBITDA',          fmt: function(v){ return _fv(v,1,'x'); } },
+    { key:'fcf_cr',         label:'Free Cash Flow (₹Cr)', fmt: function(v){ return _fm(v); } },
+    { key:'rev_cagr_3yr',   label:'Revenue CAGR 3yr',   fmt: function(v){ return _fv(v,1,'%'); } },
+    { key:'div_yield',      label:'Div Yield',          fmt: function(v){ return _fv(v,2,'%'); } },
+    { key:'promoter_pct',   label:'Promoter Holding',   fmt: function(v){ return _fv(v,1,'%'); } },
+    { key:'fii_pct',        label:'FII Holding',        fmt: function(v){ return _fv(v,1,'%'); } },
+  ];
+
+  var th = '<th style="text-align:left;padding:8px 12px;min-width:160px;">Metric</th>';
+  cos.forEach(function(c) { th += '<th style="text-align:right;padding:8px 12px;min-width:120px;">' + _ie(c.symbol) + '<br><span style="font-size:.68rem;font-weight:400;color:var(--t2);">' + _ie((c.company_name||'').split(' ').slice(0,3).join(' ')) + '</span></th>'; });
+
+  var tbody_html = '';
+  ROWS.forEach(function(row, ri) {
+    tbody_html += '<tr style="' + (ri%2===0 ? 'background:var(--bg);' : '') + '">';
+    tbody_html += '<td style="padding:9px 12px;font-size:.78rem;font-weight:600;color:var(--t2);">' + _ie(row.label) + '</td>';
+    cos.forEach(function(c) {
+      var v    = c[row.key];
+      var tags = (c.tags || {})[row.key];
+      var cls  = tags === 'best' ? 'cmp-best' : tags === 'worst' ? 'cmp-worst' : '';
+      tbody_html += '<td class="' + cls + '" style="text-align:right;padding:9px 12px;font-size:.82rem;">'
+                 + (v != null ? row.fmt(v) : '—')
+                 + (tags === 'best' ? ' ✓' : tags === 'worst' ? ' ⚠' : '')
+                 + '</td>';
+    });
+    tbody_html += '</tr>';
+  });
+
+  wrap.innerHTML = '<table class="cmp-table">'
+    + '<thead><tr>' + th + '</tr></thead>'
+    + '<tbody>' + tbody_html + '</tbody>'
+    + '</table>'
+    + '<div style="margin-top:10px;font-size:.68rem;color:var(--t3);">✓ Best in group (green) &nbsp; ⚠ Worst in group (amber) &nbsp;·&nbsp; FY' + (d.companies[0] && d.companies[0].fin_year || '') + ' annual data</div>';
+}
+
+// ── MACRO IMPACT ──────────────────────────────────────────────────────────
+async function secLoadMacro() {
+  var slug = _secCurrentSlug;
+  if (!slug || _secMacLoaded[slug]) return;
+  var spin = document.getElementById('sec-mac-loading');
+  var inds = document.getElementById('sec-mac-indicators');
+  var narr = document.getElementById('sec-mac-narration');
+  if (spin) spin.style.display = 'inline-block';
+  if (inds) inds.innerHTML = '';
+  if (narr) { narr.style.display = 'none'; narr.innerHTML = ''; }
+  try {
+    var r = await fetch(API + '/api/sector-hub/' + encodeURIComponent(slug) + '/macro');
+    if (!r.ok) throw new Error(r.status);
+    var d = await r.json();
+    var html = '';
+    (d.indicators || []).forEach(function(m) {
+      html += '<div class="sec-metric-card">'
+           + '<div class="sec-metric-lbl">' + _ie(m.label) + '</div>'
+           + '<div class="sec-metric-val">' + _fv(m.value, 2) + ' <span style="font-size:.65rem;color:var(--t2);font-weight:400;">' + _ie(m.unit||'') + '</span></div>'
+           + (m.change_pct != null ? _fc(m.change_pct) : '')
+           + '<div style="font-size:.65rem;color:var(--t3);margin-top:3px;">' + _ie(m.date||'') + '</div>'
+           + '</div>';
+    });
+    if (inds) inds.innerHTML = html || '<div style="color:var(--t2);font-size:.82rem;">No macro data available for this sector.</div>';
+    if (narr && d.narration) {
+      narr.innerHTML = d.narration
+        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\n/g, '<br>');
+      narr.style.display = 'block';
+    }
+    _secMacLoaded[slug] = true;
+  } catch(e) {
+    if (inds) inds.innerHTML = '<div style="color:#be123c;">Error: ' + e.message + '</div>';
+    console.warn('[Sectors] macro error:', e);
+  }
+  if (spin) spin.style.display = 'none';
+}
+
+// ── CALENDAR ──────────────────────────────────────────────────────────────
+async function secLoadCal() {
+  var slug = _secCurrentSlug;
+  if (!slug || _secCalLoaded[slug]) return;
+  var spin  = document.getElementById('sec-cal-loading');
+  var tbody = document.getElementById('sec-cal-tbody');
+  var empty = document.getElementById('sec-cal-empty');
+  var cycle = document.getElementById('sec-cal-cycle');
+  if (spin) spin.style.display = 'inline-block';
+  if (tbody) tbody.innerHTML = '';
+  if (empty) empty.style.display = 'none';
+  try {
+    var r = await fetch(API + '/api/sector-hub/' + encodeURIComponent(slug) + '/calendar');
+    if (!r.ok) throw new Error(r.status);
+    var d = await r.json();
+
+    // Earnings cycle banner
+    var eq = d.earnings_cycle || {};
+    if (cycle) {
+      var bg = eq.status === 'results_season' ? '#f0fdf4' : '#f8fafc';
+      var bc = eq.status === 'results_season' ? '#86efac' : 'var(--border)';
+      cycle.style.cssText = 'background:' + bg + ';border:1px solid ' + bc + ';border-radius:8px;padding:10px 14px;font-size:.8rem;color:var(--t1);';
+      cycle.innerHTML = '<strong>📅 ' + _ie(eq.quarter || '') + '</strong> · ' + _ie(eq.message || '');
+      cycle.style.display = 'block';
+    }
+
+    var events = d.events || [];
+    if (!events.length) {
+      if (empty) empty.style.display = 'block';
+    } else {
+      var html = '';
+      var ACTION_COLORS = { 'dividend': '#15803d', 'split': '#7c3aed', 'bonus': '#c2410c' };
+      events.forEach(function(e) {
+        var col = ACTION_COLORS[e.action_type] || 'var(--t2)';
+        html += '<tr style="border-bottom:1px solid var(--border);">'
+             + '<td style="padding:7px 8px;white-space:nowrap;">' + _ie(e.date||'') + '</td>'
+             + '<td style="padding:7px 8px;font-weight:700;cursor:pointer;color:var(--blue-l);" '
+             +    'onclick="window.location.href=\'/?ticker=' + _ie(e.symbol) + '&key=' + (_ERA_KEY||'') + '\'">'
+             + _ie(e.symbol) + '</td>'
+             + '<td style="padding:7px 8px;font-size:.78rem;color:var(--t2);">' + _ie((e.company_name||'').split(' ').slice(0,3).join(' ')) + '</td>'
+             + '<td style="padding:7px 8px;"><span style="background:' + col + '22;color:' + col + ';border-radius:10px;padding:2px 8px;font-size:.72rem;font-weight:700;">'
+             + _ie(e.action_type) + '</span></td>'
+             + '<td style="text-align:right;padding:7px 8px;">' + (e.value != null ? '₹' + _fv(e.value,2) : '—') + '</td>'
+             + '<td style="padding:7px 8px;font-size:.75rem;color:var(--t2);">' + _ie(e.remarks||'') + '</td>'
+             + '</tr>';
+      });
+      if (tbody) tbody.innerHTML = html;
+    }
+    _secCalLoaded[slug] = true;
+  } catch(e) {
+    if (tbody) tbody.innerHTML = '<tr><td colspan="6" style="padding:16px;color:#be123c;">Error: ' + e.message + '</td></tr>';
+    console.warn('[Sectors] calendar error:', e);
+  }
+  if (spin) spin.style.display = 'none';
+}
+
+// ── OUTLOOK ───────────────────────────────────────────────────────────────
+async function secLoadOutlook() {
+  var slug = _secCurrentSlug;
+  if (!slug || _secOutLoaded[slug]) return;
+  var spin = document.getElementById('sec-out-loading');
+  var agg  = document.getElementById('sec-out-agg');
+  var txt  = document.getElementById('sec-out-text');
+  if (spin) spin.style.display = 'inline-block';
+  if (agg)  agg.innerHTML = '';
+  if (txt)  { txt.style.display = 'none'; txt.innerHTML = ''; }
+  try {
+    var r = await fetch(API + '/api/sector-hub/' + encodeURIComponent(slug) + '/outlook');
+    if (!r.ok) throw new Error(r.status);
+    var d = await r.json();
+
+    // Aggregate stats strip
+    var a = d.aggregates || {};
+    var cards = [
+      { lbl:'Companies', val: a.companies ? a.companies + ' analysed' : '—' },
+      { lbl:'Median PAT Margin', val: _fv(a.median_pat_margin, 1, '%') },
+      { lbl:'Median ROE', val: _fv(a.median_roe, 1, '%') },
+      { lbl:'Median D/E', val: _fv(a.median_de, 2, 'x') },
+      { lbl:'Rev Growth YoY', val: _fv(a.median_rev_growth, 1, '%') },
+      { lbl:'PAT Growth YoY', val: _fv(a.median_np_growth, 1, '%') },
+    ];
+    if (agg) {
+      agg.innerHTML = cards.map(function(c) {
+        return '<div class="sec-metric-card"><div class="sec-metric-lbl">' + _ie(c.lbl) + '</div>'
+             + '<div class="sec-metric-val" style="font-size:.9rem;">' + _ie(c.val) + '</div></div>';
+      }).join('');
+    }
+
+    // Narration
+    if (txt && d.outlook) {
+      txt.innerHTML = d.outlook
+        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\n\n/g, '</p><p style="margin-top:10px;">')
+        .replace(/\n/g, '<br>');
+      txt.style.display = 'block';
+    }
+    _secOutLoaded[slug] = true;
+  } catch(e) {
+    if (txt) { txt.innerHTML = '<div style="color:#be123c;">Error: ' + e.message + '</div>'; txt.style.display = 'block'; }
+    console.warn('[Sectors] outlook error:', e);
+  }
+  if (spin) spin.style.display = 'none';
+}
+
+// ── PEER LENS (Valuation Engine sub-tab) ─────────────────────────────────
+var _plLoaded = false;
+
+window.plLoad = async function() {
+  var ticker = (typeof _deepTabTicker !== 'undefined' && _deepTabTicker)
+    ? _deepTabTicker
+    : (new URLSearchParams(location.search).get('ticker') || '').toUpperCase();
+
+  if (!ticker) {
+    var el = document.getElementById('pl-content');
+    var err = document.getElementById('pl-error');
+    if (err) { err.textContent = 'No stock loaded. Search for a ticker first.'; err.style.display = 'block'; }
+    return;
+  }
+  if (_plLoaded) return;  // already fresh
+
+  var loading = document.getElementById('pl-loading');
+  var err     = document.getElementById('pl-error');
+  var content = document.getElementById('pl-content');
+  var meta    = document.getElementById('pl-meta');
+  var tbody   = document.getElementById('pl-tbody');
+  var snote   = document.getElementById('pl-score-note');
+
+  if (loading) loading.style.display = 'flex';
+  if (err)     { err.style.display = 'none'; err.textContent = ''; }
+  if (content) content.style.display = 'none';
+
+  try {
+    // We need the sector slug for this ticker — fetch it from /api/stock/{ticker}
+    // but we likely have it cached in _stockData. Let's try both.
+    var sector = null;
+    var stockData = typeof _stockData !== 'undefined' ? _stockData : null;
+    if (stockData && stockData.sector) {
+      sector = stockData.sector;
+    } else {
+      // Fetch mini profile
+      var sr = await fetch(API + '/api/stock/' + encodeURIComponent(ticker));
+      if (sr.ok) { var sd = await sr.json(); sector = sd.sector || null; }
+    }
+
+    if (!sector) throw new Error('Sector not found for ' + ticker + '. Please ensure financials are loaded.');
+
+    // Convert sector to slug (same logic as Python _sector_slug)
+    var slug = sector.trim().toLowerCase()
+      .replace(/ & /g, '_and_').replace(/ /g, '_').replace(/\//g, '_');
+
+    // Fetch top companies for this sector
+    var cr = await fetch(API + '/api/sector-hub/' + encodeURIComponent(slug) + '/companies?limit=15');
+    if (!cr.ok) throw new Error('Sector data error: ' + cr.status);
+    var cd = await cr.json();
+    var companies = cd.companies || [];
+
+    // Render meta
+    if (meta) {
+      var rank = companies.findIndex(function(c) { return c.symbol === ticker; }) + 1;
+      meta.innerHTML = '<div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;padding:8px 14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">'
+        + '<span style="font-size:.78rem;color:var(--t2);">Sector:</span>'
+        + '<span style="font-weight:700;color:#0d9488;">' + _ie(cd.sector) + '</span>'
+        + '<span style="font-size:.78rem;color:var(--t2);">·</span>'
+        + (rank > 0
+           ? '<span style="font-size:.85rem;font-weight:700;color:var(--t1);">' + ticker + ' ranks <strong>#' + rank + '</strong> of ' + companies.length + ' companies</span>'
+           : '<span style="font-size:.8rem;color:var(--t2);">' + ticker + ' not in top ' + companies.length + ' (insufficient financial data)</span>')
+        + '</div>';
+    }
+
+    // Render ranking table
+    if (tbody) {
+      var html = '';
+      companies.forEach(function(c, i) {
+        var isCur = (c.symbol === ticker);
+        html += '<tr style="border-bottom:1px solid var(--border);'
+             + (isCur ? 'background:#f0fdfa;outline:2px solid #0d9488;outline-offset:-2px;' : '')
+             + 'cursor:pointer;" '
+             + 'onclick="window.location.href=\'/?ticker=' + _ie(c.symbol) + '&key=' + (_ERA_KEY||'') + '\'">'
+             + '<td style="padding:6px 8px;color:var(--t2);">' + (i+1) + '</td>'
+             + '<td style="padding:6px 8px;">'
+             +   '<span style="font-weight:' + (isCur ? '800' : '600') + ';color:' + (isCur ? '#0d9488' : 'var(--t1)') + ';">' + _ie(c.symbol) + '</span>'
+             +   (isCur ? ' <span style="font-size:.65rem;background:#0d9488;color:#fff;border-radius:8px;padding:1px 6px;">You</span>' : '')
+             + '</td>'
+             + '<td style="text-align:right;padding:6px 8px;">' + _scoreBar(c.score) + '</td>'
+             + '<td style="text-align:right;padding:6px 8px;">' + _fv(c.roe, 1, '%') + '</td>'
+             + '<td style="text-align:right;padding:6px 8px;">' + _fv(c.pat_margin, 1, '%') + '</td>'
+             + '<td style="text-align:right;padding:6px 8px;">' + _fv(c.rev_cagr, 1, '%') + '</td>'
+             + '<td style="text-align:right;padding:6px 8px;">' + _fv(c.de_ratio, 2, 'x') + '</td>'
+             + '<td style="text-align:right;padding:6px 8px;">' + _fv(c.pe, 1, 'x') + '</td>'
+             + '<td style="text-align:right;padding:6px 8px;">' + _fm(c.market_cap) + '</td>'
+             + '</tr>';
+      });
+      tbody.innerHTML = html || '<tr><td colspan="9" style="padding:20px;text-align:center;color:var(--t2);">No ranking data available.</td></tr>';
+    }
+
+    if (snote) snote.textContent = cd.score_note || '';
+    if (content) content.style.display = 'block';
+    _plLoaded = true;
+
+    // Quick-compare button
+    if (meta) {
+      meta.innerHTML += '<button onclick="switchMainTab(\'sectors\');document.getElementById(\'sec-picker\').value=\'' + slug + '\';secOnPick();secSubTab(\'compare\');" '
+        + 'style="margin-left:auto;padding:5px 12px;background:#f0fdfa;color:#0d9488;border:1px solid #99f6e4;border-radius:8px;font-size:.75rem;font-weight:700;cursor:pointer;font-family:inherit;">'
+        + '&#x2194; Full Sector Compare &rarr;</button>';
+    }
+
+  } catch(e) {
+    if (err) { err.textContent = 'Error: ' + e.message; err.style.display = 'block'; }
+    console.warn('[PeerLens] error:', e);
+  }
+  if (loading) loading.style.display = 'none';
+};
+
+// Reset Peer Lens state when stock changes (full page reload, so this fires at init)
+_plLoaded = false;
+
+// ── Init: load sector list when Sectors tab opens ─────────────────────────
+var _origSwitchMain = window.switchMainTab;
+window.switchMainTab = function(tab) {
+  if (typeof _origSwitchMain === 'function') _origSwitchMain(tab);
+  if (tab === 'sectors') {
+    secLoadList();
+    // If sector was already picked, reload active sub-tab
+    if (_secCurrentSlug) secSubTab(_secCurrentSub);
+  }
+};
+
+})(); // end IIFE
 </script>
 
 </body>

@@ -55,6 +55,7 @@ from guidance_route        import router as guidance_router
 from analytics_route            import router as analytics_router
 from investor_discovery_route   import router as investor_discovery_router
 from sotp_segments_route        import router as sotp_segments_router
+from sector_hub_route           import router as sector_hub_router
 from db_connection              import db_available, qry, get_sector
 
 # ── Original agents ───────────────────────────────────────────────────────────
@@ -144,6 +145,7 @@ app.include_router(guidance_router)
 app.include_router(analytics_router)
 app.include_router(investor_discovery_router)
 app.include_router(sotp_segments_router)
+app.include_router(sector_hub_router)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
