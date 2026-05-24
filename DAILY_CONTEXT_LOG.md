@@ -350,3 +350,21 @@ The scheduled run at 7:30 PM IST on 23 May 2026 found no new Q4 FY26 results fro
 ### Cross-session notes
 
 Today was operationally quiet with no new code shipped. The India extension session was focused on deployment logistics (getting `era_docs.duckdb` onto EC2), and the Q4 monitor confirmed the expected steady state — one result (ONGC on 26 May) away from closing out the FY26 earnings cycle. The SOTP valuation work and promoter-stakes scraper from the previous India session remain the active open development items.
+
+---
+
+## [2026-05-24] End-of-Day Context Log
+
+### Sessions active today: 2
+
+#### Session: Stock Analysis extension bugs and features - India
+
+Today's session tackled two separate but related issues in the ERA India stock dashboard. The first was a yfinance MultiIndex column bug in `era-server/sector_hub_route.py` within the `_sym_daily_returns` function. A newer version of yfinance (0.2.x) restructured its DataFrame to return MultiIndex column tuples like `("Close", "^NSEI")` instead of a flat `"Close"` column string, causing `"Close" in df.columns` to return `False`. The fallback then used `df.columns[0]`, which returned the tuple itself, and the subsequent data read silently returned garbage or raised an error — resulting in an empty correlations dict cached for 5 minutes and the Macro Impact section showing a permanent loading spinner. The fix flattens the MultiIndex before column access using `df.columns = [c[0] if isinstance(c, tuple) else c for c in df.columns]`. A git lock file (`HEAD.lock`, `index.lock`) was blocking the commit in the sandbox; Mukul was provided the full terminal commands to commit both `era-server/sector_hub_route.py` and `stock_analyzer.html` and restart the EC2 server via PM2 (deploy at `ubuntu@13.204.77.2`). The second topic was a detailed product analysis of the HDFC Bank Valuation tab: Claude explained why EBITDA appears negative (−₹44,685 Cr for Mar 2024) — because the formula subtracts interest paid on deposits which is a bank's cost of funds, not an operating expense — and why the HDFC Ltd merger (July 2023) creates a non-comparable discontinuity in pre- and post-FY2024 balance sheet rows. Mukul asked whether the P&L section should align with Screener.in's layout, which uses "Financing Profit" instead of EBITDA for banks. Claude confirmed the data is already correct (₹11,374 Cr matches across both screens) — only the labels and row ordering need changing. Implementation of a bank-specific P&L view is the next pending step, contingent on Mukul's approval to proceed with the code change.
+
+#### Session: Q4 results monitor
+
+The scheduled run at 7:40 PM IST on 24 May 2026 confirmed no new Q4 FY26 results from the watchlist. `seen_results.json` remains at 28 logged stocks with no new entries added. Two pending items were noted: ONGC's board meeting is confirmed for 26 May 2026 (tomorrow), where Q4 FY26 results and a dividend announcement are expected — this is the last remaining entry needed to close out the FY26 earnings cycle. IndiGo (INDIGO) also has a caveat: an estimate-based entry already exists in `seen_results.json` from the 28 April announcement, but the actual confirmed Q4 FY26 results are now scheduled for 29 May 2026, so that entry may be updated with verified figures at the next run. `results_monitor.py --once` exited cleanly (exit code 0, credentials not configured in sandbox, notifications silently skipped), and `monitor_log.txt` received a new timestamped run entry.
+
+### Cross-session notes
+
+The India extension and Q4 monitor sessions are tightly linked today — the yfinance fix unblocks the Macro Impact / benchmark correlations section of the dashboard, while the HDFC Bank valuation discussion surfaces a broader product decision about bank-sector P&L labelling that will affect all BFSI stocks in the ERA universe. ONGC's result tomorrow is expected to be the final watchlist capture of the FY26 earnings season, effectively closing a monitoring cycle that began in early May.
