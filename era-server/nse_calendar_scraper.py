@@ -42,15 +42,22 @@ SCRAPE_DELAY = 1.2   # seconds between API calls
 
 NSE_HEADERS = {
     "User-Agent": (
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
         "AppleWebKit/537.36 (KHTML, like Gecko) "
         "Chrome/124.0.0.0 Safari/537.36"
     ),
-    "Accept":          "application/json, text/plain, */*",
-    "Accept-Language": "en-US,en;q=0.9,hi;q=0.8",
-    "Accept-Encoding": "gzip, deflate, br",
-    "Referer":         "https://www.nseindia.com/",
-    "Connection":      "keep-alive",
+    "Accept":             "application/json, text/plain, */*",
+    "Accept-Language":    "en-US,en;q=0.9,hi;q=0.8",
+    "Accept-Encoding":    "gzip, deflate, br",
+    "Referer":            "https://www.nseindia.com/",
+    "X-Requested-With":   "XMLHttpRequest",
+    "sec-ch-ua":          '"Chromium";v="124", "Google Chrome";v="124"',
+    "sec-ch-ua-mobile":   "?0",
+    "sec-ch-ua-platform": '"Windows"',
+    "sec-fetch-dest":     "empty",
+    "sec-fetch-mode":     "cors",
+    "sec-fetch-site":     "same-origin",
+    "Connection":         "keep-alive",
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -107,18 +114,22 @@ def _init_db():
 #  NSE SESSION  (identical pattern to nse_ingest_route.py)
 # ─────────────────────────────────────────────────────────────────────────────
 def _get_nse_session() -> requests.Session:
+    """Establish NSE session by visiting homepage + referer pages to get cookies."""
     session = requests.Session()
     session.headers.update(NSE_HEADERS)
-    try:
-        session.get(NSE_BASE, timeout=15)
-        time.sleep(0.8)
-        session.get(
-            f"{NSE_BASE}/companies-listing/corporate-filings-event-calendar",
-            timeout=15,
-        )
-        time.sleep(0.5)
-    except Exception as e:
-        print(f"[nse-cal] session init warning: {e}", flush=True)
+    warm_up_urls = [
+        NSE_BASE,
+        f"{NSE_BASE}/companies-listing/corporate-filings-event-calendar",
+        f"{NSE_BASE}/companies-listing/corporate-filings-board-meetings",
+    ]
+    for url in warm_up_urls:
+        try:
+            r = session.get(url, timeout=15)
+            print(f"[nse-cal] session warm-up {url.split('/')[-1]}: HTTP {r.status_code}, "
+                  f"cookies: {list(session.cookies.keys())}", flush=True)
+            time.sleep(1.0)
+        except Exception as e:
+            print(f"[nse-cal] session warm-up warning: {e}", flush=True)
     return session
 
 
@@ -143,8 +154,13 @@ def _fetch_event_calendar(session: requests.Session,
     )
     try:
         r = session.get(url, timeout=20)
+        print(f"[nse-cal] event-calendar HTTP {r.status_code} | "
+              f"Content-Type: {r.headers.get('Content-Type','?')} | "
+              f"Body[0:200]: {r.text[:200]!r}", flush=True)
         if r.status_code != 200:
-            print(f"[nse-cal] event-calendar HTTP {r.status_code}", flush=True)
+            return []
+        if not r.text.strip():
+            print("[nse-cal] event-calendar: empty response body — NSE may be blocking this IP", flush=True)
             return []
         data = r.json()
         return data if isinstance(data, list) else data.get("data", [])
@@ -166,8 +182,12 @@ def _fetch_corporate_actions(session: requests.Session,
     )
     try:
         r = session.get(url, timeout=20)
+        print(f"[nse-cal] corp-actions HTTP {r.status_code} | "
+              f"Body[0:200]: {r.text[:200]!r}", flush=True)
         if r.status_code != 200:
-            print(f"[nse-cal] corp-actions HTTP {r.status_code}", flush=True)
+            return []
+        if not r.text.strip():
+            print("[nse-cal] corp-actions: empty response body — NSE may be blocking this IP", flush=True)
             return []
         data = r.json()
         return data if isinstance(data, list) else data.get("data", [])
@@ -179,24 +199,36 @@ def _fetch_corporate_actions(session: requests.Session,
 def _fetch_board_meetings(session: requests.Session,
                           from_dt: datetime, to_dt: datetime) -> list[dict]:
     """
-    NSE board-meetings API.
-    Endpoint: /api/board-meetings?index=equities&from_date=DD-MM-YYYY&to_date=DD-MM-YYYY
+    NSE board-meetings API. NSE has changed this endpoint path several times;
+    we try multiple variants in order.
     """
-    url = (
-        f"{NSE_BASE}/api/board-meetings"
-        f"?index=equities"
-        f"&from_date={_fmt_date(from_dt)}&to_date={_fmt_date(to_dt)}"
-    )
-    try:
-        r = session.get(url, timeout=20)
-        if r.status_code != 200:
-            print(f"[nse-cal] board-meetings HTTP {r.status_code}", flush=True)
-            return []
-        data = r.json()
-        return data if isinstance(data, list) else data.get("data", [])
-    except Exception as e:
-        print(f"[nse-cal] board-meetings error: {e}", flush=True)
-        return []
+    fd, td = _fmt_date(from_dt), _fmt_date(to_dt)
+    candidates = [
+        # Current known working endpoints (try in order)
+        f"{NSE_BASE}/api/board-meetingsNew?index=equities&from_date={fd}&to_date={td}",
+        f"{NSE_BASE}/api/board-meetings?index=equities&from_date={fd}&to_date={td}",
+        f"{NSE_BASE}/api/board-meetings?index=equities&fromDate={fd}&toDate={td}",
+        f"{NSE_BASE}/api/corporates-board-meetings?index=equities&from_date={fd}&to_date={td}",
+    ]
+    for url in candidates:
+        try:
+            r = session.get(url, timeout=20)
+            print(f"[nse-cal] board-meetings {url.split('/')[-1].split('?')[0]}: "
+                  f"HTTP {r.status_code} | Body[0:150]: {r.text[:150]!r}", flush=True)
+            if r.status_code == 404:
+                continue  # try next variant
+            if r.status_code != 200:
+                break
+            if not r.text.strip():
+                print("[nse-cal] board-meetings: empty response — NSE may be blocking this IP", flush=True)
+                break
+            data = r.json()
+            result = data if isinstance(data, list) else data.get("data", [])
+            print(f"[nse-cal] board-meetings: {len(result)} rows from {url.split('/')[-1].split('?')[0]}", flush=True)
+            return result
+        except Exception as e:
+            print(f"[nse-cal] board-meetings error ({url.split('/')[-1].split('?')[0]}): {e}", flush=True)
+    return []
 
 
 # ─────────────────────────────────────────────────────────────────────────────
