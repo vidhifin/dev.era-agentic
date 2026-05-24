@@ -13454,6 +13454,47 @@ function _renderCompare(d, wrap) {
   var more_html  = _buildRows(MORE_ROWS, ROWS.length);
   var moreId     = 'cmp-more-' + Date.now();
 
+  // ── Build correlation grid section ───────────────────────────────────
+  var BENCH_LABELS = d.benchmark_labels || ["NIFTY50","India VIX","Brent Crude","USD/INR","Gold"];
+  var BENCH_COLORS = {
+    "NIFTY50":"#0369a1","India VIX":"#7c3aed","Brent Crude":"#b45309","USD/INR":"#0f766e","Gold":"#ca8a04"
+  };
+  var hasCorr = cos.some(function(c) {
+    return c.correlations && Object.keys(c.correlations).length > 0;
+  });
+
+  var corrGridHtml = '';
+  if (hasCorr) {
+    var corrTh = '<th style="text-align:left;padding:8px 10px;min-width:130px;font-size:.72rem;color:var(--t2);font-weight:600;">Benchmark</th>';
+    cos.forEach(function(c) {
+      corrTh += '<th style="text-align:center;padding:8px 10px;min-width:100px;font-size:.72rem;font-weight:600;">' + _ie(c.symbol) + '</th>';
+    });
+    var corrRows = '';
+    BENCH_LABELS.forEach(function(label, ri) {
+      var col = BENCH_COLORS[label] || 'var(--t2)';
+      corrRows += '<tr style="border-bottom:1px solid var(--border);' + (ri%2===0?'background:var(--bg);':'') + '">'
+        + '<td style="padding:9px 10px;font-size:.78rem;font-weight:700;color:' + col + ';">' + _ie(label) + '</td>';
+      cos.forEach(function(c) {
+        var cv  = (c.correlations || {})[label];
+        var r   = cv ? cv.r : null;
+        var txtCol = r == null ? 'var(--t3)' : (r >= 0.5 ? '#16a34a' : r >= 0.2 ? '#65a30d' : r >= 0 ? 'var(--t2)' : r >= -0.2 ? '#d97706' : '#dc2626');
+        var bgCol  = r == null ? '' : (r >= 0.6 ? 'background:#dcfce7;' : r >= 0.3 ? 'background:#f0fdf4;' : r <= -0.6 ? 'background:#fee2e2;' : r <= -0.3 ? 'background:#fff7ed;' : '');
+        corrRows += '<td style="text-align:center;padding:9px 10px;font-size:.85rem;font-weight:800;color:' + txtCol + ';' + bgCol + '">'
+          + (r != null ? (r >= 0 ? '+' : '') + r.toFixed(2) : '—') + '</td>';
+      });
+      corrRows += '</tr>';
+    });
+    corrGridHtml = '<div style="margin-top:18px;">'
+      + '<div style="font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;">'
+      + '📊 Benchmark Correlations &nbsp;<span style="font-weight:400;text-transform:none;font-size:.67rem;">'
+      + '(1-yr daily Pearson r · green=positive · red=negative)</span></div>'
+      + '<table class="cmp-table"><thead><tr>' + corrTh + '</tr></thead>'
+      + '<tbody>' + corrRows + '</tbody></table>'
+      + '<div style="margin-top:6px;font-size:.67rem;color:var(--t3);">'
+      + 'Data: NSE prices vs NIFTY50 (^NSEI), India VIX (^INDIAVIX), Brent (BZ=F), USD/INR (USDINR=X), Gold (GC=F) · yfinance · cached 24h</div>'
+      + '</div>';
+  }
+
   wrap.innerHTML = '<table class="cmp-table">'
     + '<thead><tr>' + th + '</tr></thead>'
     + '<tbody>' + tbody_html + '</tbody>'
@@ -13469,6 +13510,7 @@ function _renderCompare(d, wrap) {
     + '<div id="' + moreId + '" style="display:none;margin-top:6px;">'
     + '<table class="cmp-table"><thead><tr>' + th + '</tr></thead>'
     + '<tbody>' + more_html + '</tbody></table></div>'
+    + corrGridHtml
     + '<div style="margin-top:10px;font-size:.68rem;color:var(--t3);">✓ Best in group (green) &nbsp; ⚠ Worst in group (amber) &nbsp;·&nbsp; FY' + (d.companies[0] && d.companies[0].fin_year || '') + ' annual data</div>';
 }
 
@@ -13498,52 +13540,80 @@ async function secLoadMacro() {
     var r = await fetch(API + '/api/sector-hub/' + encodeURIComponent(slug) + '/macro');
     if (!r.ok) throw new Error(r.status);
     var d = await r.json();
-    var html = '';
 
-    // ── Correlation cards (NIFTY, VIX, Crude, USD/INR) ───────────────────
+    // ── Section A: Benchmark Correlations (1-yr daily returns) ──────────
     var corrData = (d.macro_correlations && d.macro_correlations.correlations) || {};
-    var CORR_COLORS = {
-      "NIFTY50":     "#0369a1", "India VIX": "#7c3aed",
-      "Brent Crude": "#b45309", "USD/INR":   "#0f766e",
+    var BENCH_META = {
+      "NIFTY50":     { color:"#0369a1", icon:"📈", desc:"Broad market" },
+      "India VIX":   { color:"#7c3aed", icon:"⚡", desc:"Fear gauge — negative r is normal" },
+      "Brent Crude": { color:"#b45309", icon:"🛢", desc:"Oil prices" },
+      "USD/INR":     { color:"#0f766e", icon:"💱", desc:"Currency — impacts exporters/importers" },
+      "Gold":        { color:"#ca8a04", icon:"🥇", desc:"Safe-haven commodity" },
     };
-    var corrHtml = '';
-    Object.keys(corrData).forEach(function(label) {
-      var cv  = corrData[label];
-      var r   = cv.r;
-      var col = CORR_COLORS[label] || 'var(--t2)';
-      var bar = r != null ? Math.round(Math.abs(r) * 100) : 0;
-      var barCol = r != null ? (r >= 0 ? '#22c55e' : '#ef4444') : 'var(--border)';
-      corrHtml += '<div class="sec-metric-card" style="min-width:170px;">'
-        + '<div class="sec-metric-lbl" style="color:' + col + ';">' + _ie(label) + '</div>'
-        + '<div class="sec-metric-val" style="font-size:1rem;font-weight:800;">'
-        +   (r != null ? (r >= 0 ? '+' : '') + r.toFixed(2) : 'N/A')
-        + '</div>'
-        + '<div style="height:4px;background:var(--border);border-radius:2px;margin:4px 0;">'
-        +   '<div style="width:' + bar + '%;height:100%;background:' + barCol + ';border-radius:2px;"></div></div>'
-        + '<div style="font-size:.65rem;color:var(--t2);margin-top:2px;">' + _ie(cv.interpretation || '') + '</div>'
-        + '<div style="font-size:.62rem;color:var(--t3);">' + (cv.n_days || 0) + ' trading days</div>'
+    var benchLabels = ["NIFTY50","India VIX","Brent Crude","USD/INR","Gold"];
+    var corrTableHtml = '';
+    var hasCorr = benchLabels.some(function(lb) { return corrData[lb]; });
+
+    if (hasCorr) {
+      corrTableHtml = '<table style="width:100%;border-collapse:collapse;font-size:.8rem;">'
+        + '<thead><tr style="border-bottom:2px solid var(--border);">'
+        + '<th style="text-align:left;padding:8px 10px;font-size:.7rem;color:var(--t2);font-weight:600;">BENCHMARK</th>'
+        + '<th style="text-align:left;padding:8px 10px;font-size:.7rem;color:var(--t2);font-weight:600;">DESCRIPTION</th>'
+        + '<th style="text-align:center;padding:8px 10px;font-size:.7rem;color:var(--t2);font-weight:600;">PEARSON r (1yr)</th>'
+        + '<th style="padding:8px 10px;font-size:.7rem;color:var(--t2);font-weight:600;min-width:180px;">STRENGTH</th>'
+        + '<th style="text-align:right;padding:8px 10px;font-size:.7rem;color:var(--t2);font-weight:600;">DAYS</th>'
+        + '</tr></thead><tbody>';
+
+      benchLabels.forEach(function(label, ri) {
+        var cv  = corrData[label];
+        if (!cv) return;
+        var meta = BENCH_META[label] || {};
+        var r    = cv.r;
+        var col  = (r != null && r >= 0) ? '#16a34a' : '#dc2626';
+        var bar  = r != null ? Math.round(Math.abs(r) * 100) : 0;
+        corrTableHtml += '<tr style="border-bottom:1px solid var(--border);' + (ri%2===0?'background:var(--bg);':'') + '">'
+          + '<td style="padding:10px 10px;font-weight:700;">'
+          +   '<span style="color:' + (meta.color||'var(--t1)') + ';">' + (meta.icon||'') + ' ' + _ie(label) + '</span></td>'
+          + '<td style="padding:10px 10px;font-size:.75rem;color:var(--t2);">' + _ie(meta.desc||'') + '</td>'
+          + '<td style="text-align:center;padding:10px 10px;font-size:1.05rem;font-weight:800;color:' + col + ';">'
+          +   (r != null ? (r >= 0 ? '+' : '') + r.toFixed(3) : '—') + '</td>'
+          + '<td style="padding:10px 10px;">'
+          +   '<div style="display:flex;align-items:center;gap:6px;">'
+          +     '<div style="flex:1;height:6px;background:var(--border);border-radius:3px;">'
+          +       '<div style="width:' + bar + '%;height:100%;background:' + col + ';border-radius:3px;"></div></div>'
+          +     '<span style="font-size:.7rem;color:var(--t2);white-space:nowrap;">' + _ie(cv.interpretation||'') + '</span>'
+          +   '</div></td>'
+          + '<td style="text-align:right;padding:10px 10px;font-size:.7rem;color:var(--t3);">' + (cv.n_days||0) + 'd</td>'
+          + '</tr>';
+      });
+      corrTableHtml += '</tbody></table>';
+    } else {
+      corrTableHtml = '<div style="color:var(--t2);font-size:.8rem;padding:12px 0;">'
+        + 'Correlation data loading (yfinance fetch on first request, cached 24h). Refresh in ~30s.</div>';
+    }
+
+    // ── Section B: 4 Forward-looking Macro Cards (GDP/CPI/CA/Repo) ──────
+    var macroCardHtml = '';
+    (d.macro_indicators || []).forEach(function(m) {
+      macroCardHtml += '<div class="sec-metric-card" style="min-width:180px;">'
+        + '<div class="sec-metric-lbl">' + _ie(m.label) + '</div>'
+        + '<div class="sec-metric-val">' + _fv(m.value, 2)
+        +   ' <span style="font-size:.65rem;color:var(--t2);font-weight:400;">' + _ie(m.unit||'') + '</span></div>'
+        + '<div style="font-size:.65rem;color:var(--t3);margin-top:3px;">' + _ie(m.period||'') + '</div>'
         + '</div>';
     });
 
-    // ── Macro indicator cards (RBI/IMF/WB) ───────────────────────────────
-    (d.macro_indicators || []).forEach(function(m) {
-      html += '<div class="sec-metric-card">'
-           + '<div class="sec-metric-lbl">' + _ie(m.label) + '</div>'
-           + '<div class="sec-metric-val">' + _fv(m.value, 2) + ' <span style="font-size:.65rem;color:var(--t2);font-weight:400;">' + _ie(m.unit||'') + '</span></div>'
-           + (m.change_pct != null ? _fc(m.change_pct) : '')
-           + '<div style="font-size:.65rem;color:var(--t3);margin-top:3px;">' + _ie(m.period||m.date||'') + '</div>'
-           + '</div>';
-    });
-
     if (inds) {
-      var corrSection = corrHtml
-        ? '<div style="font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;margin-bottom:8px;">📊 Correlations (1-yr daily returns)</div>'
-          + '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px;">' + corrHtml + '</div>'
-          + '<div style="font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;margin-bottom:8px;">🏦 Macro Indicators</div>'
-        : '';
-      inds.innerHTML = corrSection + (html
-        ? '<div style="display:flex;flex-wrap:wrap;gap:10px;">' + html + '</div>'
-        : '<div style="color:var(--t2);font-size:.82rem;">No macro indicators available (run macro_web_scraper.py).</div>');
+      inds.innerHTML =
+        '<div style="font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px;">'
+        + '📊 Sector vs Benchmark Correlations &nbsp;<span style="font-weight:400;text-transform:none;font-size:.67rem;">'
+        + '(1-yr daily returns · Pearson r)</span></div>'
+        + corrTableHtml
+        + (macroCardHtml
+          ? '<div style="font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.5px;margin:18px 0 10px;">'
+            + '🔭 India Macro Forecasts</div>'
+            + '<div style="display:flex;flex-wrap:wrap;gap:10px;">' + macroCardHtml + '</div>'
+          : '');
     }
     if (narr && d.narration) {
       narr.innerHTML = d.narration

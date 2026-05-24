@@ -191,19 +191,134 @@ def _corr_label(label: str, r: Optional[float]) -> str:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-#  MACRO CORRELATION ENGINE  (sector returns vs NIFTY/VIX/Crude/USDINR)
+#  SHARED BENCHMARK DAILY RETURNS  (NIFTY / VIX / Crude / USD-INR / Gold)
+# ─────────────────────────────────────────────────────────────────────────────
+
+# tickers fetched once per day and shared across all correlation functions
+BENCHMARKS = {
+    "NIFTY50":     "^NSEI",
+    "India VIX":   "^INDIAVIX",
+    "Brent Crude": "BZ=F",
+    "USD/INR":     "USDINR=X",
+    "Gold":        "GC=F",
+}
+
+def _get_benchmark_returns() -> dict:
+    """
+    Fetch and cache 1-yr daily returns for NIFTY50/VIX/Crude/USD-INR/Gold.
+    Returns: {label: {date_str: daily_return_float}}
+    Cached 24h — fetched once regardless of how many sectors request it.
+    """
+    cache_key = "bench_returns_global"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    try:
+        import yfinance as yf
+        import datetime
+
+        end   = datetime.date.today()
+        start = end - datetime.timedelta(days=420)
+
+        result: dict = {}
+        for label, ticker in BENCHMARKS.items():
+            try:
+                df = yf.download(ticker, start=str(start), end=str(end),
+                                 progress=False, auto_adjust=True)
+                if df.empty:
+                    continue
+                col    = "Close" if "Close" in df.columns else df.columns[0]
+                closes = df[col].dropna()
+                dts    = list(closes.index)
+                vals   = list(closes.values)
+                ret: dict = {}
+                for i in range(1, len(vals)):
+                    d1 = str(dts[i].date())
+                    v0, v1 = float(vals[i-1]), float(vals[i])
+                    if v0 > 0:
+                        ret[d1] = (v1 - v0) / v0
+                result[label] = ret
+                print(f"[sector-hub] bench {label}: {len(ret)} daily returns", flush=True)
+            except Exception as ex:
+                print(f"[sector-hub] yfinance {ticker}: {ex}", flush=True)
+
+        _cache_set(cache_key, result, ttl=_TTL_HAIKU)
+        return result
+    except ImportError:
+        _cache_set(cache_key, {}, ttl=600)
+        return {}
+    except Exception as e:
+        print(f"[sector-hub] _get_benchmark_returns error: {e}", flush=True)
+        _cache_set(cache_key, {}, ttl=300)
+        return {}
+
+
+def _sym_daily_returns(symbols: list[str]) -> dict:
+    """
+    Compute daily price returns for each symbol from the prices table.
+    Returns: {symbol: {date_str: return_float}}
+    """
+    from collections import defaultdict
+    if not symbols:
+        return {}
+    ph = ",".join(["?"] * len(symbols))
+    price_rows = qry(f"""
+        SELECT date, symbol, close FROM prices
+        WHERE symbol IN ({ph})
+          AND date >= CURRENT_DATE - INTERVAL '420 days'
+        ORDER BY symbol, date
+    """, symbols)
+
+    raw: dict = defaultdict(list)
+    for row in price_rows:
+        raw[row[1]].append((str(row[0]), float(row[2]) if row[2] else None))
+
+    ret_map: dict = {}
+    for sym, pairs in raw.items():
+        d_ret: dict = {}
+        for i in range(1, len(pairs)):
+            _, c0 = pairs[i-1]
+            d1, c1 = pairs[i]
+            if c0 and c0 > 0 and c1:
+                d_ret[d1] = (c1 - c0) / c0
+        ret_map[sym] = d_ret
+    return ret_map
+
+
+def _correlate_with_benchmarks(returns_series: dict,  # date_str → float
+                               bench_ret: dict,
+                               min_days: int = 30) -> dict:
+    """
+    Given one time series (sector median or individual stock) and benchmark returns,
+    compute Pearson r vs each benchmark. Returns {label: {r, n_days, interpretation}}.
+    """
+    correlations: dict = {}
+    dates_sorted = sorted(returns_series.keys())
+    for label, bret in bench_ret.items():
+        common = [d for d in dates_sorted if d in bret]
+        if len(common) < min_days:
+            continue
+        xs = [returns_series[d] for d in common]
+        ys = [bret[d] for d in common]
+        r  = _pearson_corr(xs, ys)
+        correlations[label] = {
+            "r":              r,
+            "n_days":         len(common),
+            "label":          label,
+            "interpretation": _corr_label(label, r),
+        }
+    return correlations
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  SECTOR MACRO CORRELATIONS  (sector median daily return vs benchmarks)
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _compute_macro_correlations(db_sector: str) -> dict:
     """
-    Compute 1-yr daily return correlation of a sector's median daily return vs:
-      - NIFTY50    (^NSEI)
-      - India VIX  (^INDIAVIX)
-      - Brent Crude (BZ=F)
-      - USD/INR    (USDINR=X)
-
-    Sector return = median daily return across top-40 sector stocks by revenue.
-    Results cached 24h. Requires yfinance on the server.
+    Correlate a sector's median daily return (top-40 stocks by revenue) with
+    NIFTY50, India VIX, Brent Crude, USD/INR, Gold. Cached 24h.
     """
     cache_key = f"macro_corr:{db_sector}"
     cached = _cache_get(cache_key)
@@ -213,14 +328,9 @@ def _compute_macro_correlations(db_sector: str) -> dict:
     empty = {"correlations": {}, "error": None}
 
     try:
-        import yfinance as yf
-        import datetime
         from collections import defaultdict
 
-        end   = datetime.date.today()
-        start = end - datetime.timedelta(days=400)   # extra buffer
-
-        # ── Step 1: top-40 sector stocks by latest-year revenue ──────────
+        # Top-40 sector stocks by revenue
         sym_rows = qry("""
             WITH latest_fin AS (
                 SELECT f.symbol, f.revenue FROM financials f
@@ -241,37 +351,17 @@ def _compute_macro_correlations(db_sector: str) -> dict:
             _cache_set(cache_key, empty, ttl=300)
             return empty
 
-        # ── Step 2: daily prices from DuckDB for those symbols ───────────
-        ph = ",".join(["?"] * len(symbols))
-        price_rows = qry(f"""
-            SELECT date, symbol, close FROM prices
-            WHERE symbol IN ({ph})
-              AND date >= CURRENT_DATE - INTERVAL '410 days'
-            ORDER BY date, symbol
-        """, symbols)
+        # Per-symbol daily returns from DB
+        sym_ret = _sym_daily_returns(symbols)
 
-        # symbol → sorted [(date_str, close)]
-        sym_series: dict = defaultdict(list)
-        for row in price_rows:
-            sym_series[row[1]].append((str(row[0]), row[2]))
-
-        # Per-symbol daily returns
-        sym_ret: dict = defaultdict(dict)   # sym → date_str → return
-        for sym, pairs in sym_series.items():
-            for i in range(1, len(pairs)):
-                p0, c0 = pairs[i-1]
-                p1, c1 = pairs[i]
-                if c0 and c0 > 0:
-                    sym_ret[sym][p1] = (c1 - c0) / c0
-
-        # Sector median return per date
+        # Sector median daily return
         all_dates: set = set()
-        for ret_dict in sym_ret.values():
-            all_dates.update(ret_dict.keys())
+        for dr in sym_ret.values():
+            all_dates.update(dr.keys())
 
         sector_daily: dict = {}
         for dt in sorted(all_dates):
-            day_vals = [sym_ret[sym][dt] for sym in sym_ret if dt in sym_ret[sym]]
+            day_vals = [sym_ret[s][dt] for s in sym_ret if dt in sym_ret[s]]
             if len(day_vals) >= 3:
                 sv  = sorted(day_vals)
                 n   = len(sv)
@@ -283,66 +373,55 @@ def _compute_macro_correlations(db_sector: str) -> dict:
             _cache_set(cache_key, empty, ttl=300)
             return empty
 
-        # ── Step 3: fetch benchmarks from yfinance ────────────────────────
-        BENCHMARKS = {
-            "NIFTY50":    "^NSEI",
-            "India VIX":  "^INDIAVIX",
-            "Brent Crude":"BZ=F",
-            "USD/INR":    "USDINR=X",
-        }
-        bench_ret: dict = {}
-        for label, ticker in BENCHMARKS.items():
-            try:
-                df = yf.download(ticker, start=str(start), end=str(end),
-                                 progress=False, auto_adjust=True)
-                if df.empty:
-                    continue
-                col = "Close" if "Close" in df.columns else df.columns[0]
-                closes = df[col].dropna()
-                dates_list = list(closes.index)
-                vals_list  = list(closes.values)
-                ret_dict: dict = {}
-                for i in range(1, len(vals_list)):
-                    d0 = str(dates_list[i-1].date())
-                    d1 = str(dates_list[i].date())
-                    v0, v1 = float(vals_list[i-1]), float(vals_list[i])
-                    if v0 > 0:
-                        ret_dict[d1] = (v1 - v0) / v0
-                bench_ret[label] = ret_dict
-            except Exception as ex:
-                print(f"[sector-hub] yfinance {ticker}: {ex}", flush=True)
+        # Benchmark returns (shared 24h cache)
+        bench_ret = _get_benchmark_returns()
 
-        # ── Step 4: compute Pearson r for each benchmark ──────────────────
-        correlations: dict = {}
-        sector_dates = sorted(sector_daily.keys())
-        for label, bret in bench_ret.items():
-            common = [d for d in sector_dates if d in bret]
-            if len(common) < 30:
-                continue
-            xs = [sector_daily[d] for d in common]
-            ys = [bret[d] for d in common]
-            r  = _pearson_corr(xs, ys)
-            correlations[label] = {
-                "r":             r,
-                "n_days":        len(common),
-                "label":         label,
-                "interpretation": _corr_label(label, r),
-            }
+        correlations = _correlate_with_benchmarks(sector_daily, bench_ret)
 
         result = {"correlations": correlations, "error": None,
                   "symbols_used": len(symbols)}
         _cache_set(cache_key, result, ttl=_TTL_HAIKU)
         return result
 
-    except ImportError:
-        empty["error"] = "yfinance not installed on server"
-        _cache_set(cache_key, empty, ttl=600)
-        return empty
     except Exception as e:
         print(f"[sector-hub] macro_corr error: {e}", flush=True)
         empty["error"] = str(e)
         _cache_set(cache_key, empty, ttl=300)
         return empty
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  PER-COMPANY CORRELATIONS  (for compare endpoint)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _compute_company_correlations(sym_list: list[str]) -> dict:
+    """
+    Compute 1-yr Pearson r of each company vs each benchmark.
+    Returns: {symbol: {label: {r, n_days, interpretation}}}
+    Cached 10 min (compare results are somewhat dynamic).
+    """
+    if not sym_list:
+        return {}
+    cache_key = f"co_corr:{','.join(sorted(sym_list))}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    try:
+        bench_ret = _get_benchmark_returns()
+        if not bench_ret:
+            return {}
+
+        sym_ret = _sym_daily_returns(sym_list)
+        result: dict = {}
+        for sym, daily_ret in sym_ret.items():
+            result[sym] = _correlate_with_benchmarks(daily_ret, bench_ret)
+
+        _cache_set(cache_key, result, ttl=_TTL_FAST)
+        return result
+    except Exception as e:
+        print(f"[sector-hub] co_corr error: {e}", flush=True)
+        return {}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -849,9 +928,15 @@ def sector_compare(sector: str, symbols: str = ""):
         for c in companies:
             c["tags"] = tags.get(c["symbol"], {})
 
+        # Per-company benchmark correlations (NIFTY/VIX/Crude/USDINR/Gold)
+        co_corr = _compute_company_correlations(sym_list)
+        for c in companies:
+            c["correlations"] = co_corr.get(c["symbol"], {})
+
         result = {
             "sector": db_sector,
             "companies": companies,
+            "benchmark_labels": list(BENCHMARKS.keys()),   # ordered label list for UI
             "metrics_order": [
                 "revenue_cr","ebitda_margin","pat_margin","roe",
                 "de_ratio","pe","pb","ev_ebitda","fcf_cr",
@@ -888,12 +973,31 @@ def sector_macro(sector: str):
     # ── (B) Macro correlations (yfinance NIFTY/VIX/Crude/USDINR) ─────────
     macro_corr = _compute_macro_correlations(db_sector)
 
-    # ── (C) Scraped macro indicators ──────────────────────────────────────
+    # ── (C) Scraped macro indicators — filtered to 4 key forward-looking ones ─
+    # Keep: GDP Growth forecast, CPI forecast, Current Account/GDP forecast, Repo Rate
+    # Remove: unemployment (US metric), CRR, SDF, MSF, SLR, historical 2024/25 data
+    KEEP_METRICS   = {"repo_rate", "gdp_growth", "cpi_inflation", "current_account_gdp"}
+    REMOVE_SOURCES = {"worldbank_api"}   # WB data is historical, not forecasts
+
     mws = _get_macro_scraper()
     scraped_indicators: list[dict] = []
     if mws:
         try:
-            scraped_indicators = mws.get_macro_for_sector(db_sector)
+            raw_indicators = mws.get_macro_for_sector(db_sector)
+            for m in raw_indicators:
+                if m.get("metric") not in KEEP_METRICS:
+                    continue
+                if m.get("source_key") in REMOVE_SOURCES:
+                    continue
+                # Fix period label — show "2026 projection" not stale "2031 WEO forecast"
+                period = m.get("period", "")
+                if "IMF" in period.upper() or "WEO" in period.upper() or "2031" in period:
+                    m["period"] = "2026 (IMF WEO projection)"
+                elif "2024" in period or "2025" in period:
+                    # Repo rate: keep as-is (it's current), everything else is historical
+                    if m.get("metric") != "repo_rate":
+                        continue
+                scraped_indicators.append(m)
         except Exception as ex:
             print(f"[sector-hub] macro_web_scraper error: {ex}", flush=True)
 
