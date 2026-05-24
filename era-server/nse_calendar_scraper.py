@@ -48,7 +48,10 @@ NSE_HEADERS = {
     ),
     "Accept":             "application/json, text/plain, */*",
     "Accept-Language":    "en-US,en;q=0.9,hi;q=0.8",
-    "Accept-Encoding":    "gzip, deflate, br",
+    # Omit Accept-Encoding so requests uses its own default (gzip+deflate only,
+    # which it decompresses automatically). Sending "br" without the brotli
+    # package installed causes requests to receive brotli-compressed bodies it
+    # cannot decode, resulting in binary garbage instead of JSON.
     "Referer":            "https://www.nseindia.com/",
     "X-Requested-With":   "XMLHttpRequest",
     "sec-ch-ua":          '"Chromium";v="124", "Google Chrome";v="124"',
@@ -199,35 +202,11 @@ def _fetch_corporate_actions(session: requests.Session,
 def _fetch_board_meetings(session: requests.Session,
                           from_dt: datetime, to_dt: datetime) -> list[dict]:
     """
-    NSE board-meetings API. NSE has changed this endpoint path several times;
-    we try multiple variants in order.
+    NSE's board-meetings endpoint has been removed from its public API.
+    Board meeting events are now included in the event-calendar response.
+    This function is kept as a stub so callers don't need changes.
     """
-    fd, td = _fmt_date(from_dt), _fmt_date(to_dt)
-    candidates = [
-        # Current known working endpoints (try in order)
-        f"{NSE_BASE}/api/board-meetingsNew?index=equities&from_date={fd}&to_date={td}",
-        f"{NSE_BASE}/api/board-meetings?index=equities&from_date={fd}&to_date={td}",
-        f"{NSE_BASE}/api/board-meetings?index=equities&fromDate={fd}&toDate={td}",
-        f"{NSE_BASE}/api/corporates-board-meetings?index=equities&from_date={fd}&to_date={td}",
-    ]
-    for url in candidates:
-        try:
-            r = session.get(url, timeout=20)
-            print(f"[nse-cal] board-meetings {url.split('/')[-1].split('?')[0]}: "
-                  f"HTTP {r.status_code} | Body[0:150]: {r.text[:150]!r}", flush=True)
-            if r.status_code == 404:
-                continue  # try next variant
-            if r.status_code != 200:
-                break
-            if not r.text.strip():
-                print("[nse-cal] board-meetings: empty response — NSE may be blocking this IP", flush=True)
-                break
-            data = r.json()
-            result = data if isinstance(data, list) else data.get("data", [])
-            print(f"[nse-cal] board-meetings: {len(result)} rows from {url.split('/')[-1].split('?')[0]}", flush=True)
-            return result
-        except Exception as e:
-            print(f"[nse-cal] board-meetings error ({url.split('/')[-1].split('?')[0]}): {e}", flush=True)
+    print("[nse-cal] board-meetings: endpoint deprecated by NSE; covered by event-calendar", flush=True)
     return []
 
 

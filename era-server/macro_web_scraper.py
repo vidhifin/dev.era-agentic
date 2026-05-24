@@ -383,7 +383,7 @@ Rules:
 - If you see a range like 6.0-6.5%, use the midpoint (6.25)
 - If "unchanged" for a rate, direction is "stable"
 - Maximum 12 indicators
-- If you find NO indicators, return {}
+- If you find NO indicators, return {{}}
 - Return ONLY the JSON object, no markdown fences, no explanation
 
 PAGE TEXT (first 5000 chars):
