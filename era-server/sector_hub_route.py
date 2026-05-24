@@ -154,6 +154,198 @@ SECTOR_INDEX_MAP = {
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+#  PEARSON CORRELATION HELPERS
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _pearson_corr(xs: list, ys: list) -> Optional[float]:
+    """Pure-Python Pearson r. Returns None if n < 30 or zero variance."""
+    n = len(xs)
+    if n < 30:
+        return None
+    mx = sum(xs) / n
+    my = sum(ys) / n
+    num = sum((xs[i] - mx) * (ys[i] - my) for i in range(n))
+    den_x = sum((x - mx) ** 2 for x in xs)
+    den_y = sum((y - my) ** 2 for y in ys)
+    denom = (den_x * den_y) ** 0.5
+    if denom == 0:
+        return None
+    return round(num / denom, 3)
+
+
+def _corr_label(label: str, r: Optional[float]) -> str:
+    """Human-readable interpretation of Pearson r for a given series."""
+    if r is None:
+        return "insufficient data"
+    abs_r = abs(r)
+    sign  = "positive" if r > 0 else "negative"
+    if label == "India VIX":
+        if r < -0.4:  return "strong inverse (VIX rises as sector falls — expected)"
+        if r < -0.1:  return "mild inverse (partial fear gauge)"
+        return "weak / uncorrelated"
+    if abs_r > 0.70: return f"very high {sign}"
+    if abs_r > 0.50: return f"high {sign}"
+    if abs_r > 0.30: return f"moderate {sign}"
+    if abs_r > 0.10: return f"low {sign}"
+    return "near-zero / uncorrelated"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  MACRO CORRELATION ENGINE  (sector returns vs NIFTY/VIX/Crude/USDINR)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _compute_macro_correlations(db_sector: str) -> dict:
+    """
+    Compute 1-yr daily return correlation of a sector's median daily return vs:
+      - NIFTY50    (^NSEI)
+      - India VIX  (^INDIAVIX)
+      - Brent Crude (BZ=F)
+      - USD/INR    (USDINR=X)
+
+    Sector return = median daily return across top-40 sector stocks by revenue.
+    Results cached 24h. Requires yfinance on the server.
+    """
+    cache_key = f"macro_corr:{db_sector}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    empty = {"correlations": {}, "error": None}
+
+    try:
+        import yfinance as yf
+        import datetime
+        from collections import defaultdict
+
+        end   = datetime.date.today()
+        start = end - datetime.timedelta(days=400)   # extra buffer
+
+        # ── Step 1: top-40 sector stocks by latest-year revenue ──────────
+        sym_rows = qry("""
+            WITH latest_fin AS (
+                SELECT f.symbol, f.revenue FROM financials f
+                INNER JOIN (
+                    SELECT symbol, MAX(year) AS my
+                    FROM financials WHERE quarter=0 AND year>=2021 GROUP BY symbol
+                ) lf ON f.symbol = lf.symbol AND f.year = lf.my
+                WHERE f.quarter = 0
+            )
+            SELECT c.symbol FROM companies c
+            JOIN latest_fin f ON f.symbol = c.symbol
+            WHERE c.sector = ?
+            ORDER BY f.revenue DESC LIMIT 40
+        """, [db_sector])
+        symbols = [r[0] for r in sym_rows]
+        if not symbols:
+            empty["error"] = "No sector symbols found"
+            _cache_set(cache_key, empty, ttl=300)
+            return empty
+
+        # ── Step 2: daily prices from DuckDB for those symbols ───────────
+        ph = ",".join(["?"] * len(symbols))
+        price_rows = qry(f"""
+            SELECT date, symbol, close FROM prices
+            WHERE symbol IN ({ph})
+              AND date >= CURRENT_DATE - INTERVAL '410 days'
+            ORDER BY date, symbol
+        """, symbols)
+
+        # symbol → sorted [(date_str, close)]
+        sym_series: dict = defaultdict(list)
+        for row in price_rows:
+            sym_series[row[1]].append((str(row[0]), row[2]))
+
+        # Per-symbol daily returns
+        sym_ret: dict = defaultdict(dict)   # sym → date_str → return
+        for sym, pairs in sym_series.items():
+            for i in range(1, len(pairs)):
+                p0, c0 = pairs[i-1]
+                p1, c1 = pairs[i]
+                if c0 and c0 > 0:
+                    sym_ret[sym][p1] = (c1 - c0) / c0
+
+        # Sector median return per date
+        all_dates: set = set()
+        for ret_dict in sym_ret.values():
+            all_dates.update(ret_dict.keys())
+
+        sector_daily: dict = {}
+        for dt in sorted(all_dates):
+            day_vals = [sym_ret[sym][dt] for sym in sym_ret if dt in sym_ret[sym]]
+            if len(day_vals) >= 3:
+                sv  = sorted(day_vals)
+                n   = len(sv)
+                mid = n // 2
+                sector_daily[dt] = sv[mid] if n % 2 else (sv[mid-1] + sv[mid]) / 2
+
+        if len(sector_daily) < 30:
+            empty["error"] = "Insufficient price history for correlation"
+            _cache_set(cache_key, empty, ttl=300)
+            return empty
+
+        # ── Step 3: fetch benchmarks from yfinance ────────────────────────
+        BENCHMARKS = {
+            "NIFTY50":    "^NSEI",
+            "India VIX":  "^INDIAVIX",
+            "Brent Crude":"BZ=F",
+            "USD/INR":    "USDINR=X",
+        }
+        bench_ret: dict = {}
+        for label, ticker in BENCHMARKS.items():
+            try:
+                df = yf.download(ticker, start=str(start), end=str(end),
+                                 progress=False, auto_adjust=True)
+                if df.empty:
+                    continue
+                col = "Close" if "Close" in df.columns else df.columns[0]
+                closes = df[col].dropna()
+                dates_list = list(closes.index)
+                vals_list  = list(closes.values)
+                ret_dict: dict = {}
+                for i in range(1, len(vals_list)):
+                    d0 = str(dates_list[i-1].date())
+                    d1 = str(dates_list[i].date())
+                    v0, v1 = float(vals_list[i-1]), float(vals_list[i])
+                    if v0 > 0:
+                        ret_dict[d1] = (v1 - v0) / v0
+                bench_ret[label] = ret_dict
+            except Exception as ex:
+                print(f"[sector-hub] yfinance {ticker}: {ex}", flush=True)
+
+        # ── Step 4: compute Pearson r for each benchmark ──────────────────
+        correlations: dict = {}
+        sector_dates = sorted(sector_daily.keys())
+        for label, bret in bench_ret.items():
+            common = [d for d in sector_dates if d in bret]
+            if len(common) < 30:
+                continue
+            xs = [sector_daily[d] for d in common]
+            ys = [bret[d] for d in common]
+            r  = _pearson_corr(xs, ys)
+            correlations[label] = {
+                "r":             r,
+                "n_days":        len(common),
+                "label":         label,
+                "interpretation": _corr_label(label, r),
+            }
+
+        result = {"correlations": correlations, "error": None,
+                  "symbols_used": len(symbols)}
+        _cache_set(cache_key, result, ttl=_TTL_HAIKU)
+        return result
+
+    except ImportError:
+        empty["error"] = "yfinance not installed on server"
+        _cache_set(cache_key, empty, ttl=600)
+        return empty
+    except Exception as e:
+        print(f"[sector-hub] macro_corr error: {e}", flush=True)
+        empty["error"] = str(e)
+        _cache_set(cache_key, empty, ttl=300)
+        return empty
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 #  CORRELATION / SENSITIVITY ANALYSIS  (pure DB, no web)
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -452,6 +644,11 @@ def sector_companies(sector: str, limit: int = 15):
             )
 
         companies_raw.sort(key=lambda x: x["score"], reverse=True)
+        # All companies in sector — lightweight list for autocomplete
+        all_companies = [
+            {"symbol": c["symbol"], "company_name": c["company_name"]}
+            for c in companies_raw
+        ]
         top = companies_raw[:limit]
         for c in top:
             c.pop("de_inv",   None)
@@ -480,10 +677,11 @@ def sector_companies(sector: str, limit: int = 15):
             c["upcoming"] = upcoming_map.get(c["symbol"], [])[:3]
 
         result = {
-            "sector":    db_sector,
-            "slug":      sector,
-            "is_bank":   is_bank,
-            "companies": top,
+            "sector":       db_sector,
+            "slug":         sector,
+            "is_bank":      is_bank,
+            "companies":    top,
+            "all_companies": all_companies,   # full list for autocomplete
             "total_in_sector": len(companies_raw),
             "score_note": (
                 "Score (0–100): ROE×25 + PAT margin×20 + FCF yield×20 + Rev CAGR 3yr×20 + low leverage×15"
@@ -684,10 +882,13 @@ def sector_macro(sector: str):
     if cached:
         return JSONResponse(cached)
 
-    # ── (A) Correlation / sensitivity analysis ────────────────────────────
+    # ── (A) Stock performance from prices table ───────────────────────────
     corr = _compute_sector_correlation(db_sector)
 
-    # ── (B) Scraped macro indicators ──────────────────────────────────────
+    # ── (B) Macro correlations (yfinance NIFTY/VIX/Crude/USDINR) ─────────
+    macro_corr = _compute_macro_correlations(db_sector)
+
+    # ── (C) Scraped macro indicators ──────────────────────────────────────
     mws = _get_macro_scraper()
     scraped_indicators: list[dict] = []
     if mws:
@@ -696,17 +897,22 @@ def sector_macro(sector: str):
         except Exception as ex:
             print(f"[sector-hub] macro_web_scraper error: {ex}", flush=True)
 
-    # ── (C) Haiku narration from real numbers ──────────────────────────────
-    indices     = SECTOR_INDEX_MAP.get(db_sector, SECTOR_INDEX_MAP["_default"])
-    sector_idx  = indices[0] if len(indices) > 1 else "Nifty50"
-
+    # ── (D) Haiku narration from real numbers ──────────────────────────────
     corr_str = (
-        f"- Sector median 1yr stock return (top-{corr.get('stocks_analysed',0)} stocks): "
+        f"- Sector median 1yr stock return (top-{corr.get('stocks_analysed',0)} stocks by mktcap): "
         f"{corr.get('sector_median_return_1yr','N/A')}%\n"
         f"- Best performer 1yr: {corr.get('sector_best_return_1yr','N/A')}%\n"
         f"- Worst performer 1yr: {corr.get('sector_worst_return_1yr','N/A')}%\n"
     ) if corr.get("sector_median_return_1yr") is not None else \
         "Sector stock performance data not yet computed."
+
+    corr_details = macro_corr.get("correlations", {})
+    corr_lines = []
+    for lbl, cv in corr_details.items():
+        r = cv.get("r")
+        if r is not None:
+            corr_lines.append(f"- {lbl}: r={r:.2f} ({cv.get('interpretation','')})")
+    corr_market_str = "\n".join(corr_lines) if corr_lines else "Correlation data not yet available (yfinance fetch may be pending)."
 
     scraped_str = "\n".join(
         f"- {m['label']}: {m['value']} {m['unit']} ({m['period']}) [{m['source']}]"
@@ -715,28 +921,31 @@ def sector_macro(sector: str):
 
     haiku_prompt = (
         f"You are a financial analyst. Here is REAL DATA about macro conditions for the '{db_sector}' sector.\n\n"
-        f"MARKET PERFORMANCE (computed from live NSE price database):\n{corr_str}\n\n"
+        f"SECTOR STOCK PERFORMANCE (from NSE price DB):\n{corr_str}\n\n"
+        f"BENCHMARK CORRELATIONS (1-yr daily returns, from yfinance):\n{corr_market_str}\n\n"
         f"MACRO INDICATORS (scraped from RBI/IMF/World Bank/Budget):\n{scraped_str}\n\n"
         f"TASK: Write 4 plain-English bullet points for a retail investor.\n"
-        f"- Bullet 1: What the market performance numbers say\n"
+        f"- Bullet 1: What the stock performance + benchmark correlations say about this sector\n"
         f"- Bullet 2: Interest rate / monetary policy impact on this sector\n"
         f"- Bullet 3: Growth outlook (GDP/inflation) impact\n"
-        f"- Bullet 4: Key risk or tailwind from government policy\n\n"
+        f"- Bullet 4: Key risk or tailwind visible in the data\n\n"
         f"RULES: Use ONLY the numbers above. No external knowledge. No investment advice.\n"
         f"If a number is missing, say 'data not yet available'.\n"
         f"Format: **Bold label**: 1-2 sentence explanation."
     )
 
-    narration = _haiku(haiku_prompt, max_tokens=420)
+    narration = _haiku(haiku_prompt, max_tokens=500)
 
     result = {
-        "sector":      db_sector,
-        "correlation": corr,
+        "sector":           db_sector,
+        "stock_performance": corr,
+        "macro_correlations": macro_corr,
         "macro_indicators": scraped_indicators,
-        "narration":   narration or "Narration requires ANTHROPIC_API_KEY.",
+        "narration":        narration or "Narration requires ANTHROPIC_API_KEY.",
         "data_sources": {
-            "correlation": "india_market.duckdb (prices + index_prices tables)",
-            "macro":       "macro_web_scraper.py (RBI / IMF / World Bank / Budget)",
+            "stock_perf":  "india_market.duckdb prices table (top stocks by market cap)",
+            "correlations": "yfinance (^NSEI, ^INDIAVIX, BZ=F, USDINR=X) — cached 24h",
+            "macro":       "macro_web_scraper.py (RBI / IMF / World Bank)",
             "narration":   "claude-haiku-4-5-20251001 (cached 24h)",
         },
     }
@@ -904,6 +1113,10 @@ def sector_outlook(sector: str):
             GROUP BY f.year ORDER BY f.year DESC LIMIT 1
         """, [db_sector])
 
+        # Total companies in sector (including those without complete financials)
+        total_rows = qry("SELECT COUNT(*) FROM companies WHERE sector=?", [db_sector])
+        total_companies = total_rows[0][0] if total_rows else None
+
         # Scraped macro
         mws = _get_macro_scraper()
         macro_indicators = []
@@ -966,6 +1179,7 @@ def sector_outlook(sector: str):
             "sector": db_sector,
             "aggregates": {
                 "companies":         agg[0][0] if agg else None,
+                "total_companies":   total_companies,
                 "median_pat_margin": agg[0][1] if agg else None,
                 "median_roe":        agg[0][2] if agg else None,
                 "median_de":         agg[0][3] if agg else None,

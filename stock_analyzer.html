@@ -3533,7 +3533,12 @@
       <div id="sec-cal-cycle" style="margin:0 20px 10px;padding:10px 14px;border-radius:8px;font-size:.8rem;display:none;"></div>
       <!-- Upcoming events (from NSE scraper) -->
       <div style="overflow-x:auto;padding:0 20px 8px;">
-        <div style="font-size:.72rem;font-weight:700;color:#0f766e;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px;">&#x1F4C5; Upcoming Events (NSE)</div>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+          <div style="font-size:.72rem;font-weight:700;color:#0f766e;text-transform:uppercase;letter-spacing:.4px;">&#x1F4C5; Upcoming Events (NSE)</div>
+          <input id="sec-cal-search" type="text" placeholder="Filter by symbol or company…"
+            oninput="secCalFilter(this.value)"
+            style="margin-left:auto;padding:5px 10px;border:1px solid var(--border);border-radius:6px;font-size:.75rem;background:var(--card);color:var(--t1);font-family:inherit;width:220px;"/>
+        </div>
         <table style="width:100%;border-collapse:collapse;font-size:.8rem;">
           <thead>
             <tr style="border-bottom:2px solid var(--border);">
@@ -11877,6 +11882,9 @@ function scrOpenStock(symbol) {
 
 // Allow Enter key (without Shift) to submit
 document.addEventListener('DOMContentLoaded', function() {
+  // Pre-load sector list immediately so dropdown is instant when user opens Sectors tab
+  if (typeof secLoadList === 'function') secLoadList();
+
   var inp = document.getElementById('scr-input');
   if (inp) {
     inp.addEventListener('keydown', function(e) {
@@ -13237,8 +13245,8 @@ async function secLoadTop() {
       note.style.display = 'block';
     }
     _secTopLoaded[slug] = true;
-    // Populate compare autocomplete with sector companies
-    secCmpPopulateAutocomplete(rows);
+    // Populate compare autocomplete with ALL sector companies (not just top 15)
+    secCmpPopulateAutocomplete(d.all_companies || rows);
   } catch(e) {
     if (tbody) tbody.innerHTML = '<tr><td colspan="11" style="padding:16px;color:#be123c;">Error: ' + e.message + '</td></tr>';
     console.warn('[Sectors] top load error:', e);
@@ -13417,6 +13425,18 @@ function _renderCompare(d, wrap) {
     + '<div style="margin-top:10px;font-size:.68rem;color:var(--t3);">✓ Best in group (green) &nbsp; ⚠ Worst in group (amber) &nbsp;·&nbsp; FY' + (d.companies[0] && d.companies[0].fin_year || '') + ' annual data</div>';
 }
 
+// Filter calendar table rows
+function secCalFilter(q) {
+  q = (q || '').toLowerCase();
+  var tbody = document.getElementById('sec-cal-upcoming-tbody');
+  if (!tbody) return;
+  var rows = tbody.querySelectorAll('tr');
+  rows.forEach(function(tr) {
+    var txt = tr.textContent.toLowerCase();
+    tr.style.display = (!q || txt.indexOf(q) !== -1) ? '' : 'none';
+  });
+}
+
 // ── MACRO IMPACT ──────────────────────────────────────────────────────────
 async function secLoadMacro() {
   var slug = _secCurrentSlug;
@@ -13432,15 +13452,52 @@ async function secLoadMacro() {
     if (!r.ok) throw new Error(r.status);
     var d = await r.json();
     var html = '';
-    (d.indicators || []).forEach(function(m) {
+
+    // ── Correlation cards (NIFTY, VIX, Crude, USD/INR) ───────────────────
+    var corrData = (d.macro_correlations && d.macro_correlations.correlations) || {};
+    var CORR_COLORS = {
+      "NIFTY50":     "#0369a1", "India VIX": "#7c3aed",
+      "Brent Crude": "#b45309", "USD/INR":   "#0f766e",
+    };
+    var corrHtml = '';
+    Object.keys(corrData).forEach(function(label) {
+      var cv  = corrData[label];
+      var r   = cv.r;
+      var col = CORR_COLORS[label] || 'var(--t2)';
+      var bar = r != null ? Math.round(Math.abs(r) * 100) : 0;
+      var barCol = r != null ? (r >= 0 ? '#22c55e' : '#ef4444') : 'var(--border)';
+      corrHtml += '<div class="sec-metric-card" style="min-width:170px;">'
+        + '<div class="sec-metric-lbl" style="color:' + col + ';">' + _ie(label) + '</div>'
+        + '<div class="sec-metric-val" style="font-size:1rem;font-weight:800;">'
+        +   (r != null ? (r >= 0 ? '+' : '') + r.toFixed(2) : 'N/A')
+        + '</div>'
+        + '<div style="height:4px;background:var(--border);border-radius:2px;margin:4px 0;">'
+        +   '<div style="width:' + bar + '%;height:100%;background:' + barCol + ';border-radius:2px;"></div></div>'
+        + '<div style="font-size:.65rem;color:var(--t2);margin-top:2px;">' + _ie(cv.interpretation || '') + '</div>'
+        + '<div style="font-size:.62rem;color:var(--t3);">' + (cv.n_days || 0) + ' trading days</div>'
+        + '</div>';
+    });
+
+    // ── Macro indicator cards (RBI/IMF/WB) ───────────────────────────────
+    (d.macro_indicators || []).forEach(function(m) {
       html += '<div class="sec-metric-card">'
            + '<div class="sec-metric-lbl">' + _ie(m.label) + '</div>'
            + '<div class="sec-metric-val">' + _fv(m.value, 2) + ' <span style="font-size:.65rem;color:var(--t2);font-weight:400;">' + _ie(m.unit||'') + '</span></div>'
            + (m.change_pct != null ? _fc(m.change_pct) : '')
-           + '<div style="font-size:.65rem;color:var(--t3);margin-top:3px;">' + _ie(m.date||'') + '</div>'
+           + '<div style="font-size:.65rem;color:var(--t3);margin-top:3px;">' + _ie(m.period||m.date||'') + '</div>'
            + '</div>';
     });
-    if (inds) inds.innerHTML = html || '<div style="color:var(--t2);font-size:.82rem;">No macro data available for this sector.</div>';
+
+    if (inds) {
+      var corrSection = corrHtml
+        ? '<div style="font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;margin-bottom:8px;">📊 Correlations (1-yr daily returns)</div>'
+          + '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px;">' + corrHtml + '</div>'
+          + '<div style="font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;margin-bottom:8px;">🏦 Macro Indicators</div>'
+        : '';
+      inds.innerHTML = corrSection + (html
+        ? '<div style="display:flex;flex-wrap:wrap;gap:10px;">' + html + '</div>'
+        : '<div style="color:var(--t2);font-size:.82rem;">No macro indicators available (run macro_web_scraper.py).</div>');
+    }
     if (narr && d.narration) {
       narr.innerHTML = d.narration
         .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
@@ -13567,7 +13624,9 @@ async function secLoadOutlook() {
     // Aggregate stats strip
     var a = d.aggregates || {};
     var cards = [
-      { lbl:'Companies', val: a.companies ? a.companies + ' analysed' : '—' },
+      { lbl:'Companies', val: a.companies
+          ? a.companies + ' analysed' + (a.total_companies ? ' of ' + a.total_companies : '')
+          : '—' },
       { lbl:'Median PAT Margin', val: _fv(a.median_pat_margin, 1, '%') },
       { lbl:'Median ROE', val: _fv(a.median_roe, 1, '%') },
       { lbl:'Median D/E', val: _fv(a.median_de, 2, 'x') },
