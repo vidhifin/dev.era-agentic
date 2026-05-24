@@ -3527,7 +3527,7 @@
         <div id="sec-mac-loading" style="display:none;width:14px;height:14px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
         <span style="font-size:.7rem;color:var(--t3);margin-left:auto;">Data from india_market.duckdb &middot; Analysis by Haiku (cached 24h)</span>
       </div>
-      <div id="sec-mac-indicators" style="display:flex;flex-wrap:wrap;gap:10px;padding:0 20px 12px;"></div>
+      <div id="sec-mac-indicators" style="display:block;padding:0 20px 12px;"></div>
       <div id="sec-mac-narration" style="margin:0 20px 16px;padding:14px 16px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;font-size:.83rem;color:var(--t1);line-height:1.65;display:none;"></div>
     </div>
 
@@ -13178,6 +13178,8 @@ async function secLoadList() {
     _secSectorsLoaded = true;
   } catch(e) { console.warn('[Sectors] list load error:', e); }
 }
+// Export so DOMContentLoaded (outside IIFE) can call it
+window.secLoadList = secLoadList;
 
 // ── On sector pick ────────────────────────────────────────────────────────
 window.secOnPick = function() {
@@ -13206,10 +13208,10 @@ window.secSubTab = function(sub) {
   });
   if (!_secCurrentSlug) return;
   if (sub === 'top')     secLoadTop();
+  if (sub === 'compare') secLoadTop();   // populates _secAllCompanies for autocomplete
   if (sub === 'macro')   secLoadMacro();
   if (sub === 'cal')     secLoadCal();
   if (sub === 'outlook') secLoadOutlook();
-  // compare: loads on button click
 };
 
 // ── TOP COMPANIES ─────────────────────────────────────────────────────────
@@ -13364,6 +13366,14 @@ function secCmpPickDropdown(sym) {
   if (inp) inp.value = '';
   secCmpHideDropdown();
 }
+
+// ── Export compare/cal functions to global scope for HTML inline handlers ──
+window.secCmpInput         = secCmpInput;
+window.secCmpKey           = secCmpKey;
+window.secCmpAddChip       = secCmpAddChip;
+window.secCmpRemoveChip    = secCmpRemoveChip;
+window.secCmpPickDropdown  = secCmpPickDropdown;
+window.secCmpHideDropdown  = secCmpHideDropdown;
 
 // ── COMPARE ───────────────────────────────────────────────────────────────
 window.secLoadCompare = async function() {
@@ -13525,6 +13535,7 @@ function secCalFilter(q) {
     tr.style.display = (!q || txt.indexOf(q) !== -1) ? '' : 'none';
   });
 }
+window.secCalFilter = secCalFilter;
 
 // ── MACRO IMPACT ──────────────────────────────────────────────────────────
 async function secLoadMacro() {

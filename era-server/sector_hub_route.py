@@ -981,22 +981,27 @@ def sector_macro(sector: str):
 
     mws = _get_macro_scraper()
     scraped_indicators: list[dict] = []
+    seen_metrics: set = set()   # deduplicate — keep first occurrence per metric
     if mws:
         try:
             raw_indicators = mws.get_macro_for_sector(db_sector)
             for m in raw_indicators:
-                if m.get("metric") not in KEEP_METRICS:
+                metric = m.get("metric")
+                if metric not in KEEP_METRICS:
                     continue
                 if m.get("source_key") in REMOVE_SOURCES:
                     continue
-                # Fix period label — show "2026 projection" not stale "2031 WEO forecast"
+                if metric in seen_metrics:
+                    continue   # already have one entry for this metric
+                # Fix period label for IMF WEO data
                 period = m.get("period", "")
                 if "IMF" in period.upper() or "WEO" in period.upper() or "2031" in period:
                     m["period"] = "2026 (IMF WEO projection)"
                 elif "2024" in period or "2025" in period:
-                    # Repo rate: keep as-is (it's current), everything else is historical
-                    if m.get("metric") != "repo_rate":
-                        continue
+                    # For repo_rate keep the date as-is (current rate); for forecasts relabel
+                    if metric != "repo_rate":
+                        m["period"] = "2026 (IMF WEO projection)"
+                seen_metrics.add(metric)
                 scraped_indicators.append(m)
         except Exception as ex:
             print(f"[sector-hub] macro_web_scraper error: {ex}", flush=True)
