@@ -5221,43 +5221,98 @@ function _renderValFinancials(d) {
     <b>Free Cash Flow</b> = OCF − CapEx.
   </div>`;
 
-  // ── Inject EBITDA rows into P&L ──────────────────────────────────────────
-  // "Operating Profit" in Screener.in = EBITDA (before D&A, Interest, Tax).
-  // We clone the P&L and insert explicit "EBITDA (₹ Cr)" + "EBITDA Margin %" rows
-  // after OPM % so users can reference them without having to know the alias.
+  // ── Financial company detection (Banks, NBFCs, Insurance, Asset Mgmt) ──────
+  // For these companies Screener.in uses "Financing Profit" / "Financing Margin %"
+  // instead of EBITDA/OPM — we mirror that exactly. No EBITDA injection.
+  const FINANCE_CTYPES = new Set(['Banks', 'Insurance', 'AssetMgmt']);
+  const isFinancial = FINANCE_CTYPES.has(d.company_type || '');
+
+  // ── Build enriched P&L ───────────────────────────────────────────────────
   const pl = fin.profit_loss;
   let enrichedPL = pl;
-  if (pl && pl.rows && pl.rows['Operating Profit']) {
-    const opRows  = pl.rows['Operating Profit'];
-    const salesRows = pl.rows['Sales'] || pl.rows['Revenue'] || [];
-    // EBITDA Margin % = Operating Profit / Sales * 100
-    const ebitdaMargRows = opRows.map((op, i) => {
-      const s = salesRows[i];
-      return (op != null && s != null && s > 0) ? parseFloat((op / s * 100).toFixed(1)) : null;
-    });
-    // Clone rows and insert after 'OPM %' (or after 'Operating Profit' if OPM% absent)
-    const clonedRows = {};
-    let inserted = false;
-    for (const [key, vals] of Object.entries(pl.rows)) {
-      clonedRows[key] = vals;
-      if ((key === 'OPM %' || (!inserted && key === 'Operating Profit')) && !inserted) {
-        clonedRows['EBITDA (₹ Cr)']    = opRows;
-        clonedRows['EBITDA Margin %']   = ebitdaMargRows;
-        inserted = true;
+  if (pl && pl.rows) {
+    if (isFinancial) {
+      // ── Finance path: rename rows to match Screener.in's bank P&L layout ──
+      // Screener shows: Revenue → Interest → Expenses → Financing Profit →
+      //                 Financing Margin % → Other Income → Depreciation →
+      //                 Profit before tax → Tax % → Net Profit → EPS → Div Payout
+      const RENAME_MAP = {
+        'Operating Profit': 'Financing Profit',
+        'OPM %':            'Financing Margin %',
+      };
+      // Reorder: put Interest before Expenses (matches Screener display)
+      const ROW_ORDER = [
+        'Sales', 'Revenue',
+        'Interest',
+        'Expenses',
+        'Financing Profit', 'Operating Profit',   // will be renamed
+        'Financing Margin %', 'OPM %',             // will be renamed
+        'Other Income',
+        'Depreciation',
+        'Profit before tax',
+        'Tax %',
+        'Net Profit',
+        'EPS in Rs',
+        'Dividend Payout %',
+      ];
+      const srcRows = pl.rows;
+      const orderedRows = {};
+      // First pass: add in preferred order
+      ROW_ORDER.forEach(function(k) {
+        const displayKey = RENAME_MAP[k] || k;
+        if (srcRows[k] !== undefined && orderedRows[displayKey] === undefined) {
+          orderedRows[displayKey] = srcRows[k];
+        }
+      });
+      // Second pass: append any remaining rows not in ROW_ORDER
+      Object.entries(srcRows).forEach(function([k, v]) {
+        const displayKey = RENAME_MAP[k] || k;
+        if (orderedRows[displayKey] === undefined) {
+          orderedRows[displayKey] = v;
+        }
+      });
+      enrichedPL = { headers: pl.headers, rows: orderedRows };
+    } else if (pl.rows['Operating Profit']) {
+      // ── Standard path: inject explicit EBITDA rows for non-financial cos ──
+      // "Operating Profit" in Screener.in = EBITDA (before D&A, Interest, Tax).
+      const opRows    = pl.rows['Operating Profit'];
+      const salesRows = pl.rows['Sales'] || pl.rows['Revenue'] || [];
+      const ebitdaMargRows = opRows.map((op, i) => {
+        const s = salesRows[i];
+        return (op != null && s != null && s > 0) ? parseFloat((op / s * 100).toFixed(1)) : null;
+      });
+      const clonedRows = {};
+      let inserted = false;
+      for (const [key, vals] of Object.entries(pl.rows)) {
+        clonedRows[key] = vals;
+        if ((key === 'OPM %' || (!inserted && key === 'Operating Profit')) && !inserted) {
+          clonedRows['EBITDA (₹ Cr)']  = opRows;
+          clonedRows['EBITDA Margin %'] = ebitdaMargRows;
+          inserted = true;
+        }
       }
+      if (!inserted) {
+        clonedRows['EBITDA (₹ Cr)']  = opRows;
+        clonedRows['EBITDA Margin %'] = ebitdaMargRows;
+      }
+      enrichedPL = { headers: pl.headers, rows: clonedRows };
     }
-    if (!inserted) {
-      clonedRows['EBITDA (₹ Cr)']  = opRows;
-      clonedRows['EBITDA Margin %'] = ebitdaMargRows;
-    }
-    enrichedPL = { headers: pl.headers, rows: clonedRows };
   }
 
+  // ── Finance company note (replaces Local DB note) ─────────────────────────
+  const financeNote = isFinancial
+    ? `<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:7px;padding:8px 14px;font-size:.76rem;color:#1e40af;margin-bottom:14px;">
+        🏦 <b>Financial company P&amp;L</b> — displayed in Screener.in format.
+        <b>Financing Profit</b> = Revenue − Interest − Expenses (equivalent to operating profit for banks/NBFCs).
+        EBITDA is not applicable for financial companies.
+       </div>`
+    : '';
+
   $('val-tab-financials').innerHTML =
-    dbNote
+    (isFinancial ? financeNote : dbNote)
     + _renderFinTable(enrichedPL,        '📋 Profit & Loss (₹ Cr)')
     + _renderFinTable(fin.balance_sheet, '🏦 Balance Sheet (₹ Cr)')
-    + cfNote
+    + (isFinancial ? '' : cfNote)
     + _renderFinTable(fin.cash_flow,     '💸 Cash Flow (₹ Cr)');
 }
 
