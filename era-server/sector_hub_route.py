@@ -1094,7 +1094,8 @@ def sector_outlook(sector: str):
                 INNER JOIN (
                     SELECT symbol, MAX(year) AS max_year
                     FROM financials WHERE quarter=0 AND year>=2020 GROUP BY symbol
-                ) lf ON f.symbol = lf.symbol AND f.year = lf.max_year - 1
+                ) lf ON f.symbol = lf.symbol
+                    AND f.year = lf.max_year - 1
                 WHERE f.quarter = 0
             )
             SELECT
@@ -1106,11 +1107,10 @@ def sector_outlook(sector: str):
                 ROUND(MEDIAN((f.net_profit - p.prev_np) / NULLIF(ABS(p.prev_np),0) * 100), 2),
                 ROUND(MEDIAN((f.operating_cash_flow - f.capital_expenditure)
                              / NULLIF(f.revenue,0) * 100), 2),
-                f.year
+                MAX(f.year)
             FROM latest_fin f
             JOIN companies c ON c.symbol = f.symbol AND c.sector = ?
             LEFT JOIN prev_fin p ON p.symbol = f.symbol
-            GROUP BY f.year ORDER BY f.year DESC LIMIT 1
         """, [db_sector])
 
         # Total companies in sector (including those without complete financials)

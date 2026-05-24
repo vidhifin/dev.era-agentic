@@ -3493,17 +3493,25 @@
       <div style="padding:14px 20px 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <div style="font-size:.78rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;">Compare Companies</div>
         <!-- Chip autocomplete input -->
-        <div id="sec-cmp-chips-wrap" onclick="document.getElementById('sec-cmp-search').focus()"
-             style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:260px;max-width:420px;
-                    padding:5px 8px;border:1px solid var(--border);border-radius:8px;cursor:text;
-                    background:var(--card);min-height:34px;">
-          <!-- chips rendered here by JS -->
-          <input id="sec-cmp-search" list="sec-cmp-datalist" autocomplete="off"
-                 placeholder="Type symbol or company…"
-                 style="border:none;outline:none;font-size:.8rem;font-family:inherit;background:transparent;
-                        min-width:130px;flex:1;text-transform:uppercase;padding:2px 0;"
-                 oninput="secCmpInput(this)" onkeydown="secCmpKey(event,this)" />
-          <datalist id="sec-cmp-datalist"></datalist>
+        <div style="position:relative;">
+          <div id="sec-cmp-chips-wrap" onclick="document.getElementById('sec-cmp-search').focus()"
+               style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:280px;max-width:440px;
+                      padding:5px 8px;border:1px solid var(--border);border-radius:8px;cursor:text;
+                      background:var(--card);min-height:34px;">
+            <!-- chips rendered here by JS -->
+            <input id="sec-cmp-search" autocomplete="off"
+                   placeholder="Type symbol or company name…"
+                   style="border:none;outline:none;font-size:.8rem;font-family:inherit;background:transparent;
+                          min-width:150px;flex:1;padding:2px 0;"
+                   oninput="secCmpInput(this)" onkeydown="secCmpKey(event,this)"
+                   onfocus="secCmpInput(this)" onblur="setTimeout(function(){secCmpHideDropdown();},180)" />
+          </div>
+          <!-- Custom autocomplete dropdown -->
+          <div id="sec-cmp-dropdown"
+               style="display:none;position:absolute;left:0;top:100%;margin-top:2px;z-index:999;
+                      background:var(--card);border:1px solid var(--border);border-radius:8px;
+                      box-shadow:0 4px 16px rgba(0,0,0,.12);min-width:300px;max-height:220px;overflow-y:auto;">
+          </div>
         </div>
         <button onclick="secLoadCompare()" style="padding:6px 14px;background:#0d9488;color:#fff;border:none;border-radius:8px;font-size:.8rem;font-weight:700;cursor:pointer;font-family:inherit;">Compare</button>
         <div id="sec-cmp-loading" style="display:none;width:14px;height:14px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
@@ -13258,16 +13266,31 @@ async function secLoadTop() {
 var _secCmpChips = [];   // array of selected symbols
 
 function secCmpInput(input) {
-  // Filter datalist on input (browser handles natively via <datalist>)
-  // Also auto-add if exact match typed
+  var q = (input.value || '').trim().toUpperCase();
+  if (!q || !_secAllCompanies.length) { secCmpHideDropdown(); return; }
+  var matches = _secAllCompanies.filter(function(c) {
+    return c.symbol.indexOf(q) !== -1
+        || c.company_name.toUpperCase().indexOf(q) !== -1;
+  });
+  secCmpShowDropdown(matches);
 }
 
 function secCmpKey(evt, input) {
   var val = input.value.trim().toUpperCase();
+  if (evt.key === 'Escape') {
+    secCmpHideDropdown();
+    return;
+  }
   if ((evt.key === 'Enter' || evt.key === ',') && val) {
     evt.preventDefault();
-    secCmpAddChip(val);
+    // If there are dropdown matches, pick the first one; else add raw value as chip
+    var dd = document.getElementById('sec-cmp-dropdown');
+    var firstMatch = _secAllCompanies.find(function(c) {
+      return c.symbol.indexOf(val) !== -1 || c.company_name.toUpperCase().indexOf(val) !== -1;
+    });
+    secCmpAddChip(firstMatch ? firstMatch.symbol : val);
     input.value = '';
+    secCmpHideDropdown();
   } else if (evt.key === 'Backspace' && !input.value && _secCmpChips.length) {
     secCmpRemoveChip(_secCmpChips[_secCmpChips.length - 1]);
   }
@@ -13289,9 +13312,9 @@ function secCmpRenderChips() {
   var wrap  = document.getElementById('sec-cmp-chips-wrap');
   var input = document.getElementById('sec-cmp-search');
   if (!wrap || !input) return;
-  // Remove old chips (everything except the input and datalist)
+  // Remove old chips (everything except the input)
   Array.from(wrap.children).forEach(function(ch) {
-    if (ch !== input && ch.tagName !== 'DATALIST') ch.remove();
+    if (ch !== input) ch.remove();
   });
   // Re-insert chips before the input
   _secCmpChips.forEach(function(sym) {
@@ -13305,17 +13328,41 @@ function secCmpRenderChips() {
   });
 }
 
-// Populate datalist from sector companies (called after secLoadTop)
+// ── Custom autocomplete ───────────────────────────────────────────────────
+var _secAllCompanies = [];   // {symbol, company_name}
+
 function secCmpPopulateAutocomplete(companies) {
-  var dl = document.getElementById('sec-cmp-datalist');
-  if (!dl) return;
-  dl.innerHTML = '';
-  (companies || []).forEach(function(c) {
-    var opt = document.createElement('option');
-    opt.value = c.symbol;
-    opt.label = c.company_name || c.symbol;
-    dl.appendChild(opt);
+  _secAllCompanies = (companies || []).map(function(c) {
+    return { symbol: (c.symbol || '').toUpperCase(), company_name: c.company_name || '' };
   });
+}
+
+function secCmpHideDropdown() {
+  var dd = document.getElementById('sec-cmp-dropdown');
+  if (dd) dd.style.display = 'none';
+}
+
+function secCmpShowDropdown(matches) {
+  var dd = document.getElementById('sec-cmp-dropdown');
+  if (!dd) return;
+  if (!matches.length) { dd.style.display = 'none'; return; }
+  dd.innerHTML = matches.slice(0, 12).map(function(c) {
+    return '<div onclick="secCmpPickDropdown(\'' + c.symbol.replace(/'/g,"\\'",'g') + '\')"'
+      + ' style="padding:8px 12px;cursor:pointer;font-size:.8rem;display:flex;gap:8px;align-items:center;"'
+      + ' onmouseenter="this.style.background=\'var(--hover)\'" onmouseleave="this.style.background=\'\'">'
+      + '<span style="font-weight:700;color:#0d9488;min-width:80px;">' + c.symbol + '</span>'
+      + '<span style="color:var(--t2);font-size:.74rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'
+      + (c.company_name || '') + '</span>'
+      + '</div>';
+  }).join('');
+  dd.style.display = 'block';
+}
+
+function secCmpPickDropdown(sym) {
+  secCmpAddChip(sym);
+  var inp = document.getElementById('sec-cmp-search');
+  if (inp) inp.value = '';
+  secCmpHideDropdown();
 }
 
 // ── COMPARE ───────────────────────────────────────────────────────────────
