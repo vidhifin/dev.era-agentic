@@ -159,70 +159,37 @@ SECTOR_INDEX_MAP = {
 
 def _compute_sector_correlation(db_sector: str) -> dict:
     """
-    Compute 1-year rolling correlation and beta of sector companies vs Nifty50
-    using prices and index_prices tables from india_market.duckdb.
+    Compute 1-year sector stock performance from the prices table.
+
+    NOTE: index_prices table is not in india_market.duckdb, so we compute
+    stock-level 1yr returns for the top-20 sector stocks and report the
+    median / best / worst performer. No external benchmark comparison.
 
     Returns dict with:
-      - sector_index: symbol used as benchmark
-      - sector_beta_vs_nifty: median beta of top-20 sector stocks vs Nifty50
-      - sector_corr_vs_nifty: median correlation
-      - index_return_1yr: sector index 1-year return %
-      - nifty_return_1yr: Nifty50 1-year return %
-      - relative_performance: sector index vs Nifty (alpha)
-      - index_available: bool
+      - sector_median_return_1yr: median 1yr % return of top-20 sector stocks
+      - sector_best_return_1yr:   best 1yr % return in the cohort
+      - sector_worst_return_1yr:  worst 1yr % return in the cohort
+      - stocks_analysed:          count of stocks in calculation
+      - data_window:              "1 year"
+      (legacy fields kept as None so callers don't break)
     """
-    indices = SECTOR_INDEX_MAP.get(db_sector, SECTOR_INDEX_MAP["_default"])
-    sector_idx = indices[0] if len(indices) > 1 else None
-    nifty_idx  = "NIFTY50"
-
     result = {
-        "sector_index":          sector_idx,
-        "sector_beta_vs_nifty":  None,
-        "sector_corr_vs_nifty":  None,
-        "index_return_1yr":      None,
-        "nifty_return_1yr":      None,
-        "relative_performance":  None,
-        "index_available":       False,
-        "data_window":           "1 year",
+        "sector_index":             None,
+        "sector_beta_vs_nifty":     None,
+        "sector_corr_vs_nifty":     None,
+        "index_return_1yr":         None,
+        "nifty_return_1yr":         None,
+        "relative_performance":     None,
+        "index_available":          False,
+        "sector_median_return_1yr": None,
+        "sector_best_return_1yr":   None,
+        "sector_worst_return_1yr":  None,
+        "stocks_analysed":          0,
+        "data_window":              "1 year",
     }
 
     try:
-        # ── Nifty 1yr return ──────────────────────────────────────────────
-        nifty_rows = qry("""
-            SELECT close FROM index_prices
-            WHERE symbol = ? ORDER BY date DESC LIMIT 1
-        """, [nifty_idx])
-        nifty_rows_yr = qry("""
-            SELECT close FROM index_prices
-            WHERE symbol = ? AND date <= CURRENT_DATE - INTERVAL '365 days'
-            ORDER BY date DESC LIMIT 1
-        """, [nifty_idx])
-
-        if nifty_rows and nifty_rows_yr:
-            result["nifty_return_1yr"] = sf(
-                (nifty_rows[0][0] - nifty_rows_yr[0][0]) / nifty_rows_yr[0][0] * 100, 2
-            )
-
-        # ── Sector index 1yr return ──────────────────────────────────────
-        if sector_idx:
-            si_rows    = qry("SELECT close FROM index_prices WHERE symbol=? ORDER BY date DESC LIMIT 1", [sector_idx])
-            si_rows_yr = qry("""
-                SELECT close FROM index_prices
-                WHERE symbol=? AND date <= CURRENT_DATE - INTERVAL '365 days'
-                ORDER BY date DESC LIMIT 1
-            """, [sector_idx])
-            if si_rows and si_rows_yr:
-                result["index_return_1yr"] = sf(
-                    (si_rows[0][0] - si_rows_yr[0][0]) / si_rows_yr[0][0] * 100, 2
-                )
-                result["index_available"] = True
-                if result["nifty_return_1yr"] is not None:
-                    result["relative_performance"] = sf(
-                        result["index_return_1yr"] - result["nifty_return_1yr"], 2
-                    )
-
-        # ── Beta / correlation: top-20 stocks vs Nifty ──────────────────
-        # Get top-20 symbols in sector by market cap
+        # ── Top-20 sector stocks by market cap ───────────────────────────
         sym_rows = qry("""
             WITH latest_fin AS (
                 SELECT f.symbol, f.shares_outstanding
@@ -248,102 +215,56 @@ def _compute_sector_correlation(db_sector: str) -> dict:
         """, [db_sector])
         symbols = [r[0] for r in sym_rows]
 
-        if not symbols or not nifty_rows:
+        if not symbols:
             return result
 
-        # Get 1-year daily returns for each symbol and Nifty
-        # We compute beta = cov(stock_ret, nifty_ret) / var(nifty_ret)
+        # ── 1yr return per stock from prices table ───────────────────────
         placeholders = ",".join(["?"] * len(symbols))
-        price_rows = qry(f"""
-            SELECT symbol, date, close
-            FROM prices
-            WHERE symbol IN ({placeholders})
-              AND date >= CURRENT_DATE - INTERVAL '380 days'
-            ORDER BY symbol, date
-        """, symbols)
-
-        nifty_price_rows = qry("""
-            SELECT date, close FROM index_prices
-            WHERE symbol = ?
-              AND date >= CURRENT_DATE - INTERVAL '380 days'
-            ORDER BY date
-        """, [nifty_idx])
-
-        if not nifty_price_rows or len(nifty_price_rows) < 50:
-            return result
-
-        # Build Nifty return series (daily)
-        nifty_dict = {}
-        for i in range(1, len(nifty_price_rows)):
-            prev = nifty_price_rows[i-1][1]
-            curr = nifty_price_rows[i][1]
-            if prev and prev > 0:
-                dt = str(nifty_price_rows[i][0])
-                nifty_dict[dt] = (curr - prev) / prev
-
-        # Build per-symbol prices
-        sym_prices: dict[str, list] = {}
-        for row in price_rows:
-            sym, dt, cl = row
-            if sym not in sym_prices:
-                sym_prices[sym] = []
-            sym_prices[sym].append((str(dt), cl))
-
-        # Compute beta per symbol
-        betas = []
-        corrs = []
-        for sym, price_list in sym_prices.items():
-            if len(price_list) < 50:
-                continue
-            price_list.sort(key=lambda x: x[0])
-            # Align with nifty dates
-            pairs = []
-            for i in range(1, len(price_list)):
-                dt   = price_list[i][0]
-                prev = price_list[i-1][1]
-                curr = price_list[i][1]
-                if prev and prev > 0 and dt in nifty_dict:
-                    pairs.append((  (curr-prev)/prev, nifty_dict[dt]  ))
-
-            if len(pairs) < 30:
-                continue
-
-            stock_rets  = [p[0] for p in pairs]
-            nifty_rets  = [p[1] for p in pairs]
-            n           = len(pairs)
-            mean_s      = sum(stock_rets) / n
-            mean_n      = sum(nifty_rets) / n
-            cov         = sum((s-mean_s)*(ni-mean_n) for s,ni in zip(stock_rets,nifty_rets)) / (n-1)
-            var_n       = sum((ni-mean_n)**2 for ni in nifty_rets) / (n-1)
-            std_s       = math.sqrt(sum((s-mean_s)**2 for s in stock_rets) / (n-1))
-            std_n       = math.sqrt(var_n)
-
-            if var_n > 0:
-                beta = cov / var_n
-                if 0.0 <= beta <= 5.0:    # filter out extreme outliers
-                    betas.append(beta)
-            if std_s > 0 and std_n > 0:
-                corr = cov / (std_s * std_n)
-                if -1.0 <= corr <= 1.0:
-                    corrs.append(corr)
-
-        if betas:
-            betas_sorted = sorted(betas)
-            mid = len(betas_sorted) // 2
-            result["sector_beta_vs_nifty"] = sf(
-                betas_sorted[mid] if len(betas_sorted) % 2
-                else (betas_sorted[mid-1]+betas_sorted[mid])/2, 2
+        perf_rows = qry(f"""
+            WITH recent AS (
+                SELECT p.symbol, p.close AS cur_close
+                FROM prices p
+                JOIN (
+                    SELECT symbol, MAX(date) AS mdate
+                    FROM prices WHERE symbol IN ({placeholders})
+                    GROUP BY symbol
+                ) m ON p.symbol = m.symbol AND p.date = m.mdate
+            ),
+            yr_ago AS (
+                SELECT p.symbol, p.close AS ago_close
+                FROM prices p
+                JOIN (
+                    SELECT symbol, MAX(date) AS mdate
+                    FROM prices
+                    WHERE symbol IN ({placeholders})
+                      AND date <= CURRENT_DATE - INTERVAL '350 days'
+                    GROUP BY symbol
+                ) m ON p.symbol = m.symbol AND p.date = m.mdate
             )
-        if corrs:
-            corrs_sorted = sorted(corrs)
-            mid = len(corrs_sorted) // 2
-            result["sector_corr_vs_nifty"] = sf(
-                corrs_sorted[mid] if len(corrs_sorted) % 2
-                else (corrs_sorted[mid-1]+corrs_sorted[mid])/2, 2
-            )
+            SELECT r.symbol,
+                   (r.cur_close - y.ago_close) / y.ago_close * 100 AS return_1yr
+            FROM recent r
+            JOIN yr_ago y ON r.symbol = y.symbol
+            WHERE y.ago_close > 0
+        """, symbols + symbols)
+
+        returns = [
+            r[1] for r in perf_rows
+            if r[1] is not None and abs(r[1]) < 500   # filter data errors
+        ]
+
+        if returns:
+            sorted_r = sorted(returns)
+            n   = len(sorted_r)
+            mid = n // 2
+            median_r = sorted_r[mid] if n % 2 else (sorted_r[mid-1] + sorted_r[mid]) / 2
+            result["sector_median_return_1yr"] = sf(median_r, 2)
+            result["sector_best_return_1yr"]   = sf(sorted_r[-1], 2)
+            result["sector_worst_return_1yr"]  = sf(sorted_r[0], 2)
+            result["stocks_analysed"]           = n
 
     except Exception as e:
-        print(f"[sector-hub] correlation error: {e}", flush=True)
+        print(f"[sector-hub] performance error: {e}", flush=True)
 
     return result
 
@@ -698,10 +619,19 @@ def sector_compare(sector: str, symbols: str = ""):
                 "fcf_cr": fcf, "rev_cagr_3yr": cagr,
                 "div_yield": sf(div_y,2),
                 "promoter_pct": sf(promo,1), "fii_pct": sf(fii,1),
+                # Absolute values (for "more metrics" toggle in UI)
+                "net_profit_cr": sf(np_,2),
+                "ebitda_cr":     sf(ebitda,2),
+                "equity_cr":     sf(eq,2),
+                "debt_cr":       sf(debt,2),
+                "ocf_cr":        sf(ocf,2),
+                "capex_cr":      sf(capex,2),
+                "eps":           sf(eps,2),
             })
 
-        HIGHER_BETTER = {"ebitda_margin","pat_margin","roe","fcf_cr","rev_cagr_3yr","div_yield","promoter_pct"}
-        LOWER_BETTER  = {"de_ratio","pe","pb","ev_ebitda"}
+        HIGHER_BETTER = {"ebitda_margin","pat_margin","roe","fcf_cr","rev_cagr_3yr","div_yield",
+                         "promoter_pct","revenue_cr","net_profit_cr","ebitda_cr","ocf_cr","market_cap_cr"}
+        LOWER_BETTER  = {"de_ratio","pe","pb","ev_ebitda","debt_cr","capex_cr"}
         METRICS       = list(HIGHER_BETTER | LOWER_BETTER)
         tags: dict    = {c["symbol"]: {} for c in companies}
 
@@ -771,13 +701,12 @@ def sector_macro(sector: str):
     sector_idx  = indices[0] if len(indices) > 1 else "Nifty50"
 
     corr_str = (
-        f"- {sector_idx} 1-year return: {corr.get('index_return_1yr','N/A')}%\n"
-        f"- Nifty50 1-year return: {corr.get('nifty_return_1yr','N/A')}%\n"
-        f"- Relative performance (sector vs Nifty): {corr.get('relative_performance','N/A')}%\n"
-        f"- Median stock beta vs Nifty50: {corr.get('sector_beta_vs_nifty','N/A')}\n"
-        f"- Median stock correlation with Nifty50: {corr.get('sector_corr_vs_nifty','N/A')}\n"
-    ) if any(v is not None for v in [corr.get("index_return_1yr"), corr.get("sector_beta_vs_nifty")]) else \
-        "Index correlation data not available in database."
+        f"- Sector median 1yr stock return (top-{corr.get('stocks_analysed',0)} stocks): "
+        f"{corr.get('sector_median_return_1yr','N/A')}%\n"
+        f"- Best performer 1yr: {corr.get('sector_best_return_1yr','N/A')}%\n"
+        f"- Worst performer 1yr: {corr.get('sector_worst_return_1yr','N/A')}%\n"
+    ) if corr.get("sector_median_return_1yr") is not None else \
+        "Sector stock performance data not yet computed."
 
     scraped_str = "\n".join(
         f"- {m['label']}: {m['value']} {m['unit']} ({m['period']}) [{m['source']}]"
@@ -1008,13 +937,13 @@ def sector_outlook(sector: str):
             for m in macro_indicators
         ) if macro_indicators else "Run macro_web_scraper.py to populate macro data."
 
-        idx_name = SECTOR_INDEX_MAP.get(db_sector, ["Nifty50"])[0]
-        mkt_str  = (
-            f"- {idx_name} 1yr return: {corr.get('index_return_1yr','N/A')}%"
-            f" vs Nifty50: {corr.get('nifty_return_1yr','N/A')}%\n"
-            f"- Relative performance: {corr.get('relative_performance','N/A')}%\n"
-            f"- Median stock beta: {corr.get('sector_beta_vs_nifty','N/A')}"
-        )
+        mkt_str = (
+            f"- Sector median 1yr stock return: {corr.get('sector_median_return_1yr','N/A')}%\n"
+            f"- Best stock 1yr: {corr.get('sector_best_return_1yr','N/A')}%   "
+            f"Worst stock 1yr: {corr.get('sector_worst_return_1yr','N/A')}%\n"
+            f"- Stocks analysed: top {corr.get('stocks_analysed',0)} by market cap"
+        ) if corr.get("sector_median_return_1yr") is not None else \
+            "Sector stock performance: not yet computed."
 
         prompt = (
             f"You are a financial analyst. You have ONLY these real numbers from India's stock market database.\n\n"

@@ -2412,12 +2412,12 @@
     <button id="nav-valuation" class="hdr-nav-btn active" onclick="switchMainTab('valuation')">&#x1F4CA; Markets</button>
     <button id="nav-ve"        class="hdr-nav-btn"        onclick="switchMainTab('ve')">&#x1F4C8; Valuation Engine</button>
     <button id="nav-reports"   class="hdr-nav-btn"        onclick="switchMainTab('reports')">&#x1F4CB; Report Analysis</button>
+    <button id="nav-sectors"   class="hdr-nav-btn"        onclick="switchMainTab('sectors')" style="color:#0d9488;font-weight:700;">&#x1F3DB; Sectors</button>
     <button id="nav-macro"     class="hdr-nav-btn"        onclick="switchMainTab('macro')">&#x1F310; Macro Explorer</button>
     <button id="nav-signals"   class="hdr-nav-btn"        onclick="switchMainTab('signals')">&#x1F4E1; Market Signals</button>
     <button id="nav-learn"     class="hdr-nav-btn"        onclick="switchMainTab('learn')">&#x1F4DA; Learning</button>
     <button id="nav-screener"  class="hdr-nav-btn"        onclick="switchMainTab('screener')">&#x1F50D; Screener</button>
     <button id="nav-recs"      class="hdr-nav-btn"        onclick="switchMainTab('recs')">&#x1F4CC; Recommendations</button>
-    <button id="nav-sectors"   class="hdr-nav-btn"        onclick="switchMainTab('sectors')" style="color:#0d9488;font-weight:700;">&#x1F3DB; Sectors</button>
   </nav>
   <div class="hdr-right">
     <button id="finding-btn" onclick="openFindingModal()" style="display:none">&#x1F4DD; Feedback</button>
@@ -3492,10 +3492,22 @@
     <div id="sec-pane-compare" class="sec-pane" style="display:none;">
       <div style="padding:14px 20px 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <div style="font-size:.78rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;">Compare Companies</div>
-        <input id="sec-cmp-input" placeholder="e.g. INFY,TCS,WIPRO" style="padding:6px 12px;border:1px solid var(--border);border-radius:8px;font-size:.8rem;font-family:inherit;width:240px;text-transform:uppercase;" />
+        <!-- Chip autocomplete input -->
+        <div id="sec-cmp-chips-wrap" onclick="document.getElementById('sec-cmp-search').focus()"
+             style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:260px;max-width:420px;
+                    padding:5px 8px;border:1px solid var(--border);border-radius:8px;cursor:text;
+                    background:var(--card);min-height:34px;">
+          <!-- chips rendered here by JS -->
+          <input id="sec-cmp-search" list="sec-cmp-datalist" autocomplete="off"
+                 placeholder="Type symbol or company…"
+                 style="border:none;outline:none;font-size:.8rem;font-family:inherit;background:transparent;
+                        min-width:130px;flex:1;text-transform:uppercase;padding:2px 0;"
+                 oninput="secCmpInput(this)" onkeydown="secCmpKey(event,this)" />
+          <datalist id="sec-cmp-datalist"></datalist>
+        </div>
         <button onclick="secLoadCompare()" style="padding:6px 14px;background:#0d9488;color:#fff;border:none;border-radius:8px;font-size:.8rem;font-weight:700;cursor:pointer;font-family:inherit;">Compare</button>
         <div id="sec-cmp-loading" style="display:none;width:14px;height:14px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
-        <span style="font-size:.7rem;color:var(--t3);">Up to 5 symbols, comma-separated. Leave blank for top 3.</span>
+        <span style="font-size:.7rem;color:var(--t3);">Up to 5 companies. Leave blank for top 3.</span>
       </div>
       <div id="sec-cmp-wrap" style="overflow-x:auto;padding:0 20px 20px;"></div>
     </div>
@@ -3516,25 +3528,43 @@
       <div style="padding:14px 20px 8px;display:flex;align-items:center;gap:10px;">
         <div style="font-size:.78rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;">Corporate Actions &amp; Calendar</div>
         <div id="sec-cal-loading" style="display:none;width:14px;height:14px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
+        <span id="sec-cal-refresh" style="font-size:.68rem;color:var(--t3);margin-left:auto;"></span>
       </div>
       <div id="sec-cal-cycle" style="margin:0 20px 10px;padding:10px 14px;border-radius:8px;font-size:.8rem;display:none;"></div>
-      <div style="overflow-x:auto;padding:0 20px 20px;">
-        <table id="sec-cal-table" style="width:100%;border-collapse:collapse;font-size:.8rem;">
+      <!-- Upcoming events (from NSE scraper) -->
+      <div style="overflow-x:auto;padding:0 20px 8px;">
+        <div style="font-size:.72rem;font-weight:700;color:#0f766e;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px;">&#x1F4C5; Upcoming Events (NSE)</div>
+        <table style="width:100%;border-collapse:collapse;font-size:.8rem;">
           <thead>
             <tr style="border-bottom:2px solid var(--border);">
               <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Date</th>
               <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Symbol</th>
               <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Company</th>
-              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Action</th>
-              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">Value ₹</th>
-              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Remarks</th>
+              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Event</th>
+              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Details</th>
             </tr>
           </thead>
-          <tbody id="sec-cal-tbody"></tbody>
+          <tbody id="sec-cal-upcoming-tbody"></tbody>
         </table>
-        <div id="sec-cal-empty" style="display:none;padding:20px;text-align:center;color:var(--t2);font-size:.83rem;">No recent corporate actions found in database for this sector.</div>
+        <div id="sec-cal-upcoming-empty" style="display:none;padding:12px 0;color:var(--t2);font-size:.8rem;">No upcoming events found for this sector in the next 45 days.</div>
       </div>
-      <div style="padding:0 20px 16px;font-size:.7rem;color:var(--t3);">Showing corporate actions (dividends, splits, bonuses) from last 6 months · Source: india_market.duckdb</div>
+      <!-- Historical events (from DuckDB) -->
+      <div id="sec-cal-hist-wrap" style="overflow-x:auto;padding:0 20px 20px;display:none;">
+        <div style="font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;margin:10px 0 6px;">&#x1F4DC; Recent Corporate Actions (DB)</div>
+        <table style="width:100%;border-collapse:collapse;font-size:.79rem;">
+          <thead>
+            <tr style="border-bottom:2px solid var(--border);">
+              <th style="text-align:left;padding:6px 8px;color:var(--t2);font-weight:600;">Date</th>
+              <th style="text-align:left;padding:6px 8px;color:var(--t2);font-weight:600;">Symbol</th>
+              <th style="text-align:left;padding:6px 8px;color:var(--t2);font-weight:600;">Company</th>
+              <th style="text-align:left;padding:6px 8px;color:var(--t2);font-weight:600;">Action</th>
+              <th style="text-align:right;padding:6px 8px;color:var(--t2);font-weight:600;">Value ₹</th>
+            </tr>
+          </thead>
+          <tbody id="sec-cal-hist-tbody"></tbody>
+        </table>
+      </div>
+      <div style="padding:0 20px 16px;font-size:.7rem;color:var(--t3);">Upcoming: scraped from NSE every 6h on weekdays · Historical: india_market.duckdb corporate_actions</div>
     </div>
 
     <!-- ── Outlook ────────────────────────────────────────────────────── -->
@@ -13207,6 +13237,8 @@ async function secLoadTop() {
       note.style.display = 'block';
     }
     _secTopLoaded[slug] = true;
+    // Populate compare autocomplete with sector companies
+    secCmpPopulateAutocomplete(rows);
   } catch(e) {
     if (tbody) tbody.innerHTML = '<tr><td colspan="11" style="padding:16px;color:#be123c;">Error: ' + e.message + '</td></tr>';
     console.warn('[Sectors] top load error:', e);
@@ -13214,14 +13246,85 @@ async function secLoadTop() {
   if (spin) spin.style.display = 'none';
 }
 
+// ── COMPARE chip state ─────────────────────────────────────────────────────
+var _secCmpChips = [];   // array of selected symbols
+
+function secCmpInput(input) {
+  // Filter datalist on input (browser handles natively via <datalist>)
+  // Also auto-add if exact match typed
+}
+
+function secCmpKey(evt, input) {
+  var val = input.value.trim().toUpperCase();
+  if ((evt.key === 'Enter' || evt.key === ',') && val) {
+    evt.preventDefault();
+    secCmpAddChip(val);
+    input.value = '';
+  } else if (evt.key === 'Backspace' && !input.value && _secCmpChips.length) {
+    secCmpRemoveChip(_secCmpChips[_secCmpChips.length - 1]);
+  }
+}
+
+function secCmpAddChip(sym) {
+  sym = sym.replace(/[^A-Z0-9&]/g, '').toUpperCase();
+  if (!sym || _secCmpChips.includes(sym) || _secCmpChips.length >= 5) return;
+  _secCmpChips.push(sym);
+  secCmpRenderChips();
+}
+
+function secCmpRemoveChip(sym) {
+  _secCmpChips = _secCmpChips.filter(function(s) { return s !== sym; });
+  secCmpRenderChips();
+}
+
+function secCmpRenderChips() {
+  var wrap  = document.getElementById('sec-cmp-chips-wrap');
+  var input = document.getElementById('sec-cmp-search');
+  if (!wrap || !input) return;
+  // Remove old chips (everything except the input and datalist)
+  Array.from(wrap.children).forEach(function(ch) {
+    if (ch !== input && ch.tagName !== 'DATALIST') ch.remove();
+  });
+  // Re-insert chips before the input
+  _secCmpChips.forEach(function(sym) {
+    var chip = document.createElement('span');
+    chip.style.cssText = 'display:inline-flex;align-items:center;gap:4px;padding:2px 8px 2px 9px;'
+      + 'background:#ccfbf1;color:#0f766e;border-radius:20px;font-size:.75rem;font-weight:700;white-space:nowrap;';
+    chip.innerHTML = _ie(sym)
+      + '<span onclick="secCmpRemoveChip(\'' + _ie(sym) + '\')" '
+      + 'style="cursor:pointer;font-size:.85rem;line-height:1;margin-left:2px;color:#0f766e;">&times;</span>';
+    wrap.insertBefore(chip, input);
+  });
+}
+
+// Populate datalist from sector companies (called after secLoadTop)
+function secCmpPopulateAutocomplete(companies) {
+  var dl = document.getElementById('sec-cmp-datalist');
+  if (!dl) return;
+  dl.innerHTML = '';
+  (companies || []).forEach(function(c) {
+    var opt = document.createElement('option');
+    opt.value = c.symbol;
+    opt.label = c.company_name || c.symbol;
+    dl.appendChild(opt);
+  });
+}
+
 // ── COMPARE ───────────────────────────────────────────────────────────────
 window.secLoadCompare = async function() {
-  var slug    = _secCurrentSlug;
-  var inp     = document.getElementById('sec-cmp-input');
-  var symbols = inp ? inp.value.trim() : '';
-  var spin    = document.getElementById('sec-cmp-loading');
-  var wrap    = document.getElementById('sec-cmp-wrap');
+  var slug = _secCurrentSlug;
+  var spin = document.getElementById('sec-cmp-loading');
+  var wrap = document.getElementById('sec-cmp-wrap');
   if (!slug) return;
+
+  // Also accept anything typed directly in the search box as a chip
+  var searchInp = document.getElementById('sec-cmp-search');
+  if (searchInp && searchInp.value.trim()) {
+    secCmpAddChip(searchInp.value.trim().toUpperCase());
+    searchInp.value = '';
+  }
+
+  var symbols = _secCmpChips.join(',');
   if (spin) spin.style.display = 'inline-block';
   if (wrap) wrap.innerHTML = '';
   try {
@@ -13259,29 +13362,58 @@ function _renderCompare(d, wrap) {
     { key:'fii_pct',        label:'FII Holding',        fmt: function(v){ return _fv(v,1,'%'); } },
   ];
 
+  var MORE_ROWS = [
+    { key:'net_profit_cr',  label:'Net Profit (₹ Cr)',       fmt: function(v){ return _fm(v); } },
+    { key:'ebitda_cr',      label:'EBITDA (₹ Cr)',           fmt: function(v){ return _fm(v); } },
+    { key:'equity_cr',      label:'Equity / Net Worth (₹ Cr)', fmt: function(v){ return _fm(v); } },
+    { key:'debt_cr',        label:'Total Debt (₹ Cr)',       fmt: function(v){ return _fm(v); } },
+    { key:'ocf_cr',         label:'Operating Cash Flow (₹ Cr)', fmt: function(v){ return _fm(v); } },
+    { key:'capex_cr',       label:'CapEx (₹ Cr)',            fmt: function(v){ return _fm(v); } },
+    { key:'eps',            label:'EPS (₹/share)',           fmt: function(v){ return _fv(v,2); } },
+  ];
+
   var th = '<th style="text-align:left;padding:8px 12px;min-width:160px;">Metric</th>';
   cos.forEach(function(c) { th += '<th style="text-align:right;padding:8px 12px;min-width:120px;">' + _ie(c.symbol) + '<br><span style="font-size:.68rem;font-weight:400;color:var(--t2);">' + _ie((c.company_name||'').split(' ').slice(0,3).join(' ')) + '</span></th>'; });
 
-  var tbody_html = '';
-  ROWS.forEach(function(row, ri) {
-    tbody_html += '<tr style="' + (ri%2===0 ? 'background:var(--bg);' : '') + '">';
-    tbody_html += '<td style="padding:9px 12px;font-size:.78rem;font-weight:600;color:var(--t2);">' + _ie(row.label) + '</td>';
-    cos.forEach(function(c) {
-      var v    = c[row.key];
-      var tags = (c.tags || {})[row.key];
-      var cls  = tags === 'best' ? 'cmp-best' : tags === 'worst' ? 'cmp-worst' : '';
-      tbody_html += '<td class="' + cls + '" style="text-align:right;padding:9px 12px;font-size:.82rem;">'
-                 + (v != null ? row.fmt(v) : '—')
-                 + (tags === 'best' ? ' ✓' : tags === 'worst' ? ' ⚠' : '')
-                 + '</td>';
+  function _buildRows(rowDefs, startIdx) {
+    var html = '';
+    rowDefs.forEach(function(row, ri) {
+      var idx = (startIdx + ri);
+      html += '<tr style="' + (idx%2===0 ? 'background:var(--bg);' : '') + '">';
+      html += '<td style="padding:9px 12px;font-size:.78rem;font-weight:600;color:var(--t2);">' + _ie(row.label) + '</td>';
+      cos.forEach(function(c) {
+        var v    = c[row.key];
+        var tags = (c.tags || {})[row.key];
+        var cls  = tags === 'best' ? 'cmp-best' : tags === 'worst' ? 'cmp-worst' : '';
+        html += '<td class="' + cls + '" style="text-align:right;padding:9px 12px;font-size:.82rem;">'
+                   + (v != null ? row.fmt(v) : '—')
+                   + (tags === 'best' ? ' ✓' : tags === 'worst' ? ' ⚠' : '')
+                   + '</td>';
+      });
+      html += '</tr>';
     });
-    tbody_html += '</tr>';
-  });
+    return html;
+  }
+
+  var tbody_html = _buildRows(ROWS, 0);
+  var more_html  = _buildRows(MORE_ROWS, ROWS.length);
+  var moreId     = 'cmp-more-' + Date.now();
 
   wrap.innerHTML = '<table class="cmp-table">'
     + '<thead><tr>' + th + '</tr></thead>'
     + '<tbody>' + tbody_html + '</tbody>'
     + '</table>'
+    + '<button id="' + moreId + '-btn" onclick="(function(){'
+    +   'var s=document.getElementById(\'' + moreId + '\');'
+    +   'var b=document.getElementById(\'' + moreId + '-btn\');'
+    +   'var vis=s.style.display===\'none\';'
+    +   's.style.display=vis?\'block\':\'none\';'
+    +   'b.textContent=vis?\'▲ Hide Extra Financials\':\'▼ More Financials\';'
+    + '})()" style="margin-top:10px;background:none;border:1px solid var(--border);border-radius:6px;'
+    + 'padding:5px 14px;font-size:.75rem;color:var(--t2);cursor:pointer;font-weight:600;">▼ More Financials</button>'
+    + '<div id="' + moreId + '" style="display:none;margin-top:6px;">'
+    + '<table class="cmp-table"><thead><tr>' + th + '</tr></thead>'
+    + '<tbody>' + more_html + '</tbody></table></div>'
     + '<div style="margin-top:10px;font-size:.68rem;color:var(--t3);">✓ Best in group (green) &nbsp; ⚠ Worst in group (amber) &nbsp;·&nbsp; FY' + (d.companies[0] && d.companies[0].fin_year || '') + ' annual data</div>';
 }
 
@@ -13327,13 +13459,19 @@ async function secLoadMacro() {
 async function secLoadCal() {
   var slug = _secCurrentSlug;
   if (!slug || _secCalLoaded[slug]) return;
-  var spin  = document.getElementById('sec-cal-loading');
-  var tbody = document.getElementById('sec-cal-tbody');
-  var empty = document.getElementById('sec-cal-empty');
-  var cycle = document.getElementById('sec-cal-cycle');
+  var spin       = document.getElementById('sec-cal-loading');
+  var upTbody    = document.getElementById('sec-cal-upcoming-tbody');
+  var upEmpty    = document.getElementById('sec-cal-upcoming-empty');
+  var histWrap   = document.getElementById('sec-cal-hist-wrap');
+  var histTbody  = document.getElementById('sec-cal-hist-tbody');
+  var cycle      = document.getElementById('sec-cal-cycle');
+  var refreshEl  = document.getElementById('sec-cal-refresh');
   if (spin) spin.style.display = 'inline-block';
-  if (tbody) tbody.innerHTML = '';
-  if (empty) empty.style.display = 'none';
+  if (upTbody)   upTbody.innerHTML = '';
+  if (histTbody) histTbody.innerHTML = '';
+  if (upEmpty)   upEmpty.style.display = 'none';
+  if (histWrap)  histWrap.style.display = 'none';
+
   try {
     var r = await fetch(API + '/api/sector-hub/' + encodeURIComponent(slug) + '/calendar');
     if (!r.ok) throw new Error(r.status);
@@ -13344,36 +13482,68 @@ async function secLoadCal() {
     if (cycle) {
       var bg = eq.status === 'results_season' ? '#f0fdf4' : '#f8fafc';
       var bc = eq.status === 'results_season' ? '#86efac' : 'var(--border)';
-      cycle.style.cssText = 'background:' + bg + ';border:1px solid ' + bc + ';border-radius:8px;padding:10px 14px;font-size:.8rem;color:var(--t1);';
+      cycle.style.cssText = 'background:' + bg + ';border:1px solid ' + bc + ';border-radius:8px;padding:10px 14px;font-size:.8rem;color:var(--t1);margin-bottom:4px;';
       cycle.innerHTML = '<strong>📅 ' + _ie(eq.quarter || '') + '</strong> · ' + _ie(eq.message || '');
       cycle.style.display = 'block';
     }
+    if (refreshEl && d.nse_last_refresh) {
+      var rdt = new Date(d.nse_last_refresh);
+      refreshEl.textContent = 'NSE refreshed: ' + rdt.toLocaleString('en-IN', {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+    }
 
-    var events = d.events || [];
-    if (!events.length) {
-      if (empty) empty.style.display = 'block';
+    // ── Upcoming events from NSE scraper ─────────────────────────────
+    var TYPE_COLORS = {
+      'results':      '#0369a1', 'board_meeting': '#7c3aed',
+      'agm':          '#9a3412', 'dividend':      '#15803d',
+      'split':        '#b45309', 'bonus':         '#c2410c',
+      'rights':       '#0f766e', 'other':         'var(--t2)',
+    };
+    var upcoming = d.upcoming_events || [];
+    if (!upcoming.length) {
+      if (upEmpty) upEmpty.style.display = 'block';
     } else {
       var html = '';
-      var ACTION_COLORS = { 'dividend': '#15803d', 'split': '#7c3aed', 'bonus': '#c2410c' };
-      events.forEach(function(e) {
-        var col = ACTION_COLORS[e.action_type] || 'var(--t2)';
+      upcoming.forEach(function(e) {
+        var et  = e.event_type || 'other';
+        var col = TYPE_COLORS[et] || 'var(--t2)';
         html += '<tr style="border-bottom:1px solid var(--border);">'
-             + '<td style="padding:7px 8px;white-space:nowrap;">' + _ie(e.date||'') + '</td>'
+             + '<td style="padding:7px 8px;white-space:nowrap;font-size:.78rem;">' + _ie(e.date||'') + '</td>'
              + '<td style="padding:7px 8px;font-weight:700;cursor:pointer;color:var(--blue-l);" '
-             +    'onclick="window.location.href=\'/?ticker=' + _ie(e.symbol) + '&key=' + (_ERA_KEY||'') + '\'">'
-             + _ie(e.symbol) + '</td>'
-             + '<td style="padding:7px 8px;font-size:.78rem;color:var(--t2);">' + _ie((e.company_name||'').split(' ').slice(0,3).join(' ')) + '</td>'
-             + '<td style="padding:7px 8px;"><span style="background:' + col + '22;color:' + col + ';border-radius:10px;padding:2px 8px;font-size:.72rem;font-weight:700;">'
-             + _ie(e.action_type) + '</span></td>'
-             + '<td style="text-align:right;padding:7px 8px;">' + (e.value != null ? '₹' + _fv(e.value,2) : '—') + '</td>'
-             + '<td style="padding:7px 8px;font-size:.75rem;color:var(--t2);">' + _ie(e.remarks||'') + '</td>'
+             +    'onclick="window.location.href=\'/?ticker=' + _ie(e.symbol||'') + '&key=' + (_ERA_KEY||'') + '\'">'
+             + _ie(e.symbol||'—') + '</td>'
+             + '<td style="padding:7px 8px;font-size:.77rem;color:var(--t2);">' + _ie((e.company_name||'').split(' ').slice(0,4).join(' ')) + '</td>'
+             + '<td style="padding:7px 8px;"><span style="background:' + col + '18;color:' + col + ';border-radius:10px;padding:2px 8px;font-size:.71rem;font-weight:700;">'
+             + _ie(et.replace('_',' ')) + '</span></td>'
+             + '<td style="padding:7px 8px;font-size:.75rem;color:var(--t2);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + _ie(e.purpose||e.remarks||'') + '</td>'
              + '</tr>';
       });
-      if (tbody) tbody.innerHTML = html;
+      if (upTbody) upTbody.innerHTML = html;
     }
+
+    // ── Historical from DuckDB ────────────────────────────────────────
+    var hist = d.historical_events || [];
+    if (hist.length && histWrap && histTbody) {
+      histWrap.style.display = 'block';
+      var hhtml = '';
+      hist.forEach(function(e) {
+        var col = TYPE_COLORS[e.event_type] || TYPE_COLORS[e.action_type] || 'var(--t2)';
+        hhtml += '<tr style="border-bottom:1px solid var(--border);">'
+              + '<td style="padding:6px 8px;white-space:nowrap;font-size:.77rem;">' + _ie(e.date||'') + '</td>'
+              + '<td style="padding:6px 8px;font-weight:700;font-size:.77rem;cursor:pointer;color:var(--blue-l);" '
+              +    'onclick="window.location.href=\'/?ticker=' + _ie(e.symbol||'') + '&key=' + (_ERA_KEY||'') + '\'">'
+              + _ie(e.symbol||'') + '</td>'
+              + '<td style="padding:6px 8px;font-size:.75rem;color:var(--t2);">' + _ie((e.company_name||'').split(' ').slice(0,3).join(' ')) + '</td>'
+              + '<td style="padding:6px 8px;"><span style="background:' + col + '18;color:' + col + ';border-radius:10px;padding:2px 8px;font-size:.7rem;font-weight:700;">'
+              + _ie(e.event_type||e.purpose||'') + '</span></td>'
+              + '<td style="text-align:right;padding:6px 8px;font-size:.77rem;">' + (e.value != null ? '₹' + _fv(e.value,2) : '—') + '</td>'
+              + '</tr>';
+      });
+      histTbody.innerHTML = hhtml;
+    }
+
     _secCalLoaded[slug] = true;
   } catch(e) {
-    if (tbody) tbody.innerHTML = '<tr><td colspan="6" style="padding:16px;color:#be123c;">Error: ' + e.message + '</td></tr>';
+    if (upTbody) upTbody.innerHTML = '<tr><td colspan="5" style="padding:16px;color:#be123c;">Error: ' + e.message + '</td></tr>';
     console.warn('[Sectors] calendar error:', e);
   }
   if (spin) spin.style.display = 'none';
