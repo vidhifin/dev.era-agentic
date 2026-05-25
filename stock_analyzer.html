@@ -3529,6 +3529,7 @@
       </div>
       <div id="sec-mac-indicators" style="display:block;padding:0 20px 12px;"></div>
       <div id="sec-mac-narration" style="margin:0 20px 16px;padding:14px 16px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;font-size:.83rem;color:var(--t1);line-height:1.65;display:none;"></div>
+      <div id="sec-mac-synthesis" style="display:none;margin:0 20px 16px;padding:14px 16px;background:#fafafa;border:1px solid var(--border);border-radius:8px;"></div>
     </div>
 
     <!-- ── Calendar ───────────────────────────────────────────────────── -->
@@ -3591,6 +3592,7 @@
       <div id="sec-out-agg" style="display:flex;flex-wrap:wrap;gap:10px;padding:0 20px 12px;"></div>
       <!-- AI narration -->
       <div id="sec-out-text" style="margin:0 20px 16px;padding:16px 18px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;font-size:.85rem;color:var(--t1);line-height:1.7;display:none;"></div>
+      <div id="sec-out-synthesis" style="display:none;margin:0 20px 16px;padding:14px 16px;background:#fafafa;border:1px solid var(--border);border-radius:8px;"></div>
       <div style="padding:0 20px 16px;font-size:.7rem;color:var(--t3);">Analysis powered by Claude Haiku on live DB data. Not investment advice.</div>
     </div>
 
@@ -13688,6 +13690,33 @@ async function secLoadMacro() {
       narr.style.display = 'block';
     }
     _secMacLoaded[slug] = true;
+
+    // Append synthesized sector analysis (key points + sources)
+    var synDiv = document.getElementById('sec-mac-synthesis');
+    if (synDiv) {
+      try {
+        var sr = await fetch(API + '/api/macro/sector-analysis?sector=' + encodeURIComponent(slug));
+        if (sr.ok) {
+          var sd = await sr.json();
+          var sec = (sd.sectors || [])[0];
+          if (sec && (sec.key_points || []).length) {
+            var pts = sec.key_points.map(function(p) {
+              var text = (typeof p === 'object' && p.point) ? p.point : p;
+              var src  = (typeof p === 'object' && p.source) ? p.source : '';
+              return '<li style="margin-bottom:5px;">' + _ie(text)
+                + (src ? ' <span style="font-size:.65rem;color:var(--t3);font-weight:600;margin-left:4px;white-space:nowrap;">[' + _ie(src) + ']</span>' : '')
+                + '</li>';
+            }).join('');
+            var srcs = (sec.sources_used || []).join(', ');
+            synDiv.innerHTML =
+              '<div style="font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;">📋 Macro Analysis (ERA Research)</div>'
+              + (srcs ? '<div style="font-size:.7rem;color:var(--t3);margin-bottom:8px;">Sources: ' + _ie(srcs) + ' &bull; ' + (sec.total_docs||0) + ' docs</div>' : '')
+              + '<ul style="margin:0;padding:0 0 0 16px;font-size:.82rem;color:var(--t1);line-height:1.65;">' + pts + '</ul>';
+            synDiv.style.display = 'block';
+          }
+        }
+      } catch(e2) { console.warn('[Sectors] macro synthesis error:', e2); }
+    }
   } catch(e) {
     if (inds) inds.innerHTML = '<div style="color:#be123c;">Error: ' + e.message + '</div>';
     console.warn('[Sectors] macro error:', e);
@@ -13832,6 +13861,33 @@ async function secLoadOutlook() {
       txt.style.display = 'block';
     }
     _secOutLoaded[slug] = true;
+
+    // Append FY2026-27 economic outlook key points (CRISIL/ICRA/CARE)
+    var synDiv = document.getElementById('sec-out-synthesis');
+    if (synDiv) {
+      try {
+        var sr = await fetch(API + '/api/macro/outlook');
+        if (sr.ok) {
+          var sd = await sr.json();
+          var out = sd.outlook;
+          if (out && (out.key_points || []).length) {
+            var pts = out.key_points.map(function(p) {
+              var text = (typeof p === 'object' && p.point) ? p.point : p;
+              var src  = (typeof p === 'object' && p.source) ? p.source : '';
+              return '<li style="margin-bottom:5px;">' + _ie(text)
+                + (src ? ' <span style="font-size:.65rem;color:var(--t3);font-weight:600;margin-left:4px;white-space:nowrap;">[' + _ie(src) + ']</span>' : '')
+                + '</li>';
+            }).join('');
+            var srcs = (out.sources_used || []).join(', ');
+            synDiv.innerHTML =
+              '<div style="font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;">🔭 FY2026-27 Economic Outlook (CRISIL / ICRA / CARE)</div>'
+              + (srcs ? '<div style="font-size:.7rem;color:var(--t3);margin-bottom:8px;">Sources: ' + _ie(srcs) + ' &bull; ' + (out.total_docs||0) + ' docs</div>' : '')
+              + '<ul style="margin:0;padding:0 0 0 16px;font-size:.82rem;color:var(--t1);line-height:1.65;">' + pts + '</ul>';
+            synDiv.style.display = 'block';
+          }
+        }
+      } catch(e2) { console.warn('[Sectors] outlook synthesis error:', e2); }
+    }
   } catch(e) {
     if (txt) { txt.innerHTML = '<div style="color:#be123c;">Error: ' + e.message + '</div>'; txt.style.display = 'block'; }
     console.warn('[Sectors] outlook error:', e);
