@@ -38,6 +38,17 @@ log = logging.getLogger(__name__)
 
 
 def _get_year_pairs(conn: duckdb.DuckDBPyConnection) -> list[tuple[str, int, int]]:
+    """
+    For each company return exactly ONE pair: the latest available consecutive pair.
+
+    Preference order (promise_year → delivery_year):
+      1.  2024 → 2025   (FY2025 annual report available)
+      2.  2023 → 2024   (FY2025 not yet published — fall back one year)
+      3.  any other consecutive pair using the two most recent years present
+
+    This ensures we always score the most recent management cycle, never skip a
+    company just because its latest annual report isn't ingested yet.
+    """
     rows = conn.execute("""
         SELECT symbol, TRY_CAST(fiscal_year AS INTEGER) AS yr
         FROM   doc_registry
@@ -53,8 +64,16 @@ def _get_year_pairs(conn: duckdb.DuckDBPyConnection) -> list[tuple[str, int, int
     pairs: list[tuple[str, int, int]] = []
     for symbol, years in by_symbol.items():
         years = sorted(years)
-        for i in range(len(years) - 1):
-            pairs.append((symbol, years[i], years[i + 1]))
+        if len(years) < 2:
+            log.warning("  %s: only 1 fiscal year in DB — need at least 2, skipping", symbol)
+            continue
+        # Always use the two most recent years available.
+        # e.g. [2023, 2024] → (2023, 2024)
+        #      [2024, 2025] → (2024, 2025)
+        #      [2023, 2024, 2025] → (2024, 2025)   ← prefers latest
+        pairs.append((symbol, years[-2], years[-1]))
+
+    pairs.sort(key=lambda x: (x[0], x[1]))
     return pairs
 
 

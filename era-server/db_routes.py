@@ -52,17 +52,21 @@ def _no_db():
 # ══════════════════════════════════════════════════════════════════════════════
 #  SYMBOLS
 # ══════════════════════════════════════════════════════════════════════════════
+_CC_SYMBOLS = {"Cache-Control": "public, max-age=86400"}   # 24h — symbol list rarely changes
+_CC_STOCK   = {"Cache-Control": "public, max-age=3600"}    # 1h — matches server-side TTL
+
+
 @router.get("/api/symbols")
 def symbols():
     if not db_available():
         return _no_db()
     cached = cache_get("__symbols__")
     if cached:
-        return cached
+        return JSONResponse(content=cached, headers=_CC_SYMBOLS)
     rows   = qry("SELECT symbol, company_name FROM companies ORDER BY symbol")
     result = [{"symbol": r[0], "name": r[1] or r[0]} for r in rows]
     cache_set("__symbols__", result, ttl=86400)
-    return result
+    return JSONResponse(content=result, headers=_CC_SYMBOLS)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -415,7 +419,7 @@ def stock(ticker: str):
     sym    = ticker.upper().strip().replace(".NS", "").replace(".BO", "")
     cached = cache_get(sym)
     if cached:
-        return cached
+        return JSONResponse(content=cached, headers=_CC_STOCK)
 
     try:
         co_rows = qry("SELECT company_name, sector, industry FROM companies WHERE symbol=?", [sym])
@@ -572,7 +576,7 @@ def stock(ticker: str):
         }
 
         cache_set(sym, result)
-        return result
+        return JSONResponse(content=result, headers=_CC_STOCK)
 
     except Exception as e:
         import traceback; traceback.print_exc()
