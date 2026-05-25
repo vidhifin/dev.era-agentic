@@ -220,6 +220,11 @@ def _extract_promises(symbol: str, chunks: list[dict], promise_year: int) -> lis
         max_tokens=2000,
         messages=[{"role": "user", "content": prompt}],
     )
+    in_tok  = resp.usage.input_tokens
+    out_tok = resp.usage.output_tokens
+    cost    = in_tok * HAIKU_IN_PRICE + out_tok * HAIKU_OUT_PRICE
+    log.info("  [extract] haiku tokens  in=%d  out=%d  cost=$%.5f", in_tok, out_tok, cost)
+
     raw = resp.content[0].text.strip()
     if "```" in raw:
         parts = raw.split("```")
@@ -306,6 +311,11 @@ def _score_promise(symbol: str, promise: dict, actual_chunks: list[dict],
         model=HAIKU_MODEL, max_tokens=600,
         messages=[{"role": "user", "content": prompt}],
     )
+    in_tok  = resp.usage.input_tokens
+    out_tok = resp.usage.output_tokens
+    cost    = in_tok * HAIKU_IN_PRICE + out_tok * HAIKU_OUT_PRICE
+    log.info("  [score] haiku tokens  in=%d  out=%d  cost=$%.5f", in_tok, out_tok, cost)
+
     raw = resp.content[0].text.strip()
     if "```" in raw:
         parts = raw.split("```")

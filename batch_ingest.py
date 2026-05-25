@@ -1,0 +1,515 @@
+"""
+batch_ingest.py — Parallel bulk ingestion of NSE company documents into era_docs.duckdb.
+
+Architecture:
+  - N worker threads  : URL discovery → PDF download → text extract → chunk → OpenAI embed
+  - 1 writer thread   : Single DuckDB connection; serialises all inserts via queue.Queue
+  - NSE semaphore     : Caps concurrent NSE HTTP requests at 4 (avoids rate-limiting)
+  - Batches of 100    : Prints cost + timing report, then uploads DB snapshot to S3
+
+Usage:
+    python3 batch_ingest.py                            # all symbols from india_market.duckdb
+    python3 batch_ingest.py --limit 200               # first N symbols
+    python3 batch_ingest.py --symbols WIPRO TCS INFY  # specific symbols
+    python3 batch_ingest.py --workers 10              # parallel workers (default 10)
+    python3 batch_ingest.py --batch-size 100          # symbols per cost-report window
+    python3 batch_ingest.py --force                   # re-ingest even if already in DB
+    python3 batch_ingest.py --skip-concalls           # skip concall PDFs (faster)
+    python3 batch_ingest.py --resume                  # skip symbols already fully ingested
+    python3 batch_ingest.py --no-s3                   # skip S3 upload after each batch
+    python3 batch_ingest.py --s3-bucket my-bucket     # override S3 bucket (default: era-market-db)
+
+Dependencies:
+    Same as ingest_company.py — openai tiktoken pypdf requests duckdb
+    Optional S3 upload: boto3  (pip install boto3)
+"""
+
+import argparse
+import logging
+import os
+import queue
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
+from pathlib import Path
+
+import duckdb
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+from ingest_company import (
+    DB_PATH,
+    DOCS_DIR,
+    EMBED_PRICE,
+    SCHEMA_SQL,
+    chunk_text,
+    doc_already_ingested,
+    download_document,
+    embed_chunks,
+    extract_text,
+    fetch_annual_report_urls,
+    fetch_concall_urls,
+    fetch_corp_ann_urls,
+    get_openai_client,
+    make_doc_id,
+    make_nse_session,
+    mark_failed,
+    setup_logging,
+    store_document,
+)
+
+# ── Config ────────────────────────────────────────────────────────────────────
+
+INDIA_DB_PATH   = Path(__file__).parent.parent / "india_market.duckdb"   # symbol source
+NSE_CONCURRENCY = 4          # max simultaneous NSE HTTP requests
+BATCH_SIZE      = 100        # symbols per cost-report window
+DEFAULT_WORKERS = 10
+S3_BUCKET       = "era-market-db"
+S3_KEY          = "era_docs.duckdb"
+
+# ── Shared state ──────────────────────────────────────────────────────────────
+
+_nse_semaphore  = threading.Semaphore(NSE_CONCURRENCY)
+
+# ── Logging ───────────────────────────────────────────────────────────────────
+
+def _make_batch_logger() -> logging.Logger:
+    log = logging.getLogger("batch_ingest")
+    if log.handlers:
+        return log
+    log.setLevel(logging.INFO)
+    fmt = logging.Formatter("%(asctime)s  %(levelname)-7s  %(message)s", "%H:%M:%S")
+    sh  = logging.StreamHandler(sys.stdout)
+    sh.setFormatter(fmt)
+    log.addHandler(sh)
+    LOGS_DIR = Path(__file__).parent / "logs"
+    LOGS_DIR.mkdir(exist_ok=True)
+    fh = logging.FileHandler(LOGS_DIR / f"batch_ingest_{datetime.now():%Y%m%d_%H%M%S}.log")
+    fh.setFormatter(fmt)
+    log.addHandler(fh)
+    return log
+
+# ── Symbol discovery ──────────────────────────────────────────────────────────
+
+def load_symbols(log: logging.Logger) -> list[str]:
+    """Load all NSE symbols from india_market.duckdb, sorted alphabetically."""
+    if not INDIA_DB_PATH.exists():
+        log.warning("india_market.duckdb not found at %s", INDIA_DB_PATH)
+        log.warning("Falling back to symbols already in era_docs.duckdb")
+        conn = duckdb.connect(str(DB_PATH), read_only=True)
+        rows = conn.execute("SELECT DISTINCT symbol FROM doc_registry ORDER BY symbol").fetchall()
+        conn.close()
+        return [r[0] for r in rows]
+
+    conn  = duckdb.connect(str(INDIA_DB_PATH), read_only=True)
+    rows  = conn.execute("SELECT symbol FROM companies ORDER BY symbol").fetchall()
+    conn.close()
+    syms  = [r[0] for r in rows]
+    log.info("Loaded %d symbols from india_market.duckdb", len(syms))
+    return syms
+
+
+def already_ingested_symbols(log: logging.Logger) -> set[str]:
+    """Return symbols that already have at least one ingested doc in era_docs.duckdb."""
+    if not DB_PATH.exists():
+        return set()
+    conn  = duckdb.connect(str(DB_PATH), read_only=True)
+    rows  = conn.execute(
+        "SELECT DISTINCT symbol FROM doc_registry WHERE status = 'ingested'"
+    ).fetchall()
+    conn.close()
+    syms  = {r[0] for r in rows}
+    log.info("%d symbols already have ingested docs — use --force to re-ingest", len(syms))
+    return syms
+
+# ── Writer thread ─────────────────────────────────────────────────────────────
+
+_SENTINEL = object()   # signals writer thread to stop
+
+
+def writer_thread(write_q: queue.Queue, log: logging.Logger) -> None:
+    """
+    Single-threaded DuckDB writer.  Runs as a daemon thread.
+    Messages on write_q are dicts with key 'type':
+        {'type': 'store', 'doc_id', 'symbol', 'doc_meta', 'pdf_path',
+                          'pages', 'raw_tokens', 'chunks'}
+        {'type': 'fail',  'doc_id', 'symbol', 'doc_meta', 'pdf_path', 'error'}
+        _SENTINEL  → stop
+    """
+    conn = duckdb.connect(str(DB_PATH))
+    conn.execute(SCHEMA_SQL)
+    wlog = log.getChild("writer")
+
+    while True:
+        msg = write_q.get()
+        if msg is _SENTINEL:
+            break
+        try:
+            if msg["type"] == "store":
+                store_document(
+                    conn,
+                    msg["doc_id"],
+                    msg["symbol"],
+                    msg["doc_meta"],
+                    msg["pdf_path"],
+                    msg["pages"],
+                    msg["raw_tokens"],
+                    msg["chunks"],
+                    wlog,
+                )
+            elif msg["type"] == "fail":
+                mark_failed(
+                    conn,
+                    msg["doc_id"],
+                    msg["symbol"],
+                    msg["doc_meta"],
+                    msg["pdf_path"],
+                    msg["error"],
+                    wlog,
+                )
+        except Exception as exc:
+            wlog.error("Write error for %s: %s", msg.get("symbol"), exc)
+        finally:
+            write_q.task_done()
+
+    conn.close()
+
+# ── S3 upload ─────────────────────────────────────────────────────────────────
+
+def _upload_to_s3(bucket: str, key: str, log: logging.Logger) -> bool:
+    """Upload era_docs.duckdb to S3. Returns True on success."""
+    try:
+        import boto3
+    except ImportError:
+        log.warning("boto3 not installed — skipping S3 upload (pip install boto3)")
+        return False
+    try:
+        t0 = time.time()
+        size_mb = DB_PATH.stat().st_size / 1e6
+        log.info("  Uploading era_docs.duckdb (%.0f MB) → s3://%s/%s ...", size_mb, bucket, key)
+        s3 = boto3.client("s3")
+        s3.upload_file(
+            str(DB_PATH), bucket, key,
+            ExtraArgs={"StorageClass": "STANDARD_IA"},   # cheaper for infrequent access
+            Callback=lambda n: None,
+        )
+        elapsed = time.time() - t0
+        log.info("  ✓ S3 upload complete — %.0fs  (s3://%s/%s)", elapsed, bucket, key)
+        return True
+    except Exception as exc:
+        log.error("  S3 upload failed: %s", exc)
+        return False
+
+# ── Per-company worker ────────────────────────────────────────────────────────
+
+def _ingest_symbol(
+    symbol:         str,
+    force:          bool,
+    skip_concalls:  bool,
+    openai_client,
+    write_q:        queue.Queue,
+    ingested_ids:   set[str],   # pre-loaded set of already-ingested doc_ids
+) -> dict:
+    """
+    Worker function — runs in a thread pool.
+    Returns a cost dict: {symbol, docs_ok, docs_failed, docs_skipped,
+                          embed_tokens, embed_cost, elapsed_s}
+    """
+    t0     = time.time()
+    log    = setup_logging(symbol)   # per-symbol log file
+    result = dict(
+        symbol       = symbol,
+        docs_ok      = 0,
+        docs_failed  = 0,
+        docs_skipped = 0,
+        embed_tokens = 0,
+        embed_cost   = 0.0,
+        elapsed_s    = 0.0,
+    )
+
+    # NSE session — limited concurrency via semaphore
+    with _nse_semaphore:
+        session = make_nse_session(log)
+        time.sleep(0.3)
+
+    sym_dir = DOCS_DIR / symbol
+    sym_dir.mkdir(parents=True, exist_ok=True)
+
+    # Discover docs
+    with _nse_semaphore:
+        all_docs  = fetch_annual_report_urls(session, symbol, log)
+        time.sleep(0.3)
+    if not skip_concalls:
+        with _nse_semaphore:
+            all_docs += fetch_concall_urls(session, symbol, log)
+            time.sleep(0.3)
+    with _nse_semaphore:
+        all_docs += fetch_corp_ann_urls(session, symbol, log)
+
+    for doc in all_docs:
+        doc_id = make_doc_id(symbol, doc["doc_type"], doc["url"])
+
+        # Skip check — uses pre-loaded set (no DB connection needed in worker)
+        if not force and doc_id in ingested_ids:
+            log.info("  [%s] Already ingested — skipping", doc_id)
+            result["docs_skipped"] += 1
+            continue
+
+        # Download
+        with _nse_semaphore:
+            pdf_paths = download_document(session, doc["url"], doc_id, sym_dir, log)
+            time.sleep(0.3)
+
+        if not pdf_paths:
+            log.warning("  [%s] Download failed", doc_id)
+            write_q.put({"type": "fail", "doc_id": doc_id, "symbol": symbol,
+                         "doc_meta": doc, "pdf_path": None, "error": "download failed"})
+            result["docs_failed"] += 1
+            continue
+
+        # Extract
+        combined, total_pages = [], 0
+        for pp in pdf_paths:
+            t, p = extract_text(pp, log)
+            combined.append(t)
+            total_pages += p
+        text       = "\n\n".join(combined)
+        raw_tokens = sum(len(t.split()) for t in combined)   # approx; real count in ingest_company
+
+        if not text.strip():
+            log.warning("  [%s] No text extracted", doc_id)
+            write_q.put({"type": "fail", "doc_id": doc_id, "symbol": symbol,
+                         "doc_meta": doc, "pdf_path": pdf_paths[0], "error": "no text extracted"})
+            result["docs_failed"] += 1
+            continue
+
+        # Chunk
+        chunks = chunk_text(text, doc_id, log)
+
+        # Embed
+        try:
+            chunks      = embed_chunks(chunks, openai_client, log)
+            chunk_toks  = sum(c["tokens"] for c in chunks)
+            result["embed_tokens"] += chunk_toks
+            result["embed_cost"]   += chunk_toks * EMBED_PRICE
+        except Exception as exc:
+            log.error("  [%s] Embed failed: %s", doc_id, exc)
+            write_q.put({"type": "fail", "doc_id": doc_id, "symbol": symbol,
+                         "doc_meta": doc, "pdf_path": pdf_paths[0], "error": f"embed: {exc}"})
+            result["docs_failed"] += 1
+            continue
+
+        # Queue for DB write (serialised by writer thread)
+        write_q.put({
+            "type":       "store",
+            "doc_id":     doc_id,
+            "symbol":     symbol,
+            "doc_meta":   doc,
+            "pdf_path":   pdf_paths[0],
+            "pages":      total_pages,
+            "raw_tokens": raw_tokens,
+            "chunks":     chunks,
+        })
+        result["docs_ok"] += 1
+
+        # Delete PDFs immediately after embedding — no point keeping them on disk
+        for pp in pdf_paths:
+            try:
+                pp.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+    result["elapsed_s"] = time.time() - t0
+    return result
+
+# ── Batch cost report ─────────────────────────────────────────────────────────
+
+def _print_batch_report(
+    batch_num:   int,
+    results:     list[dict],
+    batch_secs:  float,
+    cumulative:  dict,
+    log:         logging.Logger,
+    s3_bucket:   str | None = None,
+) -> None:
+    ok       = sum(r["docs_ok"]      for r in results)
+    failed   = sum(r["docs_failed"]  for r in results)
+    skipped  = sum(r["docs_skipped"] for r in results)
+    tok      = sum(r["embed_tokens"] for r in results)
+    cost     = sum(r["embed_cost"]   for r in results)
+
+    cumulative["docs_ok"]      += ok
+    cumulative["docs_failed"]  += failed
+    cumulative["docs_skipped"] += skipped
+    cumulative["embed_tokens"] += tok
+    cumulative["embed_cost"]   += cost
+    cumulative["symbols"]      += len(results)
+
+    log.info("")
+    log.info("═" * 65)
+    log.info("  BATCH %d COMPLETE  —  %d symbols  —  %.0fs wall time",
+             batch_num, len(results), batch_secs)
+    log.info("─" * 65)
+    log.info("  This batch")
+    log.info("    Docs ingested : %d", ok)
+    log.info("    Docs failed   : %d", failed)
+    log.info("    Docs skipped  : %d", skipped)
+    log.info("    Embed tokens  : %s", f"{tok:,}")
+    log.info("    Embed cost    : $%.4f  (OpenAI text-embedding-3-small)", cost)
+    log.info("─" * 65)
+    log.info("  Cumulative  (%d symbols so far)", cumulative["symbols"])
+    log.info("    Docs ingested : %d", cumulative["docs_ok"])
+    log.info("    Docs failed   : %d", cumulative["docs_failed"])
+    log.info("    Embed tokens  : %s", f"{cumulative['embed_tokens']:,}")
+    log.info("    Embed cost    : $%.4f", cumulative["embed_cost"])
+    log.info("═" * 65)
+    log.info("")
+
+    # S3 snapshot after every batch
+    if s3_bucket:
+        _upload_to_s3(s3_bucket, S3_KEY, log)
+
+# ── Main ──────────────────────────────────────────────────────────────────────
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Parallel bulk ingestion for ERA docs")
+    parser.add_argument("--symbols",      nargs="+", help="Override: specific symbols only")
+    parser.add_argument("--limit",        type=int,  help="Process first N symbols only")
+    parser.add_argument("--workers",      type=int,  default=DEFAULT_WORKERS,
+                        help=f"Parallel worker threads (default {DEFAULT_WORKERS})")
+    parser.add_argument("--batch-size",   type=int,  default=BATCH_SIZE,
+                        help=f"Symbols per cost report (default {BATCH_SIZE})")
+    parser.add_argument("--force",        action="store_true",
+                        help="Re-ingest even if already in DB")
+    parser.add_argument("--skip-concalls",action="store_true",
+                        help="Skip concall PDFs")
+    parser.add_argument("--resume",       action="store_true",
+                        help="Skip symbols that already have any ingested doc")
+    parser.add_argument("--no-s3",        action="store_true",
+                        help="Skip S3 upload after each batch")
+    parser.add_argument("--s3-bucket",    type=str, default=S3_BUCKET,
+                        help=f"S3 bucket for DB snapshots (default: {S3_BUCKET})")
+    args = parser.parse_args()
+
+    s3_bucket = None if args.no_s3 else args.s3_bucket
+
+    log = _make_batch_logger()
+    log.info("ERA Batch Ingest — %d workers, batch-size=%d, s3=%s",
+             args.workers, args.batch_size, s3_bucket or "disabled")
+
+    # ── Symbol list ───────────────────────────────────────────────────────────
+    if args.symbols:
+        symbols = [s.strip().upper() for s in args.symbols]
+        log.info("Using %d explicitly provided symbols", len(symbols))
+    else:
+        symbols = load_symbols(log)
+
+    if args.limit:
+        symbols = symbols[:args.limit]
+        log.info("Limited to first %d symbols", len(symbols))
+
+    if args.resume:
+        done    = already_ingested_symbols(log)
+        symbols = [s for s in symbols if s not in done]
+        log.info("%d symbols remaining after resume filter", len(symbols))
+
+    if not symbols:
+        log.warning("No symbols to process — exiting")
+        return
+
+    # ── Pre-load ingested doc_ids (avoids per-worker DB reads) ───────────────
+    ingested_ids: set[str] = set()
+    if not args.force and DB_PATH.exists():
+        conn = duckdb.connect(str(DB_PATH), read_only=True)
+        rows = conn.execute(
+            "SELECT doc_id FROM doc_registry WHERE status = 'ingested'"
+        ).fetchall()
+        conn.close()
+        ingested_ids = {r[0] for r in rows}
+        log.info("%d doc_ids already ingested in DB", len(ingested_ids))
+
+    # ── OpenAI client (shared; thread-safe) ──────────────────────────────────
+    openai_client = get_openai_client(log)
+
+    # ── Writer thread ─────────────────────────────────────────────────────────
+    write_q = queue.Queue()
+    wt      = threading.Thread(target=writer_thread, args=(write_q, log), daemon=True)
+    wt.start()
+    log.info("Writer thread started")
+
+    # ── Process in batches ────────────────────────────────────────────────────
+    cumulative = dict(symbols=0, docs_ok=0, docs_failed=0,
+                      docs_skipped=0, embed_tokens=0, embed_cost=0.0)
+    total_start = time.time()
+
+    batches = [
+        symbols[i : i + args.batch_size]
+        for i in range(0, len(symbols), args.batch_size)
+    ]
+    log.info("Processing %d symbols in %d batch(es) of up to %d",
+             len(symbols), len(batches), args.batch_size)
+
+    for b_idx, batch in enumerate(batches, 1):
+        log.info("")
+        log.info("── Batch %d/%d  (%d symbols) ──────────────────────────────",
+                 b_idx, len(batches), len(batch))
+        batch_start   = time.time()
+        batch_results = []
+
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            futures = {
+                pool.submit(
+                    _ingest_symbol,
+                    sym,
+                    args.force,
+                    args.skip_concalls,
+                    openai_client,
+                    write_q,
+                    ingested_ids,
+                ): sym
+                for sym in batch
+            }
+            for fut in as_completed(futures):
+                sym = futures[fut]
+                try:
+                    res = fut.result()
+                    batch_results.append(res)
+                    log.info("  ✓ %-15s  docs=%d  tokens=%s  cost=$%.4f  %.0fs",
+                             sym,
+                             res["docs_ok"] + res["docs_failed"],
+                             f"{res['embed_tokens']:,}",
+                             res["embed_cost"],
+                             res["elapsed_s"])
+                except Exception as exc:
+                    log.error("  ✗ %-15s  CRASHED: %s", sym, exc)
+                    batch_results.append(dict(
+                        symbol=sym, docs_ok=0, docs_failed=1, docs_skipped=0,
+                        embed_tokens=0, embed_cost=0.0, elapsed_s=0.0
+                    ))
+
+        # Wait for writer to drain this batch before printing report
+        write_q.join()
+
+        _print_batch_report(
+            batch_num  = b_idx,
+            results    = batch_results,
+            batch_secs = time.time() - batch_start,
+            cumulative = cumulative,
+            log        = log,
+            s3_bucket  = s3_bucket,
+        )
+
+    # ── Shutdown writer ───────────────────────────────────────────────────────
+    write_q.put(_SENTINEL)
+    wt.join()
+
+    total_secs = time.time() - total_start
+    log.info("All batches complete.  Total time: %.0fs (%.1f min)", total_secs, total_secs / 60)
+    log.info("Total cost (embeddings only): $%.4f", cumulative["embed_cost"])
+    log.info("Note: promise scoring cost is separate — run batch_promise_score.py after ingestion")
+
+
+if __name__ == "__main__":
+    main()

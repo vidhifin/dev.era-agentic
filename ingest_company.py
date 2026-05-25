@@ -96,9 +96,10 @@ CONCALL_KEYWORDS = [
     "earning call", "earning conference",
     "q1 call", "q2 call", "q3 call", "q4 call",
 ]
-LOOKBACK_DAYS = 730   # 2 years
-CONCALL_MAX   = 5     # top N most recent concall PDFs
-CORP_ANN_MAX  = 5     # top N most recent corp announcements
+LOOKBACK_DAYS      = 730  # 2 years
+ANNUAL_REPORT_MAX  = 2    # latest N annual reports only
+CONCALL_MAX        = 5    # top N most recent concall PDFs
+CORP_ANN_MAX       = 5    # top N most recent corp announcements
 
 # ── Embedding config ──────────────────────────────────────────────────────────
 EMBED_MODEL   = "text-embedding-3-small"
@@ -272,7 +273,11 @@ def fetch_annual_report_urls(session: requests.Session, symbol: str,
     except Exception as e:
         log.error(f"  Exception fetching annual reports: {e}", exc_info=True)
 
-    log.info(f"  → {len(docs)} annual report(s) found")
+    # Keep only the 2 most recent — sort descending by fiscal_year, then slice
+    docs.sort(key=lambda d: d["fiscal_year"], reverse=True)
+    docs = docs[:ANNUAL_REPORT_MAX]
+    log.info(f"  → {len(docs)} annual report(s) selected (cap={ANNUAL_REPORT_MAX}): "
+             f"{[d['fiscal_year'] for d in docs]}")
     return docs
 
 
