@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# era_cron_setup.sh — install ERA cron jobs on EC2
+# Run once: bash era_cron_setup.sh
+# Safe to re-run; uses a labelled block to avoid duplicates.
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PYTHON="$(which python3)"
+LOG_DIR="/home/ubuntu/era-logs"
+mkdir -p "$LOG_DIR"
+
+echo "[era-cron] Script dir : $SCRIPT_DIR"
+echo "[era-cron] Python     : $PYTHON"
+echo "[era-cron] Log dir    : $LOG_DIR"
+
+# ── Build the cron lines ──────────────────────────────────────────────────────
+# NSE Calendar scraper: every 6 hours on weekdays (Mon–Fri), 6 AM–midnight IST
+#   6 AM, 12 PM, 6 PM, 12 AM IST  →  00:30, 06:30, 12:30, 18:30 UTC
+NSE_CRON="30 0,6,12,18 * * 1-5  cd $SCRIPT_DIR && $PYTHON nse_calendar_scraper.py >> $LOG_DIR/nse_calendar.log 2>&1"
+
+# Macro web scraper: once daily at 6 AM IST (00:30 UTC) — also weekdays
+MACRO_CRON="35 0 * * 1-5  cd $SCRIPT_DIR && $PYTHON macro_web_scraper.py >> $LOG_DIR/macro_web.log 2>&1"
+
+# ── Inject into crontab (idempotent block) ────────────────────────────────────
+MARKER_START="# === ERA auto-generated crons START ==="
+MARKER_END="# === ERA auto-generated crons END ==="
+
+# Strip any previous block
+CURRENT=$(crontab -l 2>/dev/null || true)
+STRIPPED=$(echo "$CURRENT" | \
+  awk "/$MARKER_START/{found=1} !found{print} /$MARKER_END/{found=0}" || true)
+
+NEW_BLOCK="$MARKER_START
+$NSE_CRON
+$MACRO_CRON
+$MARKER_END"
+
+(echo "$STRIPPED"; echo "$NEW_BLOCK") | crontab -
+
+echo "[era-cron] Crontab installed. Current crontab:"
+crontab -l
+echo ""
+echo "[era-cron] Done. Logs will appear in $LOG_DIR/"

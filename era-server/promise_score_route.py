@@ -288,10 +288,17 @@ def _score_promise(symbol: str, promise: dict, actual_chunks: list[dict],
         f'  "actual_value": actual result found, or "Not found"\n'
         f'  "actual_text" : key quote ≤80 words, or ""\n'
         f'  "reasoning"   : 1-2 sentences explaining the verdict\n\n'
-        f"Verdict guide:\n"
-        f"  MET         = achieved ≥90 % of target, or clearly exceeded\n"
-        f"  MISSED      = fell meaningfully short of target\n"
-        f"  UNMEASURED  = target too vague, or no clear actual data in documents\n\nJSON:"
+        f"Verdict guide — read ALL rules carefully before deciding:\n"
+        f"  MET         = achieved ≥90% of target OR exceeded it OR substantially surpassed it.\n"
+        f"                IMPORTANT: if the actual result is LARGER than the target (e.g. target\n"
+        f"                was 60,000 and actual is 2.5 million), that is MET — not MISSED.\n"
+        f"                Also MET if a long-term target (e.g. 'by 2030') has already been\n"
+        f"                exceeded ahead of schedule, or the company has upgraded the target\n"
+        f"                upward because they surpassed the original.\n"
+        f"  MISSED      = fell meaningfully SHORT of target (actual < 90% of target).\n"
+        f"                Do NOT use MISSED when the actual exceeds the target.\n"
+        f"  UNMEASURED  = target is too vague to quantify, or no relevant data exists in\n"
+        f"                the FY{delivery_year} documents at all.\n\nJSON:"
     )
 
     client = _get_anthropic()
@@ -469,15 +476,19 @@ async def promise_score(
             log.warning("Batch embed failed: %s", exc)
             embeddings = [[] for _ in promises]
 
-        # Step 3: retrieve actual chunks + score each promise in parallel
-        def _score_one(idx: int) -> dict:
+        # Step 3: retrieve actual chunks + score each promise sequentially
+        # (DuckDB connections are not thread-safe — parallel executors sharing
+        #  the same conn caused intermittent 500s on companies with many promises)
+        breakdown: list[dict] = []
+        for idx in range(len(promises)):
             promise = promises[idx]
             emb     = embeddings[idx]
             actual_chunks = _sim_search(symbol, emb, delivery_year, conn) if emb else []
-            return _score_promise(symbol, promise, actual_chunks, promise_year, delivery_year)
-
-        futures = [loop.run_in_executor(None, _score_one, i) for i in range(len(promises))]
-        breakdown: list[dict] = list(await asyncio.gather(*futures))
+            scored = await loop.run_in_executor(
+                None, partial(_score_promise, symbol, promise, actual_chunks,
+                              promise_year, delivery_year)
+            )
+            breakdown.append(scored)
 
         # Step 4: aggregate
         met        = sum(1 for p in breakdown if p.get("verdict") == "MET")
@@ -494,9 +505,10 @@ async def promise_score(
             "Insufficient Data"
         )
 
-        _save_to_cache(symbol, promise_year, delivery_year, breakdown)
-
-        return {
+        # Close the read-only connection BEFORE saving to cache —
+        # DuckDB won't allow a read-write connection while a read-only
+        # connection to the same file is still open.
+        result = {
             "symbol": symbol,
             "promise_year": promise_year,
             "delivery_year": delivery_year,
@@ -518,9 +530,14 @@ async def promise_score(
             },
             "breakdown": breakdown,
         }
+        conn.close()
+        conn = None   # prevent double-close in finally block
+        _save_to_cache(symbol, promise_year, delivery_year, breakdown)
+        return result
 
     except Exception as exc:
         log.exception("Promise score error for %s: %s", symbol, exc)
         return JSONResponse({"error": str(exc)}, status_code=500)
     finally:
-        conn.close()
+        if conn is not None:
+            conn.close()

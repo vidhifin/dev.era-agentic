@@ -63,6 +63,84 @@ router = APIRouter()
 
 _VALUATION_HTML = _PROJECT_DIR / "valuation.html"
 
+# ── SOTP helper import ────────────────────────────────────────────────────────
+try:
+    from scrape_promoter_stakes import get_listed_subsidiaries as _get_subs
+    _SOTP_AVAILABLE = True
+except ImportError:
+    _SOTP_AVAILABLE = False
+
+# ── Blended beta cache (from company_betas table) ─────────────────────────────
+import time as _time
+import db_config as _db_config
+
+_beta_cache: dict  = {}
+_beta_cache_ts: float = 0.0
+_BETA_TTL: float   = 86400.0   # 24 hours
+
+def _get_blended_beta(ticker: str, ctype: str = None) -> tuple:
+    """
+    Return (beta_value, beta_source) for a ticker.
+
+    All company types — including banks, insurance, and asset managers — use the
+    blended beta from company_betas (50% Blume OLS + 50% Damodaran levered).
+
+    Rationale for removing the bank exception:
+      - Damodaran sector betas are calibrated on US/mature markets (Bank Money Center = 0.586).
+        Indian banks face higher NPA cycles, RBI rate sensitivity, and credit risk → higher β.
+      - Blume-adjusted OLS regression is purely observational (price co-movement vs Nifty 50).
+        It requires no Hamada relevering, so the deposit-as-leverage concern doesn't apply.
+      - Damodaran levered bank beta is still used as the 50% fundamental anchor.
+
+    Fallback → ext.infer_beta() if table missing or symbol not found.
+    Cache refreshes every 24 hours.
+    """
+    global _beta_cache, _beta_cache_ts
+
+    now = _time.time()
+    if now - _beta_cache_ts > _BETA_TTL:
+        try:
+            con = _db_config.connect(read_only=True)
+            rows = con.execute(
+                "SELECT symbol, blended_beta FROM company_betas WHERE blended_beta IS NOT NULL"
+            ).fetchall()
+            con.close()
+            _beta_cache    = {r[0]: float(r[1]) for r in rows} if rows else {}
+            _beta_cache_ts = now
+            if _beta_cache:
+                print(f"[beta] Loaded {len(_beta_cache)} blended betas from company_betas", flush=True)
+            else:
+                # Table exists but is empty — retry in 5 min, not 24h
+                _beta_cache_ts = now - _BETA_TTL + 300
+                print(f"[beta] WARNING: company_betas is empty — will retry in 5 min", flush=True)
+        except Exception as e:
+            _beta_cache    = {}
+            # On error, retry in 5 min rather than waiting 24h
+            _beta_cache_ts = now - _BETA_TTL + 300
+            print(f"[beta] ERROR loading company_betas: {e}", flush=True)
+
+    blended = _beta_cache.get(ticker.upper())
+    if blended is not None:
+        return blended, "blended (regression + Damodaran)"
+    return None, "damodaran_only"
+
+
+def _build_assumptions(ticker: str, ctype: str, ext, req) -> dict:
+    """Build the assumptions dict using blended beta where available."""
+    blended, source = _get_blended_beta(ticker, ctype) if _EA_AVAILABLE else (None, "unavailable")
+    beta = blended if blended is not None else (ext.infer_beta(ctype) if _EA_AVAILABLE else 1.0)
+    return {
+        "risk_free_rate":    req.risk_free_rate,
+        "equity_risk_prem":  req.equity_risk_prem,
+        "terminal_growth":   req.terminal_growth,
+        "corporate_tax":     INDIA_CORPORATE_TAX if _EA_AVAILABLE else 0.25,
+        "beta":              round(beta, 3),
+        "beta_source":       source,
+        "ke":                round(req.risk_free_rate + beta * req.equity_risk_prem, 4),
+        "sector_multiples":  SECTOR_BENCHMARKS.get(ctype, {}) if _EA_AVAILABLE else {},
+        "valuation_methods": None,   # filled in by caller
+    }
+
 
 # ── Request / Response models ─────────────────────────────────────────────────
 class ValuationRequest(BaseModel):
@@ -342,13 +420,18 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(require_anal
 
         ext       = FinancialDataExtractor(raw)
 
+        # ── Blended beta override (regression + Damodaran) ────────────────────
+        _blended, _bsource = _get_blended_beta(ticker, ctype)
+        _beta_override = _blended if _blended is not None else ext.infer_beta(ctype)
+        _model_overrides = {'beta': _beta_override}
+
         # ── Decision tree: select models with rationale ───────────────────────
         selection = select_models_with_rationale(ext, ctype, raw)
         methods   = (selection['selected']
                      if selection['selected']
                      else VALUATION_METHODS.get(ctype, ['DCF']))
 
-        results   = run_all_models(ext, ctype, methods)
+        results   = run_all_models(ext, ctype, methods, overrides=_model_overrides)
         expl      = generate_explanation(
             raw["company_info"].get("name", ticker), ctype, results,
             raw.get("key_metrics", {})
@@ -418,11 +501,11 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(require_anal
             "equity_risk_prem":  req.equity_risk_prem,
             "terminal_growth":   req.terminal_growth,
             "corporate_tax":     INDIA_CORPORATE_TAX if _EA_AVAILABLE else 0.25,
-            # Use actual inferred beta (Damodaran relevered), not static sector fallback
-            "beta":              round(ext.infer_beta(ctype), 3) if _EA_AVAILABLE else 1.0,
-            "ke":                round(req.risk_free_rate + ext.infer_beta(ctype) * req.equity_risk_prem, 4) if _EA_AVAILABLE else None,
+            "beta":              round(_beta_override, 3),
+            "beta_source":       _bsource,
+            "ke":                round(req.risk_free_rate + _beta_override * req.equity_risk_prem, 4),
             "sector_multiples":  SECTOR_BENCHMARKS.get(ctype, {}) if _EA_AVAILABLE else {},
-            "valuation_methods": methods,   # reflects decision tree, not static default
+            "valuation_methods": methods,
         },
         "financials": {
             "profit_loss":   raw.get("profit_loss",   {"headers": [], "rows": {}}),
@@ -693,6 +776,14 @@ async def valuation_stream(
             yield _evt({'type': 'step', 'step': 3,
                         'msg': 'Running Damodaran model-selection decision tree…'})
             ext = FinancialDataExtractor(raw)
+
+            # ── Blended beta override (same logic as POST /api/valuation) ─
+            _blended_sse, _bsource_sse = _get_blended_beta(ticker, ctype)
+            _beta_ov = _blended_sse if _blended_sse is not None else ext.infer_beta(ctype)
+            _ov = {'beta': _beta_ov}
+            print(f"[SSE beta] {ticker}: blended={_blended_sse} → override={_beta_ov:.4f} ({_bsource_sse})",
+                  flush=True)
+
             selection = await loop.run_in_executor(
                 None, lambda: select_models_with_rationale(ext, ctype, raw)
             )
@@ -717,7 +808,7 @@ async def valuation_stream(
                     # run_all_models is CPU-bound; run in executor so the event
                     # loop can flush model_start immediately before blocking
                     r_list = await loop.run_in_executor(
-                        None, lambda m=method: run_all_models(ext, ctype, [m])
+                        None, lambda m=method: run_all_models(ext, ctype, [m], overrides=_ov)
                     )
                     if r_list:
                         r = r_list[0]
@@ -758,7 +849,7 @@ async def valuation_stream(
             gap_reasons = []
             try:
                 rdcf = await loop.run_in_executor(
-                    None, lambda: reverse_dcf_growth(ext, wacc=ext.wacc(),
+                    None, lambda: reverse_dcf_growth(ext, wacc=ext.wacc(beta=_beta_ov),
                                                      tg=ea.INDIA_TERMINAL_GROWTH)
                 )
             except Exception:
@@ -813,14 +904,12 @@ async def valuation_stream(
                 },
                 'sanity':          sanity,
                 'assumptions': {
-                    'risk_free_rate':   ea.INDIA_RISK_FREE_RATE,
-                    'equity_risk_prem': ea.INDIA_MARKET_PREMIUM,
-                    'terminal_growth':  ea.INDIA_TERMINAL_GROWTH,
-                    'corporate_tax':    ea.INDIA_CORPORATE_TAX,
-                    'beta':             round(ext.infer_beta(ctype), 3),
-                    'ke':               round(ea.INDIA_RISK_FREE_RATE
-                                              + ext.infer_beta(ctype) * ea.INDIA_MARKET_PREMIUM, 4),
-                    'sector_multiples':  SECTOR_BENCHMARKS.get(ctype, {}),
+                    **_build_assumptions(ticker, ctype, ext,
+                                        type('R', (), {
+                                            'risk_free_rate':   ea.INDIA_RISK_FREE_RATE,
+                                            'equity_risk_prem': ea.INDIA_MARKET_PREMIUM,
+                                            'terminal_growth':  ea.INDIA_TERMINAL_GROWTH,
+                                        })()),
                     'valuation_methods': methods,
                 },
                 'shareholding': raw.get('shareholding', {}),
@@ -849,6 +938,368 @@ async def valuation_stream(
             'Connection':       'keep-alive',
         },
     )
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  GET /api/debug/beta/{ticker} — Beta diagnostic
+# ══════════════════════════════════════════════════════════════════════════════
+@router.get("/api/debug/beta/{ticker}")
+async def debug_beta(ticker: str, _role: str = Depends(require_analyst)):
+    """
+    Diagnostic: shows what beta _get_blended_beta() would return for a ticker,
+    the cache state, and a sample of rows from company_betas.
+    Useful for verifying the blended beta pipeline on the server.
+    """
+    ticker = ticker.upper().strip().replace(".NS", "").replace(".BO", "")
+
+    # Force cache reload for this call
+    global _beta_cache, _beta_cache_ts
+    old_ts   = _beta_cache_ts
+    old_size = len(_beta_cache)
+
+    # Temporarily expire cache to force a fresh load
+    _beta_cache_ts = 0.0
+    blended, source = _get_blended_beta(ticker)
+    new_size = len(_beta_cache)
+
+    # Sample rows from the table directly
+    sample_rows = []
+    table_exists = False
+    try:
+        con = _db_config.connect(read_only=True)
+        # Check table exists
+        tbl = con.execute(
+            "SELECT count(*) FROM information_schema.tables "
+            "WHERE table_name = 'company_betas'"
+        ).fetchone()
+        table_exists = bool(tbl and tbl[0] > 0)
+
+        if table_exists:
+            sample = con.execute(
+                "SELECT symbol, blended_beta, regression_beta, damodaran_beta, r_squared, n_obs "
+                "FROM company_betas WHERE symbol = ? LIMIT 1", [ticker]
+            ).fetchall()
+            sample_rows = [
+                {"symbol": r[0], "blended_beta": r[1], "regression_beta": r[2],
+                 "damodaran_beta": r[3], "r_squared": r[4], "n_obs": r[5]}
+                for r in sample
+            ]
+        con.close()
+    except Exception as e:
+        pass
+
+    return {
+        "ticker":        ticker,
+        "blended_beta":  blended,
+        "beta_source":   source,
+        "cache_was_size": old_size,
+        "cache_now_size": new_size,
+        "table_exists":  table_exists,
+        "db_path":       _db_config.db_target(),
+        "ticker_row":    sample_rows,
+        "verdict": (
+            "✅ Blended beta found in company_betas" if blended is not None
+            else "⚠️  Ticker not in company_betas — Damodaran fallback will be used"
+        ),
+    }
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  GET /api/sotp/{symbol} — Sum-of-the-Parts valuation
+# ══════════════════════════════════════════════════════════════════════════════
+@router.get("/api/sotp/{symbol}")
+async def sotp_valuation(symbol: str, _role: str = Depends(require_analyst)):
+    """
+    Sum-of-the-Parts breakdown for a conglomerate / holding company.
+
+    For each listed company where {symbol} appears as a promoter:
+      - Fetches latest market cap from DuckDB prices + shares_outstanding
+      - Calculates parent's stake value = market_cap × stake%
+    Also returns implied core business value = parent market cap − total stake value.
+
+    Returns 404 if no listed subsidiaries found.
+    """
+    import sys as _sys
+    # Ensure scrape_promoter_stakes is importable from parent dir
+    if str(_PROJECT_DIR) not in _sys.path:
+        _sys.path.insert(0, str(_PROJECT_DIR))
+
+    symbol = symbol.upper().strip()
+
+    try:
+        import db_config
+        con = db_config.connect(read_only=True)
+    except Exception as e:
+        return JSONResponse(status_code=503, content={"error": f"DB connection failed: {e}"})
+
+    try:
+        # ── 1. Get listed subsidiaries ────────────────────────────────────────
+        if not _SOTP_AVAILABLE:
+            return JSONResponse(status_code=503,
+                content={"error": "scrape_promoter_stakes not available — ensure table is populated."})
+
+        subs = _get_subs(symbol, con=con)
+        if not subs:
+            return JSONResponse(status_code=404, content={
+                "error": f"No listed subsidiaries found for {symbol}. "
+                         "Either it's not a conglomerate or the promoter_stakes table "
+                         "doesn't have data yet."
+            })
+
+        # Filter out self-referential entries (e.g. HDFCBANK holding HDFCBANK,
+        # RELIANCE appearing as its own promoter — cross-holdings / treasury shares).
+        subs = [s for s in subs if s["subsidiary_symbol"].upper() != symbol.upper()]
+        if not subs:
+            return JSONResponse(status_code=404, content={
+                "error": f"No external listed subsidiaries found for {symbol} "
+                         "(all entries were self-referential cross-holdings)."
+            })
+
+        # ── 2. For each subsidiary: market cap + stake value ──────────────────
+        enriched = []
+        for s in subs:
+            sub_sym = s["subsidiary_symbol"]
+
+            # Company name
+            name_row = con.execute(
+                "SELECT company_name FROM companies WHERE symbol = ?", [sub_sym]
+            ).fetchone()
+            sub_name = name_row[0] if name_row else sub_sym
+
+            # Latest price
+            px_row = con.execute(
+                "SELECT close, date FROM prices WHERE symbol = ? ORDER BY date DESC LIMIT 1",
+                [sub_sym]
+            ).fetchone()
+            latest_price = px_row[0] if px_row else None
+            price_date   = str(px_row[1])[:10] if px_row else None
+
+            # Shares outstanding (latest annual, non-null)
+            sh_row = con.execute("""
+                SELECT shares_outstanding FROM financials
+                WHERE symbol = ? AND quarter = 0
+                  AND shares_outstanding IS NOT NULL AND shares_outstanding > 0
+                ORDER BY year DESC LIMIT 1
+            """, [sub_sym]).fetchone()
+            shares = sh_row[0] if sh_row else None
+
+            # Market cap in crores  (price × shares / 1e7)
+            mkt_cap_cr   = round(latest_price * shares / 1e7, 0) if (latest_price and shares) else None
+            stake_val_cr = round(mkt_cap_cr * s["stake_pct"] / 100, 0) if mkt_cap_cr else None
+
+            enriched.append({
+                "subsidiary_symbol":    sub_sym,
+                "subsidiary_name":      sub_name,
+                "promoter_name":        s["promoter_name"],
+                "stake_pct":            round(s["stake_pct"], 2),
+                "quarter_end":          s["quarter_end"],
+                "current_price":        round(latest_price, 2) if latest_price else None,
+                "price_date":           price_date,
+                "shares_outstanding":   round(shares / 1e7, 2) if shares else None,  # in Cr
+                "subsidiary_mktcap_cr": mkt_cap_cr,
+                "stake_value_cr":       stake_val_cr,
+            })
+
+        # Sort by stake value descending
+        enriched.sort(key=lambda x: x["stake_value_cr"] or 0, reverse=True)
+
+        total_stake_value = sum(
+            x["stake_value_cr"] for x in enriched if x["stake_value_cr"]
+        )
+
+        # ── 3. Parent company data ────────────────────────────────────────────
+        parent_name_row = con.execute(
+            "SELECT company_name FROM companies WHERE symbol = ?", [symbol]
+        ).fetchone()
+        parent_name = parent_name_row[0] if parent_name_row else symbol
+
+        parent_px_row = con.execute(
+            "SELECT close FROM prices WHERE symbol = ? ORDER BY date DESC LIMIT 1", [symbol]
+        ).fetchone()
+        parent_price = parent_px_row[0] if parent_px_row else None
+
+        parent_sh_row = con.execute("""
+            SELECT shares_outstanding FROM financials
+            WHERE symbol = ? AND quarter = 0
+              AND shares_outstanding IS NOT NULL AND shares_outstanding > 0
+            ORDER BY year DESC LIMIT 1
+        """, [symbol]).fetchone()
+        parent_shares = parent_sh_row[0] if parent_sh_row else None
+
+        parent_mktcap_cr = (
+            round(parent_price * parent_shares / 1e7, 0)
+            if (parent_price and parent_shares) else None
+        )
+
+        # ── 4. SOTP summary ───────────────────────────────────────────────────
+        implied_core_cr = (
+            round(parent_mktcap_cr - total_stake_value, 0)
+            if parent_mktcap_cr else None
+        )
+        implied_core_per_share = (
+            round(implied_core_cr * 1e7 / parent_shares, 2)
+            if (implied_core_cr and parent_shares) else None
+        )
+        sotp_per_share = (
+            round(total_stake_value * 1e7 / parent_shares, 2)
+            if (parent_shares and total_stake_value) else None
+        )
+        conglomerate_discount_pct = (
+            round((1 - parent_mktcap_cr / (total_stake_value + max(implied_core_cr, 0))) * 100, 1)
+            if (parent_mktcap_cr and implied_core_cr and implied_core_cr > 0) else None
+        )
+
+        # ── 5. Parent key metrics (for peer comparison) ───────────────────────
+        def _get_key_metrics(sym: str):
+            """Fetch latest price, book value/share, EPS, shares from DuckDB."""
+            px_r = con.execute(
+                "SELECT close FROM prices WHERE symbol = ? ORDER BY date DESC LIMIT 1", [sym]
+            ).fetchone()
+            fin_r = con.execute("""
+                SELECT book_value_per_share, eps, shares_outstanding
+                FROM   financials
+                WHERE  symbol = ? AND quarter = 0
+                  AND  (book_value_per_share IS NOT NULL OR eps IS NOT NULL)
+                ORDER  BY year DESC LIMIT 1
+            """, [sym]).fetchone()
+            nm_r = con.execute(
+                "SELECT company_name, sector FROM companies WHERE symbol = ?", [sym]
+            ).fetchone()
+            px   = float(px_r[0]) if px_r else None
+            bvps = float(fin_r[0]) if fin_r and fin_r[0] else None
+            eps  = float(fin_r[1]) if fin_r and fin_r[1] else None
+            sh   = float(fin_r[2]) if fin_r and fin_r[2] else None
+            name = nm_r[0] if nm_r else sym
+            sect = nm_r[1] if nm_r else ""
+            mktcap = round(px * sh / 1e7, 0) if (px and sh) else None
+            return {
+                "symbol":   sym,
+                "name":     name,
+                "sector":   sect,
+                "price":    round(px, 2) if px else None,
+                "bvps":     round(bvps, 2) if bvps else None,
+                "eps":      round(eps, 2) if eps else None,
+                "mktcap_cr": mktcap,
+                "pb":       round(px / bvps, 2) if (px and bvps and bvps > 0) else None,
+                "pe":       round(px / eps,  2) if (px and eps  and eps  > 0) else None,
+            }
+
+        parent_metrics = _get_key_metrics(symbol)
+
+        # Implied-core multiples: denominator is parent's total bvps/eps.
+        # Note: consolidated bvps includes subsidiary equity — this is an
+        # approximation; a true standalone would require segmental data.
+        parent_core_pb = (
+            round(implied_core_per_share / parent_metrics["bvps"], 2)
+            if (implied_core_per_share and parent_metrics.get("bvps")
+                and parent_metrics["bvps"] > 0) else None
+        )
+        parent_core_pe = (
+            round(implied_core_per_share / parent_metrics["eps"], 2)
+            if (implied_core_per_share and parent_metrics.get("eps")
+                and parent_metrics["eps"] > 0) else None
+        )
+        parent_metrics["core_pb"] = parent_core_pb
+        parent_metrics["core_pe"] = parent_core_pe
+
+        # ── 6. Sector benchmark multiples (median P/B and P/E across all sector peers) ──
+        # No single-company peer picking — use the full sector distribution.
+        # Median is robust to outliers; eps > 1 filter drops loss-making micro-caps.
+        parent_sector = parent_metrics.get("sector", "")
+        peer_metrics  = None   # renamed to benchmark in spirit, kept as peer_metrics for API compat
+
+        if parent_sector:
+            try:
+                bmark = con.execute("""
+                    WITH ranked_px AS (
+                        SELECT symbol, close,
+                               ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY date DESC) AS rn
+                        FROM prices
+                    ),
+                    ranked_fin AS (
+                        SELECT symbol, book_value_per_share, eps,
+                               ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY year DESC) AS rn
+                        FROM financials
+                        WHERE quarter = 0
+                          AND book_value_per_share IS NOT NULL AND book_value_per_share > 0
+                          AND eps IS NOT NULL AND eps > 1
+                    )
+                    SELECT
+                        MEDIAN(px.close / fin.book_value_per_share) AS median_pb,
+                        MEDIAN(px.close / fin.eps)                   AS median_pe,
+                        COUNT(*)                                      AS n_companies
+                    FROM companies c
+                    JOIN ranked_px  px  ON px.symbol  = c.symbol AND px.rn  = 1
+                    JOIN ranked_fin fin ON fin.symbol = c.symbol AND fin.rn = 1
+                    WHERE c.sector = ?
+                      AND px.close > 0
+                      AND c.symbol != ?
+                """, [parent_sector, symbol]).fetchone()
+
+                if bmark and bmark[2] and bmark[2] >= 3:   # need at least 3 companies
+                    med_pb = float(bmark[0]) if bmark[0] else None
+                    med_pe = float(bmark[1]) if bmark[1] else None
+                    n_cos  = int(bmark[2])
+
+                    peer_metrics = {
+                        "symbol":      "SECTOR",
+                        "name":        f"Sector Median ({parent_sector})",
+                        "sector":      parent_sector,
+                        "pb":          round(med_pb, 2) if med_pb else None,
+                        "pe":          round(med_pe, 2) if med_pe else None,
+                        "n_companies": n_cos,
+                        "is_benchmark": True,
+                    }
+
+                    # Benchmark-based SOTP fair value
+                    if (med_pb and parent_metrics.get("bvps")
+                            and sotp_per_share is not None and parent_price):
+                        core_fair_pb = round(med_pb * parent_metrics["bvps"], 2)
+                        sotp_fair_pb = round(core_fair_pb + sotp_per_share, 2)
+                        peer_metrics["core_fair_pb"] = core_fair_pb
+                        peer_metrics["sotp_fair_pb"] = sotp_fair_pb
+                        peer_metrics["upside_pb"]    = round(
+                            (sotp_fair_pb - parent_price) / parent_price * 100, 1)
+
+                    if (med_pe and parent_metrics.get("eps")
+                            and sotp_per_share is not None and parent_price):
+                        core_fair_pe = round(med_pe * parent_metrics["eps"], 2)
+                        sotp_fair_pe = round(core_fair_pe + sotp_per_share, 2)
+                        peer_metrics["core_fair_pe"] = core_fair_pe
+                        peer_metrics["sotp_fair_pe"] = sotp_fair_pe
+                        peer_metrics["upside_pe"]    = round(
+                            (sotp_fair_pe - parent_price) / parent_price * 100, 1)
+
+            except Exception as _be:
+                print(f"[SOTP] Sector benchmark computation failed for {symbol}: {_be}", flush=True)
+                peer_metrics = None
+
+        return {
+            "symbol":           symbol,
+            "company_name":     parent_name,
+            "current_price":    round(parent_price, 2) if parent_price else None,
+            "shares_cr":        round(parent_shares / 1e7, 2) if parent_shares else None,
+            "market_cap_cr":    parent_mktcap_cr,
+            "listed_stakes":    enriched,
+            "listed_stakes_count":       len(enriched),
+            "total_stake_value_cr":      round(total_stake_value, 0),
+            "implied_core_value_cr":     implied_core_cr,
+            "implied_core_per_share":    implied_core_per_share,
+            "sotp_listed_per_share":     sotp_per_share,
+            "conglomerate_discount_pct": conglomerate_discount_pct,
+            "parent_metrics":            parent_metrics,
+            "peer_metrics":              peer_metrics,
+        }
+
+    except Exception as e:
+        import traceback as _tb
+        _tb.print_exc()
+        return JSONResponse(status_code=500, content={"error": str(e)})
+    finally:
+        try:
+            con.close()
+        except Exception:
+            pass
 
 
 # ══════════════════════════════════════════════════════════════════════════════

@@ -583,18 +583,45 @@
       border-radius:0 0 var(--radius) var(--radius);
       box-shadow:var(--shadow);
     }
+    /* ── SECTOR SUB-TABS ─────────────────────────────────────────────────── */
+    .sec-sub-btn {
+      padding:9px 18px; font-size:.78rem; font-weight:600;
+      border:none; background:none; cursor:pointer;
+      color:var(--t2); border-bottom:2px solid transparent;
+      margin-bottom:-1px; white-space:nowrap;
+      transition:color .15s; font-family:inherit;
+    }
+    .sec-sub-btn:hover { color:#0d9488; }
+    .sec-sub-btn.active { color:#0d9488; border-bottom-color:#0d9488; }
+    .sec-pane { background:var(--card); }
+    .sec-metric-card {
+      background:var(--bg); border:1px solid var(--border); border-radius:9px;
+      padding:10px 14px; min-width:140px; flex:0 0 auto;
+    }
+    .sec-metric-lbl { font-size:.67rem; color:var(--t2); font-weight:600; margin-bottom:3px; text-transform:uppercase; letter-spacing:.03em; }
+    .sec-metric-val { font-size:1.1rem; font-weight:800; color:var(--t1); }
+    .sec-metric-chg { font-size:.7rem; margin-top:2px; }
+    .sec-metric-chg.up   { color:var(--green-l); }
+    .sec-metric-chg.down { color:var(--red); }
+    .cmp-table { width:100%; border-collapse:collapse; font-size:.8rem; }
+    .cmp-table th { background:var(--bg); font-size:.68rem; color:var(--t2); font-weight:700; text-transform:uppercase; letter-spacing:.04em; padding:8px 10px; border-bottom:2px solid var(--border); }
+    .cmp-table td { padding:9px 10px; border-bottom:1px solid var(--border); }
+    .cmp-table tr:hover td { background:#f0fdfa; }
+    .cmp-best  { background:#dcfce7 !important; color:#15803d; font-weight:700; }
+    .cmp-worst { background:#fef3c7 !important; color:#b45309; }
     /* ── NEWS LAYOUT ──────────────────────────────────────────────────────── */
     .news-layout {
-      display:flex; gap:0; min-height:calc(100vh - 130px);
+      display:flex; gap:0; align-items:flex-start; min-height:calc(100vh - 130px);
     }
     .news-col {
-      padding:20px 24px 32px; overflow-y:auto;
+      padding:20px 24px 32px;
     }
     .news-col-main {
-      flex:1.4; border-right:1px solid var(--border); min-width:0;
+      flex:1.4; border-right:1px solid var(--border); min-width:0; overflow-y:auto;
     }
     .news-col-side {
       flex:1; min-width:280px; max-width:420px; background:#fafbfc;
+      height:calc(100vh - 130px); overflow-y:auto; position:sticky; top:0;
     }
     .news-col-label {
       font-size:.68rem; font-weight:700; text-transform:uppercase; letter-spacing:.8px;
@@ -2385,6 +2412,7 @@
     <button id="nav-valuation" class="hdr-nav-btn active" onclick="switchMainTab('valuation')">&#x1F4CA; Markets</button>
     <button id="nav-ve"        class="hdr-nav-btn"        onclick="switchMainTab('ve')">&#x1F4C8; Valuation Engine</button>
     <button id="nav-reports"   class="hdr-nav-btn"        onclick="switchMainTab('reports')">&#x1F4CB; Report Analysis</button>
+    <button id="nav-sectors"   class="hdr-nav-btn"        onclick="switchMainTab('sectors')" style="color:#0d9488;font-weight:700;">&#x1F3DB; Sectors</button>
     <button id="nav-macro"     class="hdr-nav-btn"        onclick="switchMainTab('macro')">&#x1F310; Macro Explorer</button>
     <button id="nav-signals"   class="hdr-nav-btn"        onclick="switchMainTab('signals')">&#x1F4E1; Market Signals</button>
     <button id="nav-learn"     class="hdr-nav-btn"        onclick="switchMainTab('learn')">&#x1F4DA; Learning</button>
@@ -2410,7 +2438,7 @@
   </div>
 </header>
 
-<div class="srv-banner" id="srv-banner"><span>&#x23F3;</span><span>Connecting to local data server&hellip;</span></div>
+<div class="srv-banner" id="srv-banner" style="display:none"></div>
 <div class="status-box" id="msg-box"></div>
 <div id="stock-bar">
   <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;">
@@ -2438,7 +2466,7 @@
   <div class="news-layout">
     <!-- LEFT: General market news -->
     <div class="news-col news-col-main">
-      <div class="news-col-label">&#x1F310; Market Overview</div>
+      <div class="news-col-label">&#x1F310; Indian Market Overview</div>
       <div id="news-loading" style="display:flex;align-items:center;gap:10px;color:var(--t2);font-size:.85rem;padding:24px 0;">
         <div style="width:16px;height:16px;border:2px solid var(--border);border-top-color:var(--blue-l);border-radius:50%;animation:spin 0.8s linear infinite;flex-shrink:0;"></div>
         Fetching market news&hellip;
@@ -2562,7 +2590,7 @@
         <button class="period-btn active" onclick="setPeriod(this,'5y')">5Y</button>
         <button class="period-btn"        onclick="setPeriod(this,'10y')">10Y</button>
         <button class="period-btn"        onclick="setPeriod(this,'all')">ALL</button>
-        <button class="period-btn" id="log-scale-btn" onclick="toggleLogScale(this)" title="Log scale">Log</button>
+        <!-- Log button removed: P/E axis is already on log scale (manual transform) -->
         <span id="period-return-badge" style="display:none;"></span>
       </div>
       <div id="chart"></div>
@@ -2669,9 +2697,10 @@
   <div id="ve-content-wrap" style="display:none;">
   <div id="bottom-tabs-wrap" style="display:block;">
     <div class="btab-bar">
-      <button id="btab-valuation" class="btab-btn active" onclick="switchBottomTab('valuation')">&#x1F4CA; Valuation Analysis</button>
-      <button id="btab-era"       class="btab-btn"        onclick="switchBottomTab('era')">&#x1F52E; ERA Intelligence</button>
-      <button id="btab-analyst"   class="btab-btn"        onclick="switchBottomTab('analyst')">&#x1F916; AI Analyst Friend</button>
+      <button id="btab-valuation"  class="btab-btn active" onclick="switchBottomTab('valuation')">&#x1F4CA; Valuation Analysis</button>
+      <button id="btab-era"        class="btab-btn"        onclick="switchBottomTab('era')">&#x1F52E; ERA Intelligence</button>
+      <button id="btab-analyst"    class="btab-btn"        onclick="switchBottomTab('analyst')">&#x1F916; AI Analyst Friend</button>
+      <button id="btab-peerlens"   class="btab-btn"        onclick="switchBottomTab('peerlens')" style="color:#0d9488;font-weight:700;letter-spacing:-.01em;">&#x1F441; Peer Lens</button>
     </div>
 <!-- ── Pane 1: Equity Valuation ─────────────────────────────── -->
   <div id="btab-pane-valuation" class="btab-pane">
@@ -2715,6 +2744,7 @@
           <button class="val-nav-btn" id="vnav-rdcf"   onclick="switchValTab('rdcf')" style="display:none">🔄 Reverse DCF</button>
           <button class="val-nav-btn" id="vnav-gap"    onclick="switchValTab('gap')"  style="display:none">🔍 Why the gap?</button>
           <button class="val-nav-btn"                  onclick="switchValTab('assumptions')">⚙ Assumptions</button>
+          <button class="val-nav-btn" id="vnav-sotp"  onclick="switchValTab('sotp')" style="display:none">🏢 SOTP</button>
           <div class="val-sidebar-spacer"></div>
           <div class="val-sidebar-footer">
             <a id="val-excel-link" href="#" target="_blank"
@@ -2827,6 +2857,7 @@
           <div id="val-tab-rdcf"        class="val-tab-pane"></div>
           <div id="val-tab-gap"         class="val-tab-pane"></div>
           <div id="val-tab-assumptions" class="val-tab-pane"></div>
+          <div id="val-tab-sotp"        class="val-tab-pane"></div>
 
         </div><!-- /.val-content-area -->
       </div><!-- /#val-body -->
@@ -2940,6 +2971,57 @@
       </div>
     </div>
   </div><!-- /#btab-pane-analyst -->
+
+  <!-- ── Pane 4: Peer Lens ─────────────────────────────────────── -->
+  <div id="btab-pane-peerlens" class="btab-pane" style="display:none;">
+    <div style="padding:14px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;">
+      <div>
+        <span style="font-size:.95rem;font-weight:800;color:#0d9488;font-variant-numeric:tabular-nums;">&#x1F441; Peer Lens</span>
+        <span style="font-size:.72rem;color:var(--t2);margin-left:10px;font-weight:500;">How does this stock rank within its sector?</span>
+      </div>
+      <button id="pl-refresh-btn" onclick="plLoad()" style="margin-left:auto;padding:6px 14px;background:#f0fdfa;color:#0d9488;border:1px solid #99f6e4;border-radius:8px;cursor:pointer;font-size:.78rem;font-weight:700;font-family:inherit;">&#x21BB; Refresh</button>
+    </div>
+
+    <div id="pl-loading" style="display:none;padding:30px 24px;display:flex;align-items:center;gap:10px;color:var(--t2);font-size:.84rem;">
+      <div style="width:16px;height:16px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
+      Loading sector peer data…
+    </div>
+
+    <div id="pl-error" style="display:none;background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;margin:16px 20px;padding:12px 16px;color:#be123c;font-size:.83rem;"></div>
+
+    <div id="pl-content" style="display:none;">
+      <!-- Sector badge + rank -->
+      <div id="pl-meta" style="padding:12px 20px 0;display:flex;align-items:center;gap:12px;flex-wrap:wrap;"></div>
+
+      <!-- Ranking table — current company highlighted -->
+      <div style="padding:12px 20px;">
+        <div style="font-size:.78rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;margin-bottom:8px;">Sector Ranking by Composite Score</div>
+        <div style="overflow-x:auto;">
+          <table id="pl-table" style="width:100%;border-collapse:collapse;font-size:.8rem;">
+            <thead>
+              <tr style="border-bottom:2px solid var(--border);">
+                <th style="text-align:left;padding:6px 8px;color:var(--t2);font-weight:600;width:36px;">#</th>
+                <th style="text-align:left;padding:6px 8px;color:var(--t2);font-weight:600;">Company</th>
+                <th style="text-align:right;padding:6px 8px;color:var(--t2);font-weight:600;">Score</th>
+                <th style="text-align:right;padding:6px 8px;color:var(--t2);font-weight:600;">ROE%</th>
+                <th style="text-align:right;padding:6px 8px;color:var(--t2);font-weight:600;">PAT%</th>
+                <th style="text-align:right;padding:6px 8px;color:var(--t2);font-weight:600;">Rev CAGR</th>
+                <th style="text-align:right;padding:6px 8px;color:var(--t2);font-weight:600;">D/E</th>
+                <th style="text-align:right;padding:6px 8px;color:var(--t2);font-weight:600;">P/E</th>
+                <th style="text-align:right;padding:6px 8px;color:var(--t2);font-weight:600;">Mkt Cap ₹Cr</th>
+              </tr>
+            </thead>
+            <tbody id="pl-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Score methodology note -->
+      <div style="margin:0 20px 16px;padding:10px 14px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;font-size:.72rem;color:#0f766e;">
+        <strong>Score methodology:</strong> <span id="pl-score-note"></span>
+      </div>
+    </div>
+  </div><!-- /#btab-pane-peerlens -->
 
   </div><!-- /#bottom-tabs-wrap -->
   </div><!-- /#ve-content-wrap -->
@@ -3336,6 +3418,185 @@
   </div>
 </div>
 
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<!--  SECTORS TAB                                                            -->
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<div id="main-tab-sectors" class="main-tab-pane" style="display:none;">
+
+  <!-- Header -->
+  <div style="padding:14px 24px 0;background:var(--card);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:10;">
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-bottom:12px;">
+      <div>
+        <div style="font-size:1rem;font-weight:800;color:#0d9488;">&#x1F3DB; Sector Intelligence</div>
+        <div style="font-size:.7rem;color:var(--t2);margin-top:2px;">Explore sectors · Compare companies · Macro context · All from live DB</div>
+      </div>
+      <!-- Sector picker -->
+      <div style="margin-left:auto;display:flex;align-items:center;gap:8px;">
+        <select id="sec-picker" onchange="secOnPick()" style="padding:6px 12px;border:1px solid var(--border);border-radius:8px;font-size:.82rem;font-family:inherit;cursor:pointer;background:var(--card);">
+          <option value="">— Select Sector —</option>
+        </select>
+      </div>
+    </div>
+    <!-- Sub-tab bar -->
+    <div style="display:flex;gap:0;border-top:1px solid var(--border);">
+      <button id="sec-sub-top"     class="sec-sub-btn active" onclick="secSubTab('top')">&#x1F3C6; Top Companies</button>
+      <button id="sec-sub-compare" class="sec-sub-btn"         onclick="secSubTab('compare')">&#x2194; Compare</button>
+      <button id="sec-sub-macro"   class="sec-sub-btn"         onclick="secSubTab('macro')">&#x1F4C9; Macro Impact</button>
+      <button id="sec-sub-cal"     class="sec-sub-btn"         onclick="secSubTab('cal')">&#x1F4C5; Calendar</button>
+      <button id="sec-sub-outlook" class="sec-sub-btn"         onclick="secSubTab('outlook')">&#x1F52D; Outlook</button>
+    </div>
+  </div>
+
+  <!-- No sector state -->
+  <div id="sec-no-pick" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:340px;gap:14px;color:var(--t2);text-align:center;padding:24px;">
+    <div style="font-size:2.4rem;">&#x1F3DB;</div>
+    <div style="font-size:.95rem;font-weight:700;color:var(--t1);">Pick a sector to explore</div>
+    <div style="font-size:.82rem;color:var(--t2);max-width:380px;line-height:1.6;">
+      Select any NSE sector from the dropdown above to see top companies, peer comparison, macro context and AI outlook — all from our live database.
+    </div>
+  </div>
+
+  <!-- Sub-tab panes -->
+  <div id="sec-panes" style="display:none;">
+
+    <!-- ── Top Companies ─────────────────────────────────────────────── -->
+    <div id="sec-pane-top" class="sec-pane">
+      <div style="padding:14px 20px 6px;display:flex;align-items:center;gap:10px;">
+        <div style="font-size:.78rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;">Top 15 by Composite Score</div>
+        <div id="sec-top-loading" style="display:none;width:14px;height:14px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
+      </div>
+      <div style="overflow-x:auto;padding:0 20px 20px;">
+        <table id="sec-top-table" style="width:100%;border-collapse:collapse;font-size:.8rem;">
+          <thead>
+            <tr style="border-bottom:2px solid var(--border);">
+              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;width:32px;">#</th>
+              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Company</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">Score</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">Price ₹</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">Mkt Cap ₹Cr</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">ROE%</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">PAT%</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">Rev CAGR</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">D/E</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">P/E</th>
+              <th style="text-align:right;padding:7px 8px;color:var(--t2);font-weight:600;">EV/EBITDA</th>
+            </tr>
+          </thead>
+          <tbody id="sec-top-tbody"></tbody>
+        </table>
+      </div>
+      <div id="sec-top-note" style="margin:0 20px 16px;padding:9px 14px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;font-size:.72rem;color:#0f766e;display:none;"></div>
+    </div>
+
+    <!-- ── Compare ────────────────────────────────────────────────────── -->
+    <div id="sec-pane-compare" class="sec-pane" style="display:none;">
+      <div style="padding:14px 20px 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div style="font-size:.78rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;">Compare Companies</div>
+        <!-- Chip autocomplete input -->
+        <div style="position:relative;">
+          <div id="sec-cmp-chips-wrap" onclick="document.getElementById('sec-cmp-search').focus()"
+               style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;min-width:280px;max-width:440px;
+                      padding:5px 8px;border:1px solid var(--border);border-radius:8px;cursor:text;
+                      background:var(--card);min-height:34px;">
+            <!-- chips rendered here by JS -->
+            <input id="sec-cmp-search" autocomplete="off"
+                   placeholder="Type symbol or company name…"
+                   style="border:none;outline:none;font-size:.8rem;font-family:inherit;background:transparent;
+                          min-width:150px;flex:1;padding:2px 0;"
+                   oninput="secCmpInput(this)" onkeydown="secCmpKey(event,this)"
+                   onfocus="secCmpInput(this)" onblur="setTimeout(function(){secCmpHideDropdown();},180)" />
+          </div>
+          <!-- Custom autocomplete dropdown -->
+          <div id="sec-cmp-dropdown"
+               style="display:none;position:absolute;left:0;top:100%;margin-top:2px;z-index:999;
+                      background:var(--card);border:1px solid var(--border);border-radius:8px;
+                      box-shadow:0 4px 16px rgba(0,0,0,.12);min-width:300px;max-height:220px;overflow-y:auto;">
+          </div>
+        </div>
+        <button onclick="secLoadCompare()" style="padding:6px 14px;background:#0d9488;color:#fff;border:none;border-radius:8px;font-size:.8rem;font-weight:700;cursor:pointer;font-family:inherit;">Compare</button>
+        <div id="sec-cmp-loading" style="display:none;width:14px;height:14px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
+        <span style="font-size:.7rem;color:var(--t3);">Up to 5 companies. Leave blank for top 3.</span>
+      </div>
+      <div id="sec-cmp-wrap" style="overflow-x:auto;padding:0 20px 20px;"></div>
+    </div>
+
+    <!-- ── Macro Impact ───────────────────────────────────────────────── -->
+    <div id="sec-pane-macro" class="sec-pane" style="display:none;">
+      <div style="padding:14px 20px 8px;display:flex;align-items:center;gap:10px;">
+        <div style="font-size:.78rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;">Macro Impact</div>
+        <div id="sec-mac-loading" style="display:none;width:14px;height:14px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
+        <span style="font-size:.7rem;color:var(--t3);margin-left:auto;">Data from india_market.duckdb &middot; Analysis by Haiku (cached 24h)</span>
+      </div>
+      <div id="sec-mac-indicators" style="display:block;padding:0 20px 12px;"></div>
+      <div id="sec-mac-narration" style="margin:0 20px 16px;padding:14px 16px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;font-size:.83rem;color:var(--t1);line-height:1.65;display:none;"></div>
+    </div>
+
+    <!-- ── Calendar ───────────────────────────────────────────────────── -->
+    <div id="sec-pane-cal" class="sec-pane" style="display:none;">
+      <div style="padding:14px 20px 8px;display:flex;align-items:center;gap:10px;">
+        <div style="font-size:.78rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;">Corporate Actions &amp; Calendar</div>
+        <div id="sec-cal-loading" style="display:none;width:14px;height:14px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
+        <span id="sec-cal-refresh" style="font-size:.68rem;color:var(--t3);margin-left:auto;"></span>
+      </div>
+      <div id="sec-cal-cycle" style="margin:0 20px 10px;padding:10px 14px;border-radius:8px;font-size:.8rem;display:none;"></div>
+      <!-- Upcoming events (from NSE scraper) -->
+      <div style="overflow-x:auto;padding:0 20px 8px;">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+          <div style="font-size:.72rem;font-weight:700;color:#0f766e;text-transform:uppercase;letter-spacing:.4px;">&#x1F4C5; Upcoming Events (NSE)</div>
+          <input id="sec-cal-search" type="text" placeholder="Filter by symbol or company…"
+            oninput="secCalFilter(this.value)"
+            style="margin-left:auto;padding:5px 10px;border:1px solid var(--border);border-radius:6px;font-size:.75rem;background:var(--card);color:var(--t1);font-family:inherit;width:220px;"/>
+        </div>
+        <table style="width:100%;border-collapse:collapse;font-size:.8rem;">
+          <thead>
+            <tr style="border-bottom:2px solid var(--border);">
+              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Date</th>
+              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Symbol</th>
+              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Company</th>
+              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Event</th>
+              <th style="text-align:left;padding:7px 8px;color:var(--t2);font-weight:600;">Details</th>
+            </tr>
+          </thead>
+          <tbody id="sec-cal-upcoming-tbody"></tbody>
+        </table>
+        <div id="sec-cal-upcoming-empty" style="display:none;padding:12px 0;color:var(--t2);font-size:.8rem;">No upcoming events found for this sector in the next 45 days.</div>
+      </div>
+      <!-- Historical events (from DuckDB) -->
+      <div id="sec-cal-hist-wrap" style="overflow-x:auto;padding:0 20px 20px;display:none;">
+        <div style="font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;margin:10px 0 6px;">&#x1F4DC; Recent Corporate Actions (DB)</div>
+        <table style="width:100%;border-collapse:collapse;font-size:.79rem;">
+          <thead>
+            <tr style="border-bottom:2px solid var(--border);">
+              <th style="text-align:left;padding:6px 8px;color:var(--t2);font-weight:600;">Date</th>
+              <th style="text-align:left;padding:6px 8px;color:var(--t2);font-weight:600;">Symbol</th>
+              <th style="text-align:left;padding:6px 8px;color:var(--t2);font-weight:600;">Company</th>
+              <th style="text-align:left;padding:6px 8px;color:var(--t2);font-weight:600;">Action</th>
+              <th style="text-align:right;padding:6px 8px;color:var(--t2);font-weight:600;">Value ₹</th>
+            </tr>
+          </thead>
+          <tbody id="sec-cal-hist-tbody"></tbody>
+        </table>
+      </div>
+      <div style="padding:0 20px 16px;font-size:.7rem;color:var(--t3);">Upcoming: scraped from NSE every 6h on weekdays · Historical: india_market.duckdb corporate_actions</div>
+    </div>
+
+    <!-- ── Outlook ────────────────────────────────────────────────────── -->
+    <div id="sec-pane-outlook" class="sec-pane" style="display:none;">
+      <div style="padding:14px 20px 8px;display:flex;align-items:center;gap:10px;">
+        <div style="font-size:.78rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;">Sector Outlook</div>
+        <div id="sec-out-loading" style="display:none;width:14px;height:14px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
+        <span style="font-size:.7rem;color:var(--t3);margin-left:auto;">From DB numbers only · Haiku narration cached 24h</span>
+      </div>
+      <!-- Aggregate stats strip -->
+      <div id="sec-out-agg" style="display:flex;flex-wrap:wrap;gap:10px;padding:0 20px 12px;"></div>
+      <!-- AI narration -->
+      <div id="sec-out-text" style="margin:0 20px 16px;padding:16px 18px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;font-size:.85rem;color:var(--t1);line-height:1.7;display:none;"></div>
+      <div style="padding:0 20px 16px;font-size:.7rem;color:var(--t3);">Analysis powered by Claude Haiku on live DB data. Not investment advice.</div>
+    </div>
+
+  </div><!-- /#sec-panes -->
+</div><!-- /#main-tab-sectors -->
+
 
 <script>
 const API = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
@@ -3689,6 +3950,7 @@ async function loadMarketNews(force) {
         const themeTxt  = THEME_LABEL[item.theme] || (item.theme||'').toUpperCase();
         const tfTxt     = TIMEFRAME_LABEL[item.timeframe] || item.timeframe || '';
         const href      = item.url ? `href="${item.url}" target="_blank" rel="noopener"` : '';
+        const dateSrc   = [item.pub_date, item.source].filter(Boolean).join(' · ');
         html += `<a class="news-card" ${href}>
           <div class="news-card-headline">${_esc(item.headline)}</div>
           <div class="news-card-insight">${_esc(item.insight)}</div>
@@ -3696,6 +3958,7 @@ async function loadMarketNews(force) {
             <span class="news-badge ${impact}">${badgeText.toUpperCase()}</span>
             <span class="news-meta-pill">${themeTxt}</span>
             ${tfTxt ? `<span class="news-meta-pill">${tfTxt}</span>` : ''}
+            ${dateSrc ? `<span class="news-meta-pill" style="margin-left:auto;color:var(--t3);">${_esc(dateSrc)}</span>` : ''}
           </div>
         </a>`;
       });
@@ -3757,6 +4020,7 @@ async function loadMyStockNews(force) {
         items.forEach(item => {
           const imp  = (item.impact || 'neutral').toLowerCase();
           const href = item.url ? `href="${item.url}" target="_blank" rel="noopener"` : '';
+          const _ds = [item.pub_date, item.source].filter(Boolean).join(' · ');
           html += `<a class="news-card" ${href} style="margin-bottom:8px;">
             <div class="news-card-headline" style="font-size:.82rem;">${_esc(item.headline)}</div>
             <div class="news-card-insight" style="font-size:.74rem;">${_esc(item.insight)}</div>
@@ -3764,6 +4028,7 @@ async function loadMyStockNews(force) {
               <span class="news-badge ${IMPACT_CLS[imp]||'neutral'}">${(IMPACT_LBL[imp]||imp).toUpperCase()}</span>
               <span class="news-meta-pill">${(item.theme||'').toUpperCase()}</span>
               ${item.timeframe ? `<span class="news-meta-pill">${TF_LBL[item.timeframe]||item.timeframe}</span>` : ''}
+              ${_ds ? `<span class="news-meta-pill" style="margin-left:auto;color:var(--t3);">${_esc(_ds)}</span>` : ''}
             </div>
           </a>`;
         });
@@ -4956,43 +5221,98 @@ function _renderValFinancials(d) {
     <b>Free Cash Flow</b> = OCF − CapEx.
   </div>`;
 
-  // ── Inject EBITDA rows into P&L ──────────────────────────────────────────
-  // "Operating Profit" in Screener.in = EBITDA (before D&A, Interest, Tax).
-  // We clone the P&L and insert explicit "EBITDA (₹ Cr)" + "EBITDA Margin %" rows
-  // after OPM % so users can reference them without having to know the alias.
+  // ── Financial company detection (Banks, NBFCs, Insurance, Asset Mgmt) ──────
+  // For these companies Screener.in uses "Financing Profit" / "Financing Margin %"
+  // instead of EBITDA/OPM — we mirror that exactly. No EBITDA injection.
+  const FINANCE_CTYPES = new Set(['Banks', 'Insurance', 'AssetMgmt']);
+  const isFinancial = FINANCE_CTYPES.has(d.company_type || '');
+
+  // ── Build enriched P&L ───────────────────────────────────────────────────
   const pl = fin.profit_loss;
   let enrichedPL = pl;
-  if (pl && pl.rows && pl.rows['Operating Profit']) {
-    const opRows  = pl.rows['Operating Profit'];
-    const salesRows = pl.rows['Sales'] || pl.rows['Revenue'] || [];
-    // EBITDA Margin % = Operating Profit / Sales * 100
-    const ebitdaMargRows = opRows.map((op, i) => {
-      const s = salesRows[i];
-      return (op != null && s != null && s > 0) ? parseFloat((op / s * 100).toFixed(1)) : null;
-    });
-    // Clone rows and insert after 'OPM %' (or after 'Operating Profit' if OPM% absent)
-    const clonedRows = {};
-    let inserted = false;
-    for (const [key, vals] of Object.entries(pl.rows)) {
-      clonedRows[key] = vals;
-      if ((key === 'OPM %' || (!inserted && key === 'Operating Profit')) && !inserted) {
-        clonedRows['EBITDA (₹ Cr)']    = opRows;
-        clonedRows['EBITDA Margin %']   = ebitdaMargRows;
-        inserted = true;
+  if (pl && pl.rows) {
+    if (isFinancial) {
+      // ── Finance path: rename rows to match Screener.in's bank P&L layout ──
+      // Screener shows: Revenue → Interest → Expenses → Financing Profit →
+      //                 Financing Margin % → Other Income → Depreciation →
+      //                 Profit before tax → Tax % → Net Profit → EPS → Div Payout
+      const RENAME_MAP = {
+        'Operating Profit': 'Financing Profit',
+        'OPM %':            'Financing Margin %',
+      };
+      // Reorder: put Interest before Expenses (matches Screener display)
+      const ROW_ORDER = [
+        'Sales', 'Revenue',
+        'Interest',
+        'Expenses',
+        'Financing Profit', 'Operating Profit',   // will be renamed
+        'Financing Margin %', 'OPM %',             // will be renamed
+        'Other Income',
+        'Depreciation',
+        'Profit before tax',
+        'Tax %',
+        'Net Profit',
+        'EPS in Rs',
+        'Dividend Payout %',
+      ];
+      const srcRows = pl.rows;
+      const orderedRows = {};
+      // First pass: add in preferred order
+      ROW_ORDER.forEach(function(k) {
+        const displayKey = RENAME_MAP[k] || k;
+        if (srcRows[k] !== undefined && orderedRows[displayKey] === undefined) {
+          orderedRows[displayKey] = srcRows[k];
+        }
+      });
+      // Second pass: append any remaining rows not in ROW_ORDER
+      Object.entries(srcRows).forEach(function([k, v]) {
+        const displayKey = RENAME_MAP[k] || k;
+        if (orderedRows[displayKey] === undefined) {
+          orderedRows[displayKey] = v;
+        }
+      });
+      enrichedPL = { headers: pl.headers, rows: orderedRows };
+    } else if (pl.rows['Operating Profit']) {
+      // ── Standard path: inject explicit EBITDA rows for non-financial cos ──
+      // "Operating Profit" in Screener.in = EBITDA (before D&A, Interest, Tax).
+      const opRows    = pl.rows['Operating Profit'];
+      const salesRows = pl.rows['Sales'] || pl.rows['Revenue'] || [];
+      const ebitdaMargRows = opRows.map((op, i) => {
+        const s = salesRows[i];
+        return (op != null && s != null && s > 0) ? parseFloat((op / s * 100).toFixed(1)) : null;
+      });
+      const clonedRows = {};
+      let inserted = false;
+      for (const [key, vals] of Object.entries(pl.rows)) {
+        clonedRows[key] = vals;
+        if ((key === 'OPM %' || (!inserted && key === 'Operating Profit')) && !inserted) {
+          clonedRows['EBITDA (₹ Cr)']  = opRows;
+          clonedRows['EBITDA Margin %'] = ebitdaMargRows;
+          inserted = true;
+        }
       }
+      if (!inserted) {
+        clonedRows['EBITDA (₹ Cr)']  = opRows;
+        clonedRows['EBITDA Margin %'] = ebitdaMargRows;
+      }
+      enrichedPL = { headers: pl.headers, rows: clonedRows };
     }
-    if (!inserted) {
-      clonedRows['EBITDA (₹ Cr)']  = opRows;
-      clonedRows['EBITDA Margin %'] = ebitdaMargRows;
-    }
-    enrichedPL = { headers: pl.headers, rows: clonedRows };
   }
 
+  // ── Finance company note (replaces Local DB note) ─────────────────────────
+  const financeNote = isFinancial
+    ? `<div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:7px;padding:8px 14px;font-size:.76rem;color:#1e40af;margin-bottom:14px;">
+        🏦 <b>Financial company P&amp;L</b> — displayed in Screener.in format.
+        <b>Financing Profit</b> = Revenue − Interest − Expenses (equivalent to operating profit for banks/NBFCs).
+        EBITDA is not applicable for financial companies.
+       </div>`
+    : '';
+
   $('val-tab-financials').innerHTML =
-    dbNote
+    (isFinancial ? financeNote : dbNote)
     + _renderFinTable(enrichedPL,        '📋 Profit & Loss (₹ Cr)')
     + _renderFinTable(fin.balance_sheet, '🏦 Balance Sheet (₹ Cr)')
-    + cfNote
+    + (isFinancial ? '' : cfNote)
     + _renderFinTable(fin.cash_flow,     '💸 Cash Flow (₹ Cr)');
 }
 
@@ -7076,8 +7396,14 @@ let _serverReady = false;
 
 async function checkServer() {
   const b = $('srv-banner');
-  b.className = 'srv-banner';
-  b.innerHTML = '⏳ &nbsp;Connecting to local data server…';
+  const isLocal = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+  // On production, hide the banner while connecting — only show it on failure
+  if (isLocal) {
+    b.className = 'srv-banner';
+    b.innerHTML = '⏳ &nbsp;Connecting to ERA data server…';
+  } else {
+    b.style.display = 'none';
+  }
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
@@ -7085,12 +7411,17 @@ async function checkServer() {
     clearTimeout(timer);
     const j = await r.json();
     _serverReady = true;
-    b.className = 'srv-banner ok';
-    b.innerHTML = `✅ &nbsp;<strong>Server connected</strong> — `
-      + `${(j.db_rows||0).toLocaleString()} price rows · `
-      + `${(j.companies||0).toLocaleString()} companies · `
-      + `${(j.fin_records||0).toLocaleString()} financial records · `
-      + `Latest: ${j.newest_date || '—'}`;
+    // On production: keep banner hidden after success (clean UX)
+    // On local: show the green connected status
+    if (isLocal) {
+      b.style.display = '';
+      b.className = 'srv-banner ok';
+      b.innerHTML = `✅ &nbsp;<strong>Server connected</strong> — `
+        + `${(j.db_rows||0).toLocaleString()} price rows · `
+        + `${(j.companies||0).toLocaleString()} companies · `
+        + `${(j.fin_records||0).toLocaleString()} financial records · `
+        + `Latest: ${j.newest_date || '—'}`;
+    }
     loadSymbols();   // pre-load autocomplete now that server is ready
 
     // ── Data freshness check ──────────────────────────────────────────
@@ -7107,10 +7438,11 @@ async function checkServer() {
       }
     }
   } catch {
+    b.style.display = '';
     b.className = 'srv-banner error';
-    b.innerHTML = '⚠️ &nbsp;<strong>Server not running.</strong> &nbsp;'
-      + 'In Terminal, cd to your ERA folder and run: &nbsp;<code>python3 stock_server.py</code>'
-      + '&nbsp; — retrying in 5 s…';
+    b.innerHTML = isLocal
+      ? '⚠️ &nbsp;<strong>Server not running.</strong> &nbsp;In Terminal, cd to your ERA folder and run: &nbsp;<code>python3 stock_server.py</code>&nbsp; — retrying in 5 s…'
+      : '⚠️ &nbsp;<strong>Unable to reach ERA server.</strong> &nbsp;Please try refreshing in a moment.';
     setTimeout(checkServer, 5000);   // auto-retry
   }
 }
@@ -7415,7 +7747,7 @@ function doPlot(payload, peArr) {
       font: { size: 11, color: '#475569' },
     },
 
-    // ── Shared x-axis (main panel) — default to last 5 years ───────────────
+    // ── Shared x-axis (main panel) — default to last 3 years ───────────────
     xaxis: {
       domain: [0, 1], anchor: 'y',
       showgrid: false, linecolor: CL,          // NO vertical grid lines
@@ -7428,8 +7760,8 @@ function doPlot(payload, peArr) {
       showline: true, zeroline: false,
       range: (() => {
         const now = new Date();
-        const d5 = new Date(); d5.setFullYear(d5.getFullYear() - 5);
-        return [d5.toISOString().slice(0,10), now.toISOString().slice(0,10)];
+        const d3 = new Date(); d3.setFullYear(d3.getFullYear() - 3);
+        return [d3.toISOString().slice(0,10), now.toISOString().slice(0,10)];
       })(),
     },
 
@@ -7444,13 +7776,16 @@ function doPlot(payload, peArr) {
       tickcolor: 'transparent',
     },
 
-    // ── P/E axis (overlaying price, left side) ─────────────────────────────
+    // ── P/E axis (overlaying price, left side) ──────────────────────────────
+    // Uses a linear axis but MANUALLY log-transformed data (log10(PE) values).
+    // Custom tickvals/ticktext set to nice P/E numbers — gives true log spacing
+    // reliably across all Plotly versions without depending on type:'log' on
+    // an overlaid secondary axis (which Plotly often ignores).
     yaxis2: {
       title: { text: '', font: TF, standoff: 4 },
       overlaying: 'y', side: 'left',
       showgrid: false, zeroline: false, showline: false,
       tickfont: { ...TF, color: 'rgba(124,58,237,0.65)', size: 9.5 },
-      ticksuffix: 'x',
       tickcolor: 'transparent',
     },
 
@@ -7591,61 +7926,115 @@ function doPlot(payload, peArr) {
     connectgaps: false,
   });
 
-  // ── 3. P/E line (WebGL, right axis, overlaying price) ─────────────────────
+  // ── 3. P/E line (manual log scale on linear axis) ─────────────────────────
+  // Plotly silently ignores type:'log' on overlaid secondary axes — so we
+  // manually plot log10(PE) on a linear yaxis2 and set custom tick labels.
+  // This gives true log spacing: 5→10 = 25→50 = 50→100 (each is ×2).
   if (hasPE) {
-    const validPE = peArr.filter(v => v != null).sort((a, b) => a - b);
+    const validPE  = peArr.filter(v => v != null && v > 0);
+    // Store globally so setPeriod can rescale yaxis2 when the time range changes
+    _lastPeArr    = peArr;
+    _lastDatesArr = dates;
 
-    // Use the 75th-percentile P/E as the "normal" anchor for median reference
-    // (trimmed so turnaround spikes don't inflate the median misleadingly).
-    const p75idx  = Math.floor(validPE.length * 0.75);
-    const trimmed = validPE.slice(0, p75idx + 1);
-    const medPE   = trimmed.length ? trimmed[Math.floor(trimmed.length / 2)] : null;
+    if (validPE.length > 0) {
+      // Transform: plot log10 values on linear axis
+      const peArrLog = peArr.map(v => (v != null && v > 0) ? Math.log10(v) : null);
 
-    // Axis cap: show up to 1.5× the 90th-percentile value, min 40x, max 150x.
-    // This keeps turnaround-stock charts readable without losing context.
-    const p90PE   = validPE[Math.floor(validPE.length * 0.90)] || 60;
-    const peAxisMax = Math.max(40, Math.min(150, Math.ceil(p90PE * 1.5 / 10) * 10));
-    layout.yaxis2.range = [0, peAxisMax];
-
-    traces.push({
-      x: dates, y: peArr,
-      type: 'scattergl', mode: 'lines',
-      name: 'P/E (trailing)',
-      line: { color: 'rgba(124,58,237,0.7)', width: 1.5, dash: 'solid', shape: 'spline', smoothing: 0.3 },
-      hoverinfo: 'skip',
-      connectgaps: false,
-      xaxis: 'x', yaxis: 'y2',
-    });
-
-    // Disclaimer: only shown when splits exist
-    if (hasSplits) {
-      layout.annotations.push({
-        text: hasAdj
-          ? 'Price and P/E both on back-adjusted basis (yfinance). ✂ markers show original split/bonus dates.'
-          : 'P/E computed on back-adjusted prices. Price chart is raw (yfinance data unavailable for adjustment).',
-        xref: 'paper', yref: 'paper',
-        x: 0.5, y: -0.01, xanchor: 'center', yanchor: 'top',
-        font: { size: 9, color: '#9ca3af' }, showarrow: false,
+      // ── 90-day trailing moving average in log space ────────────────────────
+      // P/E computed from annual EPS is a step-function — it snaps abruptly when
+      // yearly results are published. Smoothing the VISUAL line over 90 trading
+      // days (~1 quarter) makes regime changes look like gradual curves instead of
+      // overnight cliffs, matching how the trend actually evolved.
+      // Hover still shows the REAL P/E (from price-trace customdata) — unaffected.
+      const _SMTH = 180;
+      const peArrLogSmooth = peArrLog.map((v, i) => {
+        if (v === null) return null;
+        let sum = 0, cnt = 0;
+        for (let j = Math.max(0, i - _SMTH + 1); j <= i; j++) {
+          if (peArrLog[j] !== null) { sum += peArrLog[j]; cnt++; }
+        }
+        return cnt > 0 ? sum / cnt : null;
       });
-    }
 
-    // Median P/E reference — on yaxis2 (use trimmed median so outliers don't skew it)
-    if (medPE && medPE <= peAxisMax) {
-      layout.shapes.push({
-        type: 'line', xref: 'x', yref: 'y2',
-        x0: dates[0], x1: dates.at(-1),
-        y0: medPE, y1: medPE,
-        line: { color: 'rgba(124,58,237,0.18)', width: 1, dash: 'dot' },
+      // ── Helper: compute yaxis2 log range from a set of P/E values ──────────
+      const _peLogRange = (peSet) => {
+        const mn = Math.min(...peSet);
+        const mx = Math.max(...peSet);
+        return [Math.log10(Math.max(mn * 0.88, 0.5)) - 0.06,
+                Math.log10(mx * 1.18)                 + 0.10];
+      };
+
+      // Initial axis range: base on the DEFAULT 3Y visible window so the chart
+      // opens clean. When the user changes the X range (rangeselector or drag),
+      // the plotly_relayout listener below re-runs this for the new window.
+      const _3yrMs    = 3 * 365.25 * 24 * 3600 * 1000;
+      const _cutoff3Y = Date.now() - _3yrMs;
+      const _init3YPE = dates.reduce((acc, d, i) => {
+        if (new Date(d).getTime() >= _cutoff3Y && peArr[i] != null && peArr[i] > 0) acc.push(peArr[i]);
+        return acc;
+      }, []);
+      // Fall back to full history if the 3Y window has too few data points.
+      const _initPE = _init3YPE.length >= 20 ? _init3YPE : validPE;
+      const [minLogPE, maxLogPE] = _peLogRange(_initPE);
+      layout.yaxis2.range = [minLogPE, maxLogPE];
+
+      // Tick labels: span the FULL history so every zoom level has correct labels.
+      // Plotly only renders ticks that fall within the current axis range.
+      const _nicePE = [1,2,3,4,5,6,7,8,10,12,15,20,25,30,40,50,60,75,100,125,150,200,250,300,400,500];
+      const _allMin = Math.min(...validPE);
+      const _allMax = Math.max(...validPE);
+      const _allTks = _nicePE.filter(v => v >= _allMin * 0.7 && v <= _allMax * 1.4);
+      if (_allTks.length > 0) {
+        layout.yaxis2.tickmode = 'array';
+        layout.yaxis2.tickvals = _allTks.map(v => Math.log10(v));
+        layout.yaxis2.ticktext = _allTks.map(v => `${v}x`);
+      }
+
+      // Median P/E
+      const sortedPE = [...validPE].sort((a, b) => a - b);
+      const medPE    = sortedPE[Math.floor(sortedPE.length / 2)] || null;
+
+      // P/E line — smoothed log10 values; hover shows real P/E via price customdata
+      traces.push({
+        x: dates, y: peArrLogSmooth,
+        type: 'scattergl', mode: 'lines',
+        name: 'P/E (trailing)',
+        line: { color: 'rgba(109,40,217,1)', width: 2.5, dash: 'solid', shape: 'spline', smoothing: 0.3 },
+        hoverinfo: 'skip',
+        connectgaps: false,
+        xaxis: 'x', yaxis: 'y2',
       });
-      layout.annotations.push({
-        text: `Med P/E ${medPE.toFixed(0)}x`,
-        xref: 'paper', yref: 'y2',
-        x: 0.998, y: medPE,
-        xanchor: 'right', yanchor: 'bottom',
-        font: { size: 9, color: 'rgba(124,58,237,0.55)', family: 'Inter,sans-serif' },
-        showarrow: false,
-      });
-    }
+
+      // Disclaimer: only shown when splits exist
+      if (hasSplits) {
+        layout.annotations.push({
+          text: hasAdj
+            ? 'Price and P/E both on back-adjusted basis (yfinance). ✂ markers show original split/bonus dates.'
+            : 'P/E computed on back-adjusted prices. Price chart is raw (yfinance data unavailable for adjustment).',
+          xref: 'paper', yref: 'paper',
+          x: 0.5, y: -0.01, xanchor: 'center', yanchor: 'top',
+          font: { size: 9, color: '#9ca3af' }, showarrow: false,
+        });
+      }
+
+      // Median P/E reference line — always draw; will scroll off-screen on narrow ranges
+      if (medPE) {
+        layout.shapes.push({
+          type: 'line', xref: 'x', yref: 'y2',
+          x0: dates[0], x1: dates.at(-1),
+          y0: Math.log10(medPE), y1: Math.log10(medPE),
+          line: { color: 'rgba(124,58,237,0.18)', width: 1, dash: 'dot' },
+        });
+        layout.annotations.push({
+          text: `Med P/E ${medPE.toFixed(0)}x`,
+          xref: 'paper', yref: 'y2',
+          x: 0.998, y: Math.log10(medPE),
+          xanchor: 'right', yanchor: 'bottom',
+          font: { size: 9, color: 'rgba(124,58,237,0.55)', family: 'Inter,sans-serif' },
+          showarrow: false,
+        });
+      }
+    } // end if (validPE.length > 0)
   }
 
   // ── 4. EPS bars (bottom strip, like volume) ────────────────────────────────
@@ -7679,6 +8068,7 @@ function doPlot(payload, peArr) {
       width: 1400, height: 620, scale: 2,
     },
   });
+
 }
 
 
@@ -7783,6 +8173,22 @@ function setPeriod(btn, p) {
     'xaxis2.range': [start, now],
   }).catch(() => {});
 
+  // Rescale P/E (yaxis2) to fit only the values visible in the new time window.
+  // Without this the axis is stuck at the initial 3Y range and spikes get clipped.
+  if (_lastPeArr && _lastDatesArr) {
+    const visP = _lastDatesArr.reduce((acc, d, i) => {
+      if (d >= start && d <= now && _lastPeArr[i] != null && _lastPeArr[i] > 0)
+        acc.push(_lastPeArr[i]);
+      return acc;
+    }, []);
+    if (visP.length >= 5) {
+      const mn = Math.min(...visP), mx = Math.max(...visP);
+      const lo = Math.log10(Math.max(mn * 0.88, 0.5)) - 0.06;
+      const hi = Math.log10(mx * 1.18) + 0.10;
+      Plotly.relayout('chart', { 'yaxis2.range': [lo, hi] }).catch(() => {});
+    }
+  }
+
   // ── % return badge + dynamic line colour ─────────────────────────────────
   const badge = document.getElementById('period-return-badge');
   if (_lastStockPayload && badge) {
@@ -7821,6 +8227,8 @@ let _currentPeriod = '5y';
 let _currentValSym   = null;   // symbol currently loaded in valuation section
 let _sectorCmpState  = 'idle'; // 'idle' | 'loading' | 'done' | 'error'
 let _lastStockPayload = null;  // cached main stock API response (for adjclose P/E fix)
+let _lastPeArr        = null;  // raw P/E array from last renderChart (for yaxis2 rescaling)
+let _lastDatesArr     = null;  // dates array from last renderChart (for yaxis2 rescaling)
 
 // ── Log scale toggle ───────────────────────────────────────────────────────
 function toggleLogScale(btn) {
@@ -8136,6 +8544,7 @@ function _renderEraAnalysis(d) {
           <span class="era-news-sent ${sntCls}">${sntLbl}</span>
           ${theme ? `<span style="color:var(--t2)">${theme}</span>` : ''}
           ${n.timeframe ? `<span style="color:var(--t2)">${n.timeframe.replace(/_/g,' ')}</span>` : ''}
+          ${n.pub_date ? `<span style="margin-left:auto;color:var(--t3);font-size:.68rem;">${n.pub_date}</span>` : ''}
         </div>
       </div>`;
     }).join('');
@@ -9881,7 +10290,7 @@ let _activeMainTab = 'valuation';
 
 function switchMainTab(tab) {
   _activeMainTab = tab;
-  const tabs = ['news','valuation','ve','reports','macro','signals','learn','screener','recs'];
+  const tabs = ['news','valuation','ve','reports','macro','signals','learn','screener','recs','sectors'];
   tabs.forEach(t => {
     const btn  = document.getElementById('nav-' + t);
     const pane = document.getElementById('main-tab-' + t);
@@ -9971,19 +10380,26 @@ function switchMainTab(tab) {
     if (tab === 'macro')   { switchMainTab('macro');   return; }
     if (tab === 'signals') { switchMainTab('signals'); return; }
     if (tab === 'reports') { switchMainTab('reports'); return; }
-    // valuation / era / analyst: stay in Valuation Engine main tab
+    // valuation / era / analyst / peerlens: stay in Valuation Engine main tab
     if (typeof _orig === 'function') {
       _orig(tab);
     } else {
-      ['btab-pane-valuation','btab-pane-era','btab-pane-analyst'].forEach(function(id) {
+      ['btab-pane-valuation','btab-pane-era','btab-pane-analyst','btab-pane-peerlens'].forEach(function(id) {
         var el = document.getElementById(id);
         if (el) el.style.display = id === 'btab-pane-' + tab ? 'block' : 'none';
       });
-      ['btab-valuation','btab-era','btab-analyst'].forEach(function(id) {
+      ['btab-valuation','btab-era','btab-analyst','btab-peerlens'].forEach(function(id) {
         var btn = document.getElementById(id);
         if (btn) btn.classList.toggle('active', id === 'btab-' + tab);
       });
     }
+    // Peer Lens: also show/hide its own pane (extra guarantee when _orig runs)
+    var plPane = document.getElementById('btab-pane-peerlens');
+    if (plPane) plPane.style.display = (tab === 'peerlens') ? 'block' : 'none';
+    var plBtn  = document.getElementById('btab-peerlens');
+    if (plBtn)  plBtn.classList.toggle('active', tab === 'peerlens');
+    // Auto-load Peer Lens data when switching to it
+    if (tab === 'peerlens') { if (typeof plLoad === 'function') plLoad(); }
     // Auto-fill ticker from currently loaded stock when switching to AI Analyst
     if (tab === 'analyst' && typeof _deepTabTicker === 'string' && _deepTabTicker) {
       var inp = document.getElementById('af-ticker');
@@ -10002,6 +10418,9 @@ function showLanding() {
   if (l)  l.style.display = '';
   if (sc) sc.style.display = 'none';
   switchMainTab('valuation');
+  // Prefetch news silently in background — ready by the time user clicks News tab
+  if (typeof loadMarketNews  === 'function') loadMarketNews(false);
+  if (typeof loadMyStockNews === 'function') loadMyStockNews(false);
 }
 function hideLanding() {
   var l  = document.getElementById('landing');
@@ -10495,6 +10914,8 @@ function _renderFullValuation(d, sym, results) {
   if(typeof _renderValReverseDCF==='function') _renderValReverseDCF(d);
   if(typeof _renderValGapAnalysis==='function') _renderValGapAnalysis(d);
   if(typeof _initValChat==='function') _initValChat(d, sym);
+  // Kick off SOTP in background — shows nav button if data exists
+  _loadSOTP(sym);
   _currentValSym = sym; _sectorCmpState = 'idle';
   var stEl=document.getElementById('val-tab-sector'); if(stEl) stEl.innerHTML='';
   if(results) results.style.display='block';
@@ -10502,6 +10923,507 @@ function _renderFullValuation(d, sym, results) {
   // Show re-run button (small, in footer area)
   var genW = document.getElementById('val-generate-wrap');
   if (genW) genW.style.display = 'none';  // keep hidden after results
+}
+
+// ── SOTP loader + renderer ───────────────────────────────────────────────
+function _loadSOTP(sym) {
+  var sotpNav  = document.getElementById('vnav-sotp');
+  var sotpPane = document.getElementById('val-tab-sotp');
+  if (sotpNav)  sotpNav.style.display  = 'none';
+  if (sotpPane) sotpPane.innerHTML = '';
+
+  // Fetch both endpoints in parallel:
+  // 1. /api/sotp/       — listed subsidiary stakes (promoter holdings)
+  // 2. /api/sotp-segments/ — segment P&L from annual report RAG
+  var stakesFetch = fetch(API + '/api/sotp/' + encodeURIComponent(sym) + _adminKP())
+    .then(function(r) { return (r.status === 404 || !r.ok) ? null : r.json(); })
+    .catch(function() { return null; });
+
+  var segFetch = fetch(API + '/api/sotp-segments/' + encodeURIComponent(sym) + _adminKP())
+    .then(function(r) { return (r.status === 404 || r.status === 422 || !r.ok) ? null : r.json(); })
+    .catch(function() { return null; });
+
+  Promise.all([stakesFetch, segFetch]).then(function(results) {
+    var stakesData = results[0];
+    var segData    = results[1];
+    var hasStakes  = stakesData && stakesData.listed_stakes && stakesData.listed_stakes.length;
+    var hasSegs    = segData && segData.segments && segData.segments.length;
+
+    if (!hasStakes && !hasSegs) return;  // nothing to show — keep tab hidden
+
+    if (sotpNav) sotpNav.style.display = 'block';
+    if (sotpPane) sotpPane.innerHTML = _renderSOTPPane(stakesData, segData);
+  });
+}
+
+function _renderSOTPPane(d, segData) {
+  // segData may be present even when d (listed stakes) is null
+  var segSection = _renderSegmentSOTP(segData, d);
+
+  // If no listed stakes data, show only segment SOTP
+  if (!d || !d.listed_stakes || !d.listed_stakes.length) {
+    return '<div style="padding:16px;">' + segSection + '</div>';
+  }
+
+  var stakes   = d.listed_stakes || [];
+  var totalVal = d.total_stake_value_cr || 0;
+  var mktCap   = d.market_cap_cr;
+  var coreVal  = d.implied_core_value_cr;
+  var sotpPs   = d.sotp_listed_per_share;
+  var corePs   = d.implied_core_per_share;
+  var px       = d.current_price || 0;
+  var p        = d.peer_metrics;
+  var pm       = d.parent_metrics;
+
+  // ── Summary cards ────────────────────────────────────────────────────
+  var mkS = function(lbl, val, sub, clr) {
+    return '<div style="flex:1;min-width:120px;background:#f8f9fb;border:1px solid #e1e4e8;border-radius:8px;padding:10px 14px;">' +
+      '<div style="font-size:.68rem;color:#6e7891;margin-bottom:2px;">' + lbl + '</div>' +
+      '<div style="font-size:1.05rem;font-weight:700;color:' + (clr||'#1a1f36') + ';">' + val + '</div>' +
+      (sub ? '<div style="font-size:.66rem;color:#9ca3af;margin-top:1px;">' + sub + '</div>' : '') +
+      '</div>';
+  };
+
+  var stakePct = (mktCap != null && mktCap > 0) ? (totalVal / mktCap * 100) : null;
+  var summaryHtml = '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">' +
+    mkS('Listed Stakes Value', _inr(totalVal),
+        sotpPs != null ? '₹' + sotpPs.toLocaleString('en-IN', {maximumFractionDigits:0}) + '/share' : '', '#1a4db7') +
+    (coreVal != null ? mkS('Implied Core Business',
+        _inr(Math.max(coreVal, 0)),
+        corePs != null ? '₹' + corePs.toLocaleString('en-IN', {maximumFractionDigits:0}) + '/share' : '',
+        coreVal < 0 ? '#dc2626' : '#059669') : '') +
+    (mktCap != null ? mkS('Parent Market Cap', _inr(mktCap), '') : '') +
+    (stakePct != null ? mkS('Stakes / Mkt Cap', stakePct.toFixed(1) + '%',
+        stakePct > 50 ? 'Majority via listed subs' : stakePct > 20 ? 'Significant listed subs' : 'Small listed sub exposure',
+        stakePct > 50 ? '#1a4db7' : stakePct > 20 ? '#713f12' : '#374151') : '') +
+    '</div>';
+
+  // ── Subsidiary table ─────────────────────────────────────────────────
+  var rows = stakes.map(function(s) {
+    var hasMktCap = s.subsidiary_mktcap_cr != null;
+    var hasStakeV = s.stake_value_cr != null;
+    var pct       = totalVal > 0 && hasStakeV
+                    ? (s.stake_value_cr / totalVal * 100).toFixed(1) + '%'
+                    : '—';
+    return '<tr style="border-bottom:1px solid #f0f2f5;">' +
+      '<td style="padding:8px 10px;font-weight:600;font-size:.8rem;">' +
+        '<div>' + s.subsidiary_symbol + '</div>' +
+        '<div style="font-size:.68rem;color:#6e7891;font-weight:400;">' + (s.subsidiary_name || '') + '</div>' +
+      '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.8rem;color:#1a4db7;font-weight:700;">' +
+        s.stake_pct.toFixed(2) + '%' +
+      '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.8rem;color:#374151;">' +
+        (hasMktCap ? _inr(s.subsidiary_mktcap_cr) : '—') +
+      '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.8rem;font-weight:700;color:#059669;">' +
+        (hasStakeV ? _inr(s.stake_value_cr) : '—') +
+      '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.75rem;color:#9ca3af;">' +
+        pct +
+      '</td>' +
+    '</tr>';
+  }).join('');
+
+  var tableHtml = '<table style="width:100%;border-collapse:collapse;">' +
+    '<thead><tr style="border-bottom:2px solid #e1e4e8;">' +
+      '<th style="padding:7px 10px;text-align:left;font-size:.72rem;color:#6e7891;font-weight:600;">Subsidiary</th>' +
+      '<th style="padding:7px 10px;text-align:right;font-size:.72rem;color:#6e7891;font-weight:600;">Stake</th>' +
+      '<th style="padding:7px 10px;text-align:right;font-size:.72rem;color:#6e7891;font-weight:600;">Sub. Mkt Cap</th>' +
+      '<th style="padding:7px 10px;text-align:right;font-size:.72rem;color:#6e7891;font-weight:600;">Stake Value</th>' +
+      '<th style="padding:7px 10px;text-align:right;font-size:.72rem;color:#6e7891;font-weight:600;">% of Total</th>' +
+    '</tr></thead>' +
+    '<tbody>' + rows + '</tbody>' +
+    '<tfoot><tr style="border-top:2px solid #e1e4e8;background:#f8f9fb;">' +
+      '<td colspan="3" style="padding:8px 10px;font-size:.78rem;font-weight:700;">Total Listed Stakes</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.82rem;font-weight:800;color:#1a4db7;">' + _inr(totalVal) + '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.75rem;color:#9ca3af;">100%</td>' +
+    '</tr></tfoot>' +
+    '</table>';
+
+  // ── "How to read" explanation ─────────────────────────────────────────────
+  var noteHtml = coreVal != null
+    ? '<div style="margin-top:12px;padding:10px 14px;background:#eff6ff;border-radius:7px;border:1px solid #bfdbfe;font-size:.78rem;color:#374151;line-height:1.6;">' +
+        '<strong>How to read this:</strong> ' + d.company_name + ' is trading at ' + _inr(mktCap || 0) + ' market cap. ' +
+        'Its listed stakes alone are worth ' + _inr(totalVal) + '. ' +
+        'That implies the market is valuing its core standalone business at ' +
+        (coreVal < 0
+          ? '<span style="color:#dc2626;font-weight:700;">a negative ' + _inr(Math.abs(coreVal)) + '</span> — a deep conglomerate discount.'
+          : '<span style="font-weight:700;">' + _inr(coreVal) + '</span>' + (stakePct != null ? ', with listed stakes covering ' + stakePct.toFixed(1) + '% of market cap.' : '.')) +
+      '</div>'
+    : '';
+
+  // ── Step 1: Gather all SOTP IV estimates ────────────────────────────────
+  // Collect every SOTP IV we can compute, then average → single verdict.
+  var sotpIVEstimates = [];   // { label, iv }
+  var dcfCoreModel = null;
+
+  // A) Peer comp P/B & P/E approaches (from backend)
+  if (p && sotpPs != null && px > 0) {
+    if (p.sotp_fair_pb != null) sotpIVEstimates.push({ label: 'Peer P/B',  iv: p.sotp_fair_pb });
+    if (p.sotp_fair_pe != null) sotpIVEstimates.push({ label: 'Peer P/E',  iv: p.sotp_fair_pe });
+  }
+
+  // B) DCF-based SOTP (core DCF from valuation engine + stakes per share)
+  if (window._lastValResult && sotpPs != null && px > 0) {
+    var _models = window._lastValResult.models || [];
+    ['Bank FCFE DCF', 'DCF'].forEach(function(m) {
+      if (!dcfCoreModel) dcfCoreModel = _models.find(function(r){
+        return r.method === m && r.iv > 0 && !(r.details && r.details._skipped);
+      });
+    });
+    if (!dcfCoreModel) dcfCoreModel = _models.find(function(r){
+      return r.iv > 0 && !(r.details && r.details._skipped);
+    });
+    if (dcfCoreModel && dcfCoreModel.iv > 0) {
+      sotpIVEstimates.push({ label: dcfCoreModel.method, iv: dcfCoreModel.iv + sotpPs });
+    }
+  }
+
+  // Compute average SOTP IV and verdict
+  var sotpIVAvg   = null;
+  var sotpUpside  = null;
+  var sotpVerdict = null;
+  var verdictColor, verdictBg, verdictBorder;
+  if (sotpIVEstimates.length > 0 && px > 0) {
+    sotpIVAvg  = sotpIVEstimates.reduce(function(s, e){ return s + e.iv; }, 0) / sotpIVEstimates.length;
+    sotpUpside = (sotpIVAvg - px) / px * 100;
+    if      (sotpUpside >  20) { sotpVerdict = 'Undervalued';        verdictColor = '#065f46'; verdictBg = '#d1fae5'; verdictBorder = '#6ee7b7'; }
+    else if (sotpUpside >   5) { sotpVerdict = 'Moderately Undervalued'; verdictColor = '#047857'; verdictBg = '#ecfdf5'; verdictBorder = '#a7f3d0'; }
+    else if (sotpUpside < -20) { sotpVerdict = 'Overvalued';          verdictColor = '#991b1b'; verdictBg = '#fee2e2'; verdictBorder = '#fca5a5'; }
+    else if (sotpUpside < -5)  { sotpVerdict = 'Moderately Overvalued'; verdictColor = '#b91c1c'; verdictBg = '#fef2f2'; verdictBorder = '#fca5a5'; }
+    else                        { sotpVerdict = 'Fairly Valued';       verdictColor = '#1e40af'; verdictBg = '#eff6ff'; verdictBorder = '#bfdbfe'; }
+  }
+
+  // ── Step 2: Verdict banner (shown FIRST — the one thing a retail user needs) ──
+  var verdictHtml = '';
+  if (sotpIVAvg != null && sotpUpside != null) {
+    var upsideStr = (sotpUpside >= 0 ? '+' : '') + sotpUpside.toFixed(1) + '%';
+    var ivStr     = '₹' + Math.round(sotpIVAvg).toLocaleString('en-IN');
+    var methodStr = sotpIVEstimates.map(function(e){ return e.label; }).join(' · ');
+
+    verdictHtml =
+      '<div style="background:' + verdictBg + ';border:1.5px solid ' + verdictBorder + ';border-radius:10px;padding:14px 16px;margin-bottom:14px;">' +
+        '<div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:8px;">' +
+          // Left: verdict + IV
+          '<div>' +
+            '<div style="font-size:.68rem;color:' + verdictColor + ';font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;">SOTP Verdict</div>' +
+            '<div style="font-size:1.18rem;font-weight:900;color:' + verdictColor + ';letter-spacing:-.01em;">' + sotpVerdict + '</div>' +
+            '<div style="margin-top:8px;display:flex;gap:20px;flex-wrap:wrap;">' +
+              '<div>' +
+                '<div style="font-size:.65rem;color:#6e7891;margin-bottom:1px;">SOTP Intrinsic Value</div>' +
+                '<div style="font-size:1.05rem;font-weight:800;color:' + verdictColor + ';">' + ivStr + '/share</div>' +
+              '</div>' +
+              '<div>' +
+                '<div style="font-size:.65rem;color:#6e7891;margin-bottom:1px;">Current Price</div>' +
+                '<div style="font-size:1.05rem;font-weight:700;color:#374151;">₹' + Math.round(px).toLocaleString('en-IN') + '/share</div>' +
+              '</div>' +
+              '<div>' +
+                '<div style="font-size:.65rem;color:#6e7891;margin-bottom:1px;">Upside / (Downside)</div>' +
+                '<div style="font-size:1.05rem;font-weight:800;color:' + verdictColor + ';">' + upsideStr + '</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          // Right: method pills
+          '<div style="text-align:right;">' +
+            '<div style="font-size:.65rem;color:#6e7891;margin-bottom:4px;">Methods averaged</div>' +
+            sotpIVEstimates.map(function(e){
+              return '<div style="display:inline-block;background:white;border:1px solid ' + verdictBorder + ';border-radius:20px;' +
+                'padding:2px 8px;font-size:.68rem;font-weight:600;color:' + verdictColor + ';margin:2px;">' +
+                e.label + ' <span style="color:#374151;">₹' + Math.round(e.iv).toLocaleString('en-IN') + '</span></div>';
+            }).join('') +
+          '</div>' +
+        '</div>' +
+        // One-line plain-English summary
+        '<div style="margin-top:10px;padding-top:8px;border-top:1px solid ' + verdictBorder + ';font-size:.76rem;color:#374151;line-height:1.55;">' +
+          '<strong>What this means:</strong> ' +
+          (sotpUpside > 5
+            ? 'Buying ' + d.company_name.split(' ')[0] + ' at ₹' + Math.round(px).toLocaleString('en-IN') + ' gives you the core business ' +
+              (p ? 'at a discount to its peer-benchmarked value' : 'below its intrinsic value') +
+              (sotpPs != null ? ', plus ₹' + Math.round(sotpPs).toLocaleString('en-IN') + '/share in listed subsidiaries at market price.' : '.')
+            : sotpUpside < -5
+            ? d.company_name.split(' ')[0] + ' appears to be trading at a premium to its sum-of-parts value. ' +
+              'The market may be pricing in growth that isn\'t yet reflected in book value or earnings.'
+            : d.company_name.split(' ')[0] + '\'s current price is broadly in line with its sum-of-parts intrinsic value. ' +
+              (sotpPs != null ? 'The ₹' + Math.round(sotpPs).toLocaleString('en-IN') + '/share in listed subsidiaries provides a tangible floor to downside risk.' : '')) +
+        '</div>' +
+      '</div>';
+  }
+
+  // ── Peer Comparison detail (shown below verdict as "how we got here") ─────
+  var peerHtml = '';
+  if (p && pm && sotpPs != null && mktCap != null && px > 0) {
+    var mkCell = function(val, good, bad) {
+      // val: number or null. good=true means green, bad=true means red
+      if (val == null) return '<td style="text-align:right;color:#9ca3af;">—</td>';
+      var c = good ? '#059669' : bad ? '#dc2626' : '#374151';
+      return '<td style="text-align:right;font-weight:600;color:' + c + ';">' + val + '</td>';
+    };
+
+    // Multiples comparison table
+    var pbParent = pm.core_pb != null ? pm.core_pb.toFixed(1) + 'x' : '—';
+    var pbPeer   = p.pb  != null ? p.pb.toFixed(1)  + 'x' : '—';
+    var peParent = pm.core_pe != null ? pm.core_pe.toFixed(1) + 'x' : '—';
+    var pePeer   = p.pe  != null ? p.pe.toFixed(1)  + 'x' : '—';
+
+    // Discount/premium vs peer
+    var pbDisc = (pm.core_pb != null && p.pb != null)
+      ? ((pm.core_pb - p.pb) / p.pb * 100).toFixed(1) : null;
+    var peDisc = (pm.core_pe != null && p.pe != null)
+      ? ((pm.core_pe - p.pe) / p.pe * 100).toFixed(1) : null;
+
+    var discLabel = function(disc) {
+      if (disc == null) return '';
+      var n = parseFloat(disc);
+      var clr = n < 0 ? '#059669' : '#dc2626';
+      var word = n < 0 ? 'discount' : 'premium';
+      return ' <span style="color:' + clr + ';font-size:.68rem;">(' + Math.abs(n).toFixed(1) + '% ' + word + ' to peer)</span>';
+    };
+
+    // SOTP fair value rows
+    var sotpFairRows = '';
+    if (p.sotp_fair_pb != null && px > 0) {
+      var upPb = p.upside_pb;
+      var upPbClr = upPb >= 0 ? '#059669' : '#dc2626';
+      sotpFairRows +=
+        '<tr>' +
+          '<td style="padding:4px 0 4px 12px;color:#374151;font-size:.76rem;">SOTP Fair Value (P/B approach)</td>' +
+          '<td style="text-align:right;font-weight:700;color:#1a4db7;">₹' + Math.round(p.sotp_fair_pb).toLocaleString('en-IN') + '</td>' +
+          '<td style="text-align:right;font-size:.75rem;color:' + upPbClr + ';font-weight:700;">' +
+            (upPb >= 0 ? '+' : '') + upPb.toFixed(1) + '%</td>' +
+        '</tr>';
+    }
+    if (p.sotp_fair_pe != null && px > 0) {
+      var upPe = p.upside_pe;
+      var upPeClr = upPe >= 0 ? '#059669' : '#dc2626';
+      sotpFairRows +=
+        '<tr>' +
+          '<td style="padding:4px 0 4px 12px;color:#374151;font-size:.76rem;">SOTP Fair Value (P/E approach)</td>' +
+          '<td style="text-align:right;font-weight:700;color:#1a4db7;">₹' + Math.round(p.sotp_fair_pe).toLocaleString('en-IN') + '</td>' +
+          '<td style="text-align:right;font-size:.75rem;color:' + upPeClr + ';font-weight:700;">' +
+            (upPe >= 0 ? '+' : '') + upPe.toFixed(1) + '%</td>' +
+        '</tr>';
+    }
+
+    // Qualitative takeaway
+    var takeaway = '';
+    if (pbDisc != null) {
+      var pbDiscN = parseFloat(pbDisc);
+      var peerShortName = (p.name || p.symbol).split(' ')[0];
+      var parentShortName = (d.company_name || symbol).split(' ')[0];
+      if (pbDiscN < -15) {
+        takeaway = parentShortName + '\'s core banking franchise trades at a <strong>' + Math.abs(pbDiscN).toFixed(1) + '% P/B discount</strong> to ' + peerShortName + '. ' +
+          'If the market re-rated the core to ' + peerShortName + '\'s multiple, the implied upside (including subsidiary stakes) would be ' +
+          (p.upside_pb != null ? '<strong style="color:#059669;">' + (p.upside_pb >= 0 ? '+' : '') + p.upside_pb.toFixed(1) + '%</strong>.' : 'significant.');
+      } else if (pbDiscN > 15) {
+        takeaway = parentShortName + '\'s core trades at a <strong style="color:#dc2626;">' + Math.abs(pbDiscN).toFixed(1) + '% P/B premium</strong> to ' + peerShortName + ', ' +
+          'suggesting the market is pricing in superior quality or faster growth for ' + parentShortName + '\'s standalone franchise.';
+      } else {
+        takeaway = parentShortName + '\'s implied core franchise is trading broadly in line with ' + peerShortName + ' on a P/B basis (' + pbDisc + '%), ' +
+          'meaning the subsidiary stakes (' + (sotpPs != null ? '₹' + Math.round(sotpPs).toLocaleString('en-IN') + '/share' : '') + ') represent additional value on top of a fairly-priced core.';
+      }
+    }
+
+    peerHtml =
+      '<div style="margin-top:14px;padding:14px 16px;background:#faf5ff;border:1px solid #e9d5ff;border-radius:8px;">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">' +
+          '<div style="font-size:.8rem;font-weight:700;color:#581c87;">📊 Sector Benchmark — ' + (p.name || p.symbol) + '</div>' +
+          '<div style="font-size:.68rem;color:#9ca3af;">' + (p.n_companies ? p.n_companies + ' companies · ' : '') + 'median multiples</div>' +
+        '</div>' +
+
+        // Multiples side-by-side
+        '<table style="width:100%;font-size:.78rem;border-collapse:collapse;margin-bottom:10px;">' +
+          '<thead><tr style="border-bottom:1.5px solid #e9d5ff;">' +
+            '<th style="padding:4px 0;text-align:left;font-weight:600;color:#6e7891;">Metric</th>' +
+            '<th style="padding:4px 6px;text-align:right;font-weight:600;color:#1a4db7;">' + d.company_name.split(' ')[0] + ' Core</th>' +
+            '<th style="padding:4px 0;text-align:right;font-weight:600;color:#581c87;">Sector Median</th>' +
+            '<th style="padding:4px 0;text-align:right;font-weight:600;color:#6e7891;">vs Benchmark</th>' +
+          '</tr></thead>' +
+          '<tbody>' +
+            '<tr>' +
+              '<td style="padding:4px 0;color:#374151;">P/Book</td>' +
+              '<td style="padding:4px 6px;text-align:right;font-weight:600;color:#1a4db7;">' + pbParent + '</td>' +
+              '<td style="text-align:right;font-weight:600;color:#581c87;">' + pbPeer + '</td>' +
+              '<td style="text-align:right;font-size:.74rem;">' + (pbDisc != null ? (parseFloat(pbDisc) < 0 ? '<span style="color:#059669;">' + pbDisc + '%</span>' : '<span style="color:#dc2626;">+' + pbDisc + '%</span>') : '—') + '</td>' +
+            '</tr>' +
+            '<tr>' +
+              '<td style="padding:4px 0;color:#374151;">P/Earnings</td>' +
+              '<td style="padding:4px 6px;text-align:right;font-weight:600;color:#1a4db7;">' + peParent + '</td>' +
+              '<td style="text-align:right;font-weight:600;color:#581c87;">' + pePeer + '</td>' +
+              '<td style="text-align:right;font-size:.74rem;">' + (peDisc != null ? (parseFloat(peDisc) < 0 ? '<span style="color:#059669;">' + peDisc + '%</span>' : '<span style="color:#dc2626;">+' + peDisc + '%</span>') : '—') + '</td>' +
+            '</tr>' +
+          '</tbody>' +
+        '</table>' +
+
+        // SOTP fair value build-up
+        (sotpFairRows
+          ? '<div style="font-size:.76rem;font-weight:600;color:#6e7891;margin-bottom:4px;border-top:1px solid #e9d5ff;padding-top:8px;">SOTP Fair Value (sector median multiples applied to ' + d.company_name.split(' ')[0] + '\'s book / earnings + stakes at market)</div>' +
+            '<table style="width:100%;font-size:.78rem;border-collapse:collapse;margin-bottom:8px;">' +
+              '<thead><tr style="border-bottom:1px solid #e9d5ff;">' +
+                '<th style="text-align:left;padding:3px 0;font-weight:600;color:#6e7891;">Approach</th>' +
+                '<th style="text-align:right;padding:3px 6px;font-weight:600;color:#6e7891;">SOTP IV</th>' +
+                '<th style="text-align:right;font-weight:600;color:#6e7891;">vs CMP ₹' + Math.round(px).toLocaleString('en-IN') + '</th>' +
+              '</tr></thead>' +
+              '<tbody>' + sotpFairRows + '</tbody>' +
+            '</table>'
+          : '') +
+
+        // Takeaway
+        (takeaway
+          ? '<div style="font-size:.74rem;color:#374151;line-height:1.6;background:#f5f3ff;border-radius:5px;padding:8px 10px;">' +
+              '💡 ' + takeaway +
+            '</div>'
+          : '') +
+
+        '<div style="font-size:.68rem;color:#9ca3af;margin-top:8px;">Sector benchmark: median P/B and P/E across all profitable companies in the same sector (excl. this company). ' +
+          'Core P/B uses implied core price (CMP − stakes/share) as numerator — approximation using consolidated book value.</div>' +
+      '</div>';
+  }
+
+  // ── Methodology footnote ─────────────────────────────────────────────────
+  var methodFooter = sotpIVEstimates.length > 0
+    ? '<div style="margin-top:12px;font-size:.68rem;color:#9ca3af;line-height:1.5;border-top:1px solid #f0f2f5;padding-top:8px;">' +
+        '<strong>Methodology:</strong> SOTP IV is the average of ' + sotpIVEstimates.length + ' method(s): ' +
+        sotpIVEstimates.map(function(e){
+          return e.label + ' (₹' + Math.round(e.iv).toLocaleString('en-IN') + ')';
+        }).join(', ') + '. ' +
+        'Sector benchmark = median P/B and P/E of all profitable listed companies in same sector (excl. this company). ' +
+        'Applied to consolidated book value / EPS. Stakes valued at current NSE market prices × parent\'s disclosed stake %.' +
+      '</div>'
+    : '';
+
+  return '<div style="padding:16px;">' +
+    '<div style="font-weight:700;font-size:.92rem;margin-bottom:4px;">🏢 Sum-of-the-Parts — ' + d.company_name + '</div>' +
+    '<div style="font-size:.72rem;color:#9ca3af;margin-bottom:12px;">Promoter stakes data from NSE disclosures · As of ' + (stakes[0] && stakes[0].quarter_end ? stakes[0].quarter_end.slice(0,7) : 'latest') + '</div>' +
+    verdictHtml + summaryHtml + tableHtml + noteHtml + peerHtml + methodFooter +
+    (segSection ? '<div style="margin-top:20px;border-top:2px dashed #e1e4e8;padding-top:16px;">' + segSection + '</div>' : '') +
+    '</div>';
+}
+
+// ── Segment-based SOTP renderer ──────────────────────────────────────────
+function _renderSegmentSOTP(seg, stakesData) {
+  if (!seg || !seg.segments || !seg.segments.length) return '';
+
+  var v        = seg.valuation || {};
+  var segments = seg.segments;
+  var px       = v.current_price || 0;
+  var ivps     = v.iv_per_share;
+  var upside   = v.upside_pct;
+  var verdict  = v.verdict || 'Insufficient Data';
+
+  // Verdict colours
+  var vClr, vBg, vBorder;
+  if      (verdict === 'Undervalued')           { vClr = '#065f46'; vBg = '#d1fae5'; vBorder = '#6ee7b7'; }
+  else if (verdict === 'Moderately Undervalued'){ vClr = '#047857'; vBg = '#ecfdf5'; vBorder = '#a7f3d0'; }
+  else if (verdict === 'Overvalued')            { vClr = '#991b1b'; vBg = '#fee2e2'; vBorder = '#fca5a5'; }
+  else if (verdict === 'Moderately Overvalued') { vClr = '#b91c1c'; vBg = '#fef2f2'; vBorder = '#fca5a5'; }
+  else                                           { vClr = '#1e40af'; vBg = '#eff6ff'; vBorder = '#bfdbfe'; }
+
+  // ── Verdict banner ────────────────────────────────────────────────────
+  var verdictHtml = '';
+  if (ivps && px > 0) {
+    var uStr = (upside >= 0 ? '+' : '') + upside.toFixed(1) + '%';
+    verdictHtml =
+      '<div style="background:' + vBg + ';border:1.5px solid ' + vBorder + ';border-radius:10px;padding:14px 16px;margin-bottom:14px;">' +
+        '<div style="font-size:.68rem;color:' + vClr + ';font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;">Segment SOTP Verdict</div>' +
+        '<div style="font-size:1.18rem;font-weight:900;color:' + vClr + ';">' + verdict + '</div>' +
+        '<div style="margin-top:8px;display:flex;gap:24px;flex-wrap:wrap;">' +
+          '<div><div style="font-size:.65rem;color:#6e7891;margin-bottom:1px;">Segment SOTP Intrinsic Value</div>' +
+            '<div style="font-size:1.05rem;font-weight:800;color:' + vClr + ';">₹' + Math.round(ivps).toLocaleString('en-IN') + '/share</div></div>' +
+          '<div><div style="font-size:.65rem;color:#6e7891;margin-bottom:1px;">Current Price</div>' +
+            '<div style="font-size:1.05rem;font-weight:700;color:#374151;">₹' + Math.round(px).toLocaleString('en-IN') + '/share</div></div>' +
+          '<div><div style="font-size:.65rem;color:#6e7891;margin-bottom:1px;">Upside / (Downside)</div>' +
+            '<div style="font-size:1.05rem;font-weight:800;color:' + vClr + ';">' + uStr + '</div></div>' +
+          (v.total_segment_ev_cr ? '<div><div style="font-size:.65rem;color:#6e7891;margin-bottom:1px;">Total Segment EV</div>' +
+            '<div style="font-size:1.05rem;font-weight:700;color:#374151;">' + _inr(v.total_segment_ev_cr) + '</div></div>' : '') +
+        '</div>' +
+        '<div style="margin-top:10px;padding-top:8px;border-top:1px solid ' + vBorder + ';font-size:.74rem;color:#374151;line-height:1.55;">' +
+          '<strong>What this means:</strong> ' +
+          (upside > 5
+            ? 'Based on segment-level EV/EBIT multiples, the market is underpricing ' + (seg.symbol || '') + '. Each business unit is valued independently at its industry-appropriate multiple.'
+            : upside < -5
+            ? (seg.symbol || '') + ' appears to be trading at a premium to the sum of its parts. The market may be pricing in future growth or synergies beyond what current segment earnings justify.'
+            : (seg.symbol || '') + ' is trading broadly in line with the sum of its parts at current segment earnings.') +
+        '</div>' +
+      '</div>';
+  }
+
+  // ── Segment breakdown table ───────────────────────────────────────────
+  var totalEv = v.total_segment_ev_cr || 0;
+  var segRows = segments.map(function(s) {
+    var rev   = s.revenue_cr != null   ? '₹' + s.revenue_cr.toLocaleString('en-IN', {maximumFractionDigits:0}) + ' Cr' : '—';
+    var ebit  = s.ebit_cr != null      ? '₹' + s.ebit_cr.toLocaleString('en-IN',    {maximumFractionDigits:0}) + ' Cr' : '—';
+    var margin= s.ebit_margin_pct != null ? s.ebit_margin_pct.toFixed(1) + '%' : (s.ebit_cr && s.revenue_cr ? (s.ebit_cr/s.revenue_cr*100).toFixed(1)+'%' : '—');
+    var mult  = s.ev_multiple ? s.ev_multiple + 'x' : '—';
+    var ev    = s.ev_cr != null ? '₹' + s.ev_cr.toLocaleString('en-IN', {maximumFractionDigits:0}) + ' Cr' : '—';
+    var evPct = (totalEv > 0 && s.ev_cr != null) ? (s.ev_cr/totalEv*100).toFixed(1)+'%' : '—';
+    return '<tr style="border-bottom:1px solid #f0f2f5;">' +
+      '<td style="padding:8px 10px;font-size:.78rem;">' +
+        '<div style="font-weight:600;color:#1a1f36;">' + s.segment_name + '</div>' +
+        '<div style="font-size:.65rem;color:#9ca3af;margin-top:1px;">' + (s.segment_type||'').replace(/_/g,' ') + '</div>' +
+      '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.78rem;color:#374151;">' + rev + '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.78rem;color:#374151;">' + ebit + '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.78rem;color:#6e7891;">' + margin + '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.78rem;color:#7c3aed;font-weight:600;">' + mult + '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.78rem;font-weight:700;color:#059669;">' + ev + '</td>' +
+      '<td style="padding:8px 10px;text-align:right;font-size:.72rem;color:#9ca3af;">' + evPct + '</td>' +
+    '</tr>';
+  }).join('');
+
+  var tableHtml =
+    '<table style="width:100%;border-collapse:collapse;margin-bottom:12px;">' +
+      '<thead><tr style="border-bottom:2px solid #e1e4e8;background:#f8f9fb;">' +
+        '<th style="padding:7px 10px;text-align:left;font-size:.7rem;color:#6e7891;font-weight:600;">Segment</th>' +
+        '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#6e7891;font-weight:600;">Revenue</th>' +
+        '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#6e7891;font-weight:600;">EBIT</th>' +
+        '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#6e7891;font-weight:600;">Margin</th>' +
+        '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#7c3aed;font-weight:600;">EV/EBIT ×</th>' +
+        '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#059669;font-weight:600;">Segment EV</th>' +
+        '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#6e7891;font-weight:600;">% of EV</th>' +
+      '</tr></thead>' +
+      '<tbody>' + segRows + '</tbody>' +
+      '<tfoot><tr style="border-top:2px solid #e1e4e8;background:#f8f9fb;">' +
+        '<td colspan="5" style="padding:8px 10px;font-size:.78rem;font-weight:700;">Total Segment EV</td>' +
+        '<td style="padding:8px 10px;text-align:right;font-size:.82rem;font-weight:800;color:#059669;">' + (totalEv ? '₹' + Math.round(totalEv).toLocaleString('en-IN') + ' Cr' : '—') + '</td>' +
+        '<td style="padding:8px 10px;text-align:right;font-size:.72rem;color:#9ca3af;">100%</td>' +
+      '</tr></tfoot>' +
+    '</table>';
+
+  // ── EV → Equity bridge ────────────────────────────────────────────────
+  var nd   = v.net_debt_cr;
+  var eqv  = v.equity_value_cr;
+  var shr  = v.shares_cr;
+  var bridgeHtml = '';
+  if (nd != null && eqv != null && shr) {
+    bridgeHtml =
+      '<div style="background:#f8f9fb;border:1px solid #e1e4e8;border-radius:8px;padding:12px 14px;margin-bottom:12px;">' +
+        '<div style="font-size:.76rem;font-weight:700;color:#374151;margin-bottom:8px;">EV → Equity Bridge</div>' +
+        '<table style="width:100%;font-size:.76rem;border-collapse:collapse;">' +
+          '<tr><td style="padding:3px 0;color:#6e7891;">Total Segment EV</td><td style="text-align:right;font-weight:600;color:#374151;">' + _inr(totalEv) + '</td></tr>' +
+          '<tr><td style="padding:3px 0;color:#dc2626;">  (−) Net Debt</td><td style="text-align:right;font-weight:600;color:#dc2626;">' + (nd >= 0 ? '(' + _inr(nd) + ')' : '+ ' + _inr(Math.abs(nd))) + '</td></tr>' +
+          '<tr style="border-top:1.5px solid #e1e4e8;"><td style="padding:5px 0;font-weight:700;color:#1a1f36;">Equity Value</td><td style="text-align:right;font-weight:800;color:#1a4db7;">' + _inr(eqv) + '</td></tr>' +
+          '<tr><td style="padding:3px 0;color:#6e7891;">Shares Outstanding</td><td style="text-align:right;color:#374151;">' + shr.toFixed(2) + ' Cr</td></tr>' +
+          '<tr style="border-top:1.5px solid #e1e4e8;"><td style="padding:5px 0;font-weight:700;color:#1a1f36;">Intrinsic Value / Share</td><td style="text-align:right;font-weight:800;font-size:.92rem;color:' + vClr + ';">₹' + (ivps ? Math.round(ivps).toLocaleString('en-IN') : '—') + '</td></tr>' +
+        '</table>' +
+      '</div>';
+  }
+
+  // ── Notes + methodology footer ────────────────────────────────────────
+  var notesHtml = seg.notes
+    ? '<div style="font-size:.72rem;color:#6e7891;margin-bottom:8px;font-style:italic;">Note: ' + seg.notes + '</div>'
+    : '';
+
+  var footerHtml =
+    '<div style="font-size:.68rem;color:#9ca3af;line-height:1.5;border-top:1px solid #f0f2f5;padding-top:8px;">' +
+      '<strong>Methodology:</strong> ' + (seg.methodology || 'Segment EV = EBIT × EV/EBIT multiple. Equity Value = Σ Segment EVs − Net Debt. IV/share = Equity Value ÷ Shares.') +
+      ' Segment financials extracted from FY' + (seg.fiscal_year || '') + ' Annual Report.' +
+      (seg.cached ? ' <em>(cached result)</em>' : '') +
+    '</div>';
+
+  return '<div style="font-weight:700;font-size:.88rem;margin-bottom:4px;">📐 Segment-Based SOTP (FY' + (seg.fiscal_year||'') + ' Annual Report)</div>' +
+    '<div style="font-size:.7rem;color:#9ca3af;margin-bottom:12px;">Each business unit valued at its industry EV/EBIT multiple · Extracted from annual report via AI</div>' +
+    verdictHtml + tableHtml + bridgeHtml + notesHtml + footerHtml;
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -11023,6 +11945,9 @@ function scrOpenStock(symbol) {
 
 // Allow Enter key (without Shift) to submit
 document.addEventListener('DOMContentLoaded', function() {
+  // Pre-load sector list immediately so dropdown is instant when user opens Sectors tab
+  if (typeof secLoadList === 'function') secLoadList();
+
   var inp = document.getElementById('scr-input');
   if (inp) {
     inp.addEventListener('keydown', function(e) {
@@ -12244,6 +13169,800 @@ function _ie(str) {
   if (str == null) return '';
   return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
+</script>
+
+<!-- ═══════════════════════════════════════════════════════════════════════
+     SECTOR INTELLIGENCE  +  PEER LENS  —  isolated module
+════════════════════════════════════════════════════════════════════════ -->
+<script>
+(function() {
+'use strict';
+
+// ── State ────────────────────────────────────────────────────────────────
+var _secCurrentSlug   = '';
+var _secCurrentSub    = 'top';
+var _secSectorsLoaded = false;
+var _secTopLoaded     = {};    // slug → true when loaded
+var _secMacLoaded     = {};
+var _secCalLoaded     = {};
+var _secOutLoaded     = {};
+
+// ── Fmt helpers ──────────────────────────────────────────────────────────
+function _fv(v, dec, sfx) {
+  if (v == null || isNaN(v)) return '—';
+  return parseFloat(v).toFixed(dec != null ? dec : 1) + (sfx || '');
+}
+function _fm(v) {  // format large ₹Cr values
+  if (v == null) return '—';
+  if (v >= 1e5)  return '₹' + (v/1e5).toFixed(1) + 'L Cr';
+  if (v >= 1000) return '₹' + (v/1000).toFixed(1) + 'K Cr';
+  return '₹' + parseFloat(v).toFixed(0) + ' Cr';
+}
+function _fc(v) {  // change arrow
+  if (v == null) return '';
+  return v >= 0 ? '<span class="sec-metric-chg up">▲ ' + _fv(v,2,'%') + '</span>'
+                : '<span class="sec-metric-chg down">▼ ' + _fv(Math.abs(v),2,'%') + '</span>';
+}
+
+// ── Score bar ─────────────────────────────────────────────────────────────
+function _scoreBar(score) {
+  var pct  = Math.min(100, Math.max(0, score));
+  var col  = pct >= 70 ? '#0d9488' : pct >= 45 ? '#f59e0b' : '#ef4444';
+  return '<div style="display:inline-flex;align-items:center;gap:6px;">'
+       + '<div style="width:60px;height:7px;background:#e5e7eb;border-radius:4px;overflow:hidden;">'
+       + '<div style="width:' + pct + '%;height:100%;background:' + col + ';border-radius:4px;"></div></div>'
+       + '<span style="font-size:.78rem;font-weight:700;color:' + col + ';">' + pct.toFixed(1) + '</span>'
+       + '</div>';
+}
+
+// ── Load sector list ──────────────────────────────────────────────────────
+async function secLoadList() {
+  if (_secSectorsLoaded) return;
+  try {
+    var r = await fetch(API + '/api/sector-hub/sectors');
+    if (!r.ok) throw new Error(r.status);
+    var d = await r.json();
+    var sel = document.getElementById('sec-picker');
+    if (!sel) return;
+    (d.sectors || []).forEach(function(s) {
+      var opt = document.createElement('option');
+      opt.value = s.slug;
+      opt.textContent = s.sector + ' (' + s.company_count + ')';
+      sel.appendChild(opt);
+    });
+    _secSectorsLoaded = true;
+  } catch(e) { console.warn('[Sectors] list load error:', e); }
+}
+// Export so DOMContentLoaded (outside IIFE) can call it
+window.secLoadList = secLoadList;
+
+// ── On sector pick ────────────────────────────────────────────────────────
+window.secOnPick = function() {
+  var sel  = document.getElementById('sec-picker');
+  var slug = sel ? sel.value : '';
+  if (!slug) return;
+  _secCurrentSlug = slug;
+  document.getElementById('sec-no-pick').style.display  = 'none';
+  document.getElementById('sec-panes').style.display    = 'block';
+  // Reset loaded state for new sector
+  delete _secTopLoaded[slug];
+  delete _secMacLoaded[slug];
+  delete _secCalLoaded[slug];
+  delete _secOutLoaded[slug];
+  secSubTab(_secCurrentSub);  // reload active sub-tab
+};
+
+// ── Sub-tab switch ────────────────────────────────────────────────────────
+window.secSubTab = function(sub) {
+  _secCurrentSub = sub;
+  ['top','compare','macro','cal','outlook'].forEach(function(s) {
+    var btn  = document.getElementById('sec-sub-' + s);
+    var pane = document.getElementById('sec-pane-' + s);
+    if (btn)  btn.classList.toggle('active', s === sub);
+    if (pane) pane.style.display = (s === sub) ? 'block' : 'none';
+  });
+  if (!_secCurrentSlug) return;
+  if (sub === 'top')     secLoadTop();
+  if (sub === 'compare') secLoadTop();   // populates _secAllCompanies for autocomplete
+  if (sub === 'macro')   secLoadMacro();
+  if (sub === 'cal')     secLoadCal();
+  if (sub === 'outlook') secLoadOutlook();
+};
+
+// ── TOP COMPANIES ─────────────────────────────────────────────────────────
+async function secLoadTop() {
+  var slug = _secCurrentSlug;
+  if (!slug || _secTopLoaded[slug]) return;
+  var spin = document.getElementById('sec-top-loading');
+  var tbody = document.getElementById('sec-top-tbody');
+  if (spin) spin.style.display = 'inline-block';
+  if (tbody) tbody.innerHTML = '';
+  try {
+    var r = await fetch(API + '/api/sector-hub/' + encodeURIComponent(slug) + '/companies');
+    if (!r.ok) throw new Error(r.status);
+    var d = await r.json();
+    var rows = d.companies || [];
+    var html = '';
+    rows.forEach(function(c, i) {
+      var isCur = (typeof _deepTabTicker !== 'undefined' && _deepTabTicker && c.symbol === _deepTabTicker);
+      html += '<tr style="' + (isCur ? 'background:#f0fdfa;font-weight:700;' : '') + 'border-bottom:1px solid var(--border);cursor:pointer;" '
+           + 'onclick="window.location.href=\'/?ticker=' + _ie(c.symbol) + '&key=' + (_ERA_KEY||'') + '\'" title="Open ' + _ie(c.symbol) + '">'
+           + '<td style="padding:7px 8px;color:var(--t2);">' + (i+1) + '</td>'
+           + '<td style="padding:7px 8px;">'
+           +   '<div style="font-weight:700;color:' + (isCur ? '#0d9488' : 'var(--t1)') + ';">' + _ie(c.symbol) + '</div>'
+           +   '<div style="font-size:.7rem;color:var(--t2);">' + _ie(c.company_name || '') + '</div>'
+           + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _scoreBar(c.score) + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _fv(c.price, 1) + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _fm(c.market_cap) + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _fv(c.roe, 1, '%') + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _fv(c.pat_margin, 1, '%') + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _fv(c.rev_cagr, 1, '%') + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _fv(c.de_ratio, 2, 'x') + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _fv(c.pe, 1, 'x') + '</td>'
+           + '<td style="text-align:right;padding:7px 8px;">' + _fv(c.ev_ebitda, 1, 'x') + '</td>'
+           + '</tr>';
+    });
+    if (tbody) tbody.innerHTML = html || '<tr><td colspan="11" style="padding:20px;text-align:center;color:var(--t2);">No data found for this sector.</td></tr>';
+    var note = document.getElementById('sec-top-note');
+    if (note && d.score_note) {
+      note.textContent = d.score_note;
+      note.style.display = 'block';
+    }
+    _secTopLoaded[slug] = true;
+    // Populate compare autocomplete with ALL sector companies (not just top 15)
+    secCmpPopulateAutocomplete(d.all_companies || rows);
+  } catch(e) {
+    if (tbody) tbody.innerHTML = '<tr><td colspan="11" style="padding:16px;color:#be123c;">Error: ' + e.message + '</td></tr>';
+    console.warn('[Sectors] top load error:', e);
+  }
+  if (spin) spin.style.display = 'none';
+}
+
+// ── COMPARE chip state ─────────────────────────────────────────────────────
+var _secCmpChips = [];   // array of selected symbols
+
+function secCmpInput(input) {
+  var q = (input.value || '').trim().toUpperCase();
+  if (!q || !_secAllCompanies.length) { secCmpHideDropdown(); return; }
+  var matches = _secAllCompanies.filter(function(c) {
+    return c.symbol.indexOf(q) !== -1
+        || c.company_name.toUpperCase().indexOf(q) !== -1;
+  });
+  secCmpShowDropdown(matches);
+}
+
+function secCmpKey(evt, input) {
+  var val = input.value.trim().toUpperCase();
+  if (evt.key === 'Escape') {
+    secCmpHideDropdown();
+    return;
+  }
+  if ((evt.key === 'Enter' || evt.key === ',') && val) {
+    evt.preventDefault();
+    // If there are dropdown matches, pick the first one; else add raw value as chip
+    var dd = document.getElementById('sec-cmp-dropdown');
+    var firstMatch = _secAllCompanies.find(function(c) {
+      return c.symbol.indexOf(val) !== -1 || c.company_name.toUpperCase().indexOf(val) !== -1;
+    });
+    secCmpAddChip(firstMatch ? firstMatch.symbol : val);
+    input.value = '';
+    secCmpHideDropdown();
+  } else if (evt.key === 'Backspace' && !input.value && _secCmpChips.length) {
+    secCmpRemoveChip(_secCmpChips[_secCmpChips.length - 1]);
+  }
+}
+
+function secCmpAddChip(sym) {
+  sym = sym.replace(/[^A-Z0-9&]/g, '').toUpperCase();
+  if (!sym || _secCmpChips.includes(sym) || _secCmpChips.length >= 5) return;
+  _secCmpChips.push(sym);
+  secCmpRenderChips();
+}
+
+function secCmpRemoveChip(sym) {
+  _secCmpChips = _secCmpChips.filter(function(s) { return s !== sym; });
+  secCmpRenderChips();
+}
+
+function secCmpRenderChips() {
+  var wrap  = document.getElementById('sec-cmp-chips-wrap');
+  var input = document.getElementById('sec-cmp-search');
+  if (!wrap || !input) return;
+  // Remove old chips (everything except the input)
+  Array.from(wrap.children).forEach(function(ch) {
+    if (ch !== input) ch.remove();
+  });
+  // Re-insert chips before the input
+  _secCmpChips.forEach(function(sym) {
+    var chip = document.createElement('span');
+    chip.style.cssText = 'display:inline-flex;align-items:center;gap:4px;padding:2px 8px 2px 9px;'
+      + 'background:#ccfbf1;color:#0f766e;border-radius:20px;font-size:.75rem;font-weight:700;white-space:nowrap;';
+    chip.innerHTML = _ie(sym)
+      + '<span onclick="secCmpRemoveChip(\'' + _ie(sym) + '\')" '
+      + 'style="cursor:pointer;font-size:.85rem;line-height:1;margin-left:2px;color:#0f766e;">&times;</span>';
+    wrap.insertBefore(chip, input);
+  });
+}
+
+// ── Custom autocomplete ───────────────────────────────────────────────────
+var _secAllCompanies = [];   // {symbol, company_name}
+
+function secCmpPopulateAutocomplete(companies) {
+  _secAllCompanies = (companies || []).map(function(c) {
+    return { symbol: (c.symbol || '').toUpperCase(), company_name: c.company_name || '' };
+  });
+}
+
+function secCmpHideDropdown() {
+  var dd = document.getElementById('sec-cmp-dropdown');
+  if (dd) dd.style.display = 'none';
+}
+
+function secCmpShowDropdown(matches) {
+  var dd = document.getElementById('sec-cmp-dropdown');
+  if (!dd) return;
+  if (!matches.length) { dd.style.display = 'none'; return; }
+  dd.innerHTML = matches.slice(0, 12).map(function(c) {
+    return '<div onclick="secCmpPickDropdown(\'' + c.symbol.replace(/'/g,"\\'",'g') + '\')"'
+      + ' style="padding:8px 12px;cursor:pointer;font-size:.8rem;display:flex;gap:8px;align-items:center;"'
+      + ' onmouseenter="this.style.background=\'var(--hover)\'" onmouseleave="this.style.background=\'\'">'
+      + '<span style="font-weight:700;color:#0d9488;min-width:80px;">' + c.symbol + '</span>'
+      + '<span style="color:var(--t2);font-size:.74rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'
+      + (c.company_name || '') + '</span>'
+      + '</div>';
+  }).join('');
+  dd.style.display = 'block';
+}
+
+function secCmpPickDropdown(sym) {
+  secCmpAddChip(sym);
+  var inp = document.getElementById('sec-cmp-search');
+  if (inp) inp.value = '';
+  secCmpHideDropdown();
+}
+
+// ── Export compare/cal functions to global scope for HTML inline handlers ──
+window.secCmpInput         = secCmpInput;
+window.secCmpKey           = secCmpKey;
+window.secCmpAddChip       = secCmpAddChip;
+window.secCmpRemoveChip    = secCmpRemoveChip;
+window.secCmpPickDropdown  = secCmpPickDropdown;
+window.secCmpHideDropdown  = secCmpHideDropdown;
+
+// ── COMPARE ───────────────────────────────────────────────────────────────
+window.secLoadCompare = async function() {
+  var slug = _secCurrentSlug;
+  var spin = document.getElementById('sec-cmp-loading');
+  var wrap = document.getElementById('sec-cmp-wrap');
+  if (!slug) return;
+
+  // Also accept anything typed directly in the search box as a chip
+  var searchInp = document.getElementById('sec-cmp-search');
+  if (searchInp && searchInp.value.trim()) {
+    secCmpAddChip(searchInp.value.trim().toUpperCase());
+    searchInp.value = '';
+  }
+
+  var symbols = _secCmpChips.join(',');
+  if (spin) spin.style.display = 'inline-block';
+  if (wrap) wrap.innerHTML = '';
+  try {
+    var url = API + '/api/sector-hub/' + encodeURIComponent(slug) + '/compare';
+    if (symbols) url += '?symbols=' + encodeURIComponent(symbols);
+    var r = await fetch(url);
+    if (!r.ok) throw new Error(r.status);
+    var d = await r.json();
+    _renderCompare(d, wrap);
+  } catch(e) {
+    if (wrap) wrap.innerHTML = '<div style="padding:16px;color:#be123c;">Error: ' + e.message + '</div>';
+    console.warn('[Sectors] compare error:', e);
+  }
+  if (spin) spin.style.display = 'none';
+};
+
+function _renderCompare(d, wrap) {
+  if (!wrap) return;
+  var cos = d.companies || [];
+  if (!cos.length) { wrap.innerHTML = '<div style="padding:20px;color:var(--t2);">No companies found.</div>'; return; }
+
+  var ROWS = [
+    { key:'revenue_cr',     label:'Revenue (₹ Cr)',    fmt: function(v){ return _fm(v); } },
+    { key:'ebitda_margin',  label:'EBITDA Margin',      fmt: function(v){ return _fv(v,1,'%'); } },
+    { key:'pat_margin',     label:'PAT Margin',         fmt: function(v){ return _fv(v,1,'%'); } },
+    { key:'roe',            label:'ROE',                fmt: function(v){ return _fv(v,1,'%'); } },
+    { key:'de_ratio',       label:'D/E Ratio',          fmt: function(v){ return _fv(v,2,'x'); } },
+    { key:'pe',             label:'P/E',                fmt: function(v){ return _fv(v,1,'x'); } },
+    { key:'pb',             label:'P/B',                fmt: function(v){ return _fv(v,2,'x'); } },
+    { key:'ev_ebitda',      label:'EV/EBITDA',          fmt: function(v){ return _fv(v,1,'x'); } },
+    { key:'fcf_cr',         label:'Free Cash Flow (₹Cr)', fmt: function(v){ return _fm(v); } },
+    { key:'rev_cagr_3yr',   label:'Revenue CAGR 3yr',   fmt: function(v){ return _fv(v,1,'%'); } },
+    { key:'div_yield',      label:'Div Yield',          fmt: function(v){ return _fv(v,2,'%'); } },
+    { key:'promoter_pct',   label:'Promoter Holding',   fmt: function(v){ return _fv(v,1,'%'); } },
+    { key:'fii_pct',        label:'FII Holding',        fmt: function(v){ return _fv(v,1,'%'); } },
+  ];
+
+  var MORE_ROWS = [
+    { key:'net_profit_cr',  label:'Net Profit (₹ Cr)',       fmt: function(v){ return _fm(v); } },
+    { key:'ebitda_cr',      label:'EBITDA (₹ Cr)',           fmt: function(v){ return _fm(v); } },
+    { key:'equity_cr',      label:'Equity / Net Worth (₹ Cr)', fmt: function(v){ return _fm(v); } },
+    { key:'debt_cr',        label:'Total Debt (₹ Cr)',       fmt: function(v){ return _fm(v); } },
+    { key:'ocf_cr',         label:'Operating Cash Flow (₹ Cr)', fmt: function(v){ return _fm(v); } },
+    { key:'capex_cr',       label:'CapEx (₹ Cr)',            fmt: function(v){ return _fm(v); } },
+    { key:'eps',            label:'EPS (₹/share)',           fmt: function(v){ return _fv(v,2); } },
+  ];
+
+  var th = '<th style="text-align:left;padding:8px 12px;min-width:160px;">Metric</th>';
+  cos.forEach(function(c) { th += '<th style="text-align:right;padding:8px 12px;min-width:120px;">' + _ie(c.symbol) + '<br><span style="font-size:.68rem;font-weight:400;color:var(--t2);">' + _ie((c.company_name||'').split(' ').slice(0,3).join(' ')) + '</span></th>'; });
+
+  function _buildRows(rowDefs, startIdx) {
+    var html = '';
+    rowDefs.forEach(function(row, ri) {
+      var idx = (startIdx + ri);
+      html += '<tr style="' + (idx%2===0 ? 'background:var(--bg);' : '') + '">';
+      html += '<td style="padding:9px 12px;font-size:.78rem;font-weight:600;color:var(--t2);">' + _ie(row.label) + '</td>';
+      cos.forEach(function(c) {
+        var v    = c[row.key];
+        var tags = (c.tags || {})[row.key];
+        var cls  = tags === 'best' ? 'cmp-best' : tags === 'worst' ? 'cmp-worst' : '';
+        html += '<td class="' + cls + '" style="text-align:right;padding:9px 12px;font-size:.82rem;">'
+                   + (v != null ? row.fmt(v) : '—')
+                   + (tags === 'best' ? ' ✓' : tags === 'worst' ? ' ⚠' : '')
+                   + '</td>';
+      });
+      html += '</tr>';
+    });
+    return html;
+  }
+
+  var tbody_html = _buildRows(ROWS, 0);
+  var more_html  = _buildRows(MORE_ROWS, ROWS.length);
+  var moreId     = 'cmp-more-' + Date.now();
+
+  // ── Build correlation grid section ───────────────────────────────────
+  var BENCH_LABELS = d.benchmark_labels || ["NIFTY50","India VIX","Brent Crude","USD/INR","Gold"];
+  var BENCH_COLORS = {
+    "NIFTY50":"#0369a1","India VIX":"#7c3aed","Brent Crude":"#b45309","USD/INR":"#0f766e","Gold":"#ca8a04"
+  };
+  var hasCorr = cos.some(function(c) {
+    return c.correlations && Object.keys(c.correlations).length > 0;
+  });
+
+  var corrGridHtml = '';
+  if (hasCorr) {
+    var corrTh = '<th style="text-align:left;padding:8px 10px;min-width:130px;font-size:.72rem;color:var(--t2);font-weight:600;">Benchmark</th>';
+    cos.forEach(function(c) {
+      corrTh += '<th style="text-align:center;padding:8px 10px;min-width:100px;font-size:.72rem;font-weight:600;">' + _ie(c.symbol) + '</th>';
+    });
+    var corrRows = '';
+    BENCH_LABELS.forEach(function(label, ri) {
+      var col = BENCH_COLORS[label] || 'var(--t2)';
+      corrRows += '<tr style="border-bottom:1px solid var(--border);' + (ri%2===0?'background:var(--bg);':'') + '">'
+        + '<td style="padding:9px 10px;font-size:.78rem;font-weight:700;color:' + col + ';">' + _ie(label) + '</td>';
+      cos.forEach(function(c) {
+        var cv  = (c.correlations || {})[label];
+        var r   = cv ? cv.r : null;
+        var txtCol = r == null ? 'var(--t3)' : (r >= 0.5 ? '#16a34a' : r >= 0.2 ? '#65a30d' : r >= 0 ? 'var(--t2)' : r >= -0.2 ? '#d97706' : '#dc2626');
+        var bgCol  = r == null ? '' : (r >= 0.6 ? 'background:#dcfce7;' : r >= 0.3 ? 'background:#f0fdf4;' : r <= -0.6 ? 'background:#fee2e2;' : r <= -0.3 ? 'background:#fff7ed;' : '');
+        corrRows += '<td style="text-align:center;padding:9px 10px;font-size:.85rem;font-weight:800;color:' + txtCol + ';' + bgCol + '">'
+          + (r != null ? (r >= 0 ? '+' : '') + r.toFixed(2) : '—') + '</td>';
+      });
+      corrRows += '</tr>';
+    });
+    corrGridHtml = '<div style="margin-top:18px;">'
+      + '<div style="font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;">'
+      + '📊 Benchmark Correlations &nbsp;<span style="font-weight:400;text-transform:none;font-size:.67rem;">'
+      + '(1-yr daily Pearson r · green=positive · red=negative)</span></div>'
+      + '<table class="cmp-table"><thead><tr>' + corrTh + '</tr></thead>'
+      + '<tbody>' + corrRows + '</tbody></table>'
+      + '<div style="margin-top:6px;font-size:.67rem;color:var(--t3);">'
+      + 'Data: NSE prices vs NIFTY50 (^NSEI), India VIX (^INDIAVIX), Brent (BZ=F), USD/INR (USDINR=X), Gold (GC=F) · yfinance · cached 24h</div>'
+      + '</div>';
+  }
+
+  wrap.innerHTML = '<table class="cmp-table">'
+    + '<thead><tr>' + th + '</tr></thead>'
+    + '<tbody>' + tbody_html + '</tbody>'
+    + '</table>'
+    + '<button id="' + moreId + '-btn" onclick="(function(){'
+    +   'var s=document.getElementById(\'' + moreId + '\');'
+    +   'var b=document.getElementById(\'' + moreId + '-btn\');'
+    +   'var vis=s.style.display===\'none\';'
+    +   's.style.display=vis?\'block\':\'none\';'
+    +   'b.textContent=vis?\'▲ Hide Extra Financials\':\'▼ More Financials\';'
+    + '})()" style="margin-top:10px;background:none;border:1px solid var(--border);border-radius:6px;'
+    + 'padding:5px 14px;font-size:.75rem;color:var(--t2);cursor:pointer;font-weight:600;">▼ More Financials</button>'
+    + '<div id="' + moreId + '" style="display:none;margin-top:6px;">'
+    + '<table class="cmp-table"><thead><tr>' + th + '</tr></thead>'
+    + '<tbody>' + more_html + '</tbody></table></div>'
+    + corrGridHtml
+    + '<div style="margin-top:10px;font-size:.68rem;color:var(--t3);">✓ Best in group (green) &nbsp; ⚠ Worst in group (amber) &nbsp;·&nbsp; FY' + (d.companies[0] && d.companies[0].fin_year || '') + ' annual data</div>';
+}
+
+// Filter calendar table rows
+function secCalFilter(q) {
+  q = (q || '').toLowerCase();
+  var tbody = document.getElementById('sec-cal-upcoming-tbody');
+  if (!tbody) return;
+  var rows = tbody.querySelectorAll('tr');
+  rows.forEach(function(tr) {
+    var txt = tr.textContent.toLowerCase();
+    tr.style.display = (!q || txt.indexOf(q) !== -1) ? '' : 'none';
+  });
+}
+window.secCalFilter = secCalFilter;
+
+// ── MACRO IMPACT ──────────────────────────────────────────────────────────
+async function secLoadMacro() {
+  var slug = _secCurrentSlug;
+  if (!slug || _secMacLoaded[slug]) return;
+  var spin = document.getElementById('sec-mac-loading');
+  var inds = document.getElementById('sec-mac-indicators');
+  var narr = document.getElementById('sec-mac-narration');
+  if (spin) spin.style.display = 'inline-block';
+  if (inds) inds.innerHTML = '';
+  if (narr) { narr.style.display = 'none'; narr.innerHTML = ''; }
+  try {
+    var r = await fetch(API + '/api/sector-hub/' + encodeURIComponent(slug) + '/macro');
+    if (!r.ok) throw new Error(r.status);
+    var d = await r.json();
+
+    // ── Section A: Benchmark Correlations (1-yr daily returns) ──────────
+    var corrData = (d.macro_correlations && d.macro_correlations.correlations) || {};
+    var BENCH_META = {
+      "NIFTY50":     { color:"#0369a1", icon:"📈", desc:"Broad market" },
+      "India VIX":   { color:"#7c3aed", icon:"⚡", desc:"Fear gauge — negative r is normal" },
+      "Brent Crude": { color:"#b45309", icon:"🛢", desc:"Oil prices" },
+      "USD/INR":     { color:"#0f766e", icon:"💱", desc:"Currency — impacts exporters/importers" },
+      "Gold":        { color:"#ca8a04", icon:"🥇", desc:"Safe-haven commodity" },
+    };
+    var benchLabels = ["NIFTY50","India VIX","Brent Crude","USD/INR","Gold"];
+    var corrTableHtml = '';
+    var hasCorr = benchLabels.some(function(lb) { return corrData[lb]; });
+
+    if (hasCorr) {
+      corrTableHtml = '<table style="width:100%;border-collapse:collapse;font-size:.8rem;">'
+        + '<thead><tr style="border-bottom:2px solid var(--border);">'
+        + '<th style="text-align:left;padding:8px 10px;font-size:.7rem;color:var(--t2);font-weight:600;">BENCHMARK</th>'
+        + '<th style="text-align:left;padding:8px 10px;font-size:.7rem;color:var(--t2);font-weight:600;">DESCRIPTION</th>'
+        + '<th style="text-align:center;padding:8px 10px;font-size:.7rem;color:var(--t2);font-weight:600;">PEARSON r (1yr)</th>'
+        + '<th style="padding:8px 10px;font-size:.7rem;color:var(--t2);font-weight:600;min-width:180px;">STRENGTH</th>'
+        + '<th style="text-align:right;padding:8px 10px;font-size:.7rem;color:var(--t2);font-weight:600;">DAYS</th>'
+        + '</tr></thead><tbody>';
+
+      benchLabels.forEach(function(label, ri) {
+        var cv  = corrData[label];
+        if (!cv) return;
+        var meta = BENCH_META[label] || {};
+        var r    = cv.r;
+        var col  = (r != null && r >= 0) ? '#16a34a' : '#dc2626';
+        var bar  = r != null ? Math.round(Math.abs(r) * 100) : 0;
+        corrTableHtml += '<tr style="border-bottom:1px solid var(--border);' + (ri%2===0?'background:var(--bg);':'') + '">'
+          + '<td style="padding:10px 10px;font-weight:700;">'
+          +   '<span style="color:' + (meta.color||'var(--t1)') + ';">' + (meta.icon||'') + ' ' + _ie(label) + '</span></td>'
+          + '<td style="padding:10px 10px;font-size:.75rem;color:var(--t2);">' + _ie(meta.desc||'') + '</td>'
+          + '<td style="text-align:center;padding:10px 10px;font-size:1.05rem;font-weight:800;color:' + col + ';">'
+          +   (r != null ? (r >= 0 ? '+' : '') + r.toFixed(3) : '—') + '</td>'
+          + '<td style="padding:10px 10px;">'
+          +   '<div style="display:flex;align-items:center;gap:6px;">'
+          +     '<div style="flex:1;height:6px;background:var(--border);border-radius:3px;">'
+          +       '<div style="width:' + bar + '%;height:100%;background:' + col + ';border-radius:3px;"></div></div>'
+          +     '<span style="font-size:.7rem;color:var(--t2);white-space:nowrap;">' + _ie(cv.interpretation||'') + '</span>'
+          +   '</div></td>'
+          + '<td style="text-align:right;padding:10px 10px;font-size:.7rem;color:var(--t3);">' + (cv.n_days||0) + 'd</td>'
+          + '</tr>';
+      });
+      corrTableHtml += '</tbody></table>';
+    } else {
+      corrTableHtml = '<div style="color:var(--t2);font-size:.8rem;padding:12px 0;">'
+        + 'Correlation data loading (yfinance fetch on first request, cached 24h). Refresh in ~30s.</div>';
+    }
+
+    // ── Section B: 4 Forward-looking Macro Cards (GDP/CPI/CA/Repo) ──────
+    var macroCardHtml = '';
+    (d.macro_indicators || []).forEach(function(m) {
+      macroCardHtml += '<div class="sec-metric-card" style="min-width:180px;">'
+        + '<div class="sec-metric-lbl">' + _ie(m.label) + '</div>'
+        + '<div class="sec-metric-val">' + _fv(m.value, 2)
+        +   ' <span style="font-size:.65rem;color:var(--t2);font-weight:400;">' + _ie(m.unit||'') + '</span></div>'
+        + '<div style="font-size:.65rem;color:var(--t3);margin-top:3px;">' + _ie(m.period||'') + '</div>'
+        + '</div>';
+    });
+
+    if (inds) {
+      inds.innerHTML =
+        '<div style="font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px;">'
+        + '📊 Sector vs Benchmark Correlations &nbsp;<span style="font-weight:400;text-transform:none;font-size:.67rem;">'
+        + '(1-yr daily returns · Pearson r)</span></div>'
+        + corrTableHtml
+        + (macroCardHtml
+          ? '<div style="font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.5px;margin:18px 0 10px;">'
+            + '🔭 India Macro Forecasts</div>'
+            + '<div style="display:flex;flex-wrap:wrap;gap:10px;">' + macroCardHtml + '</div>'
+          : '');
+    }
+    if (narr && d.narration) {
+      narr.innerHTML = d.narration
+        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\n/g, '<br>');
+      narr.style.display = 'block';
+    }
+    _secMacLoaded[slug] = true;
+  } catch(e) {
+    if (inds) inds.innerHTML = '<div style="color:#be123c;">Error: ' + e.message + '</div>';
+    console.warn('[Sectors] macro error:', e);
+  }
+  if (spin) spin.style.display = 'none';
+}
+
+// ── CALENDAR ──────────────────────────────────────────────────────────────
+async function secLoadCal() {
+  var slug = _secCurrentSlug;
+  if (!slug || _secCalLoaded[slug]) return;
+  var spin       = document.getElementById('sec-cal-loading');
+  var upTbody    = document.getElementById('sec-cal-upcoming-tbody');
+  var upEmpty    = document.getElementById('sec-cal-upcoming-empty');
+  var histWrap   = document.getElementById('sec-cal-hist-wrap');
+  var histTbody  = document.getElementById('sec-cal-hist-tbody');
+  var cycle      = document.getElementById('sec-cal-cycle');
+  var refreshEl  = document.getElementById('sec-cal-refresh');
+  if (spin) spin.style.display = 'inline-block';
+  if (upTbody)   upTbody.innerHTML = '';
+  if (histTbody) histTbody.innerHTML = '';
+  if (upEmpty)   upEmpty.style.display = 'none';
+  if (histWrap)  histWrap.style.display = 'none';
+
+  try {
+    var r = await fetch(API + '/api/sector-hub/' + encodeURIComponent(slug) + '/calendar');
+    if (!r.ok) throw new Error(r.status);
+    var d = await r.json();
+
+    // Earnings cycle banner
+    var eq = d.earnings_cycle || {};
+    if (cycle) {
+      var bg = eq.status === 'results_season' ? '#f0fdf4' : '#f8fafc';
+      var bc = eq.status === 'results_season' ? '#86efac' : 'var(--border)';
+      cycle.style.cssText = 'background:' + bg + ';border:1px solid ' + bc + ';border-radius:8px;padding:10px 14px;font-size:.8rem;color:var(--t1);margin-bottom:4px;';
+      cycle.innerHTML = '<strong>📅 ' + _ie(eq.quarter || '') + '</strong> · ' + _ie(eq.message || '');
+      cycle.style.display = 'block';
+    }
+    if (refreshEl && d.nse_last_refresh) {
+      var rdt = new Date(d.nse_last_refresh);
+      refreshEl.textContent = 'NSE refreshed: ' + rdt.toLocaleString('en-IN', {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+    }
+
+    // ── Upcoming events from NSE scraper ─────────────────────────────
+    var TYPE_COLORS = {
+      'results':      '#0369a1', 'board_meeting': '#7c3aed',
+      'agm':          '#9a3412', 'dividend':      '#15803d',
+      'split':        '#b45309', 'bonus':         '#c2410c',
+      'rights':       '#0f766e', 'other':         'var(--t2)',
+    };
+    var upcoming = d.upcoming_events || [];
+    if (!upcoming.length) {
+      if (upEmpty) upEmpty.style.display = 'block';
+    } else {
+      var html = '';
+      upcoming.forEach(function(e) {
+        var et  = e.event_type || 'other';
+        var col = TYPE_COLORS[et] || 'var(--t2)';
+        html += '<tr style="border-bottom:1px solid var(--border);">'
+             + '<td style="padding:7px 8px;white-space:nowrap;font-size:.78rem;">' + _ie(e.date||'') + '</td>'
+             + '<td style="padding:7px 8px;font-weight:700;cursor:pointer;color:var(--blue-l);" '
+             +    'onclick="window.location.href=\'/?ticker=' + _ie(e.symbol||'') + '&key=' + (_ERA_KEY||'') + '\'">'
+             + _ie(e.symbol||'—') + '</td>'
+             + '<td style="padding:7px 8px;font-size:.77rem;color:var(--t2);">' + _ie((e.company_name||'').split(' ').slice(0,4).join(' ')) + '</td>'
+             + '<td style="padding:7px 8px;"><span style="background:' + col + '18;color:' + col + ';border-radius:10px;padding:2px 8px;font-size:.71rem;font-weight:700;">'
+             + _ie(et.replace('_',' ')) + '</span></td>'
+             + '<td style="padding:7px 8px;font-size:.75rem;color:var(--t2);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + _ie(e.purpose||e.remarks||'') + '</td>'
+             + '</tr>';
+      });
+      if (upTbody) upTbody.innerHTML = html;
+    }
+
+    // ── Historical from DuckDB ────────────────────────────────────────
+    var hist = d.historical_events || [];
+    if (hist.length && histWrap && histTbody) {
+      histWrap.style.display = 'block';
+      var hhtml = '';
+      hist.forEach(function(e) {
+        var col = TYPE_COLORS[e.event_type] || TYPE_COLORS[e.action_type] || 'var(--t2)';
+        hhtml += '<tr style="border-bottom:1px solid var(--border);">'
+              + '<td style="padding:6px 8px;white-space:nowrap;font-size:.77rem;">' + _ie(e.date||'') + '</td>'
+              + '<td style="padding:6px 8px;font-weight:700;font-size:.77rem;cursor:pointer;color:var(--blue-l);" '
+              +    'onclick="window.location.href=\'/?ticker=' + _ie(e.symbol||'') + '&key=' + (_ERA_KEY||'') + '\'">'
+              + _ie(e.symbol||'') + '</td>'
+              + '<td style="padding:6px 8px;font-size:.75rem;color:var(--t2);">' + _ie((e.company_name||'').split(' ').slice(0,3).join(' ')) + '</td>'
+              + '<td style="padding:6px 8px;"><span style="background:' + col + '18;color:' + col + ';border-radius:10px;padding:2px 8px;font-size:.7rem;font-weight:700;">'
+              + _ie(e.event_type||e.purpose||'') + '</span></td>'
+              + '<td style="text-align:right;padding:6px 8px;font-size:.77rem;">' + (e.value != null ? '₹' + _fv(e.value,2) : '—') + '</td>'
+              + '</tr>';
+      });
+      histTbody.innerHTML = hhtml;
+    }
+
+    _secCalLoaded[slug] = true;
+  } catch(e) {
+    if (upTbody) upTbody.innerHTML = '<tr><td colspan="5" style="padding:16px;color:#be123c;">Error: ' + e.message + '</td></tr>';
+    console.warn('[Sectors] calendar error:', e);
+  }
+  if (spin) spin.style.display = 'none';
+}
+
+// ── OUTLOOK ───────────────────────────────────────────────────────────────
+async function secLoadOutlook() {
+  var slug = _secCurrentSlug;
+  if (!slug || _secOutLoaded[slug]) return;
+  var spin = document.getElementById('sec-out-loading');
+  var agg  = document.getElementById('sec-out-agg');
+  var txt  = document.getElementById('sec-out-text');
+  if (spin) spin.style.display = 'inline-block';
+  if (agg)  agg.innerHTML = '';
+  if (txt)  { txt.style.display = 'none'; txt.innerHTML = ''; }
+  try {
+    var r = await fetch(API + '/api/sector-hub/' + encodeURIComponent(slug) + '/outlook');
+    if (!r.ok) throw new Error(r.status);
+    var d = await r.json();
+
+    // Aggregate stats strip
+    var a = d.aggregates || {};
+    var cards = [
+      { lbl:'Companies', val: a.companies
+          ? a.companies + ' analysed' + (a.total_companies ? ' of ' + a.total_companies : '')
+          : '—' },
+      { lbl:'Median PAT Margin', val: _fv(a.median_pat_margin, 1, '%') },
+      { lbl:'Median ROE', val: _fv(a.median_roe, 1, '%') },
+      { lbl:'Median D/E', val: _fv(a.median_de, 2, 'x') },
+      { lbl:'Rev Growth YoY', val: _fv(a.median_rev_growth, 1, '%') },
+      { lbl:'PAT Growth YoY', val: _fv(a.median_np_growth, 1, '%') },
+    ];
+    if (agg) {
+      agg.innerHTML = cards.map(function(c) {
+        return '<div class="sec-metric-card"><div class="sec-metric-lbl">' + _ie(c.lbl) + '</div>'
+             + '<div class="sec-metric-val" style="font-size:.9rem;">' + _ie(c.val) + '</div></div>';
+      }).join('');
+    }
+
+    // Narration
+    if (txt && d.outlook) {
+      txt.innerHTML = d.outlook
+        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\n\n/g, '</p><p style="margin-top:10px;">')
+        .replace(/\n/g, '<br>');
+      txt.style.display = 'block';
+    }
+    _secOutLoaded[slug] = true;
+  } catch(e) {
+    if (txt) { txt.innerHTML = '<div style="color:#be123c;">Error: ' + e.message + '</div>'; txt.style.display = 'block'; }
+    console.warn('[Sectors] outlook error:', e);
+  }
+  if (spin) spin.style.display = 'none';
+}
+
+// ── PEER LENS (Valuation Engine sub-tab) ─────────────────────────────────
+var _plLoaded = false;
+
+window.plLoad = async function() {
+  var ticker = (typeof _deepTabTicker !== 'undefined' && _deepTabTicker)
+    ? _deepTabTicker
+    : (new URLSearchParams(location.search).get('ticker') || '').toUpperCase();
+
+  if (!ticker) {
+    var el = document.getElementById('pl-content');
+    var err = document.getElementById('pl-error');
+    if (err) { err.textContent = 'No stock loaded. Search for a ticker first.'; err.style.display = 'block'; }
+    return;
+  }
+  if (_plLoaded) return;  // already fresh
+
+  var loading = document.getElementById('pl-loading');
+  var err     = document.getElementById('pl-error');
+  var content = document.getElementById('pl-content');
+  var meta    = document.getElementById('pl-meta');
+  var tbody   = document.getElementById('pl-tbody');
+  var snote   = document.getElementById('pl-score-note');
+
+  if (loading) loading.style.display = 'flex';
+  if (err)     { err.style.display = 'none'; err.textContent = ''; }
+  if (content) content.style.display = 'none';
+
+  try {
+    // We need the sector slug for this ticker — fetch it from /api/stock/{ticker}
+    // but we likely have it cached in _stockData. Let's try both.
+    var sector = null;
+    var stockData = typeof _stockData !== 'undefined' ? _stockData : null;
+    if (stockData && stockData.sector) {
+      sector = stockData.sector;
+    } else {
+      // Fetch mini profile
+      var sr = await fetch(API + '/api/stock/' + encodeURIComponent(ticker));
+      if (sr.ok) { var sd = await sr.json(); sector = sd.sector || null; }
+    }
+
+    if (!sector) throw new Error('Sector not found for ' + ticker + '. Please ensure financials are loaded.');
+
+    // Convert sector to slug (same logic as Python _sector_slug)
+    var slug = sector.trim().toLowerCase()
+      .replace(/ & /g, '_and_').replace(/ /g, '_').replace(/\//g, '_');
+
+    // Fetch top companies for this sector
+    var cr = await fetch(API + '/api/sector-hub/' + encodeURIComponent(slug) + '/companies?limit=15');
+    if (!cr.ok) throw new Error('Sector data error: ' + cr.status);
+    var cd = await cr.json();
+    var companies = cd.companies || [];
+
+    // Render meta
+    if (meta) {
+      var rank = companies.findIndex(function(c) { return c.symbol === ticker; }) + 1;
+      meta.innerHTML = '<div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;padding:8px 14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">'
+        + '<span style="font-size:.78rem;color:var(--t2);">Sector:</span>'
+        + '<span style="font-weight:700;color:#0d9488;">' + _ie(cd.sector) + '</span>'
+        + '<span style="font-size:.78rem;color:var(--t2);">·</span>'
+        + (rank > 0
+           ? '<span style="font-size:.85rem;font-weight:700;color:var(--t1);">' + ticker + ' ranks <strong>#' + rank + '</strong> of ' + companies.length + ' companies</span>'
+           : '<span style="font-size:.8rem;color:var(--t2);">' + ticker + ' not in top ' + companies.length + ' (insufficient financial data)</span>')
+        + '</div>';
+    }
+
+    // Render ranking table
+    if (tbody) {
+      var html = '';
+      companies.forEach(function(c, i) {
+        var isCur = (c.symbol === ticker);
+        html += '<tr style="border-bottom:1px solid var(--border);'
+             + (isCur ? 'background:#f0fdfa;outline:2px solid #0d9488;outline-offset:-2px;' : '')
+             + 'cursor:pointer;" '
+             + 'onclick="window.location.href=\'/?ticker=' + _ie(c.symbol) + '&key=' + (_ERA_KEY||'') + '\'">'
+             + '<td style="padding:6px 8px;color:var(--t2);">' + (i+1) + '</td>'
+             + '<td style="padding:6px 8px;">'
+             +   '<span style="font-weight:' + (isCur ? '800' : '600') + ';color:' + (isCur ? '#0d9488' : 'var(--t1)') + ';">' + _ie(c.symbol) + '</span>'
+             +   (isCur ? ' <span style="font-size:.65rem;background:#0d9488;color:#fff;border-radius:8px;padding:1px 6px;">You</span>' : '')
+             + '</td>'
+             + '<td style="text-align:right;padding:6px 8px;">' + _scoreBar(c.score) + '</td>'
+             + '<td style="text-align:right;padding:6px 8px;">' + _fv(c.roe, 1, '%') + '</td>'
+             + '<td style="text-align:right;padding:6px 8px;">' + _fv(c.pat_margin, 1, '%') + '</td>'
+             + '<td style="text-align:right;padding:6px 8px;">' + _fv(c.rev_cagr, 1, '%') + '</td>'
+             + '<td style="text-align:right;padding:6px 8px;">' + _fv(c.de_ratio, 2, 'x') + '</td>'
+             + '<td style="text-align:right;padding:6px 8px;">' + _fv(c.pe, 1, 'x') + '</td>'
+             + '<td style="text-align:right;padding:6px 8px;">' + _fm(c.market_cap) + '</td>'
+             + '</tr>';
+      });
+      tbody.innerHTML = html || '<tr><td colspan="9" style="padding:20px;text-align:center;color:var(--t2);">No ranking data available.</td></tr>';
+    }
+
+    if (snote) snote.textContent = cd.score_note || '';
+    if (content) content.style.display = 'block';
+    _plLoaded = true;
+
+    // Quick-compare button
+    if (meta) {
+      meta.innerHTML += '<button onclick="switchMainTab(\'sectors\');document.getElementById(\'sec-picker\').value=\'' + slug + '\';secOnPick();secSubTab(\'compare\');" '
+        + 'style="margin-left:auto;padding:5px 12px;background:#f0fdfa;color:#0d9488;border:1px solid #99f6e4;border-radius:8px;font-size:.75rem;font-weight:700;cursor:pointer;font-family:inherit;">'
+        + '&#x2194; Full Sector Compare &rarr;</button>';
+    }
+
+  } catch(e) {
+    if (err) { err.textContent = 'Error: ' + e.message; err.style.display = 'block'; }
+    console.warn('[PeerLens] error:', e);
+  }
+  if (loading) loading.style.display = 'none';
+};
+
+// Reset Peer Lens state when stock changes (full page reload, so this fires at init)
+_plLoaded = false;
+
+// ── Init: load sector list when Sectors tab opens ─────────────────────────
+var _origSwitchMain = window.switchMainTab;
+window.switchMainTab = function(tab) {
+  if (typeof _origSwitchMain === 'function') _origSwitchMain(tab);
+  if (tab === 'sectors') {
+    secLoadList();
+    // If sector was already picked, reload active sub-tab
+    if (_secCurrentSlug) secSubTab(_secCurrentSub);
+  }
+};
+
+})(); // end IIFE
 </script>
 
 </body>
