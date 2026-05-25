@@ -368,3 +368,25 @@ The scheduled run at 7:40 PM IST on 24 May 2026 confirmed no new Q4 FY26 results
 ### Cross-session notes
 
 The India extension and Q4 monitor sessions are tightly linked today — the yfinance fix unblocks the Macro Impact / benchmark correlations section of the dashboard, while the HDFC Bank valuation discussion surfaces a broader product decision about bank-sector P&L labelling that will affect all BFSI stocks in the ERA universe. ONGC's result tomorrow is expected to be the final watchlist capture of the FY26 earnings season, effectively closing a monitoring cycle that began in early May.
+
+---
+
+## [2026-05-25] End-of-Day Context Log
+
+### Sessions active today: 3
+
+#### Session: Stock Analysis extension bugs and features - India
+
+Today's session shifted away from code to a disk space cleanup investigation on Mukul's MacBook Air. The session picked up after a prior batch-ingestion run had left 22 orphaned DuckDB temp files in `/private/var/folders/.../T/` — each ~1 GB — consuming nearly the entire 228 GB disk (98% full). Claude recommended moving them to a holding folder on the external Crucial X9 SSD (`/Volumes/Crucial X9/orphaned_dbs/`) rather than deleting immediately, so they could be verified as safe before permanent removal. Mukul ran the commands from his terminal; all 22 files moved successfully, freeing 32 GB and dropping usage from 98% to 27% full. Shortly after, 6 GB crept back. The investigation identified two culprits: Claude Cowork session data (15 GB and growing with every message), and browser/app caches rebuilding (10 GB). Since Mukul preferred not to touch Claude session data yet, Claude identified other targets: WhatsApp media cache (17.4 GB — largest single win), Wondershare PDFelement leftover (3.3 GB), pip download cache (3.7 GB), Telegram cache (756 MB), Postman updater (690 MB), Homebrew old packages (628 MB), Loom updater (419 MB), and ms-playwright-go (260 MB). Chrome's 11.8 GB cache was noted as a recurring rebuilder; a permanent cap was suggested via `chrome://flags/#disk-cache-size`. The session ended with Mukul asking what `pip cache purge` does — confirming the cleanup commands were actionable. Key pending action: delete the 22 orphaned DBs from the SSD once batch ingestion is confirmed complete.
+
+#### Session: Q4 results monitor
+
+The scheduled run at 14:09 UTC (19:39 IST) on 25 May 2026 found no new Q4 FY26 results from the watchlist. All 28 watchlist stocks are already recorded in `seen_results.json`. ONGC remains the sole pending ticker — its board meeting is confirmed for tomorrow, 26 May 2026, where Q4 FY26 results and a dividend announcement are expected. IndiGo's actual Q4 FY26 results are also pending, now expected 29 May 2026 (an estimate-based entry already exists in `seen_results.json`). `results_monitor.py --once` exited cleanly (exit code 0, credentials not configured in sandbox, notifications silently skipped), and `monitor_log.txt` received a new timestamped entry: `[2026-05-25T14:09:18Z] Check complete. New results: NONE. Notifications: SKIPPED`. With ONGC's board meeting tomorrow, the next monitor run on 26 May is expected to close out the FY26 earnings cycle.
+
+#### Session: Trendlyne broker scrape reminder
+
+The Monday morning Cowork check task fired today at 7:15 AM IST as scheduled. It read the last 30 lines of `trendlyne_scraper.log` and found the most recent completed entry was from 2026-05-21 at 11:05 PM — 505 broker reports stored across 435 companies. The log showed no new entry for today's (25 May) 7:00 AM launchd run, suggesting the Monday launchd job either did not fire or has not yet appended output. The task reported: "✅ Trendlyne scrape done — 505 reports across 435 companies (completed 2026-05-21 at 11:05 PM)" with a note that today's run may need investigation if the job is expected to have fired. No errors in the log. Pending item: verify whether the launchd `com.era.trendlyne-scraper` job actually ran at 7:00 AM IST on May 25 and why no new log entry appeared.
+
+### Cross-session notes
+
+Today's sessions were operational rather than feature-driven. The disk space cleanup in the Stock Analysis session is a housekeeping item triggered by the ongoing batch ingestion run, which will be fully resolved once the 22 orphaned DBs on the SSD are deleted. The Q4 monitor is one result away from closing the FY26 earnings season — ONGC tomorrow is the final piece. The Trendlyne scrape check surfaced a potential launchd scheduling gap worth investigating on Monday.
