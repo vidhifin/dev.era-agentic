@@ -13866,7 +13866,7 @@ async function secLoadOutlook() {
     var synDiv = document.getElementById('sec-out-synthesis');
     if (synDiv) {
       try {
-        var sr = await fetch(API + '/api/macro/outlook');
+        var sr = await fetch(API + '/api/macro/outlook?sector=' + encodeURIComponent(slug));
         if (sr.ok) {
           var sd = await sr.json();
           var out = sd.outlook;

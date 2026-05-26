@@ -81,13 +81,29 @@ def macro_sector_analysis(sector: str = ""):
 
 
 @router.get("/outlook")
-def macro_outlook():
+def macro_outlook(sector: str = ""):
+    sector = sector.strip()
     try:
         con = _get_db()
-        rows = con.execute(
-            "SELECT analysis, key_points, sources_used, total_docs, analyzed_at "
-            "FROM macro_outlook LIMIT 1"
-        ).fetchall()
+        if sector:
+            display = _slug_to_name(sector)
+            rows = con.execute(
+                "SELECT analysis, key_points, sources_used, total_docs, analyzed_at "
+                "FROM macro_outlook WHERE lower(sector) = lower(?) LIMIT 1",
+                [display]
+            ).fetchall()
+            if not rows:
+                first_word = display.split()[0]
+                rows = con.execute(
+                    "SELECT analysis, key_points, sources_used, total_docs, analyzed_at "
+                    "FROM macro_outlook WHERE lower(sector) LIKE lower(?) LIMIT 1",
+                    [f"%{first_word}%"]
+                ).fetchall()
+        else:
+            rows = con.execute(
+                "SELECT analysis, key_points, sources_used, total_docs, analyzed_at "
+                "FROM macro_outlook LIMIT 1"
+            ).fetchall()
         con.close()
 
         if not rows:

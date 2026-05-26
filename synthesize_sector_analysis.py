@@ -91,6 +91,7 @@ def init_db():
     con.execute("""
         CREATE TABLE IF NOT EXISTS macro_outlook (
             outlook_id        VARCHAR PRIMARY KEY,
+            sector            VARCHAR NOT NULL,
             analysis          VARCHAR NOT NULL,
             key_points        VARCHAR,   -- JSON array of strings
             sources_used      VARCHAR,   -- JSON array of source names
@@ -101,21 +102,24 @@ def init_db():
             analyzed_at       TIMESTAMP
         )
     """)
+    # Migrate old single-row table if sector column missing
+    try:
+        con.execute("SELECT sector FROM macro_outlook LIMIT 1")
+    except Exception:
+        con.execute("ALTER TABLE macro_outlook ADD COLUMN sector VARCHAR DEFAULT 'MACRO'")
+    con.commit()
     con.commit()
     con.close()
 
 
 def get_sector_summaries(sector: str) -> list[dict]:
     """Get summaries for synthesis — two pools merged:
-    1. All docs tagged directly to this sector (IBEF, Invest India sector reports).
-    2. Top 3 most-recent MACRO docs per source (Economic Survey, RBI, NITI Aayog, etc.)
-       so every sector benefits from economy-wide context regardless of how MACRO docs
-       were tagged internally.
-    Ratings agencies (CRISIL, ICRA, CARE) excluded — they feed outlook synthesis instead.
+    1. All docs tagged directly to this sector (IBEF, Invest India, Economic Survey chapters).
+    2. Top 3 most-recent MACRO docs per non-ratings source (economy-wide context).
+    Ratings agencies excluded here — they feed sector outlook synthesis separately.
     """
     con = get_db()
 
-    # Pool 1: sector-specific docs
     sector_rows = con.execute("""
         SELECT source_name, title, summary, key_points, doc_year
         FROM macro_doc_summaries
@@ -125,7 +129,6 @@ def get_sector_summaries(sector: str) -> list[dict]:
         ORDER BY source_name, doc_year DESC
     """, [sector]).fetchall()
 
-    # Pool 2: top 3 per source from MACRO-tagged docs
     macro_rows = con.execute("""
         WITH ranked AS (
             SELECT source_name, title, summary, key_points, doc_year,
@@ -152,33 +155,47 @@ def get_sector_summaries(sector: str) -> list[dict]:
     return result
 
 
-def get_outlook_summaries() -> list[dict]:
-    """Get all summaries from CRISIL, ICRA, CARE (ratings/outlook)."""
+def get_outlook_summaries(sector: str) -> list[dict]:
+    """Get CRISIL/ICRA/CARE summaries for a sector.
+    Includes sector-tagged docs first, then MACRO-tagged docs as economy-wide context.
+    """
     con = get_db()
-    rows = con.execute("""
-        SELECT
-            source_name,
-            title,
-            summary,
-            key_points,
-            doc_year
+
+    # Sector-specific ratings docs (e.g. CRISIL Chemicals Outlook)
+    sector_rows = con.execute("""
+        SELECT source_name, title, summary, key_points, doc_year
         FROM macro_doc_summaries
         WHERE source_name IN ('CRISIL', 'ICRA', 'CARE Ratings')
-            AND summary IS NOT NULL
+          AND lower(sector) = lower(?)
+          AND summary IS NOT NULL
+        ORDER BY source_name, doc_year DESC
+    """, [sector]).fetchall()
+
+    # MACRO-tagged ratings docs (economy-wide — top 1 per source as context)
+    macro_rows = con.execute("""
+        WITH ranked AS (
+            SELECT source_name, title, summary, key_points, doc_year,
+                   ROW_NUMBER() OVER (PARTITION BY source_name ORDER BY doc_year DESC) AS rn
+            FROM macro_doc_summaries
+            WHERE source_name IN ('CRISIL', 'ICRA', 'CARE Ratings')
+              AND sector = 'MACRO'
+              AND summary IS NOT NULL
+        )
+        SELECT source_name, title, summary, key_points, doc_year
+        FROM ranked WHERE rn <= 1
         ORDER BY source_name, doc_year DESC
     """).fetchall()
+
     con.close()
 
-    return [
-        {
-            "source": r[0],
-            "title": r[1],
-            "summary": r[2],
-            "key_points": r[3],
-            "year": r[4],
-        }
-        for r in rows
-    ]
+    seen, result = set(), []
+    for r in sector_rows + macro_rows:
+        key = (r[0], r[1])
+        if key not in seen:
+            seen.add(key)
+            result.append({"source": r[0], "title": r[1], "summary": r[2],
+                           "key_points": r[3], "year": r[4]})
+    return result
 
 
 def get_all_sectors() -> list[str]:
@@ -225,12 +242,12 @@ def _safe_parse_json(text: str) -> dict:
 
 
 def _ensure_all_sources(
-    key_points: list, summaries: list[dict], sources_used: list[str]
+    key_points: list, summaries: list[dict], sources_used: list[str], sector: str = ""
 ) -> list:
     """After Haiku generates key_points, check which sources are missing.
-    For each missing source, inject its top stored per-doc key_point as fallback.
+    For each missing source, call Haiku to extract one sector-specific point from that
+    source's summary. Falls back to raw stored key_point only if Haiku fails.
     """
-    # Normalise whatever Haiku returned to list of dicts
     normalised = []
     for p in key_points:
         if isinstance(p, dict) and p.get("point"):
@@ -244,26 +261,59 @@ def _ensure_all_sources(
     if not missing:
         return normalised
 
-    # Build fallback pool from stored per-doc key_points
-    fallback: dict[str, str] = {}
+    client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+
+    # Group summaries by source for missing sources
+    src_summaries: dict[str, list[str]] = {}
     for s in summaries:
         src = s["source"]
-        if src not in missing or src in fallback:
+        if src not in missing:
             continue
-        raw = s.get("key_points")
-        if not raw:
-            continue
-        try:
-            pts = json.loads(raw) if isinstance(raw, str) else raw
-            first = next((p for p in pts if isinstance(p, str) and p.strip()), None)
-            if first:
-                fallback[src] = first.strip()
-        except Exception:
-            continue
+        if src not in src_summaries:
+            src_summaries[src] = []
+        if s.get("summary"):
+            src_summaries[src].append(s["summary"])
 
     for src in missing:
-        if src in fallback:
-            normalised.append({"point": fallback[src], "source": src})
+        docs = src_summaries.get(src, [])
+        if not docs:
+            continue
+
+        combined = "\n\n".join(docs[:2])  # use up to 2 docs per source
+        sector_context = f" for the {sector} sector" if sector else ""
+        prompt = (
+            f"Extract exactly one key insight{sector_context} from this {src} document. "
+            f"Return ONLY a JSON object: {{\"point\": \"one concise finding\"}}\n\n{combined}"
+        )
+        try:
+            msg = client.messages.create(
+                model=HAIKU_MODEL,
+                max_tokens=200,
+                messages=[{"role": "user", "content": prompt}],
+            )
+            result = _safe_parse_json(msg.content[0].text)
+            pt = result.get("point", "").strip()
+            if pt:
+                normalised.append({"point": pt, "source": src})
+                continue
+        except Exception:
+            pass
+
+        # Raw fallback if Haiku call fails
+        for s in summaries:
+            if s["source"] != src:
+                continue
+            raw = s.get("key_points")
+            if not raw:
+                continue
+            try:
+                pts = json.loads(raw) if isinstance(raw, str) else raw
+                first = next((p for p in pts if isinstance(p, str) and p.strip()), None)
+                if first:
+                    normalised.append({"point": first.strip(), "source": src})
+                    break
+            except Exception:
+                continue
 
     return normalised
 
@@ -275,7 +325,6 @@ def synthesize_sector(sector: str, dry_run: bool = False) -> dict | None:
         _p(f"  [skip] No summaries for {sector}")
         return None
 
-    # Ratings agencies already excluded by get_sector_summaries() SQL
     sources_used = sorted(set(s["source"] for s in summaries))
     if not sources_used:
         _p(f"  [skip] {sector} has no non-ratings-agency summaries")
@@ -329,7 +378,7 @@ Now provide the synthesis:"""
         result = _safe_parse_json(text)
         key_points = result.get("key_points", [])
         # Ensure every source has at least one point — inject from stored per-doc key_points
-        key_points = _ensure_all_sources(key_points, summaries, sources_used)
+        key_points = _ensure_all_sources(key_points, summaries, sources_used, sector)
 
         return {
             "sector": sector,
@@ -345,11 +394,11 @@ Now provide the synthesis:"""
         return None
 
 
-def synthesize_outlook(dry_run: bool = False) -> dict | None:
-    """Synthesize outlook from CRISIL, ICRA, CARE."""
-    summaries = get_outlook_summaries()
+def synthesize_outlook(sector: str, dry_run: bool = False) -> dict | None:
+    """Synthesize sector-specific outlook from CRISIL, ICRA, CARE."""
+    summaries = get_outlook_summaries(sector)
     if not summaries:
-        _p("  [skip] No ratings agency summaries")
+        _p(f"  [skip] No ratings agency summaries for {sector}")
         return None
 
     sources_used = sorted(set(s["source"] for s in summaries))
@@ -360,23 +409,23 @@ def synthesize_outlook(dry_run: bool = False) -> dict | None:
     ])
 
     if dry_run:
-        _p(f"  [dry-run] Outlook: {len(summaries)} docs from {len(sources_used)} sources")
+        _p(f"  [dry-run] Outlook {sector}: {len(summaries)} docs from {len(sources_used)} sources")
         return {"total": len(summaries), "sources": len(sources_used)}
 
     prompt = f"""You are a financial analyst synthesizing outlooks from major Indian credit rating agencies.
 
-Given the following summaries from {len(sources_used)} rating agencies, provide:
+Focus specifically on the {sector} sector. Given the following summaries from {len(sources_used)} rating agencies, provide:
 
-1. A concise 2-3 paragraph outlook for the Indian economy/sectors for FY2026-27 covering:
-   - Key economic themes per the agencies
-   - Major risks & opportunities identified
-   - Overall growth & sentiment outlook
+1. A concise 2-3 paragraph outlook for the {sector} sector for FY2026-27 covering:
+   - Key themes and risks identified by the agencies for this sector
+   - Growth outlook and opportunities
+   - Overall sentiment
 
 2. 5-8 key bullet points — each as a JSON object with "point" and "source" keys
 
 Return ONLY a JSON object:
 {{
-  "analysis": "2-3 paragraph outlook synthesis",
+  "analysis": "2-3 paragraph sector outlook",
   "key_points": [
     {{"point": "finding", "source": "CRISIL"}},
     {{"point": "finding", "source": "ICRA"}},
@@ -384,34 +433,28 @@ Return ONLY a JSON object:
   ]
 }}
 
-=== OUTLOOK FROM CRISIL, ICRA, CARE ===
+=== {sector.upper()} OUTLOOK FROM CRISIL, ICRA, CARE ===
 
 {docs_text}
 
 Now provide the synthesis:"""
 
-    _p("  [haiku] Outlook: synthesizing from rating agencies")
+    _p(f"  [haiku] Outlook {sector}: {len(summaries)} docs → synthesis")
     client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
 
     try:
         msg = client.messages.create(
             model=HAIKU_MODEL,
-            max_tokens=1200,
+            max_tokens=2000,
             messages=[{"role": "user", "content": prompt}],
         )
         text = msg.content[0].text
-        if "{" in text and "}" in text:
-            start = text.index("{")
-            end = text.rindex("}") + 1
-            result = json.loads(text[start:end])
-        else:
-            result = {"analysis": text, "key_points": []}
-
+        result = _safe_parse_json(text)
         key_points = result.get("key_points", [])
-        # Inject fallback points for any agency Haiku missed
-        key_points = _ensure_all_sources(key_points, summaries, sources_used)
+        key_points = _ensure_all_sources(key_points, summaries, sources_used, sector)
 
         return {
+            "sector": sector,
             "analysis": result.get("analysis", ""),
             "key_points": key_points,
             "sources_used": sources_used,
@@ -420,7 +463,7 @@ Now provide the synthesis:"""
             "tokens_out": msg.usage.output_tokens,
         }
     except Exception as e:
-        _p(f"  [error] Outlook: {e}")
+        _p(f"  [error] Outlook {sector}: {e}")
         return None
 
 
@@ -450,15 +493,17 @@ def save_sector_analysis(data: dict):
 
 
 def save_outlook(data: dict):
-    """Save outlook to DB."""
+    """Save sector outlook to DB (one row per sector)."""
+    sector = data["sector"]
     con = get_db()
-    con.execute("DELETE FROM macro_outlook")
+    con.execute("DELETE FROM macro_outlook WHERE sector = ?", [sector])
     con.execute("""
         INSERT INTO macro_outlook
-        (outlook_id, analysis, key_points, sources_used, total_docs, haiku_tokens_in, haiku_tokens_out, model, analyzed_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (outlook_id, sector, analysis, key_points, sources_used, total_docs, haiku_tokens_in, haiku_tokens_out, model, analyzed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, [
-        "outlook_2026",
+        f"outlook_{sector}",
+        sector,
         data["analysis"],
         json.dumps(data["key_points"]),
         json.dumps(data["sources_used"]),
@@ -470,7 +515,7 @@ def save_outlook(data: dict):
     ])
     con.commit()
     con.close()
-    _p(f"    ✓ Outlook → {data['total_docs']} docs, {len(data['key_points'])} key points")
+    _p(f"    ✓ Outlook {sector} → {data['total_docs']} docs, {len(data['key_points'])} key points")
 
 
 def show_status():
@@ -497,31 +542,35 @@ def main():
         return
 
     if args.outlook_only:
-        _p("\n[Outlook] Synthesizing rating agencies…")
-        result = synthesize_outlook(dry_run=args.dry_run)
+        sectors = [args.sector] if args.sector else get_all_sectors()
+        _p(f"\n[Outlook] Synthesizing {len(sectors)} sector outlooks…")
+        for sector in sectors:
+            result = synthesize_outlook(sector, dry_run=args.dry_run)
+            if result and not args.dry_run:
+                save_outlook(result)
+        return
+
+    if args.sector:
+        _p(f"\n[{args.sector}] Synthesizing sector analysis + outlook…")
+        result = synthesize_sector(args.sector, dry_run=args.dry_run)
+        if result and not args.dry_run:
+            save_sector_analysis(result)
+        result = synthesize_outlook(args.sector, dry_run=args.dry_run)
         if result and not args.dry_run:
             save_outlook(result)
         return
 
-    if args.sector:
-        _p(f"\n[{args.sector}] Synthesizing sector analysis…")
-        result = synthesize_sector(args.sector, dry_run=args.dry_run)
-        if result and not args.dry_run:
-            save_sector_analysis(result)
-        return
-
-    # All sectors + outlook
+    # All sectors + per-sector outlook
     sectors = get_all_sectors()
-    _p(f"\n[Macro Analysis] Synthesizing {len(sectors)} sectors + outlook…")
+    _p(f"\n[Macro Analysis] Synthesizing {len(sectors)} sectors + outlooks…")
 
     for sector in sectors:
         result = synthesize_sector(sector, dry_run=args.dry_run)
         if result and not args.dry_run:
             save_sector_analysis(result)
-
-    result = synthesize_outlook(dry_run=args.dry_run)
-    if result and not args.dry_run:
-        save_outlook(result)
+        result = synthesize_outlook(sector, dry_run=args.dry_run)
+        if result and not args.dry_run:
+            save_outlook(result)
 
     _p(f"\n[done] Synthesis complete.")
 
