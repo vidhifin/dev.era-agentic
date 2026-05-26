@@ -26,8 +26,75 @@ def _get_db():
     return duckdb.connect(str(_DB), read_only=True)
 
 
+# Maps india_market.duckdb sector slugs → era_docs.duckdb sector names
+_SECTOR_MAP = {
+    # Finance / banking
+    "banks":                    "Financial Services",
+    "finance":                  "Financial Services",
+    "financial_services":       "Financial Services",
+    "insurance":                "Financial Services",
+    "insurance_diversified":    "Financial Services",
+    "nbfc":                     "Financial Services",
+    # IT / Tech
+    "it":                       "Information Technology",
+    "software":                 "Information Technology",
+    "technology":               "Information Technology",
+    # Infrastructure / construction
+    "construction":             "Infrastructure",
+    "construction_material":    "Infrastructure",
+    "construction_materials":   "Infrastructure",
+    "infrastructure":           "Infrastructure",
+    # Energy
+    "utilities":                "Power",
+    "power":                    "Power",
+    "energy":                   "Power",
+    # Materials
+    "forest_material":          "Metals & Mining",
+    "forest_materials":         "Metals & Mining",
+    "metals":                   "Metals & Mining",
+    "metals_mining":            "Metals & Mining",
+    "mining":                   "Metals & Mining",
+    # Consumer
+    "fmcg":                     "Fast Moving Consumer Goods",
+    "consumer_staples":         "Fast Moving Consumer Goods",
+    "consumer_goods":           "Fast Moving Consumer Goods",
+    "consumer_durables":        "Consumer Durables",
+    "consumer_services":        "Consumer Services",
+    # Media
+    "media":                    "Media & Entertainment",
+    "media_entertainment":      "Media & Entertainment",
+    "entertainment":            "Media & Entertainment",
+    # Telecom
+    "telecom":                  "Telecommunication",
+    "telecommunications":       "Telecommunication",
+    # Healthcare
+    "healthcare":               "Healthcare Services",
+    "pharma":                   "Pharmaceuticals",
+    "pharmaceuticals":          "Pharmaceuticals",
+    # Auto
+    "auto":                     "Automobile",
+    "automobile":               "Automobile",
+    "auto_components":          "Auto Components",
+    # Other
+    "oil_gas":                  "Oil & Gas",
+    "oil_and_gas":              "Oil & Gas",
+    "realty":                   "Realty",
+    "real_estate":              "Realty",
+    "retail":                   "Retailing",
+    "retailing":                "Retailing",
+    "textiles":                 "Textiles",
+    "textile":                  "Textiles",
+    "chemicals":                "Chemicals",
+    "cement":                   "Cement",
+    "capital_goods":            "Capital Goods",
+}
+
+
 def _slug_to_name(slug: str) -> str:
-    """Convert UI slug to display name: construction_materials → Construction Materials"""
+    """Convert UI sector slug to macro DB sector name."""
+    slug_lower = slug.lower().strip()
+    if slug_lower in _SECTOR_MAP:
+        return _SECTOR_MAP[slug_lower]
     return slug.replace("_", " ").title()
 
 

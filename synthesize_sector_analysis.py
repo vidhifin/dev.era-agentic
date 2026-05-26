@@ -124,7 +124,7 @@ def get_sector_summaries(sector: str) -> list[dict]:
         SELECT source_name, title, summary, key_points, doc_year
         FROM macro_doc_summaries
         WHERE lower(sector) = lower(?)
-          AND source_name NOT IN ('CRISIL', 'ICRA', 'CARE Ratings')
+          AND source_name NOT IN ('CRISIL', 'ICRA', 'CARE Ratings', 'NITI Aayog')
           AND summary IS NOT NULL
         ORDER BY source_name, doc_year DESC
     """, [sector]).fetchall()
@@ -135,7 +135,7 @@ def get_sector_summaries(sector: str) -> list[dict]:
                    ROW_NUMBER() OVER (PARTITION BY source_name ORDER BY doc_year DESC) AS rn
             FROM macro_doc_summaries
             WHERE sector = 'MACRO'
-              AND source_name NOT IN ('CRISIL', 'ICRA', 'CARE Ratings')
+              AND source_name NOT IN ('CRISIL', 'ICRA', 'CARE Ratings', 'NITI Aayog')
               AND summary IS NOT NULL
         )
         SELECT source_name, title, summary, key_points, doc_year
@@ -157,39 +157,28 @@ def get_sector_summaries(sector: str) -> list[dict]:
 
 def get_outlook_summaries(sector: str) -> list[dict]:
     """Get CRISIL/ICRA/CARE summaries for a sector.
-    Includes sector-tagged docs first, then MACRO-tagged docs as economy-wide context.
+    Pulls ALL docs from these sources (sector-tagged + all MACRO-tagged),
+    so Haiku can extract sector-specific insights from every available doc.
     """
     con = get_db()
 
-    # Sector-specific ratings docs (e.g. CRISIL Chemicals Outlook)
-    sector_rows = con.execute("""
+    # All ratings docs: sector-tagged first, then ALL MACRO-tagged docs
+    rows = con.execute("""
         SELECT source_name, title, summary, key_points, doc_year
         FROM macro_doc_summaries
         WHERE source_name IN ('CRISIL', 'ICRA', 'CARE Ratings')
-          AND lower(sector) = lower(?)
           AND summary IS NOT NULL
-        ORDER BY source_name, doc_year DESC
-    """, [sector]).fetchall()
-
-    # MACRO-tagged ratings docs (economy-wide — top 1 per source as context)
-    macro_rows = con.execute("""
-        WITH ranked AS (
-            SELECT source_name, title, summary, key_points, doc_year,
-                   ROW_NUMBER() OVER (PARTITION BY source_name ORDER BY doc_year DESC) AS rn
-            FROM macro_doc_summaries
-            WHERE source_name IN ('CRISIL', 'ICRA', 'CARE Ratings')
-              AND sector = 'MACRO'
-              AND summary IS NOT NULL
-        )
-        SELECT source_name, title, summary, key_points, doc_year
-        FROM ranked WHERE rn <= 1
-        ORDER BY source_name, doc_year DESC
-    """).fetchall()
+          AND (lower(sector) = lower(?) OR sector = 'MACRO')
+        ORDER BY
+          CASE WHEN lower(sector) = lower(?) THEN 0 ELSE 1 END,
+          source_name,
+          doc_year DESC
+    """, [sector, sector]).fetchall()
 
     con.close()
 
     seen, result = set(), []
-    for r in sector_rows + macro_rows:
+    for r in rows:
         key = (r[0], r[1])
         if key not in seen:
             seen.add(key)
@@ -214,6 +203,8 @@ def get_all_sectors() -> list[str]:
 
 def _safe_parse_json(text: str) -> dict:
     """Parse Haiku JSON response, handling truncation and common formatting issues."""
+    # Strip markdown code fences
+    text = re.sub(r"```(?:json)?\s*", "", text).strip()
     if "{" not in text:
         return {"analysis": text, "key_points": []}
     start = text.index("{")
@@ -244,9 +235,9 @@ def _safe_parse_json(text: str) -> dict:
 def _ensure_all_sources(
     key_points: list, summaries: list[dict], sources_used: list[str], sector: str = ""
 ) -> list:
-    """After Haiku generates key_points, check which sources are missing.
-    For each missing source, call Haiku to extract one sector-specific point from that
-    source's summary. Falls back to raw stored key_point only if Haiku fails.
+    """Ensure every source has at least 2 key points.
+    For each source with 0 or 1 points, call Haiku to extract 2 points from that source.
+    Falls back to raw stored key_points only if Haiku fails.
     """
     normalised = []
     for p in key_points:
@@ -255,43 +246,66 @@ def _ensure_all_sources(
         elif isinstance(p, str) and p.strip():
             normalised.append({"point": p.strip(), "source": ""})
 
-    covered = {p["source"] for p in normalised if p.get("source")}
-    missing = [s for s in sources_used if s not in covered]
+    # Count points per source; find sources with fewer than 2
+    from collections import Counter
+    counts = Counter(p["source"] for p in normalised if p.get("source"))
+    needs_more = [s for s in sources_used if counts.get(s, 0) < 2]
 
-    if not missing:
+    if not needs_more:
         return normalised
 
     client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
 
-    # Group summaries by source for missing sources
+    # Group summaries by source
     src_summaries: dict[str, list[str]] = {}
     for s in summaries:
         src = s["source"]
-        if src not in missing:
-            continue
         if src not in src_summaries:
             src_summaries[src] = []
         if s.get("summary"):
             src_summaries[src].append(s["summary"])
 
-    for src in missing:
+    for src in needs_more:
         docs = src_summaries.get(src, [])
         if not docs:
             continue
 
-        combined = "\n\n".join(docs[:2])  # use up to 2 docs per source
+        already = counts.get(src, 0)
+        need = 2 - already  # need at least 2 total
+        combined = "\n\n".join(docs[:2])
         sector_context = f" for the {sector} sector" if sector else ""
+        cat_instruction = (
+            f' Tag each with "category": "india" if it is a macro/economy-wide insight, '
+            f'or "category": "sector" if it is specific to {sector}.'
+        ) if sector else ""
         prompt = (
-            f"Extract exactly one key insight{sector_context} from this {src} document. "
-            f"Return ONLY a JSON object: {{\"point\": \"one concise finding\"}}\n\n{combined}"
+            f"Extract exactly {need} distinct key insight(s){sector_context} from this {src} document.{cat_instruction} "
+            f'Return ONLY a JSON array: [{{"point": "finding 1", "category": "india"}}, {{"point": "finding 2", "category": "sector"}}]\n\n{combined}'
         )
         try:
             msg = client.messages.create(
                 model=HAIKU_MODEL,
-                max_tokens=200,
+                max_tokens=400,
                 messages=[{"role": "user", "content": prompt}],
             )
-            result = _safe_parse_json(msg.content[0].text)
+            raw_text = msg.content[0].text.strip()
+            # Try parsing as array first
+            try:
+                start = raw_text.index("[")
+                arr = json.loads(raw_text[start:])
+                for item in arr[:need]:
+                    pt = (item.get("point") or "").strip() if isinstance(item, dict) else str(item).strip()
+                    if pt:
+                        entry = {"point": pt, "source": src}
+                        cat = item.get("category", "") if isinstance(item, dict) else ""
+                        if cat:
+                            entry["category"] = cat
+                        normalised.append(entry)
+                continue
+            except Exception:
+                pass
+            # Fall back to single object parse
+            result = _safe_parse_json(raw_text)
             pt = result.get("point", "").strip()
             if pt:
                 normalised.append({"point": pt, "source": src})
@@ -308,9 +322,14 @@ def _ensure_all_sources(
                 continue
             try:
                 pts = json.loads(raw) if isinstance(raw, str) else raw
-                first = next((p for p in pts if isinstance(p, str) and p.strip()), None)
-                if first:
-                    normalised.append({"point": first.strip(), "source": src})
+                added = 0
+                for p in pts:
+                    if added >= need:
+                        break
+                    if isinstance(p, str) and p.strip():
+                        normalised.append({"point": p.strip(), "source": src})
+                        added += 1
+                if added:
                     break
             except Exception:
                 continue
@@ -340,22 +359,26 @@ def synthesize_sector(sector: str, dry_run: bool = False) -> dict | None:
         _p(f"  [dry-run] {sector}: {len(summaries)} docs from {len(sources_used)} sources")
         return {"sector": sector, "docs": len(summaries), "sources": len(sources_used)}
 
-    prompt = f"""You are a financial analyst synthesizing macro/sector analysis from multiple research sources.
+    prompt = f"""You are a senior financial analyst synthesizing macro/sector analysis from multiple research sources for Indian capital markets.
 
 Given the following sector research summaries from {len(sources_used)} sources, provide:
 
-1. A concise 2-3 paragraph sector analysis covering:
-   - Current state & recent developments
-   - Key trends & headwinds
-   - Outlook for FY2026-27
+1. A structured 6-section analysis. Each section MUST start with a short ## heading (3-6 words, title case, reflecting the actual content of that section) followed immediately by the paragraph. Draw from ALL sources — do not group by source. Suggested themes (adjust headings to match {sector}):
+   - ## Current State & Market Overview
+   - ## Policy & Regulatory Environment
+   - ## Demand Drivers & Investment Activity
+   - ## Structural Challenges & Risks
+   - ## Government Initiatives & Reforms
+   - ## FY2026-27 Outlook & Monitorables
 
-2. 5-8 key bullet points — each as a JSON object with "point" and "source" keys
+2. Key bullet points — provide EXACTLY 2 points from EACH of these sources: {sources_used}. That is {len(sources_used)*2} points total. Each as a JSON object with "point" and "source" keys.
 
 Return ONLY a JSON object:
 {{
-  "analysis": "2-3 paragraph sector analysis",
+  "analysis": "## Section Heading 1\\nParagraph 1 text.\\n\\n## Section Heading 2\\nParagraph 2 text.\\n\\n## Section Heading 3\\nParagraph 3 text.\\n\\n## Section Heading 4\\nParagraph 4 text.\\n\\n## Section Heading 5\\nParagraph 5 text.\\n\\n## Section Heading 6\\nParagraph 6 text.",
   "key_points": [
-    {{"point": "finding", "source": "SourceName"}}
+    {{"point": "specific finding", "source": "SourceName"}},
+    {{"point": "another finding from same source", "source": "SourceName"}}
   ]
 }}
 
@@ -371,7 +394,7 @@ Now provide the synthesis:"""
     try:
         msg = client.messages.create(
             model=HAIKU_MODEL,
-            max_tokens=2000,
+            max_tokens=3500,
             messages=[{"role": "user", "content": prompt}],
         )
         text = msg.content[0].text
@@ -412,32 +435,45 @@ def synthesize_outlook(sector: str, dry_run: bool = False) -> dict | None:
         _p(f"  [dry-run] Outlook {sector}: {len(summaries)} docs from {len(sources_used)} sources")
         return {"total": len(summaries), "sources": len(sources_used)}
 
-    prompt = f"""You are a financial analyst synthesizing outlooks from major Indian credit rating agencies.
+    prompt = f"""You are a senior financial analyst synthesizing outlooks from major Indian credit rating agencies (CRISIL, ICRA, CARE Ratings).
 
-Focus specifically on the {sector} sector. Given the following summaries from {len(sources_used)} rating agencies, provide:
+From the documents below, extract TWO sets of insights:
 
-1. A concise 2-3 paragraph outlook for the {sector} sector for FY2026-27 covering:
-   - Key themes and risks identified by the agencies for this sector
-   - Growth outlook and opportunities
-   - Overall sentiment
+1. INDIA MACRO OUTLOOK — economy-wide findings: GDP growth, inflation, fiscal deficit, credit growth, RBI policy, INR, global risks. These apply to ALL sectors.
 
-2. 5-8 key bullet points — each as a JSON object with "point" and "source" keys
+2. {sector.upper()} SECTOR OUTLOOK — findings specific to the {sector} sector: demand outlook, capex, margin trends, regulatory changes, risks, FY2026-27 growth expectations.
 
-Return ONLY a JSON object:
+For the analysis field, write 6 paragraphs with ## headings (like sector analysis). Each section MUST start with a short ## heading (3-6 words, title case, reflecting the actual content of that section) followed immediately by the paragraph. Suggested themes (adjust to match {sector}):
+   - ## India Macro Economic Context
+   - ## Global & Geopolitical Risks
+   - ## {sector} Sector Demand Outlook
+   - ## Margin & Profitability Trends
+   - ## Regulatory & Policy Environment
+   - ## FY2026-27 Outlook & Monitorables
+
+For key_points, provide insights from {sources_used}:
+  - CARE Ratings: exactly 3 points
+  - ICRA: exactly 2 points
+  - CRISIL: exactly 1 point
+Total: 6 points.
+CRITICAL: Each point MUST have THREE fields: "point" (the insight), "source" (one of {sources_used}), and "category" (EITHER "india" for macro economy insights OR "sector" for {sector}-specific insights).
+
+Return ONLY a valid JSON object (no markdown, no code fences):
 {{
-  "analysis": "2-3 paragraph sector outlook",
+  "analysis": "## Section Heading 1\\nParagraph 1 text.\\n\\n## Section Heading 2\\nParagraph 2 text.\\n\\n## Section Heading 3\\nParagraph 3 text.\\n\\n## Section Heading 4\\nParagraph 4 text.\\n\\n## Section Heading 5\\nParagraph 5 text.\\n\\n## Section Heading 6\\nParagraph 6 text.",
   "key_points": [
-    {{"point": "finding", "source": "CRISIL"}},
-    {{"point": "finding", "source": "ICRA"}},
-    {{"point": "finding", "source": "CARE Ratings"}}
+    {{"point": "India GDP growth projected at 6.5% in FY27", "source": "CARE Ratings", "category": "india"}},
+    {{"point": "{sector} sector capex to grow 20% YoY", "source": "CARE Ratings", "category": "sector"}},
+    {{"point": "Credit growth at 12-14% supported by consumption", "source": "ICRA", "category": "india"}},
+    {{"point": "{sector} margins under pressure from input costs", "source": "ICRA", "category": "sector"}}
   ]
 }}
 
-=== {sector.upper()} OUTLOOK FROM CRISIL, ICRA, CARE ===
+=== DOCUMENTS FROM CRISIL, ICRA, CARE ===
 
 {docs_text}
 
-Now provide the synthesis:"""
+Return ONLY the JSON object with "analysis" and "key_points" fields. Ensure EVERY point in key_points has "point", "source", and "category" fields."""
 
     _p(f"  [haiku] Outlook {sector}: {len(summaries)} docs → synthesis")
     client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
@@ -445,7 +481,7 @@ Now provide the synthesis:"""
     try:
         msg = client.messages.create(
             model=HAIKU_MODEL,
-            max_tokens=2000,
+            max_tokens=4000,
             messages=[{"role": "user", "content": prompt}],
         )
         text = msg.content[0].text

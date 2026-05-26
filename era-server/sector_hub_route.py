@@ -123,12 +123,75 @@ def _all_sectors() -> list[str]:
     return [r[0] for r in rows if r[0]]
 
 
+# Explicit slug → DB sector name overrides for known MotherDuck naming mismatches
+_SLUG_OVERRIDES: dict[str, str] = {
+    "cement":               "Construction Materials",
+    "automobile":           "Automobile and Auto Components",
+    "auto":                 "Automobile and Auto Components",
+    "auto_components":      "Automobile and Auto Components",
+    "banking":              "Banks",
+    "bank":                 "Banks",
+    "financial_services":   "Finance",
+    "finance":              "Finance",
+    "nbfc":                 "Finance",
+    "insurance":            "Insurance",
+    "energy":               "Power",
+    "utilities":            "Utilities",
+    "oil_gas":              "Oil, Gas & Consumable Fuels",
+    "oil_and_gas":          "Oil, Gas & Consumable Fuels",
+    "media":                "Media, Entertainment & Publication",
+    "media_entertainment":  "Media, Entertainment & Publication",
+    "metals":               "Metals & Mining",
+    "metals_mining":        "Metals & Mining",
+    "fmcg":                 "Fast Moving Consumer Goods",
+    "consumer_staples":     "Fast Moving Consumer Goods",
+    "pharma":               "Healthcare",
+    "pharmaceuticals":      "Healthcare",
+    "healthcare":           "Healthcare",
+    "it":                   "Information Technology",
+    "software":             "Information Technology",
+    "telecom":              "Telecommunication",
+    "realty":               "Realty",
+    "real_estate":          "Realty",
+    "infrastructure":       "Construction",
+    "construction":         "Construction",
+    "forest_materials":     "Forest Materials",
+    "forest_material":      "Forest Materials",
+    "chemicals":            "Chemicals",
+    "textiles":             "Textiles",
+    "textile":              "Textiles",
+    "consumer_durables":    "Consumer Durables",
+    "consumer_services":    "Consumer Services",
+    "capital_goods":        "Capital Goods",
+    "retailing":            "Services",
+    "retail":               "Services",
+}
+
+
 def _slug_to_sector(slug: str, all_sectors: list[str]) -> Optional[str]:
+    slug_l = slug.lower()
+    # Explicit override first
+    override = _SLUG_OVERRIDES.get(slug_l)
+    if override:
+        for s in all_sectors:
+            if s.lower() == override.lower():
+                return s
+    # Exact slug match
     for s in all_sectors:
-        if _sector_slug(s) == slug.lower():
+        if _sector_slug(s) == slug_l:
             return s
+    # Exact name match after un-slugging
+    unslugged = slug_l.replace("_and_", " & ").replace("_", " ")
     for s in all_sectors:
-        if s.lower() == slug.lower().replace("_and_", " & ").replace("_", " "):
+        if s.lower() == unslugged:
+            return s
+    # Partial: sector name starts with the slug word(s)
+    for s in all_sectors:
+        if s.lower().startswith(unslugged):
+            return s
+    # Partial: slug is contained in sector name
+    for s in all_sectors:
+        if unslugged in s.lower():
             return s
     return None
 
