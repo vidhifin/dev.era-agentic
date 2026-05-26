@@ -464,10 +464,20 @@ async def promise_score(
 
         if not promises:
             return {
-                "symbol": symbol, "promise_year": promise_year,
+                "symbol": symbol,
+                "promise_year": promise_year,
                 "delivery_year": delivery_year,
-                "message": "No concrete promises/targets found in documents.",
-                "score": None, "breakdown": [],
+                "cached": True,
+                "summary": {
+                    "total_promises":    len(cached),
+                    "met":               met,
+                    "missed":            missed,
+                    "unmeasured":        unmeasured,
+                    "measurable":        measurable,
+                    "delivery_rate_pct": delivery_rate,
+                    "label":             label,
+                },
+                "breakdown": cached,
             }
 
         # Deduplicate by metric key, cap at MAX_PROMISES

@@ -369,13 +369,19 @@ def summarize_session(messages: list, ticker: str = "") -> str:
         stock_hint = f" about {ticker}" if ticker else ""
         resp = client.messages.create(
             model="claude-haiku-4-5-20251001",
-            max_tokens=500,
+            max_tokens=100,
             system=(
-                f"Summarize this stock research chat{stock_hint}. "
-                "In 3-5 sentences extract: which stock was discussed, key facts "
-                "(buy price, quantity, thesis, concerns, time horizon), "
-                "and what was resolved or left open. "
-                "Use past tense. Be specific with numbers if mentioned."
+                f"Extract ONLY the stocks discussed and user's research intent{stock_hint}. "
+                "One sentence maximum. This is a USER BEHAVIOR LOG, not investment analysis. "
+                "DO NOT include: analysis, thesis, concerns, entry prices, key facts, dividends, "
+                "valuation details, comparisons, recommendations, questions, or what was left open. "
+                "DO NOT act like a chatbot or summarize the discussion. "
+                "Format: 'Discussed [STOCK1], [STOCK2]... User focus: [one-word or two-word research area]'. "
+                "Examples: "
+                "'Discussed INFY, TCS. User focus: valuation.', interested sector: [sector] (if and only if the user talked about two stocks from the same sector)"
+                "'Discussed RELIANCE. User focus: dividend.' "
+                "'Discussed MARUTI, HYUNDAI. User focus: comparison.' "
+                "Use only the stock tickers and minimal context about what the user was researching."
             ),
             messages=[
                 {"role": "user", "content": transcript},

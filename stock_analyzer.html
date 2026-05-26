@@ -3430,11 +3430,39 @@
         <div style="font-size:1rem;font-weight:800;color:#0d9488;">&#x1F3DB; Sector Intelligence</div>
         <div style="font-size:.7rem;color:var(--t2);margin-top:2px;">Explore sectors · Compare companies · Macro context · All from live DB</div>
       </div>
-      <!-- Sector picker -->
-      <div style="margin-left:auto;display:flex;align-items:center;gap:8px;">
+      <!-- Sector picker + info -->
+      <div style="margin-left:auto;display:flex;align-items:center;gap:12px;">
         <select id="sec-picker" onchange="secOnPick()" style="padding:6px 12px;border:1px solid var(--border);border-radius:8px;font-size:.82rem;font-family:inherit;cursor:pointer;background:var(--card);">
           <option value="">— Select Sector —</option>
+          <option value="automobile">Automobile</option>
+          <option value="auto_components">Auto Components</option>
+          <option value="banks">Banks</option>
+          <option value="capital_goods">Capital Goods</option>
+          <option value="cement">Cement</option>
+          <option value="chemicals">Chemicals</option>
+          <option value="construction_material">Construction Material</option>
+          <option value="consumer_durables">Consumer Durables</option>
+          <option value="consumer_goods">Consumer Goods</option>
+          <option value="consumer_services">Consumer Services</option>
+          <option value="energy">Energy</option>
+          <option value="finance">Finance</option>
+          <option value="fmcg">FMCG</option>
+          <option value="healthcare">Healthcare</option>
+          <option value="infrastructure">Infrastructure</option>
+          <option value="insurance">Insurance</option>
+          <option value="it">IT</option>
+          <option value="media">Media</option>
+          <option value="metals_mining">Metals & Mining</option>
+          <option value="nbfc">NBFC</option>
+          <option value="oil_gas">Oil & Gas</option>
+          <option value="pharma">Pharma</option>
+          <option value="realty">Realty</option>
+          <option value="retail">Retail</option>
+          <option value="telecom">Telecom</option>
+          <option value="textiles">Textiles</option>
+          <option value="utilities">Utilities</option>
         </select>
+        <div id="sec-info" style="display:none;font-size:.75rem;color:var(--t3);white-space:nowrap;"></div>
       </div>
     </div>
     <!-- Sub-tab bar -->
@@ -3526,9 +3554,11 @@
         <div style="font-size:.78rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;">Macro Impact</div>
         <div id="sec-mac-loading" style="display:none;width:14px;height:14px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
         <span style="font-size:.7rem;color:var(--t3);margin-left:auto;">Data from india_market.duckdb &middot; Analysis by Haiku (cached 24h)</span>
+        <button id="sec-mac-export-btn" onclick="secExportMacroPDF()" style="display:none;margin-left:10px;padding:4px 12px;font-size:.72rem;font-weight:600;color:#0d9488;background:#f0fdfa;border:1px solid #99f6e4;border-radius:6px;cursor:pointer;letter-spacing:.3px;">Export PDF</button>
       </div>
       <div id="sec-mac-indicators" style="display:block;padding:0 20px 12px;"></div>
       <div id="sec-mac-narration" style="margin:0 20px 16px;padding:14px 16px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;font-size:.83rem;color:var(--t1);line-height:1.65;display:none;"></div>
+      <div id="sec-mac-synthesis" style="display:none;margin:0 20px 16px;padding:14px 16px;background:#fafafa;border:1px solid var(--border);border-radius:8px;"></div>
     </div>
 
     <!-- ── Calendar ───────────────────────────────────────────────────── -->
@@ -3586,11 +3616,13 @@
         <div style="font-size:.78rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.4px;">Sector Outlook</div>
         <div id="sec-out-loading" style="display:none;width:14px;height:14px;border:2px solid #99f6e4;border-top-color:#0d9488;border-radius:50%;animation:spin .7s linear infinite;flex-shrink:0;"></div>
         <span style="font-size:.7rem;color:var(--t3);margin-left:auto;">From DB numbers only · Haiku narration cached 24h</span>
+        <button id="sec-out-export-btn" onclick="secExportOutlookPDF()" style="display:none;padding:4px 12px;font-size:.72rem;font-weight:600;color:#0d9488;background:#f0fdfa;border:1px solid #99f6e4;border-radius:6px;cursor:pointer;letter-spacing:.3px;">Export PDF</button>
       </div>
       <!-- Aggregate stats strip -->
       <div id="sec-out-agg" style="display:flex;flex-wrap:wrap;gap:10px;padding:0 20px 12px;"></div>
       <!-- AI narration -->
       <div id="sec-out-text" style="margin:0 20px 16px;padding:16px 18px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;font-size:.85rem;color:var(--t1);line-height:1.7;display:none;"></div>
+      <div id="sec-out-synthesis" style="display:none;margin:0 20px 16px;padding:14px 16px;background:#fafafa;border:1px solid var(--border);border-radius:8px;"></div>
       <div style="padding:0 20px 16px;font-size:.7rem;color:var(--t3);">Analysis powered by Claude Haiku on live DB data. Not investment advice.</div>
     </div>
 
@@ -13182,10 +13214,36 @@ function _ie(str) {
 var _secCurrentSlug   = '';
 var _secCurrentSub    = 'top';
 var _secSectorsLoaded = false;
+var _secSectorMetadata = {};  // slug → { sector, company_count, ... }
 var _secTopLoaded     = {};    // slug → true when loaded
 var _secMacLoaded     = {};
 var _secCalLoaded     = {};
 var _secOutLoaded     = {};
+var _secMacSynData    = {};    // slug → { analysis, key_points, sources_used, total_docs }
+var _secOutlookData   = {};    // slug → { analysis, key_points, sources_used, total_docs }
+var _srcUrlCache      = {};    // sector-slug → { source_name: {url, title} }
+
+
+// Fetch and cache source URL map for a sector
+window._srcLoadUrls = async function(slug) {
+  if (_srcUrlCache[slug]) return _srcUrlCache[slug];
+  try {
+    var r = await fetch(API + '/api/macro/source-info?sector=' + encodeURIComponent(slug));
+    if (r.ok) { var d = await r.json(); _srcUrlCache[slug] = d.sources || {}; }
+  } catch(e) {}
+  return _srcUrlCache[slug] || {};
+};
+
+// Build a clickable source badge; urlMap is {source_name:{url,title}}
+window._srcBadge = function(srcName, color, slug, pointText, urlMap) {
+  if (!srcName) return '';
+  var url = urlMap && urlMap[srcName] && urlMap[srcName].url ? urlMap[srcName].url : '';
+  var style = 'font-size:.65rem;font-weight:600;margin-left:4px;white-space:nowrap;color:' + (color || 'var(--t3)') + ';';
+  if (url) {
+    return ' <a href="' + _ie(url) + '" target="_blank" rel="noopener" style="' + style + 'text-decoration:none;">[' + _ie(srcName) + ']</a>';
+  }
+  return ' <span style="' + style + '">[' + _ie(srcName) + ']</span>';
+};
 
 // ── Fmt helpers ──────────────────────────────────────────────────────────
 function _fv(v, dec, sfx) {
@@ -13219,19 +13277,19 @@ function _scoreBar(score) {
 async function secLoadList() {
   if (_secSectorsLoaded) return;
   try {
+    // Fetch sector metadata (company counts) in background without blocking UI
     var r = await fetch(API + '/api/sector-hub/sectors');
-    if (!r.ok) throw new Error(r.status);
-    var d = await r.json();
-    var sel = document.getElementById('sec-picker');
-    if (!sel) return;
-    (d.sectors || []).forEach(function(s) {
-      var opt = document.createElement('option');
-      opt.value = s.slug;
-      opt.textContent = s.sector + ' (' + s.company_count + ')';
-      sel.appendChild(opt);
-    });
+    if (r.ok) {
+      var d = await r.json();
+      (d.sectors || []).forEach(function(s) {
+        _secSectorMetadata[s.slug] = s;
+      });
+    }
     _secSectorsLoaded = true;
-  } catch(e) { console.warn('[Sectors] list load error:', e); }
+  } catch(e) {
+    console.warn('[Sectors] metadata load error:', e);
+    _secSectorsLoaded = true;  // Don't block even if metadata fails
+  }
 }
 // Export so DOMContentLoaded (outside IIFE) can call it
 window.secLoadList = secLoadList;
@@ -13244,6 +13302,15 @@ window.secOnPick = function() {
   _secCurrentSlug = slug;
   document.getElementById('sec-no-pick').style.display  = 'none';
   document.getElementById('sec-panes').style.display    = 'block';
+
+  // Show company count in header
+  var meta = _secSectorMetadata[slug];
+  var infoDiv = document.getElementById('sec-info');
+  if (infoDiv && meta) {
+    infoDiv.textContent = meta.company_count + ' companies';
+    infoDiv.style.display = 'inline';
+  }
+
   // Reset loaded state for new sector
   delete _secTopLoaded[slug];
   delete _secMacLoaded[slug];
@@ -13599,9 +13666,13 @@ async function secLoadMacro() {
   var spin = document.getElementById('sec-mac-loading');
   var inds = document.getElementById('sec-mac-indicators');
   var narr = document.getElementById('sec-mac-narration');
+  var synDiv = document.getElementById('sec-mac-synthesis');
+  var exportBtn = document.getElementById('sec-mac-export-btn');
   if (spin) spin.style.display = 'inline-block';
   if (inds) inds.innerHTML = '';
   if (narr) { narr.style.display = 'none'; narr.innerHTML = ''; }
+  if (synDiv) { synDiv.style.display = 'none'; synDiv.innerHTML = ''; }
+  if (exportBtn) exportBtn.style.display = 'none';
   try {
     var r = await fetch(API + '/api/sector-hub/' + encodeURIComponent(slug) + '/macro');
     if (!r.ok) throw new Error(r.status);
@@ -13688,12 +13759,510 @@ async function secLoadMacro() {
       narr.style.display = 'block';
     }
     _secMacLoaded[slug] = true;
+
+    // Append synthesized sector analysis (key points + sources)
+    var synDiv = document.getElementById('sec-mac-synthesis');
+    var exportBtn = document.getElementById('sec-mac-export-btn');
+    if (synDiv) {
+      try {
+        var sr = await fetch(API + '/api/macro/sector-analysis?sector=' + encodeURIComponent(slug));
+        if (sr.ok) {
+          var sd = await sr.json();
+          var sec = (sd.sectors || [])[0];
+          if (sec && (sec.key_points || []).length) {
+            // Store for PDF export
+            _secMacSynData[slug] = { sector: slug, analysis: sec.analysis || '', key_points: sec.key_points || [], sources_used: sec.sources_used || [], total_docs: sec.total_docs || 0 };
+            if (exportBtn) exportBtn.style.display = 'inline-block';
+            var srcs = (sec.sources_used || []).join(', ');
+            var urlMap = await window._srcLoadUrls(slug);
+            var pts = (sec.key_points || []).map(function(p) {
+              var text = (typeof p === 'object' && p.point) ? p.point : p;
+              var src  = (typeof p === 'object' && p.source) ? p.source : '';
+              return '<li style="margin-bottom:6px;">' + _ie(text)
+                + window._srcBadge(src, 'var(--t3)', slug, text, urlMap)
+                + '</li>';
+            }).join('');
+            synDiv.innerHTML =
+              '<div style="font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;">Macro Analysis (ERA Research)</div>'
+              + (srcs ? '<div style="font-size:.7rem;color:var(--t3);margin-bottom:8px;">Sources: ' + _ie(srcs) + ' &bull; ' + (sec.total_docs||0) + ' docs</div>' : '')
+              + '<ul style="margin:0;padding:0 0 0 16px;font-size:.82rem;color:var(--t1);line-height:1.65;">' + pts + '</ul>';
+            synDiv.style.display = 'block';
+          }
+        }
+      } catch(e2) { console.warn('[Sectors] macro synthesis error:', e2); }
+    }
   } catch(e) {
     if (inds) inds.innerHTML = '<div style="color:#be123c;">Error: ' + e.message + '</div>';
     console.warn('[Sectors] macro error:', e);
   }
   if (spin) spin.style.display = 'none';
 }
+
+// ── MACRO PDF EXPORT ──────────────────────────────────────────────────────
+async function secExportMacroPDF() {
+  var slug = _secCurrentSlug;
+  var data = _secMacSynData[slug];
+  if (!data) { alert('Macro analysis not loaded yet.'); return; }
+
+  var btn = document.getElementById('sec-mac-export-btn');
+  var origText = btn ? btn.textContent : '';
+  if (btn) { btn.textContent = 'Generating…'; btn.disabled = true; }
+
+  try {
+    if (!window.jspdf) {
+      await new Promise(function(res, rej) {
+        var s = document.createElement('script');
+        s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+        s.onload = res; s.onerror = rej;
+        document.head.appendChild(s);
+      });
+    }
+    var jsPDF = window.jspdf.jsPDF;
+    var doc = new jsPDF({ unit: 'mm', format: 'a4' });
+
+    var pageW = 210, pageH = 297;
+    var mL = 18, mR = 18, mT = 24, mB = 22;
+    var cW = pageW - mL - mR;
+    var y = mT;
+    var today = new Date().toLocaleDateString('en-IN', { year:'numeric', month:'long', day:'numeric' });
+
+    // Strip non-latin chars jsPDF can't render
+    function _san(t) {
+      return (t || '')
+        .replace(/₹/g, 'Rs.').replace(/–/g,'-').replace(/—/g,'-')
+        .replace(/'|'/g,"'").replace(/"|"/g,'"')
+        .replace(/[^\x00-\x7E]/g, '');
+    }
+
+    // Normalise escaped \n sequences stored in DB JSON
+    function _normalise(t) {
+      return (t || '').replace(/\\n/g, '\n').replace(/\\t/g, ' ');
+    }
+
+    // Set font/color helpers
+    function _style(sz, wt, rgb) {
+      doc.setFontSize(sz);
+      doc.setFont('helvetica', wt || 'normal');
+      if (rgb) doc.setTextColor(rgb[0], rgb[1], rgb[2]);
+    }
+
+    // Ensure minimum space; add page if needed
+    function _gap(need) {
+      if (y + need > pageH - mB) { doc.addPage(); y = mT; }
+      y += need;
+    }
+
+    // Write a section heading with teal colour + spacing
+    function _heading(txt, sz) {
+      _gap(sz === 10 ? 4 : 2);
+      if (y + 8 > pageH - mB) { doc.addPage(); y = mT; }
+      _style(sz || 10, 'bold', [15, 118, 110]);
+      doc.text(_san(txt).toUpperCase(), mL, y);
+      y += (sz || 10) * 0.352778 * 1.6;
+    }
+
+    // Write a paragraph line by line — never dumps a whole block at once
+    function _para(txt, sz, rgb) {
+      _style(sz || 9.5, 'normal', rgb || [40, 40, 40]);
+      var lh = (sz || 9.5) * 0.352778 * 1.55;
+      var lines = doc.splitTextToSize(_san(txt), cW);
+      lines.forEach(function(line) {
+        if (y + lh > pageH - mB) { doc.addPage(); y = mT; }
+        doc.text(line, mL, y);
+        y += lh;
+      });
+    }
+
+    // ── Teal header bar ───────────────────────────────────────────────────
+    doc.setFillColor(13, 148, 136);
+    doc.rect(0, 0, pageW, 13, 'F');
+    _style(10.5, 'bold'); doc.setTextColor(255, 255, 255);
+    doc.text('ERA Research  |  Macro Impact Analysis', mL, 9);
+    _style(8.5, 'normal'); doc.setTextColor(255, 255, 255);
+    doc.text(today, pageW - mR, 9, { align: 'right' });
+    y = 21;
+
+    // ── Sector title ──────────────────────────────────────────────────────
+    var sectorLabel = _san(
+      slug.replace(/_/g,' ').replace(/\b\w/g, function(c){ return c.toUpperCase(); })
+    );
+    _style(20, 'bold', [15, 118, 110]);
+    doc.text(sectorLabel + ' Sector', mL, y);
+    y += 10;
+
+    // Sources + doc count
+    if (data.sources_used && data.sources_used.length) {
+      _style(8.5, 'normal', [100, 116, 139]);
+      doc.text(
+        'Sources: ' + _san(data.sources_used.join(', ')) +
+        '   |   ' + (data.total_docs || 0) + ' documents analysed',
+        mL, y
+      );
+      y += 5;
+    }
+
+    // Teal rule
+    doc.setDrawColor(153, 246, 228); doc.setLineWidth(0.6);
+    doc.line(mL, y, pageW - mR, y);
+    y += 6;
+
+    // ── Sector analysis paragraphs ────────────────────────────────────────
+    if (data.analysis && data.analysis.trim()) {
+      _heading('Sector Analysis', 10);
+
+      var rawAnalysis = _normalise(data.analysis);
+      var blocks = rawAnalysis.split(/\n{2,}/);
+      if (blocks.length <= 1) blocks = rawAnalysis.split(/\n/);
+      blocks = blocks.map(function(b){ return b.trim(); }).filter(Boolean);
+
+      blocks.forEach(function(block) {
+        // Parse ## Heading\nParagraph format (heading and body in one block)
+        var m = block.match(/^##\s+(.+?)[\n\r]+([\s\S]*)$/);
+        if (m) {
+          if (y + 10 > pageH - mB) { doc.addPage(); y = mT; }
+          _style(9.5, 'bold', [13, 148, 136]);
+          doc.text(_san(m[1].trim()), mL, y);
+          y += 5.5;
+          if (m[2].trim()) { _para(m[2].trim(), 9.5, [40, 40, 40]); }
+        } else if (/^##\s+/.test(block)) {
+          // Heading-only line (body in next block)
+          if (y + 8 > pageH - mB) { doc.addPage(); y = mT; }
+          _style(9.5, 'bold', [13, 148, 136]);
+          doc.text(_san(block.replace(/^##\s+/, '')), mL, y);
+          y += 5.5;
+        } else {
+          _para(block, 9.5, [40, 40, 40]);
+        }
+        _gap(3);
+      });
+
+      _gap(2);
+      doc.setDrawColor(210, 210, 210); doc.setLineWidth(0.3);
+      doc.line(mL, y, pageW - mR, y);
+      y += 2;
+    }
+
+    // ── Key points ────────────────────────────────────────────────────────
+    if (data.key_points && data.key_points.length) {
+      _heading('Key Points', 10);
+
+      data.key_points.forEach(function(p) {
+        var ptText = (typeof p === 'object' && p.point) ? p.point : (p || '');
+        var src    = (typeof p === 'object' && p.source) ? p.source : '';
+
+        if (y + 6 > pageH - mB) { doc.addPage(); y = mT; }
+
+        // Teal bullet dot
+        _style(9, 'normal', [13, 148, 136]);
+        doc.text('•', mL, y);
+
+        // Wrapped point text
+        var indentW = cW - 5;
+        _style(9, 'normal', [40, 40, 40]);
+        var ptLines = doc.splitTextToSize(_san(ptText), indentW);
+        ptLines.forEach(function(line, li) {
+          if (li > 0 && y + 4.8 > pageH - mB) { doc.addPage(); y = mT; }
+          doc.text(line, mL + 5, y);
+          if (li < ptLines.length - 1) y += 4.8;
+        });
+
+        // Source tag: measure width at size 9 BEFORE switching font
+        if (src) {
+          var lastLineW = doc.getTextWidth(_san(ptLines[ptLines.length - 1]));
+          var tag = ' [' + _san(src) + ']';
+          _style(8, 'bold', [13, 148, 136]);
+          var tagW = doc.getTextWidth(tag);
+          if (mL + 5 + lastLineW + tagW < pageW - mR) {
+            doc.text(tag, mL + 5 + lastLineW, y);
+          } else {
+            y += 4.8;
+            if (y > pageH - mB) { doc.addPage(); y = mT; }
+            doc.text('[' + _san(src) + ']', mL + 5, y);
+          }
+        }
+
+        y += 6;
+      });
+    }
+
+    // ── Footer on every page ──────────────────────────────────────────────
+    var totalPages = doc.internal.getNumberOfPages();
+    for (var i = 1; i <= totalPages; i++) {
+      doc.setPage(i);
+      // Re-draw teal bar on pages 2+ (page 1 already has it)
+      if (i > 1) {
+        doc.setFillColor(13, 148, 136);
+        doc.rect(0, 0, pageW, 6, 'F');
+        _style(7.5, 'bold'); doc.setTextColor(255,255,255);
+        doc.text('ERA Research  |  ' + sectorLabel + ' Sector  |  Macro Impact Analysis', mL, 4.5);
+      }
+      _style(7.5, 'normal', [160, 160, 160]);
+      doc.text(
+        'ERA Research Platform  |  Not investment advice  |  Page ' + i + ' of ' + totalPages,
+        pageW / 2, pageH - 8, { align: 'center' }
+      );
+    }
+
+    var filename = 'ERA_Macro_' + slug + '_' + new Date().toISOString().slice(0,10) + '.pdf';
+    doc.save(filename);
+  } catch(err) {
+    console.error('[Export] PDF error:', err);
+    alert('PDF generation failed: ' + err.message);
+  } finally {
+    if (btn) { btn.textContent = origText; btn.disabled = false; }
+  }
+}
+window.secExportMacroPDF = secExportMacroPDF;
+
+async function secExportOutlookPDF() {
+  var slug = _secCurrentSlug;
+  var data = _secOutlookData[slug];
+  if (!data) { alert('Outlook not loaded yet.'); return; }
+
+  var btn = document.getElementById('sec-out-export-btn');
+  var origText = btn ? btn.textContent : '';
+  if (btn) { btn.textContent = 'Generating…'; btn.disabled = true; }
+
+  try {
+    if (!window.jspdf) {
+      await new Promise(function(res, rej) {
+        var s = document.createElement('script');
+        s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+        s.onload = res; s.onerror = rej;
+        document.head.appendChild(s);
+      });
+    }
+    var jsPDF = window.jspdf.jsPDF;
+    var doc = new jsPDF({ unit: 'mm', format: 'a4' });
+
+    var pageW = 210, pageH = 297;
+    var mL = 18, mR = 18, mT = 24, mB = 22;
+    var cW = pageW - mL - mR;
+    var y = mT;
+    var today = new Date().toLocaleDateString('en-IN', { year:'numeric', month:'long', day:'numeric' });
+
+    function _san(t) {
+      return (t || '')
+        .replace(/₹/g, 'Rs.').replace(/–/g,'-').replace(/—/g,'-')
+        .replace(/'|'/g,"'").replace(/"|"/g,'"')
+        .replace(/[^\x00-\x7E]/g, '');
+    }
+
+    function _normalise(t) {
+      return (t || '').replace(/\\n/g, '\n').replace(/\\t/g, ' ');
+    }
+
+    function _style(sz, wt, rgb) {
+      doc.setFontSize(sz);
+      doc.setFont('helvetica', wt || 'normal');
+      if (rgb) doc.setTextColor(rgb[0], rgb[1], rgb[2]);
+    }
+
+    function _gap(need) {
+      if (y + need > pageH - mB) { doc.addPage(); y = mT; }
+      y += need;
+    }
+
+    function _heading(txt, sz) {
+      _gap(sz === 10 ? 4 : 2);
+      if (y + 8 > pageH - mB) { doc.addPage(); y = mT; }
+      _style(sz || 10, 'bold', [13, 148, 136]);
+      doc.text(_san(txt).toUpperCase(), mL, y);
+      y += (sz || 10) * 0.352778 * 1.6;
+    }
+
+    function _para(txt, sz, rgb) {
+      _style(sz || 9.5, 'normal', rgb || [40, 40, 40]);
+      var lh = (sz || 9.5) * 0.352778 * 1.55;
+      var lines = doc.splitTextToSize(_san(txt), cW);
+      lines.forEach(function(line) {
+        if (y + lh > pageH - mB) { doc.addPage(); y = mT; }
+        doc.text(line, mL, y);
+        y += lh;
+      });
+    }
+
+    // ── Teal header bar ───────────────────────────────────────────────────
+    doc.setFillColor(13, 148, 136);
+    doc.rect(0, 0, pageW, 13, 'F');
+    _style(10.5, 'bold'); doc.setTextColor(255, 255, 255);
+    doc.text('ERA Research  |  Sector Outlook', mL, 9);
+    _style(8.5, 'normal'); doc.setTextColor(255, 255, 255);
+    doc.text(today, pageW - mR, 9, { align: 'right' });
+    y = 21;
+
+    // ── Sector title ──────────────────────────────────────────────────────
+    var sectorLabel = _san(
+      slug.replace(/_/g,' ').replace(/\b\w/g, function(c){ return c.toUpperCase(); })
+    );
+    _style(20, 'bold', [13, 148, 136]);
+    doc.text(sectorLabel + ' Sector Outlook (FY2026-27)', mL, y);
+    y += 10;
+
+    // Sources + doc count
+    if (data.sources_used && data.sources_used.length) {
+      _style(8.5, 'normal', [100, 116, 139]);
+      doc.text(
+        'Sources: ' + _san(data.sources_used.join(', ')) +
+        '   |   ' + (data.total_docs || 0) + ' documents analysed',
+        mL, y
+      );
+      y += 5;
+    }
+
+    // Teal rule
+    doc.setDrawColor(153, 246, 228); doc.setLineWidth(0.6);
+    doc.line(mL, y, pageW - mR, y);
+    y += 6;
+
+    // ── Outlook analysis paragraphs (6 paras with ## headings) ────────────
+    if (data.analysis && data.analysis.trim()) {
+      _heading('Outlook Analysis', 10);
+
+      var rawAnalysis = _normalise(data.analysis);
+      var blocks = rawAnalysis.split(/\n{2,}/);
+      if (blocks.length <= 1) blocks = rawAnalysis.split(/\n/);
+      blocks = blocks.map(function(b){ return b.trim(); }).filter(Boolean);
+
+      blocks.forEach(function(block) {
+        // Parse ## Heading\nParagraph format
+        var m = block.match(/^##\s+(.+?)[\n\r]+([\s\S]*)$/);
+        if (m) {
+          if (y + 10 > pageH - mB) { doc.addPage(); y = mT; }
+          _style(9.5, 'bold', [13, 148, 136]);
+          doc.text(_san(m[1].trim()), mL, y);
+          y += 5.5;
+          if (m[2].trim()) { _para(m[2].trim(), 9.5, [40, 40, 40]); }
+        } else if (/^##\s+/.test(block)) {
+          if (y + 8 > pageH - mB) { doc.addPage(); y = mT; }
+          _style(9.5, 'bold', [13, 148, 136]);
+          doc.text(_san(block.replace(/^##\s+/, '')), mL, y);
+          y += 5.5;
+        } else {
+          _para(block, 9.5, [40, 40, 40]);
+        }
+        _gap(3);
+      });
+
+      _gap(2);
+      doc.setDrawColor(210, 210, 210); doc.setLineWidth(0.3);
+      doc.line(mL, y, pageW - mR, y);
+      y += 2;
+    }
+
+    // ── Key points (with category labels: India/Sector) ──────────────────
+    if (data.key_points && data.key_points.length) {
+      _heading('Key Points', 10);
+
+      // Group by category
+      var indiaPoints = [], sectorPoints = [];
+      (data.key_points || []).forEach(function(p) {
+        var cat = (typeof p === 'object' && p.category) ? p.category.toLowerCase() : '';
+        if (cat === 'india') indiaPoints.push(p);
+        else if (cat === 'sector') sectorPoints.push(p);
+      });
+
+      // India Macro Outlook section
+      if (indiaPoints.length) {
+        _style(9.5, 'bold', [3, 105, 161]);
+        doc.text('India Macro Outlook', mL, y);
+        y += 5;
+        indiaPoints.forEach(function(p) {
+          var ptText = (typeof p === 'object' && p.point) ? p.point : (p || '');
+          var src = (typeof p === 'object' && p.source) ? p.source : '';
+          if (y + 6 > pageH - mB) { doc.addPage(); y = mT; }
+          _style(9, 'normal', [3, 105, 161]);
+          doc.text('•', mL, y);
+          var indentW = cW - 5;
+          _style(9, 'normal', [40, 40, 40]);
+          var ptLines = doc.splitTextToSize(_san(ptText), indentW);
+          ptLines.forEach(function(line, li) {
+            if (li > 0 && y + 4.8 > pageH - mB) { doc.addPage(); y = mT; }
+            doc.text(line, mL + 5, y);
+            if (li < ptLines.length - 1) y += 4.8;
+          });
+          if (src) {
+            var lastLineW = doc.getTextWidth(_san(ptLines[ptLines.length - 1]));
+            var tag = ' [' + _san(src) + ']';
+            _style(8, 'bold', [3, 105, 161]);
+            var tagW = doc.getTextWidth(tag);
+            if (mL + 5 + lastLineW + tagW < pageW - mR) {
+              doc.text(tag, mL + 5 + lastLineW, y);
+            } else {
+              y += 4.8;
+              if (y > pageH - mB) { doc.addPage(); y = mT; }
+              doc.text('[' + _san(src) + ']', mL + 5, y);
+            }
+          }
+          y += 6;
+        });
+        _gap(3);
+      }
+
+      // Sector Outlook section
+      if (sectorPoints.length) {
+        _style(9.5, 'bold', [13, 148, 136]);
+        doc.text('Sector Outlook', mL, y);
+        y += 5;
+        sectorPoints.forEach(function(p) {
+          var ptText = (typeof p === 'object' && p.point) ? p.point : (p || '');
+          var src = (typeof p === 'object' && p.source) ? p.source : '';
+          if (y + 6 > pageH - mB) { doc.addPage(); y = mT; }
+          _style(9, 'normal', [13, 148, 136]);
+          doc.text('•', mL, y);
+          var indentW = cW - 5;
+          _style(9, 'normal', [40, 40, 40]);
+          var ptLines = doc.splitTextToSize(_san(ptText), indentW);
+          ptLines.forEach(function(line, li) {
+            if (li > 0 && y + 4.8 > pageH - mB) { doc.addPage(); y = mT; }
+            doc.text(line, mL + 5, y);
+            if (li < ptLines.length - 1) y += 4.8;
+          });
+          if (src) {
+            var lastLineW = doc.getTextWidth(_san(ptLines[ptLines.length - 1]));
+            var tag = ' [' + _san(src) + ']';
+            _style(8, 'bold', [13, 148, 136]);
+            var tagW = doc.getTextWidth(tag);
+            if (mL + 5 + lastLineW + tagW < pageW - mR) {
+              doc.text(tag, mL + 5 + lastLineW, y);
+            } else {
+              y += 4.8;
+              if (y > pageH - mB) { doc.addPage(); y = mT; }
+              doc.text('[' + _san(src) + ']', mL + 5, y);
+            }
+          }
+          y += 6;
+        });
+      }
+    }
+
+    // ── Footer on every page ──────────────────────────────────────────────
+    var totalPages = doc.internal.getNumberOfPages();
+    for (var i = 1; i <= totalPages; i++) {
+      doc.setPage(i);
+      if (i > 1) {
+        doc.setFillColor(13, 148, 136);
+        doc.rect(0, 0, pageW, 6, 'F');
+        _style(7.5, 'bold'); doc.setTextColor(255,255,255);
+        doc.text('ERA Research  |  ' + sectorLabel + ' Sector  |  Outlook', mL, 4.5);
+      }
+      _style(7.5, 'normal', [160, 160, 160]);
+      doc.text(
+        'ERA Research Platform  |  Not investment advice  |  Page ' + i + ' of ' + totalPages,
+        pageW / 2, pageH - 8, { align: 'center' }
+      );
+    }
+
+    var filename = 'ERA_Outlook_' + slug + '_' + new Date().toISOString().slice(0,10) + '.pdf';
+    doc.save(filename);
+  } catch(err) {
+    console.error('[Export] Outlook PDF error:', err);
+    alert('PDF generation failed: ' + err.message);
+  } finally {
+    if (btn) { btn.textContent = origText; btn.disabled = false; }
+  }
+}
+window.secExportOutlookPDF = secExportOutlookPDF;
 
 // ── CALENDAR ──────────────────────────────────────────────────────────────
 async function secLoadCal() {
@@ -13796,9 +14365,11 @@ async function secLoadOutlook() {
   var spin = document.getElementById('sec-out-loading');
   var agg  = document.getElementById('sec-out-agg');
   var txt  = document.getElementById('sec-out-text');
+  var outSyn = document.getElementById('sec-out-synthesis');
   if (spin) spin.style.display = 'inline-block';
   if (agg)  agg.innerHTML = '';
   if (txt)  { txt.style.display = 'none'; txt.innerHTML = ''; }
+  if (outSyn) { outSyn.style.display = 'none'; outSyn.innerHTML = ''; }
   try {
     var r = await fetch(API + '/api/sector-hub/' + encodeURIComponent(slug) + '/outlook');
     if (!r.ok) throw new Error(r.status);
@@ -13832,6 +14403,61 @@ async function secLoadOutlook() {
       txt.style.display = 'block';
     }
     _secOutLoaded[slug] = true;
+
+    // Append FY2026-27 outlook — India macro + sector-specific (CRISIL/ICRA/CARE)
+    var synDiv = document.getElementById('sec-out-synthesis');
+    if (synDiv) {
+      try {
+        var sr = await fetch(API + '/api/macro/outlook?sector=' + encodeURIComponent(slug));
+        if (sr.ok) {
+          var sd = await sr.json();
+          var out = sd.outlook;
+          if (out && (out.key_points || []).length) {
+            // Store outlook data for PDF export
+            _secOutlookData[slug] = out;
+            var exportBtn = document.getElementById('sec-out-export-btn');
+            if (exportBtn) exportBtn.style.display = 'inline-block';
+
+            var srcs = (out.sources_used || []).join(', ');
+            var urlMap = await window._srcLoadUrls(slug);
+
+            // Split points into india vs sector categories
+            var indiaPoints = [], sectorPoints = [], uncatPoints = [];
+            (out.key_points || []).forEach(function(p) {
+              var text = (typeof p === 'object' && p.point) ? p.point : p;
+              var src  = (typeof p === 'object' && p.source) ? p.source : '';
+              var cat  = (typeof p === 'object' && p.category) ? p.category.toLowerCase() : '';
+              var li = '<li style="margin-bottom:6px;">' + _ie(text)
+                + window._srcBadge(src, '#0d9488', slug, text, urlMap)
+                + '</li>';
+              if (cat === 'india') indiaPoints.push(li);
+              else if (cat === 'sector') sectorPoints.push(li);
+              else uncatPoints.push(li);
+            });
+
+            function _section(label, color, pts) {
+              if (!pts.length) return '';
+              return '<div style="font-size:.72rem;font-weight:700;color:' + color + ';text-transform:uppercase;letter-spacing:.5px;margin:12px 0 6px;">' + label + '</div>'
+                + '<ul style="margin:0;padding:0 0 0 16px;font-size:.82rem;color:var(--t1);line-height:1.65;">' + pts.join('') + '</ul>';
+            }
+
+            // Fall back: if no categorised points, show all under India Macro
+            if (!indiaPoints.length && !sectorPoints.length && uncatPoints.length) {
+              indiaPoints = uncatPoints;
+            } else if (uncatPoints.length) {
+              sectorPoints = sectorPoints.concat(uncatPoints);
+            }
+
+            synDiv.innerHTML =
+              '<div style="font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;">FY2026-27 Outlook (CRISIL / ICRA / CARE)</div>'
+              + (srcs ? '<div style="font-size:.7rem;color:var(--t3);margin-bottom:6px;">Sources: ' + _ie(srcs) + ' &bull; ' + (out.total_docs||0) + ' docs</div>' : '')
+              + _section('India Macro Outlook', '#0369a1', indiaPoints)
+              + _section('Sector Outlook', '#0d9488', sectorPoints);
+            synDiv.style.display = 'block';
+          }
+        }
+      } catch(e2) { console.warn('[Sectors] outlook synthesis error:', e2); }
+    }
   } catch(e) {
     if (txt) { txt.innerHTML = '<div style="color:#be123c;">Error: ' + e.message + '</div>'; txt.style.display = 'block'; }
     console.warn('[Sectors] outlook error:', e);

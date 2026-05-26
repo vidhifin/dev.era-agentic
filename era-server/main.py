@@ -56,6 +56,7 @@ from analytics_route            import router as analytics_router
 from investor_discovery_route   import router as investor_discovery_router
 from sotp_segments_route        import router as sotp_segments_router
 from sector_hub_route           import router as sector_hub_router
+from macro_analysis_route       import router as macro_analysis_router
 from db_connection              import db_available, qry, get_sector
 
 # ── Original agents ───────────────────────────────────────────────────────────
@@ -146,6 +147,7 @@ app.include_router(analytics_router)
 app.include_router(investor_discovery_router)
 app.include_router(sotp_segments_router)
 app.include_router(sector_hub_router)
+app.include_router(macro_analysis_router)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -609,7 +611,7 @@ async def get_market_news():
     api_key = os.getenv("ANTHROPIC_API_KEY")
     if not api_key:
         items = [
-            {"headline": a["headline"], "theme": a["category"], "impact": "neutral",
+            {"headline": a["headline"], "theme": a.get("category"), "impact": "neutral",
              "timeframe": "immediate", "insight": a["headline"][:80],
              "url": a.get("url", ""), "pub_date": a.get("pub_date", ""), "source": a.get("source", "")}
             for a in all_articles[:8]
