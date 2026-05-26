@@ -201,8 +201,25 @@ def _extract_promises(symbol: str, chunks: list[dict], promise_year: int) -> lis
 
     context = "\n\n---\n\n".join(context_parts)
     prompt = (
-        f"You are a financial analyst. Extract EVERY forward-looking promise, target or commitment "
-        f"from {symbol}'s FY{promise_year} documents.\n\n"
+        f"You are a financial analyst. Extract forward-looking FINANCIAL and BUSINESS promises, "
+        f"targets or commitments from {symbol}'s FY{promise_year} documents.\n\n"
+        f"INCLUDE only these categories (pick the most specific, numeric ones):\n"
+        f"  Revenue / turnover / topline growth\n"
+        f"  EBITDA / PAT / net profit / margins\n"
+        f"  Order book / order inflow / backlog\n"
+        f"  Capex / capacity expansion / new plants\n"
+        f"  Debt reduction / leverage / credit rating\n"
+        f"  Market share / volume growth / unit sales\n"
+        f"  Free cash flow / operating cash flow\n"
+        f"  Return ratios (ROE, ROCE, RoIC)\n"
+        f"  Dividend / buyback guidance\n"
+        f"  Segment / geography revenue targets\n\n"
+        f"EXCLUDE completely (do not extract):\n"
+        f"  CSR / sustainability / ESG pledges\n"
+        f"  Tree planting / carbon / water / waste targets\n"
+        f"  Employee headcount / diversity / safety goals\n"
+        f"  Awards / certifications / ratings aspirations\n"
+        f"  Vague qualitative statements with no numeric target\n\n"
         f"Return ONLY a JSON array. Each element:\n"
         f'  "metric"       : what is measured (e.g. "Revenue Growth", "Order Inflow")\n'
         f'  "target_value" : specific target  (e.g. "15% growth", "₹25,000 Cr")\n'
@@ -210,14 +227,14 @@ def _extract_promises(symbol: str, chunks: list[dict], promise_year: int) -> lis
         f'  "promise_text" : key quote ≤60 words\n'
         f'  "doc_type"     : source doc type\n'
         f'  "is_measurable": true if numeric target, false if aspirational\n\n'
-        f"Rules: forward-looking only, no retrospective statements, no vague platitudes.\n"
-        f"Return [] if nothing concrete found.\n\n"
+        f"Rules: forward-looking only, no retrospective statements.\n"
+        f"Return [] if no qualifying financial targets found.\n\n"
         f"DOCUMENTS:\n{context}\n\nJSON array:"
     )
 
     resp = client.messages.create(
         model=HAIKU_MODEL,
-        max_tokens=2000,
+        max_tokens=1200,
         messages=[{"role": "user", "content": prompt}],
     )
     in_tok  = resp.usage.input_tokens
@@ -324,11 +341,12 @@ def _score_promise(symbol: str, promise: dict, actual_chunks: list[dict],
             raw = raw[4:]
     try:
         scored = json.loads(raw.strip())
-        return {**base, **scored}
+        return {**base, **scored, "haiku_in_tokens": in_tok, "haiku_out_tokens": out_tok}
     except json.JSONDecodeError:
         return {**base, "verdict": "UNMEASURED",
                 "actual_value": "Parse error", "actual_text": "",
-                "reasoning": "LLM response could not be parsed."}
+                "reasoning": "LLM response could not be parsed.",
+                "haiku_in_tokens": in_tok, "haiku_out_tokens": out_tok}
 
 
 # ── initialise cache table on import ─────────────────────────────────────────

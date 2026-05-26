@@ -26,11 +26,18 @@ def connect(read_only=True):
     try:
         return duckdb.connect(str(DB_PATH), read_only=read_only)
     except duckdb.IOException:
-        # DB is locked by batch_ingest.py — query a snapshot copy instead
-        tmp = Path(tempfile.mktemp(suffix=".duckdb"))
+        # DB is locked by batch_ingest.py — query a snapshot copy instead.
+        # Use a fixed path (not tempfile.mktemp) so it overwrites itself and never accumulates.
+        # Prefer SSD to avoid filling the Mac's internal drive; fall back to same dir as DB.
+        ssd_tmp = Path("/Volumes/Crucial X9/era-agentic/.status_snapshot.duckdb")
+        tmp = ssd_tmp if ssd_tmp.parent.exists() else DB_PATH.parent / ".status_snapshot.duckdb"
         shutil.copy2(str(DB_PATH), str(tmp))
         print("  ⚠  DB locked (batch running) — showing snapshot as of copy time\n")
-        return duckdb.connect(str(tmp), read_only=True)
+        conn = duckdb.connect(str(tmp), read_only=True)
+        # Register cleanup so the snapshot is deleted when the connection closes
+        import atexit
+        atexit.register(lambda: tmp.unlink(missing_ok=True))
+        return conn
 
 
 # ── Summary ───────────────────────────────────────────────────────────────────

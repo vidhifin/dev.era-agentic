@@ -390,3 +390,21 @@ The Monday morning Cowork check task fired today at 7:15 AM IST as scheduled. It
 ### Cross-session notes
 
 Today's sessions were operational rather than feature-driven. The disk space cleanup in the Stock Analysis session is a housekeeping item triggered by the ongoing batch ingestion run, which will be fully resolved once the 22 orphaned DBs on the SSD are deleted. The Q4 monitor is one result away from closing the FY26 earnings season — ONGC tomorrow is the final piece. The Trendlyne scrape check surfaced a potential launchd scheduling gap worth investigating on Monday.
+
+---
+
+## [2026-05-26] End-of-Day Context Log
+
+### Sessions active today: 2
+
+#### Session: Stock Analysis extension bugs and features - India
+
+Today's session was a deep diagnostic dive into the promise-vs-delivery scoring pipeline. The batch that had run earlier scored 868 companies successfully, but 707 companies remained "eligible but no promises extracted." Claude identified the root cause: when `max_tokens` was reduced from 2000 to 700 for the Claude Haiku extraction call, the JSON response was being truncated mid-array, causing `json.loads()` to silently fail and return an empty list — making the entire company appear to have "no promises." This explained why large caps like HDFCBANK, RELIANCE, LT, TATASTEEL, and BRITANNIA showed no promises despite their annual reports containing concrete financial targets. The proposed fix is increasing `max_tokens` from 700 to 1200, which is the right middle ground between cost and completeness. The fix was made in `promise_score_route.py` and `batch_promise_score.py`. A secondary issue emerged with HDFCBANK: it was scored on-demand by the live route (not cached) and the extraction returned ESG promises instead of financial ones, because the ESG-heavy chunks dominated the 14,000-character extraction window. The priority sort in `batch_promise_score.py` pushes ESG to the back but the live route lacks this sort — so HDFCBANK was cached with bad data. Mukul decided not to clear the HDFCBANK cache or re-run the batch immediately. Separately, a full status breakdown was computed via DuckDB queries on EC2's `era_docs.duckdb`: 868 scored, 707 eligible-but-no-promises (fixable with batch re-run), 247 with only one fiscal year (permanently unfixable), and 571 never ingested (no documents in DB). The realistic scoreable universe is ~1,575 companies; current coverage is 868 (~55%). Key pending action: run `batch_promise_score.py` with the `max_tokens=1200` fix to recover most of the 707 companies; expected additional cost ~$8.
+
+#### Session: Q4 results monitor
+
+The scheduled run at 7:41 PM IST on 26 May 2026 completed the FY26 earnings monitoring cycle. ONGC's board meeting took place today as scheduled, but at the time this task ran the actual declared Q4 figures had not yet appeared in news search indexes. Analyst previews estimate standalone PAT of ₹8,230–10,500 Cr and revenue of approximately ₹36,097 Cr (+14.4% QoQ), but no confirmed results were published. `seen_results.json` remained at 28 entries (unchanged). All other 28 watchlist tickers were already logged from prior runs. `results_monitor.py --once` exited cleanly (code 0). `monitor_log.txt` was updated with a new timestamped entry noting ONGC is expected post-market and will be captured in the next run. ONGC is the sole remaining FY26 watchlist capture; IndiGo's actual Q4 results are also pending for 29 May 2026.
+
+### Cross-session notes
+
+Today's sessions are directly connected: the India extension work was focused entirely on the promise-vs-delivery scoring infrastructure, and ONGC — the last open Q4 FY26 watchlist entry — had its board meeting today but results were not yet indexed at run time. The FY26 earnings monitoring cycle is effectively one result away from completion. The promise-scoring batch re-run with the `max_tokens=1200` fix remains the most actionable pending item to materially expand ERA's coverage from 868 to potentially ~1,500+ scored companies.
