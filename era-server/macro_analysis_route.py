@@ -99,7 +99,7 @@ def _slug_to_name(slug: str) -> str:
 
 
 @router.get("/sector-analysis")
-def macro_sector_analysis(sector: str = ""):
+def get_sector_analysis(sector: str = ""):
     sector = sector.strip()
     try:
         con = _get_db()
@@ -148,7 +148,7 @@ def macro_sector_analysis(sector: str = ""):
 
 
 @router.get("/outlook")
-def macro_outlook(sector: str = ""):
+def get_macro_outlook(sector: str = ""):
     sector = sector.strip()
     try:
         con = _get_db()
