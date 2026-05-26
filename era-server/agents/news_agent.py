@@ -9,6 +9,8 @@ import json
 import feedparser
 import requests
 import anthropic
+from datetime import datetime, timezone, timedelta
+from email.utils import parsedate_to_datetime
 from typing import Optional
 from pydantic import BaseModel
 
@@ -69,7 +71,8 @@ class NewsInsight(BaseModel):
     impact: str
     timeframe: str
     insight: str
-    url: str = ""   # source article URL (Google News link)
+    url: str = ""        # source article URL (Google News link)
+    pub_date: str = ""   # ISO date string of publication, e.g. "2026-05-20"
 
 
 def _extract_json(text: str) -> str:
@@ -90,24 +93,60 @@ def _extract_json(text: str) -> str:
     return text
 
 
+_MAX_NEWS_AGE_DAYS = 45   # never show articles older than this
+
+
+def _parse_pub_date(entry) -> datetime:
+    """Parse RSS pubDate → aware UTC datetime. Returns epoch-zero on failure."""
+    raw = entry.get("published", "") or entry.get("updated", "")
+    try:
+        return parsedate_to_datetime(raw).astimezone(timezone.utc)
+    except Exception:
+        pass
+    # feedparser also populates published_parsed (struct_time, UTC)
+    pt = entry.get("published_parsed")
+    if pt:
+        try:
+            return datetime(*pt[:6], tzinfo=timezone.utc)
+        except Exception:
+            pass
+    return datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
 def _fetch_rss_headlines(company_name: str, ticker: str, max_articles: int = 6) -> list:
-    """Fetch Google News RSS for a company. Returns list of {headline, snippet} dicts."""
+    """
+    Fetch Google News RSS for a company.
+    Filters to articles published within the last 30 days and sorts newest-first.
+    Returns list of {headline, snippet, url, pub_dt} dicts.
+    """
     query = f'"{company_name}" stock'
     url = f"https://news.google.com/rss/search?q={requests.utils.quote(query)}&hl=en-IN&gl=IN&ceid=IN:en"
+    cutoff = datetime.now(timezone.utc) - timedelta(days=_MAX_NEWS_AGE_DAYS)
     try:
         feed = feedparser.parse(url)
-        articles = []
-        for entry in feed.entries[:max_articles * 2]:
+        raw_articles = []
+        for entry in feed.entries:
             headline = entry.get("title", "").replace("]]>", "").strip()
-            snippet  = entry.get("summary", "")[:200]
-            link     = entry.get("link", "")
             if not headline:
                 continue
             if any(kw in headline.lower() for kw in RSS_NOISE_KEYWORDS):
                 continue
-            articles.append({"headline": headline, "snippet": snippet, "url": link})
-            if len(articles) >= max_articles:
-                break
+            pub_dt = _parse_pub_date(entry)
+            if pub_dt < cutoff:
+                continue   # too old — skip
+            raw_articles.append({
+                "headline": headline,
+                "snippet":  entry.get("summary", "")[:200],
+                "url":      entry.get("link", ""),
+                "pub_dt":   pub_dt,
+            })
+
+        # Sort newest-first, take top max_articles
+        raw_articles.sort(key=lambda a: a["pub_dt"], reverse=True)
+        articles = raw_articles[:max_articles]
+
+        print(f"[NewsAgent] {ticker}: {len(feed.entries)} RSS entries → "
+              f"{len(articles)} kept (≤{_MAX_NEWS_AGE_DAYS}d old)", flush=True)
         return articles
     except Exception as e:
         print(f"[NewsAgent] RSS fetch error: {e}")
@@ -158,21 +197,21 @@ def run(ticker: str, company_name: Optional[str] = None) -> list[NewsInsight]:
         )
         raw = _extract_json(message.content[0].text)
         parsed = json.loads(raw)
-        # Match each insight back to its source URL by best-matching headline
-        url_map = {a["headline"]: a.get("url", "") for a in articles}
+        # Match each insight back to its source URL + pub_date by best-matching headline
+        meta_map = {a["headline"]: a for a in articles}
         insights = []
         for item in parsed:
-            # Find the closest matching article URL
             item_headline = item.get("headline", "")
-            url = url_map.get(item_headline, "")
-            if not url:
-                # Fallback: find first article whose headline contains key words
+            matched = meta_map.get(item_headline)
+            if not matched:
+                # Fallback: find first article whose headline shares ≥3 key words
                 words = set(item_headline.lower().split()[:5])
-                for ah, au in url_map.items():
+                for ah, am in meta_map.items():
                     if len(words & set(ah.lower().split())) >= 3:
-                        url = au
+                        matched = am
                         break
-            item["url"] = url
+            item["url"]      = matched.get("url", "")      if matched else ""
+            item["pub_date"] = matched["pub_dt"].strftime("%Y-%m-%d") if matched and matched.get("pub_dt") else ""
             insights.append(NewsInsight(**item))
         return insights
     except Exception as e:

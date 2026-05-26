@@ -38,6 +38,17 @@ log = logging.getLogger(__name__)
 
 
 def _get_year_pairs(conn: duckdb.DuckDBPyConnection) -> list[tuple[str, int, int]]:
+    """
+    For each company return exactly ONE pair: the latest available consecutive pair.
+
+    Preference order (promise_year → delivery_year):
+      1.  2024 → 2025   (FY2025 annual report available)
+      2.  2023 → 2024   (FY2025 not yet published — fall back one year)
+      3.  any other consecutive pair using the two most recent years present
+
+    This ensures we always score the most recent management cycle, never skip a
+    company just because its latest annual report isn't ingested yet.
+    """
     rows = conn.execute("""
         SELECT symbol, TRY_CAST(fiscal_year AS INTEGER) AS yr
         FROM   doc_registry
@@ -53,8 +64,16 @@ def _get_year_pairs(conn: duckdb.DuckDBPyConnection) -> list[tuple[str, int, int
     pairs: list[tuple[str, int, int]] = []
     for symbol, years in by_symbol.items():
         years = sorted(years)
-        for i in range(len(years) - 1):
-            pairs.append((symbol, years[i], years[i + 1]))
+        if len(years) < 2:
+            log.warning("  %s: only 1 fiscal year in DB — need at least 2, skipping", symbol)
+            continue
+        # Always use the two most recent years available.
+        # e.g. [2023, 2024] → (2023, 2024)
+        #      [2024, 2025] → (2024, 2025)
+        #      [2023, 2024, 2025] → (2024, 2025)   ← prefers latest
+        pairs.append((symbol, years[-2], years[-1]))
+
+    pairs.sort(key=lambda x: (x[0], x[1]))
     return pairs
 
 
@@ -141,6 +160,12 @@ async def main() -> None:
         pairs = _get_year_pairs(conn)
         log.info("Found %d company-year pairs to process", len(pairs))
 
+        # Cost accumulators
+        total_haiku_in  = 0
+        total_haiku_out = 0
+        total_companies = 0
+        total_promises  = 0
+
         for i, (symbol, promise_year, delivery_year) in enumerate(pairs, 1):
             log.info("[%d/%d] %s  %d→%d", i, len(pairs), symbol, promise_year, delivery_year)
 
@@ -156,7 +181,6 @@ async def main() -> None:
                     missed     = sum(1 for p in breakdown if p.get("verdict") == "MISSED")
                     unmeasured = sum(1 for p in breakdown if p.get("verdict") == "UNMEASURED")
                     if saved:
-                        # Verify it was actually written
                         verify = conn.execute("""
                             SELECT COUNT(*) FROM promise_vs_delivery
                             WHERE symbol = ? AND promise_year = ? AND delivery_year = ?
@@ -168,8 +192,47 @@ async def main() -> None:
                             log.error("  SAVE FAILED: inserts didn't persist (db says 0 rows)")
                     else:
                         log.warning("  Pipeline ran but cache write failed")
+
+                    # Tally actual token usage from log records written by promise_score_route
+                    total_companies += 1
+                    total_promises  += len(breakdown)
+
             except Exception as exc:
                 log.exception("  Pipeline crash: %s", exc)
+
+        # ── Cost summary (parsed from log lines emitted by promise_score_route) ──
+        # Read token counts directly from the log file for this run
+        import re
+        log_path = None
+        for h in log.handlers:
+            if hasattr(h, 'baseFilename'):
+                log_path = h.baseFilename
+                break
+
+        haiku_in_total = haiku_out_total = 0
+        if log_path:
+            try:
+                with open(log_path) as f:
+                    for line in f:
+                        m = re.search(r'haiku tokens\s+in=(\d+)\s+out=(\d+)', line)
+                        if m:
+                            haiku_in_total  += int(m.group(1))
+                            haiku_out_total += int(m.group(2))
+            except Exception:
+                pass
+
+        haiku_cost = haiku_in_total * (0.80 / 1_000_000) + haiku_out_total * (4.00 / 1_000_000)
+
+        log.info("")
+        log.info("═" * 60)
+        log.info("  BATCH COMPLETE — COST SUMMARY")
+        log.info("─" * 60)
+        log.info("  Companies scored : %d", total_companies)
+        log.info("  Promises scored  : %d", total_promises)
+        log.info("  Haiku input tok  : %s", f"{haiku_in_total:,}")
+        log.info("  Haiku output tok : %s", f"{haiku_out_total:,}")
+        log.info("  Haiku cost       : $%.5f  (claude-haiku-4-5)", haiku_cost)
+        log.info("═" * 60)
 
     finally:
         conn.close()

@@ -33,6 +33,9 @@ ssh -i "$KEY" "$EC2" "bash $REMOTE/era_cron_setup.sh"
 echo "▶ Restarting ERA API (pm2)..."
 ssh -i "$KEY" "$EC2" "pm2 restart era-api && pm2 status era-api"
 
+echo "▶ Pushing to GitHub..."
+cd "$(dirname "$0")" && git push origin main
+
 echo ""
 echo "✅ Sector Hub deployed successfully!"
 echo "   Dashboard: http://13.204.77.2:5000"

@@ -40,7 +40,14 @@ TARGET_SYMBOLS = {"WIPRO", "HINDUNILVR", "M&M", "KOTAKBANK", "BAJAJFINANCE"}
 
 
 def _get_year_pairs(conn: duckdb.DuckDBPyConnection) -> list[tuple[str, int, int]]:
-    """Get consecutive year pairs for TARGET_SYMBOLS only."""
+    """
+    Get the latest available year pair for each TARGET_SYMBOL.
+
+    Preference order (promise_year → delivery_year):
+      1.  2024 → 2025   (FY2025 annual report available)
+      2.  2023 → 2024   (FY2025 not yet published — fall back one year)
+      3.  any other consecutive pair using the two most recent years present
+    """
     rows = conn.execute("""
         SELECT DISTINCT symbol, TRY_CAST(fiscal_year AS INTEGER) AS yr
         FROM   doc_registry
@@ -57,8 +64,11 @@ def _get_year_pairs(conn: duckdb.DuckDBPyConnection) -> list[tuple[str, int, int
     for symbol in sorted(TARGET_SYMBOLS):
         if symbol in by_symbol:
             years = sorted(by_symbol[symbol])
-            for i in range(len(years) - 1):
-                pairs.append((symbol, years[i], years[i + 1]))
+            if len(years) >= 2:
+                # Use only the two most recent years — never all consecutive pairs
+                pairs.append((symbol, years[-2], years[-1]))
+            else:
+                log.warning("  %s: only 1 fiscal year in DB — skipping", symbol)
 
     return pairs
 
