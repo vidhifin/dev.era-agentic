@@ -189,3 +189,46 @@ def macro_outlook(sector: str = ""):
     except Exception as e:
         print(f"  /api/macro/outlook error: {e}", flush=True)
         return JSONResponse({"error": str(e)}, status_code=500)
+
+
+@router.get("/source-info")
+def macro_source_info(sector: str = ""):
+    """Return URL+title for each source_name that has docs for this sector or MACRO sector."""
+    sector = sector.strip()
+    _URL_FILTER = "url IS NOT NULL AND url != '' AND status = 'done'"
+    try:
+        con = _get_db()
+        if sector:
+            display = _slug_to_name(sector)
+            # Always include MACRO-sector docs (CRISIL/ICRA/CARE are stored there)
+            rows = con.execute(
+                f"SELECT source_name, url, title FROM macro_doc_registry "
+                f"WHERE (lower(sector) = lower(?) OR lower(sector) = 'macro') AND {_URL_FILTER} "
+                f"ORDER BY source_name",
+                [display]
+            ).fetchall()
+            if not rows:
+                first_word = display.split()[0]
+                rows = con.execute(
+                    f"SELECT source_name, url, title FROM macro_doc_registry "
+                    f"WHERE (lower(sector) LIKE lower(?) OR lower(sector) = 'macro') AND {_URL_FILTER} "
+                    f"ORDER BY source_name",
+                    [f"%{first_word}%"]
+                ).fetchall()
+        else:
+            rows = con.execute(
+                f"SELECT source_name, url, title FROM macro_doc_registry "
+                f"WHERE {_URL_FILTER} ORDER BY source_name"
+            ).fetchall()
+        con.close()
+
+        sources = {}
+        for r in rows:
+            sn = r[0]
+            if sn not in sources:
+                sources[sn] = {"url": r[1], "title": r[2] or sn}
+        return JSONResponse({"sources": sources})
+
+    except Exception as e:
+        print(f"  /api/macro/source-info error: {e}", flush=True)
+        return JSONResponse({"error": str(e)}, status_code=500)

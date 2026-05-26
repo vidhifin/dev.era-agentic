@@ -13221,6 +13221,29 @@ var _secCalLoaded     = {};
 var _secOutLoaded     = {};
 var _secMacSynData    = {};    // slug → { analysis, key_points, sources_used, total_docs }
 var _secOutlookData   = {};    // slug → { analysis, key_points, sources_used, total_docs }
+var _srcUrlCache      = {};    // sector-slug → { source_name: {url, title} }
+
+
+// Fetch and cache source URL map for a sector
+window._srcLoadUrls = async function(slug) {
+  if (_srcUrlCache[slug]) return _srcUrlCache[slug];
+  try {
+    var r = await fetch(API + '/api/macro/source-info?sector=' + encodeURIComponent(slug));
+    if (r.ok) { var d = await r.json(); _srcUrlCache[slug] = d.sources || {}; }
+  } catch(e) {}
+  return _srcUrlCache[slug] || {};
+};
+
+// Build a clickable source badge; urlMap is {source_name:{url,title}}
+window._srcBadge = function(srcName, color, slug, pointText, urlMap) {
+  if (!srcName) return '';
+  var url = urlMap && urlMap[srcName] && urlMap[srcName].url ? urlMap[srcName].url : '';
+  var style = 'font-size:.65rem;font-weight:600;margin-left:4px;white-space:nowrap;color:' + (color || 'var(--t3)') + ';';
+  if (url) {
+    return ' <a href="' + _ie(url) + '" target="_blank" rel="noopener" style="' + style + 'text-decoration:none;">[' + _ie(srcName) + ']</a>';
+  }
+  return ' <span style="' + style + '">[' + _ie(srcName) + ']</span>';
+};
 
 // ── Fmt helpers ──────────────────────────────────────────────────────────
 function _fv(v, dec, sfx) {
@@ -13751,11 +13774,12 @@ async function secLoadMacro() {
             _secMacSynData[slug] = { sector: slug, analysis: sec.analysis || '', key_points: sec.key_points || [], sources_used: sec.sources_used || [], total_docs: sec.total_docs || 0 };
             if (exportBtn) exportBtn.style.display = 'inline-block';
             var srcs = (sec.sources_used || []).join(', ');
+            var urlMap = await window._srcLoadUrls(slug);
             var pts = (sec.key_points || []).map(function(p) {
               var text = (typeof p === 'object' && p.point) ? p.point : p;
               var src  = (typeof p === 'object' && p.source) ? p.source : '';
               return '<li style="margin-bottom:6px;">' + _ie(text)
-                + (src ? ' <span style="font-size:.65rem;color:var(--t3);font-weight:600;margin-left:4px;white-space:nowrap;">[' + _ie(src) + ']</span>' : '')
+                + window._srcBadge(src, 'var(--t3)', slug, text, urlMap)
                 + '</li>';
             }).join('');
             synDiv.innerHTML =
@@ -14395,6 +14419,7 @@ async function secLoadOutlook() {
             if (exportBtn) exportBtn.style.display = 'inline-block';
 
             var srcs = (out.sources_used || []).join(', ');
+            var urlMap = await window._srcLoadUrls(slug);
 
             // Split points into india vs sector categories
             var indiaPoints = [], sectorPoints = [], uncatPoints = [];
@@ -14403,7 +14428,7 @@ async function secLoadOutlook() {
               var src  = (typeof p === 'object' && p.source) ? p.source : '';
               var cat  = (typeof p === 'object' && p.category) ? p.category.toLowerCase() : '';
               var li = '<li style="margin-bottom:6px;">' + _ie(text)
-                + (src ? ' <span style="font-size:.65rem;color:#0d9488;font-weight:600;margin-left:4px;white-space:nowrap;">[' + _ie(src) + ']</span>' : '')
+                + window._srcBadge(src, '#0d9488', slug, text, urlMap)
                 + '</li>';
               if (cat === 'india') indiaPoints.push(li);
               else if (cat === 'sector') sectorPoints.push(li);
