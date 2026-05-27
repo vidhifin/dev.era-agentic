@@ -408,3 +408,25 @@ The scheduled run at 7:41 PM IST on 26 May 2026 completed the FY26 earnings moni
 ### Cross-session notes
 
 Today's sessions are directly connected: the India extension work was focused entirely on the promise-vs-delivery scoring infrastructure, and ONGC — the last open Q4 FY26 watchlist entry — had its board meeting today but results were not yet indexed at run time. The FY26 earnings monitoring cycle is effectively one result away from completion. The promise-scoring batch re-run with the `max_tokens=1200` fix remains the most actionable pending item to materially expand ERA's coverage from 868 to potentially ~1,500+ scored companies.
+
+---
+
+## [2026-05-27] End-of-Day Context Log
+
+### Sessions active today: 3
+
+#### Session: Q4 results monitor
+
+The scheduled run at 7:30 PM IST on 27 May 2026 successfully captured ONGC's Q4 FY26 results — the final outstanding entry from the FY26 earnings monitoring cycle. ONGC reported consolidated revenue of ₹1,73,805 Cr (+3.6% YoY), consolidated PAT of ₹13,678 Cr (+53% YoY), and FY26 full-year consolidated PAT of ₹49,793 Cr (+30% YoY). The standalone Q4 PAT came in at ₹6,650 Cr (−21% QoQ), with a standalone EBITDA margin of 49.5% and crude oil realisation of $78.3/bbl versus $63/bbl the prior quarter. ONGC also declared a record FY26 total dividend of ₹13.25/share (₹16,669 Cr total payout). With ONGC logged, all 29 watched tickers now have Q4 FY26 entries in `seen_results.json`, formally closing the FY26 earnings monitoring cycle. Push notifications were skipped as credentials are not configured in the sandbox environment. A new timestamped entry was appended to `monitor_log.txt`.
+
+#### Session: Stock Analysis extension bugs and features - India
+
+Today's session continued from the previous day's work, resolving a two-part deployment bug with the macro analysis routes (`/api/macro/sector-analysis` and `/api/macro/outlook`) on the EC2 server. The first bug was a DuckDB Python replacement-scan collision: the FastAPI route handler functions in `macro_analysis_route.py` were named `macro_sector_analysis` and `macro_outlook` — exactly matching the DuckDB table names. DuckDB's Python API scans the local scope for Python objects and picked up the functions instead of the database tables, producing the error "Python Object of type 'function' found — not suitable for replacement scans." The fix was renaming the handler functions to `get_sector_analysis` and `get_macro_outlook` (URL endpoints unchanged), committed as `fix: rename route handlers to avoid DuckDB replacement scan collision with table names`. After the fix was deployed and confirmed on EC2, a second error appeared: "Table with name macro_sector_analysis does not exist." Root cause: the server's `_HERE.parent / "era_docs.duckdb"` path resolved to `~/era-agentic/era_docs.duckdb` (1.1 GB — old DB without macro tables), whereas the correct DB is `~/era_docs.duckdb` (6.9 GB — full database with 868 promise scores, all macro tables, and 983K doc chunks). The fix is a symlink: `mv ~/era-agentic/era_docs.duckdb ~/era-agentic/era_docs.duckdb.bak && ln -s ~/era_docs.duckdb ~/era-agentic/era_docs.duckdb`, followed by a PM2 restart. Key files changed: `era-server/macro_analysis_route.py`. Pending: Mukul needs to run the symlink commands on EC2 and verify the macro routes return data.
+
+#### Session: Voice bot work
+
+This is a new, long-running session (435+ assistant turns) focused on building and deploying a Qwen TTS voice bot for Fintervue on a vast.ai GPU server (Ubuntu 24.04, accessible via SSH on port 40339 at 172.4.93.47). Today's work centred on getting a reference audio file (`shrishti_ref.wav`) onto the server and starting the Ray Serve deployment. Mukul located the reference WAV on his Mac at `/Users/mukulpandit/Desktop/Fintervue Voicebot/qwen_tts_fintervue/reference_audio/shrishti_ref.wav` (along with a matching transcript `.txt` file). Claude provided the `scp` commands, and after creating the target directory (`mkdir -p /workspace/fintervue-voicebot/qwen_tts_fintervue/reference_audio`), both files were successfully uploaded. Attempts to run `serve run serve_qwen:app` failed with `ModuleNotFoundError: No module named 'serve_qwen'` — because the vast.ai instance only has the `reference_audio/` directory in the workspace, not the actual `serve_qwen.py` server module. At the time of this log, the issue was unresolved; the next step is either checking out the voicebot repo directly on the server or uploading the missing Python source files.
+
+### Cross-session notes
+
+Today's two ERA sessions share a common thread: closing open items from previous days. The Q4 monitor captured ONGC and formally closed the FY26 earnings cycle that has been running since early May, while the Stock Analysis session completed the two-step fix for the macro routes that was begun the previous day. The Voice bot session is an independent workstream; its unblocking depends on getting the Qwen TTS source code onto the vast.ai server.
