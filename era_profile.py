@@ -24,7 +24,7 @@ import os, json, math, re, sqlite3
 from datetime import datetime, date, timedelta
 from typing import Optional
 
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "era_user.db")
+DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "era-server", "era_user.db")
 
 
 # ── Question type classifier ──────────────────────────────────────────────────
@@ -80,8 +80,9 @@ def classify_sentiment(text: str) -> str:
 
 # ── Profile class ─────────────────────────────────────────────────────────────
 class Profile:
-    def __init__(self, db_path: str = DB_PATH):
+    def __init__(self, db_path: str = DB_PATH, user_id: str = "default"):
         self.db_path = db_path
+        self.user_id = user_id
         self._init_db()
 
     def _conn(self):
@@ -134,9 +135,9 @@ class Profile:
         sent  = sentiment     or classify_sentiment(question)
         con = self._conn()
         con.execute("""
-            INSERT INTO era_conversations (ticker, question, answer, question_type, sentiment)
-            VALUES (?, ?, ?, ?, ?)
-        """, [ticker or "", question[:5000], answer[:10000], qtype, sent])
+            INSERT INTO era_conversations (ticker, question, answer, question_type, sentiment, user_id)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, [ticker or "", question[:5000], answer[:10000], qtype, sent, self.user_id])
         con.commit()
         con.close()
 
@@ -144,9 +145,9 @@ class Profile:
                        price: float = None, session: str = ""):
         con = self._conn()
         con.execute("""
-            INSERT INTO era_stock_views (ticker, held, price, session)
-            VALUES (?, ?, ?, ?)
-        """, [ticker, held, price, session])
+            INSERT INTO era_stock_views (ticker, held, price, session, user_id)
+            VALUES (?, ?, ?, ?, ?)
+        """, [ticker, held, price, session, self.user_id])
         con.commit()
         con.close()
 
@@ -162,14 +163,14 @@ class Profile:
         # Use INSERT OR REPLACE (ON CONFLICT) to update if already exists today
         con.execute("""
             INSERT INTO era_portfolio_snapshots
-                (snapshot_date, holdings_json, total_value, total_invested, total_pnl_pct)
-            VALUES (?, ?, ?, ?, ?)
+                (snapshot_date, holdings_json, total_value, total_invested, total_pnl_pct, user_id)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT (snapshot_date) DO UPDATE SET
                 holdings_json  = excluded.holdings_json,
                 total_value    = excluded.total_value,
                 total_invested = excluded.total_invested,
                 total_pnl_pct  = excluded.total_pnl_pct
-        """, [today, json.dumps(holdings), total_v, total_i, pnl_pct])
+        """, [today, json.dumps(holdings), total_v, total_i, pnl_pct, self.user_id])
         con.commit()
         con.close()
 
@@ -187,8 +188,9 @@ class Profile:
         qtypes = con.execute("""
             SELECT question_type, COUNT(*) as n
             FROM era_conversations
+            WHERE user_id=?
             GROUP BY question_type ORDER BY n DESC
-        """).fetchall()
+        """, [self.user_id]).fetchall()
         if qtypes:
             top_type = qtypes[0][0]
             total_q  = sum(r[1] for r in qtypes)
@@ -211,8 +213,9 @@ class Profile:
         # ── 2. Sentiment pattern → risk behaviour ────────────────────────────
         sentiments = con.execute("""
             SELECT sentiment, COUNT(*) as n FROM era_conversations
+            WHERE user_id=?
             GROUP BY sentiment ORDER BY n DESC
-        """).fetchall()
+        """, [self.user_id]).fetchall()
         sent_dict = {r[0]: r[1] for r in sentiments}
         total_s   = sum(sent_dict.values()) or 1
         anxious_pct = sent_dict.get("anxious", 0) / total_s
@@ -239,9 +242,9 @@ class Profile:
         # ── 3. Stock obsession → potential confirmation bias ──────────────────
         top_asked = con.execute("""
             SELECT ticker, COUNT(*) as n FROM era_conversations
-            WHERE ticker != ''
+            WHERE ticker != '' AND user_id=?
             GROUP BY ticker ORDER BY n DESC LIMIT 5
-        """).fetchall()
+        """, [self.user_id]).fetchall()
         if top_asked and top_asked[0][1] >= 5:
             most_asked_sym = top_asked[0][0]
             most_asked_n   = top_asked[0][1]
@@ -253,11 +256,11 @@ class Profile:
 
         # ── 4. Research-to-hold ratio → decisiveness ─────────────────────────
         viewed_not_held = con.execute("""
-            SELECT COUNT(DISTINCT ticker) FROM era_stock_views WHERE held = false
-        """).fetchone()[0]
+            SELECT COUNT(DISTINCT ticker) FROM era_stock_views WHERE held = false AND user_id=?
+        """, [self.user_id]).fetchone()[0]
         viewed_held = con.execute("""
-            SELECT COUNT(DISTINCT ticker) FROM era_stock_views WHERE held = true
-        """).fetchone()[0]
+            SELECT COUNT(DISTINCT ticker) FROM era_stock_views WHERE held = true AND user_id=?
+        """, [self.user_id]).fetchone()[0]
         if viewed_not_held + viewed_held >= 10:
             ratio = viewed_not_held / (viewed_held + 1)
             if ratio > 4:
@@ -270,8 +273,9 @@ class Profile:
         # ── 5. Portfolio concentration ────────────────────────────────────────
         latest_snap = con.execute("""
             SELECT holdings_json FROM era_portfolio_snapshots
+            WHERE user_id=?
             ORDER BY snapshot_date DESC LIMIT 1
-        """).fetchone()
+        """, [self.user_id]).fetchone()
         if latest_snap:
             holdings = json.loads(latest_snap[0])
             if holdings:
@@ -322,8 +326,9 @@ class Profile:
         # ── 7. Portfolio trend ────────────────────────────────────────────────
         snaps = con.execute("""
             SELECT snapshot_date, total_pnl_pct FROM era_portfolio_snapshots
+            WHERE user_id=?
             ORDER BY snapshot_date DESC LIMIT 30
-        """).fetchall()
+        """, [self.user_id]).fetchall()
         if len(snaps) >= 7:
             recent = [r[1] for r in snaps[:7]]
             older  = [r[1] for r in snaps[7:]]
@@ -339,14 +344,14 @@ class Profile:
         now = datetime.now().isoformat()
         for trait, (value, confidence, evidence) in traits.items():
             con.execute("""
-                INSERT INTO era_user_profile (trait, value, confidence, evidence, updated_at)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT (trait) DO UPDATE SET
+                INSERT INTO era_user_profile (trait, value, confidence, evidence, updated_at, user_id)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (user_id, trait) DO UPDATE SET
                     value      = excluded.value,
                     confidence = excluded.confidence,
                     evidence   = excluded.evidence,
                     updated_at = excluded.updated_at
-            """, [trait, value, confidence, evidence, now])
+            """, [trait, value, confidence, evidence, now, self.user_id])
 
         con.close()
         return traits
@@ -355,8 +360,8 @@ class Profile:
         con = self._conn()
         rows = con.execute("""
             SELECT trait, value, confidence, evidence
-            FROM era_user_profile ORDER BY confidence DESC
-        """).fetchall()
+            FROM era_user_profile WHERE user_id=? ORDER BY confidence DESC
+        """, [self.user_id]).fetchall()
         con.close()
         return {r[0]: {"value": r[1], "confidence": r[2], "evidence": r[3]}
                 for r in rows}
@@ -380,9 +385,9 @@ class Profile:
 
         # Add interaction stats
         con = self._conn()
-        total_q = con.execute("SELECT COUNT(*) FROM era_conversations").fetchone()[0]
-        total_v = con.execute("SELECT COUNT(DISTINCT ticker) FROM era_stock_views").fetchone()[0]
-        snap_count = con.execute("SELECT COUNT(*) FROM era_portfolio_snapshots").fetchone()[0]
+        total_q = con.execute("SELECT COUNT(*) FROM era_conversations WHERE user_id=?", [self.user_id]).fetchone()[0]
+        total_v = con.execute("SELECT COUNT(DISTINCT ticker) FROM era_stock_views WHERE user_id=?", [self.user_id]).fetchone()[0]
+        snap_count = con.execute("SELECT COUNT(*) FROM era_portfolio_snapshots WHERE user_id=?", [self.user_id]).fetchone()[0]
         con.close()
 
         lines.append(f"\n  Total ERA conversations: {total_q}")
@@ -412,8 +417,8 @@ class Profile:
                 # Nudge 1: Stock asked about repeatedly while in loss
                 ask_count = con_p.execute("""
                     SELECT COUNT(*) FROM era_conversations
-                    WHERE ticker=? AND ts >= datetime('now', '-14 days')
-                """, [sym]).fetchone()[0]
+                    WHERE ticker=? AND user_id=? AND ts >= datetime('now', '-14 days')
+                """, [sym, self.user_id]).fetchone()[0]
 
                 if ask_count >= 4 and pnl < -5:
                     nudges.append({
@@ -474,7 +479,7 @@ class Profile:
 
     def conversation_count(self) -> int:
         con = self._conn()
-        n = con.execute("SELECT COUNT(*) FROM era_conversations").fetchone()[0]
+        n = con.execute("SELECT COUNT(*) FROM era_conversations WHERE user_id=?", [self.user_id]).fetchone()[0]
         con.close()
         return n
 
@@ -486,8 +491,9 @@ class Profile:
         con = self._conn()
         recent = con.execute("""
             SELECT answer FROM era_conversations
+            WHERE user_id=?
             ORDER BY ts DESC LIMIT ?
-        """, [within_n]).fetchall()
+        """, [self.user_id, within_n]).fetchall()
         con.close()
         for (answer,) in recent:
             if answer and answer.rstrip().endswith("?"):
@@ -544,16 +550,18 @@ class Profile:
             self._store_trait("investment_horizon", "short-to-medium term (< 1 year)", 0.85, snippet)
 
         # ── Risk preference ───────────────────────────────────────────────────
-        _negated = any(w in a for w in ["not ", "don't ", "avoid ", "no ", "never "])
         conservative_signals = ["safe", "conservative", "low risk", "stable", "protect capital",
-                                 "sleep well", "no volatility", "steady", "secure"]
+                                 "sleep well", "no volatility", "steady", "secure",
+                                 "not comfortable with risk", "uncomfortable with risk",
+                                 "don't like risk", "avoid risk", "risk averse"]
         growth_signals = ["aggressive", "high risk", "comfortable with risk", "multibagger",
                           "10x", "high return", "big upside", "growth investor",
-                          "risk taker", "volatile is fine", "ok with risk", "fine with risk"]
-        if not _negated and any(w in a for w in conservative_signals):
+                          "risk taker", "volatile is fine", "ok with risk", "fine with risk",
+                          "not risk averse", "comfortable with volatility"]
+        if any(w in a for w in conservative_signals):
             self._store_trait("stated_risk_preference", "conservative — prefers stability",
                               0.9, snippet)
-        elif not _negated and any(w in a for w in growth_signals):
+        elif any(w in a for w in growth_signals):
             self._store_trait("stated_risk_preference", "growth-oriented — comfortable with risk",
                               0.9, snippet)
 
@@ -573,23 +581,19 @@ class Profile:
     def _store_trait(self, trait: str, value: str, confidence: float, evidence: str):
         con = self._conn()
         con.execute("""
-            INSERT INTO era_user_profile (trait, value, confidence, evidence, updated_at)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT (trait) DO UPDATE SET
+            INSERT INTO era_user_profile (trait, value, confidence, evidence, updated_at, user_id)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT (user_id, trait) DO UPDATE SET
                 value      = excluded.value,
                 confidence = excluded.confidence,
                 evidence   = excluded.evidence,
                 updated_at = excluded.updated_at
-        """, [trait, value, confidence, evidence, datetime.now().isoformat()])
+        """, [trait, value, confidence, evidence, datetime.now().isoformat(), self.user_id])
         con.commit()
         con.close()
 
 
-# ── Module-level singleton ────────────────────────────────────────────────────
-_profile: Optional[Profile] = None
-
-def get_profile() -> Profile:
-    global _profile
-    if _profile is None:
-        _profile = Profile()
-    return _profile
+# ── Module-level factory (per-user, no singleton) ────────────────────────────
+def get_profile(user_id: str = "default") -> Profile:
+    """Return a fresh Profile scoped to the given user_id. Lightweight — no caching needed."""
+    return Profile(user_id=user_id)

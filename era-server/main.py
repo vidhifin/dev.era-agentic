@@ -298,6 +298,28 @@ def _warm_health_cache():
 # Kick off cache warming as soon as the module loads
 _warm_health_cache()
 
+
+def _warm_news_caches():
+    """Pre-fetch news endpoints in a background thread so the first dashboard
+    load doesn't pay the cold-cache cost (~10-30s for 5 ticker news fetches
+    + Claude Haiku market-news analysis)."""
+    import threading
+    def _run():
+        try:
+            import asyncio as _asyncio
+            loop = _asyncio.new_event_loop()
+            _asyncio.set_event_loop(loop)
+            loop.run_until_complete(_asyncio.gather(
+                get_market_news(),
+                get_global_news(force=0),
+                return_exceptions=True,
+            ))
+            loop.close()
+            print("[news] caches warmed at startup", flush=True)
+        except Exception as e:
+            print(f"[news] cache warm failed (non-fatal): {e}", flush=True)
+    threading.Thread(target=_run, daemon=True).start()
+
 # ── Broker DB: migrate existing KITE_ACCESS_TOKEN from .env → DB ─────────────
 def _migrate_broker_tokens():
     """One-time: copy KITE_ACCESS_TOKEN from .env to era_broker.db for admin user."""
@@ -580,20 +602,27 @@ def _fetch_market_rss(query: str, max_items: int = 5) -> list:
         return []
 
 
-_USER_DB_PATH = _PROJECT_DIR / "era_user.db"
+_USER_DB_PATH = _ERA_SERVER_DIR / "era_user.db"
 
-def _get_top_viewed_tickers(n: int = 5) -> list[dict]:
-    """Return top-N tickers by most recent click from era_stock_views."""
+def _get_top_viewed_tickers(n: int = 5, user_id: str = "") -> list[dict]:
+    """Return top-N tickers by most recent click from era_stock_views, optionally filtered by user."""
     import sqlite3 as _sq
     if not _USER_DB_PATH.exists():
         return []
     try:
         con = _sq.connect(str(_USER_DB_PATH))
-        rows = con.execute(
-            "SELECT ticker, COUNT(*) as cnt FROM era_stock_views "
-            "WHERE ticker IS NOT NULL AND ticker != '' "
-            "GROUP BY ticker ORDER BY MAX(ts) DESC LIMIT ?", (n,)
-        ).fetchall()
+        if user_id:
+            rows = con.execute(
+                "SELECT ticker, COUNT(*) as cnt FROM era_stock_views "
+                "WHERE ticker IS NOT NULL AND ticker != '' AND user_id=? "
+                "GROUP BY ticker ORDER BY MAX(ts) DESC LIMIT ?", (user_id, n)
+            ).fetchall()
+        else:
+            rows = con.execute(
+                "SELECT ticker, COUNT(*) as cnt FROM era_stock_views "
+                "WHERE ticker IS NOT NULL AND ticker != '' "
+                "GROUP BY ticker ORDER BY MAX(ts) DESC LIMIT ?", (n,)
+            ).fetchall()
         con.close()
         return [{"ticker": r[0], "views": r[1]} for r in rows]
     except Exception as e:
@@ -601,18 +630,20 @@ def _get_top_viewed_tickers(n: int = 5) -> list[dict]:
         return []
 
 
-_my_stock_news_cache: dict = {"ts": 0.0, "data": None}
+_my_stock_news_cache: dict = {}  # keyed by user_id → {"ts": float, "data": dict}
 _MY_STOCK_NEWS_TTL = 900  # 15 min
 
 
 @app.get("/api/my-stock-news")
-async def get_my_stock_news(force: int = 0):
+async def get_my_stock_news(request: Request, force: int = 0):
     global _my_stock_news_cache
     now = _time_mod.time()
-    if not force and _my_stock_news_cache["data"] and now - _my_stock_news_cache["ts"] < _MY_STOCK_NEWS_TTL:
-        return JSONResponse(_my_stock_news_cache["data"])
+    user_id = request.cookies.get("era_user_email", "") or "anon"
+    cached = _my_stock_news_cache.get(user_id)
+    if not force and cached and now - cached["ts"] < _MY_STOCK_NEWS_TTL:
+        return JSONResponse(cached["data"])
 
-    top_tickers = _get_top_viewed_tickers(5)
+    top_tickers = _get_top_viewed_tickers(5, user_id if user_id != "anon" else "")
     if not top_tickers:
         return JSONResponse({"tickers": [], "news": {}})
 
@@ -648,7 +679,7 @@ async def get_my_stock_news(force: int = 0):
         "flat_news": flat_news,  # new: all news sorted by date+recency
         "fetched_at": int(now)
     }
-    _my_stock_news_cache = {"ts": now, "data": result}
+    _my_stock_news_cache[user_id] = {"ts": now, "data": result}
     return JSONResponse(result)
 
 
@@ -819,6 +850,10 @@ async def get_global_news(force: int = 0):
             for a in all_articles[:6]
         ]
         return JSONResponse({"items": fallback, "error": str(e)})
+
+
+# Pre-warm news caches at startup (must come after all news endpoints are defined)
+_warm_news_caches()
 
 
 # ══════════════════════════════════════════════════════════════════════════════

@@ -1155,7 +1155,7 @@ async def era_chat(req: ChatRequest, request: Request):
     # Investor DNA
     if _ERA_PROFILE_ENABLED:
         try:
-            p   = get_profile()
+            p   = get_profile(user_id)
             dna = p.get_dna_context()
             if dna:
                 system_prompt += dna
@@ -1341,7 +1341,7 @@ async def era_chat(req: ChatRequest, request: Request):
     # ── 2. All other era_user.duckdb writes — started AFTER session is saved ───
     if _ERA_PROFILE_ENABLED:
         try:
-            p = get_profile()
+            p = get_profile(user_id)
             # Extract profile signals from every user message (risk pref, horizon, focus)
             threading.Thread(target=p.extract_answer_insights,
                              args=("", message), daemon=True).start()
@@ -1535,20 +1535,21 @@ async def get_session_detail(session_id: str, anon_id: str = "", request: Reques
 #  DNA ROUTES
 # ══════════════════════════════════════════════════════════════════════════════
 @router.get("/api/dna/profile")
-def dna_profile():
+def dna_profile(request: Request, anon_id: str = ""):
     if not _ERA_PROFILE_ENABLED:
         return {"enabled": False}
+    user_id = request.cookies.get("era_user_email") or anon_id or "default"
     try:
-        p       = get_profile()
+        p       = get_profile(user_id)
         profile = p.get_profile()
         con     = p._conn()
-        total_q = con.execute("SELECT COUNT(*) FROM era_conversations").fetchone()[0]
-        total_v = con.execute("SELECT COUNT(DISTINCT ticker) FROM era_stock_views").fetchone()[0]
-        snaps   = con.execute("SELECT COUNT(*) FROM era_portfolio_snapshots").fetchone()[0]
+        total_q = con.execute("SELECT COUNT(*) FROM era_conversations WHERE user_id=?", [user_id]).fetchone()[0]
+        total_v = con.execute("SELECT COUNT(DISTINCT ticker) FROM era_stock_views WHERE user_id=?", [user_id]).fetchone()[0]
+        snaps   = con.execute("SELECT COUNT(*) FROM era_portfolio_snapshots WHERE user_id=?", [user_id]).fetchone()[0]
         top_asked = con.execute("""
             SELECT ticker, COUNT(*) as n FROM era_conversations
-            WHERE ticker != '' GROUP BY ticker ORDER BY n DESC LIMIT 5
-        """).fetchall()
+            WHERE ticker != '' AND user_id=? GROUP BY ticker ORDER BY n DESC LIMIT 5
+        """, [user_id]).fetchall()
         con.close()
         return {
             "enabled": True, "profile": profile,
@@ -1560,43 +1561,47 @@ def dna_profile():
 
 
 @router.get("/api/dna/nudges")
-def dna_nudges():
+def dna_nudges(request: Request, anon_id: str = ""):
     if not _ERA_PROFILE_ENABLED:
         return {"nudges": []}
+    user_id = request.cookies.get("era_user_email") or anon_id or "default"
     try:
         portfolio = _get_portfolio()
         if not portfolio:
             return {"nudges": []}
-        nudges = get_profile().get_nudges(portfolio, "")
+        nudges = get_profile(user_id).get_nudges(portfolio, "")
         return {"nudges": nudges}
     except Exception as e:
         return {"nudges": [], "error": str(e)}
 
 
 @router.post("/api/dna/rebuild")
-def dna_rebuild():
+def dna_rebuild(request: Request, anon_id: str = ""):
     if not _ERA_PROFILE_ENABLED:
         return {"ok": False}
+    user_id = request.cookies.get("era_user_email") or anon_id or "default"
     try:
-        traits = get_profile().rebuild_profile()
+        traits = get_profile(user_id).rebuild_profile()
         return {"ok": True, "traits_updated": len(traits)}
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
 
 class DnaViewRequest(BaseModel):
-    ticker: str = ""
-    price:  Optional[float] = None
+    ticker:  str = ""
+    price:   Optional[float] = None
+    anon_id: str = ""
 
 
 @router.post("/api/dna/view")
-def dna_log_view(req: DnaViewRequest):
+def dna_log_view(req: DnaViewRequest, request: Request):
     if not _ERA_PROFILE_ENABLED:
         return {"ok": False}
+    user_id = request.cookies.get("era_user_email") or req.anon_id or "default"
     try:
         portfolio = _get_portfolio()
         held = any(h["symbol"] == req.ticker for h in portfolio)
-        get_profile().log_stock_view(req.ticker, held=held, price=req.price)
+        get_profile(user_id).log_stock_view(req.ticker, held=held, price=req.price)
         return {"ok": True}
     except Exception:
         return {"ok": True}
