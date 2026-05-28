@@ -447,11 +447,47 @@ _market_news_cache: dict = {"ts": 0.0, "data": None}
 _MARKET_NEWS_TTL = 900  # 15 min
 
 _MARKET_NEWS_QUERIES = [
-    ("Nifty 50 stock market India", "index"),
-    ("Indian economy RBI interest rate", "macro"),
-    ("NSE BSE India stock earnings results", "earnings"),
-    ("FII DII flow India market", "flows"),
+    ("Nifty 50 Sensex India stock market", "index"),
+    ("Nifty Bank midcap smallcap India rally", "index"),
+    ("RBI interest rate inflation Indian economy", "macro"),
+    ("India government budget infrastructure capex policy", "macro"),
+    ("SEBI regulation India stock market", "regulatory"),
+    ("NSE BSE India company earnings results quarterly", "earnings"),
+    ("India IPO listing merger acquisition", "strategic"),
+    ("FII FPI DII flow India equity investment", "flows"),
+    ("India IT technology Infosys TCS Wipro sector", "sector"),
+    ("India pharma FMCG auto banking sector results", "sector"),
 ]
+
+_GLOBAL_NEWS_QUERIES = [
+    ("US Federal Reserve interest rate decision", "fed"),
+    ("S&P 500 Dow Jones Wall Street markets", "global_markets"),
+    ("crude oil Brent WTI OPEC price", "commodities"),
+    ("US dollar index DXY rupee INR", "currency"),
+    ("China economy exports trade", "china"),
+]
+
+_GLOBAL_NEWS_PROMPT = """You are a financial analyst. The articles below are global news events.
+For each DISTINCT event that could materially affect Indian equity markets:
+1. Categorise: fed | global_markets | commodities | currency | china | other
+2. Assess impact on Indian equities: positive / negative / neutral
+3. Timeframe: immediate (0-1 week) or long_term (beyond 1 week)
+4. Write ONE concise insight (max 22 words) explaining WHY it matters for Indian markets specifically.
+
+DEDUPLICATION RULE: If multiple articles cover the same event, report it ONLY ONCE.
+
+Return a JSON array only — no markdown. Maximum 6 items. Format:
+[
+  {
+    "article_id": <integer>,
+    "headline": "<original headline>",
+    "theme": "<theme>",
+    "impact": "<positive|negative|neutral>",
+    "timeframe": "<immediate|long_term>",
+    "insight": "<one-line insight for Indian investors>"
+  }
+]
+If no articles are worth keeping, return []."""
 
 _MARKET_NEWS_PROMPT = """You are a financial news analyst specialising in Indian equity markets.
 
@@ -465,7 +501,7 @@ DEDUPLICATION RULE: If multiple articles cover the same event, report it ONLY ON
 
 CONFLICT RESOLUTION RULE: If two articles directly contradict each other on the same topic (e.g. one says "rates to rise", another says "rates to stay low"), DO NOT include both. Pick the more recent article (higher article number = more recent). If you cannot determine recency, pick the one from a more authoritative source (RBI, SEBI, government over opinion pieces). Never show contradictory signals on the same topic.
 
-Return a JSON array only — no explanation, no markdown. Maximum 8 items. Use the article_id field to map back metadata. Format:
+Return a JSON array only — no explanation, no markdown. Maximum 12 items. Use the article_id field to map back metadata. Format:
 [
   {
     "article_id": <integer — the number from the input>,
@@ -538,7 +574,7 @@ def _fetch_market_rss(query: str, max_items: int = 5) -> list:
 _USER_DB_PATH = _PROJECT_DIR / "era_user.db"
 
 def _get_top_viewed_tickers(n: int = 5) -> list[dict]:
-    """Return top-N tickers by view count from era_stock_views."""
+    """Return top-N tickers by most recent click from era_stock_views."""
     import sqlite3 as _sq
     if not _USER_DB_PATH.exists():
         return []
@@ -547,7 +583,7 @@ def _get_top_viewed_tickers(n: int = 5) -> list[dict]:
         rows = con.execute(
             "SELECT ticker, COUNT(*) as cnt FROM era_stock_views "
             "WHERE ticker IS NOT NULL AND ticker != '' "
-            "GROUP BY ticker ORDER BY cnt DESC LIMIT ?", (n,)
+            "GROUP BY ticker ORDER BY MAX(ts) DESC LIMIT ?", (n,)
         ).fetchall()
         con.close()
         return [{"ticker": r[0], "views": r[1]} for r in rows]
@@ -561,29 +597,42 @@ _MY_STOCK_NEWS_TTL = 900  # 15 min
 
 
 @app.get("/api/my-stock-news")
-async def get_my_stock_news():
+async def get_my_stock_news(force: int = 0):
     global _my_stock_news_cache
     now = _time_mod.time()
-    if _my_stock_news_cache["data"] and now - _my_stock_news_cache["ts"] < _MY_STOCK_NEWS_TTL:
+    if not force and _my_stock_news_cache["data"] and now - _my_stock_news_cache["ts"] < _MY_STOCK_NEWS_TTL:
         return JSONResponse(_my_stock_news_cache["data"])
 
     top_tickers = _get_top_viewed_tickers(5)
     if not top_tickers:
         return JSONResponse({"tickers": [], "news": {}})
 
-    result_news: dict = {}
-    for entry in top_tickers:
-        ticker = entry["ticker"]
+    async def _fetch_ticker(ticker):
         try:
-            insights = news_agent.run(ticker)
-            result_news[ticker] = [i.model_dump() for i in insights]
+            insights = await asyncio.to_thread(news_agent.run, ticker)
+            return ticker, [i.model_dump() for i in insights]
         except Exception as e:
             print(f"[my-stock-news] news_agent error for {ticker}: {e}", flush=True)
-            result_news[ticker] = []
+            return ticker, []
+
+    pairs = await asyncio.gather(*[_fetch_ticker(e["ticker"]) for e in top_tickers])
+    result_news = {t: news for t, news in pairs}
 
     result = {"tickers": top_tickers, "news": result_news, "fetched_at": int(now)}
     _my_stock_news_cache = {"ts": now, "data": result}
     return JSONResponse(result)
+
+
+async def _fetch_rss_parallel(queries_with_categories, max_items=3):
+    """Fetch all RSS feeds concurrently."""
+    async def _one(query, category):
+        arts = await asyncio.to_thread(_fetch_market_rss, query, max_items)
+        for a in arts:
+            a["category"] = category
+        return arts
+
+    batches = await asyncio.gather(*[_one(q, c) for q, c in queries_with_categories], return_exceptions=True)
+    return [art for batch in batches if isinstance(batch, list) for art in batch]
 
 
 @app.get("/api/market-news")
@@ -593,11 +642,7 @@ async def get_market_news():
     if _market_news_cache["data"] and now - _market_news_cache["ts"] < _MARKET_NEWS_TTL:
         return JSONResponse(_market_news_cache["data"])
 
-    all_articles = []
-    for query, category in _MARKET_NEWS_QUERIES:
-        for art in _fetch_market_rss(query, max_items=4):
-            art["category"] = category
-            all_articles.append(art)
+    all_articles = await _fetch_rss_parallel(_MARKET_NEWS_QUERIES, max_items=3)
 
     if not all_articles:
         return JSONResponse({"items": [], "error": "No articles fetched"})
@@ -623,7 +668,7 @@ async def get_market_news():
         client = _ant.Anthropic(api_key=api_key)
         resp = client.messages.create(
             model="claude-haiku-4-5-20251001",
-            max_tokens=1400,
+            max_tokens=1800,
             messages=[{"role": "user", "content": f"{_MARKET_NEWS_PROMPT}\n\nArticles:\n{articles_text}"}],
         )
         raw = resp.content[0].text.strip()
@@ -664,6 +709,85 @@ async def get_market_news():
              "timeframe": "immediate", "insight": a["headline"][:80],
              "url": a.get("url", ""), "pub_date": a.get("pub_date", ""), "source": a.get("source", "")}
             for a in all_articles[:8]
+        ]
+        return JSONResponse({"items": fallback, "error": str(e)})
+
+
+_global_news_cache: dict = {"ts": 0.0, "data": None}
+_GLOBAL_NEWS_TTL = 900  # 15 min
+
+
+@app.get("/api/global-news")
+async def get_global_news(force: int = 0):
+    global _global_news_cache
+    now = _time_mod.time()
+    if not force and _global_news_cache["data"] and now - _global_news_cache["ts"] < _GLOBAL_NEWS_TTL:
+        return JSONResponse(_global_news_cache["data"])
+
+    all_articles = await _fetch_rss_parallel(_GLOBAL_NEWS_QUERIES, max_items=3)
+
+    if not all_articles:
+        return JSONResponse({"items": [], "error": "No articles fetched"})
+
+    articles_text = "\n".join(
+        [f"{i+1}. [{a['category']}] {a['headline']} — {a['snippet']}"
+         for i, a in enumerate(all_articles)]
+    )
+
+    api_key = os.getenv("ANTHROPIC_API_KEY")
+    if not api_key:
+        items = [
+            {"headline": a["headline"], "theme": a.get("category"), "impact": "neutral",
+             "timeframe": "immediate", "insight": a["headline"][:80],
+             "url": a.get("url", ""), "pub_date": a.get("pub_date", ""), "source": a.get("source", "")}
+            for a in all_articles[:6]
+        ]
+        return JSONResponse({"items": items})
+
+    try:
+        import anthropic as _ant
+        client = _ant.Anthropic(api_key=api_key)
+        resp = client.messages.create(
+            model="claude-haiku-4-5-20251001",
+            max_tokens=1000,
+            messages=[{"role": "user", "content": f"{_GLOBAL_NEWS_PROMPT}\n\nArticles:\n{articles_text}"}],
+        )
+        raw = resp.content[0].text.strip()
+        if raw.startswith("```"):
+            raw = "\n".join(raw.split("\n")[1:-1]).strip()
+        start, end = raw.find("["), raw.rfind("]")
+        if start != -1 and end > start:
+            raw = raw[start:end + 1]
+        parsed = _json_mod.loads(raw)
+
+        for item in parsed:
+            aid = item.pop("article_id", None)
+            if aid and 1 <= aid <= len(all_articles):
+                src = all_articles[aid - 1]
+                item["url"]      = src.get("url", "")
+                item["pub_date"] = src.get("pub_date", "")
+                item["source"]   = src.get("source", "")
+            else:
+                item["url"] = ""; item["pub_date"] = ""; item["source"] = ""
+                hl = item.get("headline", "")
+                for a in all_articles:
+                    words = set(hl.lower().split()[:5])
+                    if len(words & set(a["headline"].lower().split())) >= 3:
+                        item["url"]      = a.get("url", "")
+                        item["pub_date"] = a.get("pub_date", "")
+                        item["source"]   = a.get("source", "")
+                        break
+
+        result = {"items": parsed, "fetched_at": int(now)}
+        _global_news_cache = {"ts": now, "data": result}
+        return JSONResponse(result)
+    except Exception as e:
+        print(f"[global-news] Claude error: {e}", flush=True)
+        fallback = [
+            {"headline": a["headline"], "theme": a["category"], "impact": "neutral",
+             "timeframe": "immediate", "insight": a["headline"][:80],
+             "url": a.get("url", ""), "pub_date": a.get("pub_date", ""), "source": a.get("source", "")}
+            for a in all_articles[:6]
         ]
         return JSONResponse({"items": fallback, "error": str(e)})
 

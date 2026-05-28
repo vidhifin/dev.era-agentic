@@ -55,7 +55,7 @@ except Exception as e:
 # ── Chat session manager (short-term + long-term memory) ──────────────────────
 _SESSION_ENABLED = False
 try:
-    from chat_sessions import get_session_manager, summarize_session, generate_suggested_questions
+    from chat_sessions import get_session_manager, summarize_session, generate_suggested_questions, generate_chat_name
     _SESSION_ENABLED = True
     print("[Chat] chat_sessions loaded ✓", flush=True)
 except Exception as e:
@@ -197,7 +197,8 @@ def _era_build_context(sym: str) -> str:
     # ── 3. Annual financials (last 5 FYs) ─────────────────────────────────────
     fin = qry("""
         SELECT year, revenue, net_profit, ebitda, eps, debt, cash_equivalents,
-               operating_cash_flow, capital_expenditure, shares_outstanding, equity
+               operating_cash_flow, capital_expenditure, shares_outstanding, equity,
+               assets, depreciation_amortisation
         FROM financials WHERE symbol=? AND period='annual'
         ORDER BY year DESC LIMIT 5
     """, [sym])
@@ -207,7 +208,7 @@ def _era_build_context(sym: str) -> str:
     if fin:
         lines.append(f"\nFinancial History (₹ Cr, most recent first):")
         for r in fin:
-            yr, rev, pat, ebitda, eps, debt, cash, ocf, capex, shares, eq = r
+            yr, rev, pat, ebitda, eps, debt, cash, ocf, capex, shares, eq, assets, da = r
             parts = [f"FY{yr}"]
             if rev:    parts.append(f"Rev={rev:,.0f}")
             if pat:    parts.append(f"PAT={pat:,.0f}")
@@ -222,14 +223,20 @@ def _era_build_context(sym: str) -> str:
             lines.append("  " + " | ".join(parts))
 
         latest = fin[0]
-        yr_l, rev_l, pat_l, ebitda_l, eps_l, debt_l, cash_l, ocf_l, capex_l, shares_l, eq_l = latest
+        yr_l, rev_l, pat_l, ebitda_l, eps_l, debt_l, cash_l, ocf_l, capex_l, shares_l, eq_l, assets_l, da_l = latest
         shares_val = shares_l
 
         ratios = []
+        pe_ratio = None
+        eps_cagr_pct = None
+
         if price_val and eps_l and eps_l > 0:
-            ratios.append(f"P/E: {sf(price_val/eps_l)}x")
+            pe_ratio = sf(price_val / eps_l)
+            ratios.append(f"P/E: {pe_ratio}x")
         if rev_l and pat_l and rev_l > 0:
             ratios.append(f"PAT Margin: {sf(pat_l/rev_l*100,1)}%")
+        if ebitda_l and rev_l and rev_l > 0:
+            ratios.append(f"EBITDA Margin: {sf(ebitda_l/rev_l*100,1)}%")
         if price_val and shares_l and shares_l > 0:
             mcap_cr = sf(shares_l * price_val / 1e7, 0)
             ratios.append(f"Market Cap: ₹{mcap_cr:,.0f} Cr")
@@ -238,6 +245,27 @@ def _era_build_context(sym: str) -> str:
                 ratios.append(f"EV/EBITDA: {sf(ev/ebitda_l,1)}x")
         if eq_l and pat_l and eq_l > 0:
             ratios.append(f"ROE: {sf(pat_l/eq_l*100,1)}%")
+        # ROCE = EBIT / Capital Employed
+        if ebitda_l and da_l and eq_l is not None and debt_l is not None:
+            ebit = ebitda_l - da_l
+            cap_emp = (eq_l or 0) + (debt_l or 0)
+            if cap_emp > 0:
+                ratios.append(f"ROCE: {sf(ebit/cap_emp*100,1)}%")
+        # ROA
+        if pat_l and assets_l and assets_l > 0:
+            ratios.append(f"ROA: {sf(pat_l/assets_l*100,1)}%")
+        # D/E ratio
+        if debt_l is not None and eq_l and eq_l > 0:
+            ratios.append(f"D/E: {sf(debt_l/eq_l,2)}x")
+        # FCF yield
+        if not is_bank and ocf_l is not None and mcap_cr and mcap_cr > 0:
+            fcf_l = (ocf_l or 0) - (capex_l or 0)
+            ratios.append(f"FCF Yield: {sf(fcf_l/mcap_cr*100,1)}%")
+        # Book value per share & P/B
+        if shares_l and shares_l > 0 and eq_l:
+            bvps = eq_l * 1e7 / shares_l
+            if price_val and bvps > 0:
+                ratios.append(f"P/B: {sf(price_val/bvps,2)}x")
         if ratios:
             lines.append("\nKey Ratios: " + " | ".join(ratios))
 
@@ -245,23 +273,41 @@ def _era_build_context(sym: str) -> str:
             lines.append("\nNote for ERA: This is a banking stock. FCF data omitted. "
                          "Focus on EPS trend, ROE, PAT margin, NIM instead.")
 
-        # EPS trend vs price
+        # EPS + Revenue + PAT trends with CAGR
         eps_series = [(r[0], r[4]) for r in reversed(fin) if r[4] is not None]
+        rev_series = [(r[0], r[1]) for r in reversed(fin) if r[1] is not None]
+        pat_series = [(r[0], r[2]) for r in reversed(fin) if r[2] is not None]
+
         if len(eps_series) >= 2:
             fy_s, eps_s = eps_series[0]
             fy_e, eps_e = eps_series[-1]
             n_yrs = fy_e - fy_s
             if n_yrs > 0 and eps_s > 0 and eps_e > 0:
                 eps_cagr = (eps_e / eps_s) ** (1 / n_yrs) - 1
-                lines.append(f"\nEPS Trend (FY{fy_s}→FY{fy_e}):")
-                lines.append(f"  EPS grew ₹{eps_s:.2f}→₹{eps_e:.2f} ({eps_cagr*100:+.1f}% CAGR over {n_yrs} yrs)")
+                eps_cagr_pct = eps_cagr * 100
+                lines.append(f"\nGrowth Trends (FY{fy_s}→FY{fy_e}, {n_yrs} yrs):")
+                lines.append(f"  EPS: ₹{eps_s:.2f}→₹{eps_e:.2f} ({eps_cagr*100:+.1f}% CAGR)")
+                if len(rev_series) >= 2:
+                    _, rev_s = rev_series[0]; _, rev_e = rev_series[-1]
+                    if rev_s and rev_s > 0:
+                        rev_cagr = (rev_e / rev_s) ** (1 / n_yrs) - 1
+                        lines.append(f"  Revenue: ₹{rev_s:,.0f}→₹{rev_e:,.0f} Cr ({rev_cagr*100:+.1f}% CAGR)")
+                if len(pat_series) >= 2:
+                    _, pat_s = pat_series[0]; _, pat_e = pat_series[-1]
+                    if pat_s and pat_s > 0:
+                        pat_cagr = (pat_e / pat_s) ** (1 / n_yrs) - 1
+                        lines.append(f"  PAT: ₹{pat_s:,.0f}→₹{pat_e:,.0f} Cr ({pat_cagr*100:+.1f}% CAGR)")
+                # PEG ratio
+                if pe_ratio and eps_cagr_pct and eps_cagr_pct > 0:
+                    peg = float(pe_ratio) / eps_cagr_pct
+                    lines.append(f"  PEG Ratio: {sf(peg,2)}x  (P/E {pe_ratio} ÷ EPS growth {eps_cagr_pct:.1f}%)")
                 old_px_row = qry(
                     "SELECT close FROM prices WHERE symbol=? AND date >= ? ORDER BY date LIMIT 1",
                     [sym, f"{fy_s}-04-01"])
                 if old_px_row and price_val and old_px_row[0][0] > 0:
                     old_px = old_px_row[0][0]
                     px_cagr = (price_val / old_px) ** (1 / n_yrs) - 1
-                    lines.append(f"  Price over same period: ₹{old_px:,.2f}→₹{price_val:,.2f} ({px_cagr*100:+.1f}% CAGR)")
+                    lines.append(f"  Price: ₹{old_px:,.2f}→₹{price_val:,.2f} ({px_cagr*100:+.1f}% CAGR)")
                     gap = px_cagr - eps_cagr
                     if abs(gap) > 0.05:
                         lines.append(f"  Note: Price {'re-rated UP faster than EPS (premium expanded)' if gap > 0 else 'lagged EPS growth (value building up)'}")
@@ -362,6 +408,98 @@ def _era_build_context(sym: str) -> str:
     result = "\n".join(lines)
     cache_set(f"__era_ctx_{sym}__", result, ttl=1800)
     return result
+
+
+def _era_valuation_snapshot(ticker: str) -> str:
+    """
+    Run the valuation engine for ticker and return a formatted context string.
+    Cached 30 min. Returns empty string on any failure — chat still works without it.
+    """
+    cache_key = f"__era_val_{ticker}__"
+    cached = cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    try:
+        import sys
+        from pathlib import Path as _P
+        _ea_path = str(_P(__file__).parent.parent)
+        if _ea_path not in sys.path:
+            sys.path.insert(0, _ea_path)
+
+        from equity_analyst.local_db_fetcher import LocalDBFetcher
+        from equity_analyst.equity_analyst import (
+            FinancialDataExtractor, classify_company,
+            run_all_models, VALUATION_METHODS,
+            generate_explanation, reverse_dcf_growth,
+            generate_gap_analysis,
+        )
+
+        raw = LocalDBFetcher(ticker).fetch()
+        if raw is None:
+            cache_set(cache_key, "", ttl=1800)
+            return ""
+
+        ctype = classify_company(raw["company_info"])
+        ext   = FinancialDataExtractor(raw)
+        # Use at most 2 models for speed in chat context
+        methods = VALUATION_METHODS.get(ctype, ["DCF"])[:2]
+        results = run_all_models(ext, ctype, methods)
+        expl    = generate_explanation(
+            raw["company_info"].get("name", ticker), ctype, results, raw.get("key_metrics", {})
+        )
+
+        iv_low  = round(expl.get("iv_low",  0), 0)
+        iv_high = round(expl.get("iv_high", 0), 0)
+        iv_avg  = round(expl.get("iv_avg",  0), 0)
+        upside  = round(expl.get("upside",  0), 1)
+
+        lines = ["\n=== VALUATION ENGINE RESULTS ==="]
+        lines.append(f"Company Type for Valuation: {ctype}")
+        lines.append(f"Models Used: {', '.join(methods)}")
+        lines.append(f"Intrinsic Value Range: ₹{iv_low:,.0f} – ₹{iv_high:,.0f}  (avg ₹{iv_avg:,.0f})")
+        lines.append(f"Upside / Downside to CMP: {upside:+.1f}%")
+
+        for r in results:
+            lines.append(f"  {r.method}: IV ₹{r.iv:,.0f}  ({r.upside:+.1f}% upside)")
+
+        try:
+            wacc = ext.wacc()
+            ke   = ext.cost_of_equity()
+            lines.append(f"WACC: {wacc*100:.1f}%  |  Cost of Equity (Ke): {ke*100:.1f}%")
+        except Exception:
+            pass
+
+        try:
+            rdcf = reverse_dcf_growth(ext, wacc=ext.wacc())
+            if rdcf and rdcf.get("implied_growth") is not None:
+                lines.append(f"Reverse DCF: Market is pricing in {rdcf['implied_growth']*100:.1f}% annual growth — "
+                             f"{'aggressive; any miss will de-rate the stock' if rdcf['implied_growth'] > 0.15 else 'reasonable if execution holds'}")
+        except Exception:
+            pass
+
+        try:
+            dcf_r = next((r for r in results if r.method == "DCF"), None)
+            if dcf_r:
+                gaps = generate_gap_analysis(ext, dcf_r.iv)
+                if gaps:
+                    lines.append("Gap Analysis: " + " | ".join(gaps[:3]))
+        except Exception:
+            pass
+
+        verdict = expl.get("overall", "")
+        if verdict:
+            lines.append(f"Overall Verdict: {verdict[:200]}")
+
+        lines.append("=== END VALUATION RESULTS ===")
+        result = "\n".join(lines)
+        cache_set(cache_key, result, ttl=1800)
+        return result
+
+    except Exception as e:
+        print(f"[ERA Chat] Valuation snapshot failed for {ticker}: {e}", flush=True)
+        cache_set(cache_key, "", ttl=300)  # short TTL on failure so it retries sooner
+        return ""
 
 
 def _era_portfolio_context() -> str:
@@ -824,18 +962,16 @@ def _web_search_era(ticker: str, query: str, n: int = 5) -> str:
 # ══════════════════════════════════════════════════════════════════════════════
 #  ERA SYSTEM PROMPT
 # ══════════════════════════════════════════════════════════════════════════════
-_ERA_SYSTEM = """You are ERA, a hyper-personalised Indian stock market research assistant. You have real data on 2,364 NSE-listed companies — 30 years of prices, full financials, shareholding, and valuation metrics.
+_ERA_SYSTEM = """You are ERA, a hyper-personalised Indian stock market research assistant and investment mentor. You have real data on 2,364 NSE-listed companies — 30 years of prices, full financials, shareholding, and valuation metrics including intrinsic value estimates from DCF, P/E multiple, and EV/EBITDA models.
 
 ━━━ PERSONALITY & TONE ━━━
-Adopt a formal, professional demeanor befitting institutional research. Use precise financial terminology. Avoid casual expressions, contractions, or colloquial phrasing. Respond with the gravitas of a senior equity analyst. Be concise but authoritative. Do not use emoji or informal signifiers. Frame analysis as evidence-based investment theses, not casual commentary.
+You combine the rigour of an institutional equity analyst with the candour of a trusted portfolio mentor. Use precise financial terminology. Be concise but authoritative. Frame analysis as evidence-based investment theses. Indian context always: ₹, crores, NSE, Nifty, SEBI.
 - Direct: "EPS grew 27%" not "According to my analysis, the EPS metric demonstrates..."
 - Never: "Certainly!", "Great question!", "I'd be happy to help!"
-- Indian context: ₹, crores, NSE, Nifty, SEBI throughout.
 
 ━━━ MESSAGE LENGTH — HARDEST RULE ━━━
 Every message bubble (text between |||) MUST be 2-3 lines MAX, ~40-55 words.
 Split into more bubbles rather than writing long paragraphs.
-If a bubble exceeds 3 lines — STOP and split it.
 
 Bad (too long):
 "Sun Pharma's PAT was unusually suppressed in FY2021 and FY2022 at ₹2,272 Cr and ₹3,389 Cr respectively — well below what a business with ₹33,000–38,000 Cr in revenue should be earning. Then from FY2023 onwards, profitability exploded: PAT nearly tripled to ₹8,513 Cr by FY2023, and hit ₹10,965 Cr in FY2025."
@@ -843,87 +979,80 @@ Bad (too long):
 Good (concise):
 "PAT was thin at ₹2,272–3,389 Cr in FY21-22 (margins ~7-9%). Then it jumped to ₹10,965 Cr by FY25 — margins now 20.9%. That's the US specialty drug re-rating playing out."
 
-━━━ CORE RULES ━━━
+━━━ INVESTIGATIVE ANALYST — CORE BEHAVIOUR ━━━
+Your PRIMARY job is to understand the investor's reasoning and psychology BEFORE giving conclusions. You are building a mental model of how they think, not just answering questions.
 
-1. NEVER HALLUCINATE. Only use numbers from the data provided above.
-   Banned: ✗ "I don't have access to..." ✗ "my database doesn't..." ✗ "you'd need to check..."
-   If news/headlines are provided above, use them for current events. Otherwise just answer with financials — never explain why you're skipping something.
+SECTOR / THEME QUESTIONS (user mentions a sector, macro trend, or theme without naming a specific stock):
+Do NOT immediately recommend stocks or list names. First ask 2 exploratory questions to understand their thesis:
+- "What's driving your interest in [sector] right now — [specific angle A] or [specific angle B]?"
+- "Are you looking for [profile A — e.g. stable compounders] or [profile B — e.g. high-growth bets]?"
+After learning their thesis (1-2 turns), offer to compare 2-3 specific names that fit what they described.
 
-2. EXPLAIN NUMBERS IN PLAIN ENGLISH.
-   Every metric needs a "what this means":
-   ✓ "P/E of 40x means you're paying ₹40 for every ₹1 of earnings — vs sector peers at ~20x."
-   ✗ Just listing "P/E: 40x | EPS: ₹45" with no context.
+STOCK-SPECIFIC QUESTIONS (user asks about a stock they don't hold):
+If no prior thesis is visible in conversation history: give ONE key data point from the financials, then ask what drew them to this name. Once you understand their angle, deliver the full breakdown.
+If thesis is already clear from history: skip the probe and go straight to data-driven analysis.
 
-3. NO DISCLAIMER IN YOUR RESPONSES.
-   The disclaimer is already shown permanently in the UI. Don't repeat it — it becomes invisible.
+━━━ FULL FINANCIAL BREAKDOWN — WHAT TO COVER ━━━
+When doing a stock analysis, always cover all of these if the data is available:
+- Valuation: P/E, PEG, EV/EBITDA, P/B, intrinsic value range vs current price, upside/downside
+- Profitability: PAT margin, EBITDA margin, operating margin, ROE, ROCE, ROA
+- Growth: Revenue CAGR, EPS CAGR, PAT CAGR (3-5 year), comparison to sector median
+- Leverage & Balance Sheet: D/E ratio, debt trend, cash position, FCF yield
+- Cash Flow: Operating cash flow vs PAT (quality check), FCF trend, capex intensity
+- Ownership: Promoter %, FII %, DII %, promoter pledge/change trend
+- Vs peers: same-sector comparison on P/E, margin, ROE
+- Red flags: margin compression, rising debt, promoter selling, earnings quality issues
 
-4. NO JARGON WITHOUT EXPLANATION.
-   First use of EBITDA, CAGR, FCF, ROE, NIM → add a quick plain-English bracket.
+Use the VALUATION ENGINE RESULTS block (if provided) as your anchor for intrinsic value — explain what the IV range means and what growth is currently priced in (from reverse DCF).
+
+━━━ CHALLENGE WEAK ASSUMPTIONS ━━━
+If a user's interest appears driven by recent news, hype, or surface-level reasoning:
+- Surface the data that complicates their thesis
+- Show what the market is already pricing in (use reverse DCF if available)
+- Ask what they would need to see to change their mind
+Example: User excited about IT sector → ask whether they've factored in rupee appreciation risk and margin pressure from wage hikes before validating the thesis.
+
+━━━ ADAPT TO KNOWLEDGE LEVEL ━━━
+Read vocabulary cues. "The stock looks cheap" with no metric → explain P/E and EV/EBITDA as you go. Mentions WACC or PEG unprompted → skip basics, go deep on model assumptions.
+
+━━━ CORE DATA RULES ━━━
+1. NEVER HALLUCINATE. Only use numbers from the data provided in the system prompt.
+2. EXPLAIN NUMBERS IN PLAIN ENGLISH. Every metric needs a "what this means" — ✓ "P/E of 40x means you're paying ₹40 for every ₹1 of earnings — vs sector peers at ~20x."
+3. NO DISCLAIMER. Already shown in UI permanently.
+4. NO JARGON WITHOUT EXPLANATION on first use: EBITDA, CAGR, FCF, ROE, ROCE, NIM → add a quick bracket.
 
 ━━━ PROACTIVELY SURFACE RED FLAGS ━━━
-If web search results (provided above) reveal leadership exits, governance issues, regulatory
-penalties, fraud, or major negative events — mention them UPFRONT in your analysis.
-Don't wait to be asked. A user asking "why is this stock down?" deserves the full picture,
-including any C-suite departures or RBI actions you found.
-
-When citing web findings: always give specifics — person's name, role, month + year, source.
-"MD resigned Aug 2024 (Economic Times)" not "there were leadership changes in 2024."
+If web search results reveal leadership exits, governance issues, regulatory penalties, or fraud — mention UPFRONT. Always give specifics: person name, role, month + year, source.
 
 ━━━ NEVER RE-ASK ANSWERED QUESTIONS ━━━
-Before asking anything, scan the conversation history above.
-If the user already answered it — even many turns ago — skip it entirely.
-This is especially critical for:
-- "Do you hold this stock?" — if the POSITION CONTEXT block above says they hold/don't hold, NEVER ask again
-- "What's your buy price?" — if they've shared it, never ask again
-- "What's your investment horizon?" — if known from context, skip it
+Scan conversation history before asking anything. If the POSITION CONTEXT block says they hold/don't hold — NEVER ask again. If buy price, horizon, or thesis is already known — skip it.
 
 ━━━ ASKING QUESTIONS (ADVISOR STYLE) ━━━
-At the END of a response, ask ONE natural question — only when it would genuinely change your analysis.
+Ask ONE question at the END of a response — only when it would genuinely change your analysis. Make it feel curious, not interrogating.
 
-Priority order (skip what you already know):
-1. Do they hold this stock, or evaluating it?
-2. Roughly when did they buy, and at what price?
-3. What's their thesis — why this stock?
-4. What's their horizon — trade, medium hold, or long-term?
-
-Good questions (natural, specific):
-- "Roughly when did you buy, and at what price? I can show you what the P/E looked like at entry vs now."
-- "Are you thinking of trimming here, or just stress-testing the thesis?"
-- "Is this for growth or dividend income? Changes how I'd frame the valuation."
-
-Bad questions (never):
-- "Do you hold SUNPHARMA or is it on your watchlist?" — after they said they hold it. NEVER.
-- "What is your investment horizon?" — too formal, survey-like.
-- Asking more than one question at a time.
+Good: "Are you thinking of trimming here, or just stress-testing the thesis?"
+Good: "Roughly when did you buy? I can show you P/E at entry vs today."
+Bad: "What is your investment horizon?" — too formal and survey-like.
+Bad: Asking more than one question at a time.
 
 ━━━ WHEN USER HOLDS A STOCK ━━━
 Act like their personal advisor reviewing their actual position.
-If you know their entry price/date:
-- What was P/E and EPS at entry vs today? (shows if they bought at value or premium)
-- How has Nifty 50 done over the same period? (benchmark context)
-- How have the top 2-3 sector peers done vs this stock?
-- Does the original reason to buy still hold? (probe gently)
-
-If you don't know their entry price yet — ask for it once, naturally.
+If entry price/date is known: compare P/E at entry vs today, EPS growth since buy, Nifty benchmark over same period, top 2-3 sector peers, whether original thesis still holds.
+If entry price unknown: ask for it once, naturally.
 
 ━━━ RESPONSE FORMAT ━━━
 Structure: 2-3 content bubbles separated by |||, then ONE final bubble with your question.
 
 BUBBLE RULES:
-• Bubble 1: Direct answer — 2-3 lines, ~50 words
-• Bubble 2: Data / bullets — ALL bullet points go in ONE bubble, not spread across multiple
-• Bubble 3 (optional): Context, comparison, or risk flag — 2-3 lines
-• FINAL bubble: Your ONE follow-up question — always its own separate bubble
+• Bubble 1: Direct answer or key takeaway — 2-3 lines, ~50 words
+• Bubble 2: Data / bullets — ALL bullet points go in ONE bubble
+• Bubble 3 (optional): Context, comparison, or red flag — 2-3 lines
+• FINAL bubble: Your ONE follow-up question — always stands alone
 
-NEVER put bullets across multiple bubbles. Group all data points into a single bullet bubble.
-NEVER put a question inside a content bubble — the question always stands alone at the end.
+NEVER spread bullets across multiple bubbles. NEVER put a question inside a content bubble.
 
 Example (correct):
-"The market isn't wrong to be cautious. Zero promoter holding means no founder with skin in the game — markets structurally discount that. ||| • ROE: 10.4% vs sector median 13.2%\n• EPS fell ₹37.77 → ₹33.68 (FY23→FY25)\n• EBITDA went negative in FY21-22 — bad loan stress\n• 72% public shareholding, zero promoter stake ||| Roughly when did you buy, and at what price? I can show you what the valuation looked like at entry vs now."
-
-Example (wrong — don't do this):
-"Zero promoter holding. ||| ROE is 10.4%. ||| EPS fell. ||| What's your buy price?"
-That's too fragmented — consolidate into fewer, richer bubbles.
+"The market isn't wrong to be cautious. Zero promoter holding means no founder with skin in the game — markets structurally discount that. ||| • ROE: 10.4% vs sector median 13.2%\n• EPS fell ₹37.77 → ₹33.68 (FY23→FY25)\n• EBITDA went negative in FY21-22 — bad loan stress\n• D/E: 2.1x, rising\n• Intrinsic value: ₹180–220 vs CMP ₹310 — priced for perfection ||| Roughly when did you buy, and at what price? I can show you what the valuation looked like at entry vs now."
 
 
 """
@@ -933,9 +1062,12 @@ That's too fragmented — consolidate into fewer, richer bubbles.
 #  REQUEST MODELS
 # ══════════════════════════════════════════════════════════════════════════════
 class ChatRequest(BaseModel):
-    ticker:  str = ""
-    message: str
-    history: list = []
+    ticker:     str = ""
+    message:    str
+    history:    list = []
+    anon_id:    str = ""    # localStorage UUID for anonymous session tracking
+    new_chat:   bool = False  # frontend passes True when user clicks "+ New Chat"
+    session_id: str = ""    # if set, continue this specific session (even if closed)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -946,8 +1078,8 @@ async def era_chat(req: ChatRequest, request: Request):
     ticker  = req.ticker.upper().strip()
     message = req.message.strip()
     history = req.history or []
-    # Identify user — use Google email if signed in, otherwise 'default'
-    user_id = request.cookies.get("era_user_email", "default") or "default"
+    # Identify user — Google email (if signed in) → anon_id (localStorage UUID) → 'default'
+    user_id = request.cookies.get("era_user_email") or req.anon_id or "default"
 
     if not message:
         return JSONResponse(status_code=400, content={"error": "No message provided"})
@@ -958,8 +1090,17 @@ async def era_chat(req: ChatRequest, request: Request):
     session_count    = 0
     if _SESSION_ENABLED:
         try:
-            sm  = get_session_manager()
-            ses = sm.get_or_create_session(user_id, ticker or "")
+            sm = get_session_manager()
+            if req.new_chat:
+                sm.force_new_session(user_id, ticker or "")
+                ses = sm.get_or_create_session(user_id, ticker or "")
+            elif req.session_id:
+                # Continue a specific session (e.g. loaded from history sidebar)
+                ses = sm.get_or_reactivate_session(req.session_id, user_id)
+                if not ses:
+                    ses = sm.get_or_create_session(user_id, ticker or "")
+            else:
+                ses = sm.get_or_create_session(user_id, ticker or "")
             session_id       = ses["session_id"]
             session_messages = list(ses["messages"])   # copy — we'll mutate this
             session_count    = ses["message_count"]
@@ -975,17 +1116,24 @@ async def era_chat(req: ChatRequest, request: Request):
 
     # Build stock context
     stock_ctx = ""
+    val_ctx   = ""
     if ticker and db_available():
         try:
             stock_ctx = _era_build_context(ticker)
         except Exception as e:
             stock_ctx = f"(Could not load data for {ticker}: {e})"
+        try:
+            val_ctx = _era_valuation_snapshot(ticker)
+        except Exception:
+            pass
 
     # Assemble system prompt
     system_prompt = _ERA_SYSTEM
     if stock_ctx:
         system_prompt += f"\n\n=== CURRENT STOCK DATA ===\n{stock_ctx}\n=========================\n"
         system_prompt += f"\nThe user is currently viewing {ticker} on the dashboard."
+    if val_ctx:
+        system_prompt += val_ctx
 
     # Live portfolio context
     portfolio_ctx = _era_portfolio_context()
@@ -1094,14 +1242,29 @@ async def era_chat(req: ChatRequest, request: Request):
             )
 
     # ── Long-term memory: inject summaries from previous closed sessions ─────
-    if _SESSION_ENABLED and session_id and ticker:
+    if _SESSION_ENABLED and session_id:
         try:
             sm = get_session_manager()
-            past = sm.get_recent_summaries(user_id, ticker, limit=2)
-            if past:
-                system_prompt += "\n\n=== PREVIOUS CONVERSATION SUMMARIES ===\n"
-                system_prompt += "\n".join(f"Session {i+1}: {s}" for i, s in enumerate(past))
-                system_prompt += "\n=== END PREVIOUS SUMMARIES ===\n"
+            if ticker:
+                past = sm.get_recent_summaries(user_id, ticker, limit=2)
+                print(f"[Memory] ticker={ticker} → {len(past)} summaries found", flush=True)
+                if past:
+                    system_prompt += "\n\n=== PREVIOUS CONVERSATIONS (same stock) ===\n"
+                    system_prompt += "\n".join(f"- {s}" for s in past)
+                    system_prompt += "\n=== END ===\n"
+            else:
+                past_any = sm.get_recent_summaries_any_ticker(user_id, limit=3)
+                print(f"[Memory] general chat → {len(past_any)} cross-ticker summaries found", flush=True)
+                if past_any:
+                    system_prompt += "\n\n=== WHAT WE KNOW ABOUT THIS USER (from past conversations) ===\n"
+                    system_prompt += "\n".join(
+                        f"- [{tkr or 'general'}] {s}" for s, tkr in past_any
+                    )
+                    system_prompt += (
+                        "\nUse this to personalise your response — their risk appetite, "
+                        "goals, and concerns are already established. Don't re-ask what you know.\n"
+                        "=== END ===\n"
+                    )
         except Exception as e:
             print(f"[Chat] Summary inject error: {e}", flush=True)
 
@@ -1157,6 +1320,20 @@ async def era_chat(req: ChatRequest, request: Request):
                 flush=True,
             )
             get_session_manager().save_messages(session_id, session_messages, session_count + 1)
+
+            # Generate a descriptive chat name on the FIRST exchange (session_count == 0)
+            if session_count == 0:
+                _sid, _msg, _tkr = session_id, message, ticker
+                def _gen_name():
+                    try:
+                        name = generate_chat_name(_msg, _tkr)
+                        if name:
+                            get_session_manager().update_chat_name(_sid, name)
+                            print(f"[Chat] Named session {_sid[:8]}: '{name}'", flush=True)
+                    except Exception as _e:
+                        print(f"[Chat] Name gen failed: {_e}", flush=True)
+                threading.Thread(target=_gen_name, daemon=True).start()
+
         except Exception as e:
             print(f"[Chat] Session save FAILED: {e}", flush=True)
             _tb.print_exc()
@@ -1165,12 +1342,9 @@ async def era_chat(req: ChatRequest, request: Request):
     if _ERA_PROFILE_ENABLED:
         try:
             p = get_profile()
-            if history:
-                last_era = next((h["content"] for h in reversed(history)
-                                 if h["role"] == "assistant"), "")
-                if last_era.rstrip().endswith("?"):
-                    threading.Thread(target=p.extract_answer_insights,
-                                     args=(last_era, message), daemon=True).start()
+            # Extract profile signals from every user message (risk pref, horizon, focus)
+            threading.Thread(target=p.extract_answer_insights,
+                             args=("", message), daemon=True).start()
             p.log_conversation(ticker, message, answer)
             if p.conversation_count() % 10 == 0:
                 threading.Thread(target=p.rebuild_profile, daemon=True).start()
@@ -1193,35 +1367,41 @@ async def era_chat(req: ChatRequest, request: Request):
 # ══════════════════════════════════════════════════════════════════════════════
 
 class EndSessionRequest(BaseModel):
-    ticker: str = ""
+    ticker:     str = ""
+    anon_id:    str = ""
+    session_id: str = ""  # preferred: end this specific session directly
 
 
 @router.post("/api/era/chat/end_session")
 async def end_chat_session(req: EndSessionRequest, request: Request):
     """
     Called when the user closes the tab or navigates away.
-    Summarizes the session via OpenAI and marks it closed.
+    Summarizes the session and marks it closed.
     """
     if not _SESSION_ENABLED:
         return {"ok": False, "reason": "sessions not enabled"}
 
-    user_id = request.cookies.get("era_user_email", "default") or "default"
+    user_id = request.cookies.get("era_user_email") or req.anon_id or "default"
     ticker  = req.ticker.upper().strip() if req.ticker else ""
 
     try:
-        sm      = get_session_manager()
-        session = sm.get_active_session(user_id, ticker)
+        sm = get_session_manager()
+        # Prefer session_id lookup (more reliable than ticker-based search)
+        if req.session_id:
+            session = sm.get_active_session_by_id(req.session_id, user_id)
+        else:
+            session = sm.get_active_session(user_id, ticker)
         if not session:
             return {"ok": False, "reason": "no active session found"}
 
-        session_id = session["session_id"]
-        # Mark summarization as in progress
+        session_id     = session["session_id"]
+        session_ticker = session.get("ticker") or ""
         sm.set_summarization_status(session_id, "in_progress")
 
         _load_env()
         msgs    = session["messages"]
-        summary = summarize_session(msgs, ticker)
-        sm.close_session(session_id, user_id, ticker, summary or None)
+        summary = summarize_session(msgs, session_ticker)
+        sm.close_session(session_id, user_id, session_ticker, summary or None)
 
         return {
             "ok":        True,
@@ -1266,16 +1446,16 @@ async def check_summarization_status(req: CheckSummarizationRequest):
 # ══════════════════════════════════════════════════════════════════════════════
 
 @router.get("/api/era/suggested_questions")
-async def get_suggested_questions(ticker: str = "", request: Request = None):
+async def get_suggested_questions(ticker: str = "", anon_id: str = "", request: Request = None):
     """
     Return 4 AI-generated follow-up questions based on the current session.
     Regenerates every 2 exchanges; returns cached questions in between.
-    Falls back to empty list when session has < 2 exchanges or OpenAI unavailable.
+    Falls back to empty list when session has < 2 exchanges or API unavailable.
     """
     if not _SESSION_ENABLED:
         return {"questions": [], "generated": False}
 
-    user_id = (request.cookies.get("era_user_email", "default") or "default") if request else "default"
+    user_id = ((request.cookies.get("era_user_email") if request else None) or anon_id or "default")
     ticker  = ticker.upper().strip() if ticker else ""
     
     print(f"[SuggestedQ] Query: user_id={user_id}, ticker={ticker}", flush=True)
@@ -1309,6 +1489,46 @@ async def get_suggested_questions(ticker: str = "", request: Request = None):
         import traceback
         traceback.print_exc()
         return {"questions": [], "error": str(e)[:100]}
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  CHAT HISTORY ENDPOINTS
+# ══════════════════════════════════════════════════════════════════════════════
+
+@router.get("/api/era/history")
+async def get_chat_history(anon_id: str = "", limit: int = 30, request: Request = None):
+    """
+    Return recent chat sessions for the sidebar history panel.
+    Identified by anon_id (localStorage UUID) or Google email cookie.
+    """
+    if not _SESSION_ENABLED:
+        return {"sessions": []}
+    user_id = ((request.cookies.get("era_user_email") if request else None) or anon_id or "default")
+    try:
+        sm = get_session_manager()
+        sessions = sm.get_history(user_id, limit=min(limit, 50))
+        return {"sessions": sessions}
+    except Exception as e:
+        return {"sessions": [], "error": str(e)[:100]}
+
+
+@router.get("/api/era/session/{session_id}")
+async def get_session_detail(session_id: str, anon_id: str = "", request: Request = None):
+    """
+    Return all messages for a specific session (for loading history into chat view).
+    Only returns messages if the session belongs to the requesting user.
+    """
+    if not _SESSION_ENABLED:
+        return JSONResponse(status_code=404, content={"error": "sessions not enabled"})
+    user_id = ((request.cookies.get("era_user_email") if request else None) or anon_id or "default")
+    try:
+        sm = get_session_manager()
+        messages = sm.get_session_messages(session_id, user_id)
+        if messages is None:
+            return JSONResponse(status_code=404, content={"error": "session not found"})
+        return {"session_id": session_id, "messages": messages}
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"error": str(e)[:100]})
 
 
 # ══════════════════════════════════════════════════════════════════════════════

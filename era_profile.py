@@ -524,41 +524,51 @@ class Profile:
 
     def extract_answer_insights(self, question: str, answer: str):
         """
-        When ERA asked a question and the user answered, extract and store insights.
-        Called when the previous ERA message ended with '?' and user responds.
+        Extract and store investor profile signals from any user message.
+        Called for every user message — signals are captured whether user is
+        responding to a direct question or volunteering info unprompted.
         """
-        answer_lower = answer.lower()
+        a = answer.lower()
+        snippet = f"User said: '{answer[:120]}'"
 
-        # Investment horizon
-        if any(w in answer_lower for w in ["long term", "long-term", "3 year", "5 year",
-                                            "hold for", "years", "retirement", "wealth"]):
-            self._store_trait("investment_horizon", "long-term (3+ years)",
-                              0.85, f"User stated: '{answer[:100]}'")
-        elif any(w in answer_lower for w in ["short term", "trade", "6 month", "1 year",
-                                              "quick", "momentum", "trading"]):
-            self._store_trait("investment_horizon", "short-to-medium term (< 1 year)",
-                              0.85, f"User stated: '{answer[:100]}'")
+        # ── Investment horizon ────────────────────────────────────────────────
+        if any(w in a for w in ["long term", "long-term", "5 year", "10 year",
+                                 "hold for years", "retirement", "wealth creation",
+                                 "compounding", "very long"]):
+            self._store_trait("investment_horizon", "long-term (3+ years)", 0.85, snippet)
+        elif any(w in a for w in ["3 year", "3-year", "few years", "medium term",
+                                   "2 year", "hold for"]):
+            self._store_trait("investment_horizon", "medium-term (1–3 years)", 0.8, snippet)
+        elif any(w in a for w in ["short term", "short-term", "trading", "swing",
+                                   "6 month", "1 year", "quick profit", "momentum"]):
+            self._store_trait("investment_horizon", "short-to-medium term (< 1 year)", 0.85, snippet)
 
-        # Risk preference
-        if any(w in answer_lower for w in ["safe", "conservative", "protect", "dividend",
-                                            "low risk", "stable"]):
+        # ── Risk preference ───────────────────────────────────────────────────
+        _negated = any(w in a for w in ["not ", "don't ", "avoid ", "no ", "never "])
+        conservative_signals = ["safe", "conservative", "low risk", "stable", "protect capital",
+                                 "sleep well", "no volatility", "steady", "secure"]
+        growth_signals = ["aggressive", "high risk", "comfortable with risk", "multibagger",
+                          "10x", "high return", "big upside", "growth investor",
+                          "risk taker", "volatile is fine", "ok with risk", "fine with risk"]
+        if not _negated and any(w in a for w in conservative_signals):
             self._store_trait("stated_risk_preference", "conservative — prefers stability",
-                              0.9, f"User stated: '{answer[:100]}'")
-        elif any(w in answer_lower for w in ["aggressive", "growth", "high return",
-                                              "multibagger", "10x", "risk"]):
+                              0.9, snippet)
+        elif not _negated and any(w in a for w in growth_signals):
             self._store_trait("stated_risk_preference", "growth-oriented — comfortable with risk",
-                              0.9, f"User stated: '{answer[:100]}'")
+                              0.9, snippet)
 
-        # What they care about
-        if any(w in answer_lower for w in ["dividend", "income", "yield", "cash"]):
-            self._store_trait("primary_focus", "dividend income",
-                              0.8, f"User stated: '{answer[:100]}'")
-        elif any(w in answer_lower for w in ["growth", "revenue", "market share", "expand"]):
-            self._store_trait("primary_focus", "business growth",
-                              0.8, f"User stated: '{answer[:100]}'")
-        elif any(w in answer_lower for w in ["value", "cheap", "pe", "undervalued"]):
-            self._store_trait("primary_focus", "value investing",
-                              0.8, f"User stated: '{answer[:100]}'")
+        # ── Primary focus ─────────────────────────────────────────────────────
+        dividend_signals = ["dividend", "income", "yield", "regular income", "cash flow"]
+        growth_focus     = ["growth stock", "revenue growth", "market share", "expanding",
+                            "high growth", "growth story", "growth play"]
+        value_signals    = ["value investing", "value investor", "undervalued", "margin of safety",
+                            "cheap stock", "low pe", "low p/e", "below fair value"]
+        if any(w in a for w in dividend_signals):
+            self._store_trait("primary_focus", "dividend income", 0.8, snippet)
+        elif any(w in a for w in growth_focus):
+            self._store_trait("primary_focus", "business growth", 0.8, snippet)
+        elif any(w in a for w in value_signals):
+            self._store_trait("primary_focus", "value investing", 0.8, snippet)
 
     def _store_trait(self, trait: str, value: str, confidence: float, evidence: str):
         con = self._conn()
