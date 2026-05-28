@@ -4036,10 +4036,11 @@ async function loadMyStockNews(force) {
     const resp = await fetch(`${API}/api/my-stock-news${force ? '?force=1' : ''}`);
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = await resp.json();
+    const allNews = data.flat_news || [];  // Use new sorted list: latest news first, then by stock recency
     const tickers = data.tickers || [];
     const newsMap  = data.news  || {};
 
-    if (!tickers.length) {
+    if (!allNews.length && !tickers.length) {
       if (emptyEl) emptyEl.style.display = 'block';
       return;
     }
@@ -4049,28 +4050,35 @@ async function loadMyStockNews(force) {
     const TF_LBL     = { immediate:'Immediate', long_term:'Long term' };
 
     let html = '';
-    tickers.forEach(entry => {
-      const ticker = entry.ticker;
-      const items  = newsMap[ticker] || [];
-      if (!items.length) return;
-      html += `<div class="msnews-ticker-hdr">
-        <button class="msnews-ticker-chip" onclick="ql('${ticker}')">${ticker}</button>
-      </div>`;
-      items.forEach(item => {
-        const imp  = (item.impact || 'neutral').toLowerCase();
-        const href = item.url ? `href="${item.url}" target="_blank" rel="noopener"` : '';
-        const _ds = [item.pub_date, item.source].filter(Boolean).join(' · ');
-        html += `<a class="news-card" ${href} style="margin-bottom:8px;">
-          <div class="news-card-headline" style="font-size:.82rem;">${_esc(item.headline)}</div>
-          <div class="news-card-insight" style="font-size:.74rem;">${_esc(item.insight)}</div>
-          <div class="news-card-meta">
-            <span class="news-badge ${IMPACT_CLS[imp]||'neutral'}">${(IMPACT_LBL[imp]||imp).toUpperCase()}</span>
-            <span class="news-meta-pill">${(item.theme||'').toUpperCase()}</span>
-            ${item.timeframe ? `<span class="news-meta-pill">${TF_LBL[item.timeframe]||item.timeframe}</span>` : ''}
-            ${_ds ? `<span class="news-meta-pill" style="margin-left:auto;color:var(--t3);">${_esc(_ds)}</span>` : ''}
-          </div>
-        </a>`;
-      });
+    let lastTicker = '';
+
+    // Use flat_news if available (sorted by date + recency), otherwise fall back to ticker-grouped view
+    const itemsToRender = allNews.length > 0 ? allNews :
+      tickers.flatMap(e => (newsMap[e.ticker] || []).map(item => ({...item, ticker: e.ticker})));
+
+    itemsToRender.forEach(item => {
+      const ticker = item.ticker;
+      // Add ticker header when ticker changes
+      if (ticker !== lastTicker) {
+        html += `<div class="msnews-ticker-hdr">
+          <button class="msnews-ticker-chip" onclick="ql('${ticker}')">${ticker}</button>
+        </div>`;
+        lastTicker = ticker;
+      }
+
+      const imp  = (item.impact || 'neutral').toLowerCase();
+      const href = item.url ? `href="${item.url}" target="_blank" rel="noopener"` : '';
+      const _ds = [item.pub_date, item.source].filter(Boolean).join(' · ');
+      html += `<a class="news-card" ${href} style="margin-bottom:8px;">
+        <div class="news-card-headline" style="font-size:.82rem;">${_esc(item.headline)}</div>
+        <div class="news-card-insight" style="font-size:.74rem;">${_esc(item.insight)}</div>
+        <div class="news-card-meta">
+          <span class="news-badge ${IMPACT_CLS[imp]||'neutral'}">${(IMPACT_LBL[imp]||imp).toUpperCase()}</span>
+          <span class="news-meta-pill">${(item.theme||'').toUpperCase()}</span>
+          ${item.timeframe ? `<span class="news-meta-pill">${TF_LBL[item.timeframe]||item.timeframe}</span>` : ''}
+          ${_ds ? `<span class="news-meta-pill" style="margin-left:auto;color:var(--t3);">${_esc(_ds)}</span>` : ''}
+        </div>
+      </a>`;
     });
 
     if (!html) { if (emptyEl) emptyEl.style.display = 'block'; return; }
@@ -7787,9 +7795,15 @@ function doPlot(payload, peArr) {
   const FILL_COLOR  = _isUp ? 'rgba(22,163,74,0.08)' : 'rgba(220,38,38,0.08)';
   const BAND_COLOR  = _isUp ? 'rgba(22,163,74,0.04)' : 'rgba(220,38,38,0.04)';
 
-  // EPS bar data (one bar per fiscal year)
-  const epsYears = annualData.filter(a => a.eps != null).map(a => a.fy_date);
-  const epsVals  = annualData.filter(a => a.eps != null).map(a => a.eps);
+  // EPS bar data (one bar per fiscal year) — only show bars for years with price data
+  // Filter to only include EPS where the fiscal year date <= last available price date
+  const lastPriceDate = dates.length > 0 ? dates[dates.length - 1] : null;
+  const epsYears = annualData
+    .filter(a => a.eps != null && lastPriceDate && a.fy_date <= lastPriceDate)
+    .map(a => a.fy_date);
+  const epsVals  = annualData
+    .filter(a => a.eps != null && lastPriceDate && a.fy_date <= lastPriceDate)
+    .map(a => a.eps);
   const hasEPS    = epsVals.length > 0;
   const hasPE     = peArr.some(v => v != null);
   const hasSplits = splitEvents.length > 0;
@@ -7890,6 +7904,18 @@ function doPlot(payload, peArr) {
       showline: true, zeroline: false,
       tickcolor: 'transparent',
       range: (() => {
+        // Use actual EPS data range to properly scale bars based on available data
+        if (epsYears && epsYears.length > 0) {
+          const epsDateMin = epsYears[0];
+          const epsDateMax = epsYears[epsYears.length - 1];
+          // Add 6-month padding on each side for visual breathing room
+          const padStart = new Date(epsDateMin);
+          const padEnd = new Date(epsDateMax);
+          padStart.setMonth(padStart.getMonth() - 6);
+          padEnd.setMonth(padEnd.getMonth() + 6);
+          return [padStart.toISOString().slice(0,10), padEnd.toISOString().slice(0,10)];
+        }
+        // Fallback to 5 years if no EPS data
         const now = new Date();
         const d5 = new Date(); d5.setFullYear(d5.getFullYear() - 5);
         return [d5.toISOString().slice(0,10), now.toISOString().slice(0,10)];

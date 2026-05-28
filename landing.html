@@ -1291,7 +1291,7 @@ async function initLandingAuth() {
   if (gName) {
     const first = gName.split(' ')[0];
     document.getElementById('cta-main-text').textContent = `Welcome back, ${first}! Enter ERA`;
-    document.getElementById('cta-main').href = '/dashboard?key=Analyst123';
+    document.getElementById('cta-main').href = '/login';
 
     // Show nav user indicator + sign-out button
     const navUser = document.getElementById('nav-user');
@@ -1321,15 +1321,10 @@ async function initLandingAuth() {
       });
       _googleReady = true;
 
-      // Show Google button, update layout
+      // Show Google button, hide the fallback CTA
       document.getElementById('google-signin-wrap').style.display = 'flex';
-      document.getElementById('hero-or-divider').style.display    = 'block';
-
-      // Downgrade the main CTA to secondary style
-      const cta = document.getElementById('cta-main');
-      cta.className = 'btn-ghost';
-      cta.style.cssText = 'font-size:.95rem;padding:14px 28px;';
-      document.getElementById('cta-main-text').textContent = 'Continue without account';
+      document.getElementById('hero-or-divider').style.display    = 'none';
+      document.querySelector('.hero-cta-row').style.display = 'none';
     };
     document.head.appendChild(s);
   } catch (e) {
@@ -1354,7 +1349,8 @@ async function handleGoogleSignIn(response) {
     if (data.ok) {
       _eraEvent('login', null, { method: 'google' });
       gtag('event', 'login', { method: 'google' });
-      window.location.href = '/dashboard?key=Analyst123';
+      // After successful auth, redirect to /login for role selection
+      window.location.href = '/login';
     } else {
       alert('Google sign-in failed: ' + (data.error || 'unknown error'));
     }
@@ -1388,6 +1384,16 @@ async function loadWaitlistCount() {
 
 initLandingAuth();
 loadWaitlistCount();
+
+// ── Listen for OAuth callback messages ─────────────────────────────────────
+window.addEventListener('message', async (event) => {
+  if (event.origin !== window.location.origin) return;
+
+  if (event.data.type === 'google_signin_success') {
+    const credential = event.data.credential;
+    await handleGoogleSignIn(credential);
+  }
+});
 
 // ── FAQ accordion ─────────────────────────────────────────────────────────────
 function toggleFaq(btn) {

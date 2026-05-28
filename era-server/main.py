@@ -162,6 +162,15 @@ def login_page():
     return JSONResponse({"error": "login.html not found in project root"}, status_code=404)
 
 
+@app.get("/auth/google/callback")
+def google_callback():
+    """Serve the OAuth callback page (handles the redirect from Google)."""
+    p = _html("auth_callback.html")
+    if p.exists():
+        return FileResponse(str(p))
+    return JSONResponse({"error": "auth_callback.html not found in project root"}, status_code=404)
+
+
 @app.get("/")
 def index(request: Request, key: str = None):
     """
@@ -618,7 +627,27 @@ async def get_my_stock_news(force: int = 0):
     pairs = await asyncio.gather(*[_fetch_ticker(e["ticker"]) for e in top_tickers])
     result_news = {t: news for t, news in pairs}
 
-    result = {"tickers": top_tickers, "news": result_news, "fetched_at": int(now)}
+    # Flatten all news with ticker info, sort by pub_date DESC (latest first),
+    # then by ticker order (most recently viewed first)
+    ticker_order = {e["ticker"]: i for i, e in enumerate(top_tickers)}
+    flat_news = []
+    for ticker, news_items in result_news.items():
+        for item in news_items:
+            item["ticker"] = ticker
+            flat_news.append(item)
+
+    flat_news.sort(key=lambda x: (
+        x.get("pub_date", "") or "0000-00-00",          # newest first (will be reversed)
+        -ticker_order.get(x.get("ticker"), 999)         # most recently viewed ticker first (negated so reverse makes it ascending)
+    ), reverse=True)
+
+    # Keep both flat list and map structure for backward compatibility with frontend
+    result = {
+        "tickers": top_tickers,
+        "news": result_news,
+        "flat_news": flat_news,  # new: all news sorted by date+recency
+        "fetched_at": int(now)
+    }
     _my_stock_news_cache = {"ts": now, "data": result}
     return JSONResponse(result)
 
