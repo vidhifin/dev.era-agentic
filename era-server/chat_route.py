@@ -55,7 +55,7 @@ except Exception as e:
 # ── Chat session manager (short-term + long-term memory) ──────────────────────
 _SESSION_ENABLED = False
 try:
-    from chat_sessions import get_session_manager, summarize_session, generate_suggested_questions, generate_chat_name
+    from chat_sessions import get_session_manager, summarize_session, generate_suggested_questions, generate_chat_name, extract_behavior_from_messages
     _SESSION_ENABLED = True
     print("[Chat] chat_sessions loaded ✓", flush=True)
 except Exception as e:
@@ -65,6 +65,24 @@ if not _ERA_PROFILE_ENABLED:
     def get_profile(): return None
     def classify_question(t): return "general"
     def classify_sentiment(t): return "neutral"
+
+# ── Event Alerts (Level 7: upcoming corporate events + per-user impact) ───────
+_ERA_EVENTS_ENABLED = False
+try:
+    from era_events import get_event_alerts_context
+    _ERA_EVENTS_ENABLED = True
+    print("[Chat] era_events loaded ✓", flush=True)
+except Exception as _e:
+    print(f"[Chat] era_events not loaded: {_e}", flush=True)
+
+# ── Portfolio Management (Level 10: health scoring + rebalancing) ─────────────
+_ERA_PORTMGMT_ENABLED = False
+try:
+    from era_portfolio_mgmt import get_portfolio_mgmt_context
+    _ERA_PORTMGMT_ENABLED = True
+    print("[Chat] era_portfolio_mgmt loaded ✓", flush=True)
+except Exception as _e:
+    print(f"[Chat] era_portfolio_mgmt not loaded: {_e}", flush=True)
 
 
 # ── Background: auto-close stale sessions every 5 minutes ────────────────────
@@ -77,6 +95,16 @@ def _run_session_cleanup():
         sm = get_session_manager()
         for s in sm.get_stale_sessions(timeout_minutes=30):
             summary = summarize_session(s["messages"], s.get("ticker", ""))
+            # Extract behavioral traits from conversation
+            behavior = extract_behavior_from_messages(s["messages"], s.get("ticker", ""))
+            if behavior and _ERA_PROFILE_ENABLED:
+                try:
+                    p = get_profile(s["user_id"])
+                    p._traits = {k: v for k, v in behavior.items() if v is not None}
+                    p._save_traits()
+                    print(f"[Sessions] Stored behavior traits for {s['user_id'][:8]}", flush=True)
+                except Exception:
+                    pass
             sm.close_session(s["session_id"], s["user_id"], s["ticker"], summary or None)
             print(
                 f"[Sessions] Auto-closed {s['session_id'][:8]} "
@@ -113,6 +141,15 @@ def _get_portfolio() -> list:
     if now - _portfolio_cache_ts < _PORTFOLIO_TTL and _portfolio_cache:
         return _portfolio_cache
     raw = get_holdings()
+    # Dev fallback: if broker returns nothing and MOCK_HOLDINGS is set, use that
+    if not raw:
+        import json as _json
+        _mock = os.environ.get("MOCK_HOLDINGS", "")
+        if _mock:
+            try:
+                raw = _json.loads(_mock)
+            except Exception:
+                pass
     enriched = []
     for h in raw:
         sym    = h.get("tradingsymbol", "")
@@ -146,6 +183,75 @@ def _get_portfolio() -> list:
     _portfolio_cache    = enriched
     _portfolio_cache_ts = now
     return enriched
+
+
+# ── Knowledge check: verify if ticker has data in database ────────────────────
+def _ticker_has_sufficient_data(ticker: str) -> dict:
+    """
+    Check if the database has sufficient information for a ticker.
+    Returns: {
+        "has_data": bool,
+        "financial_records": int,
+        "price_records": int,
+        "latest_year": str or None,
+        "message": str
+    }
+    """
+    if not ticker or not db_available():
+        return {
+            "has_data": False,
+            "financial_records": 0,
+            "price_records": 0,
+            "latest_year": None,
+            "message": "Database not available"
+        }
+    
+    ticker_upper = ticker.upper().strip()
+    
+    # Check if company exists
+    company_row = qry("SELECT company_name FROM companies WHERE symbol=?", [ticker_upper])
+    if not company_row:
+        return {
+            "has_data": False,
+            "financial_records": 0,
+            "price_records": 0,
+            "latest_year": None,
+            "message": f"Symbol {ticker} not found in database"
+        }
+    
+    # Check financial data
+    fin_rows = qry(
+        "SELECT COUNT(*), MAX(year) FROM financials WHERE symbol=? AND period='annual'",
+        [ticker_upper]
+    )
+    fin_count = fin_rows[0][0] if fin_rows else 0
+    latest_year = str(fin_rows[0][1]) if fin_rows and fin_rows[0][1] else None
+    
+    # Check price data
+    price_rows = qry(
+        "SELECT COUNT(*) FROM prices WHERE symbol=?",
+        [ticker_upper]
+    )
+    price_count = price_rows[0][0] if price_rows else 0
+    
+    has_sufficient = fin_count > 0 and price_count > 0
+    
+    message = ""
+    if not has_sufficient:
+        missing = []
+        if fin_count == 0:
+            missing.append("financial data")
+        if price_count == 0:
+            missing.append("price history")
+        message = f"Insufficient data for {ticker}: missing {', '.join(missing)}"
+    
+    return {
+        "has_data": has_sufficient,
+        "financial_records": fin_count,
+        "price_records": price_count,
+        "latest_year": latest_year,
+        "message": message
+    }
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -312,35 +418,21 @@ def _era_build_context(sym: str) -> str:
                     if abs(gap) > 0.05:
                         lines.append(f"  Note: Price {'re-rated UP faster than EPS (premium expanded)' if gap > 0 else 'lagged EPS growth (value building up)'}")
 
-    # ── 4. Dividend yield ─────────────────────────────────────────────────────
-    try:
-        import yfinance as yf
-        info = yf.Ticker(sym + ".NS").info
-        div_yield = info.get("dividendYield")
-        div_rate  = info.get("dividendRate") or info.get("lastDividendValue")
-        if div_yield and div_yield > 1:
-            div_yield = div_yield / 100
-        if div_yield and div_yield > 0:
-            lines.append(f"\nDividend Yield: {div_yield*100:.2f}%"
-                         + (f"  (₹{div_rate:.2f}/share/yr)" if div_rate else ""))
-        else:
-            lines.append("\nDividend Yield: Not available / company does not pay dividend")
-    except Exception:
-        pass
+    # ── 4. Dividend yield — from DB corporate_actions only ───────────────────
+    div_rows = qry(
+        "SELECT date, value FROM corporate_actions "
+        "WHERE symbol=? AND action_type='dividend' "
+        "ORDER BY date DESC LIMIT 1",
+        [sym]
+    )
+    if div_rows:
+        d_date, d_val = div_rows[0]
+        lines.append(f"\nLast Dividend: ₹{d_val}/share (as of {d_date})")
+    # (yfinance dividend fetch removed — DB-only)
 
-    # ── 5. Recent news ────────────────────────────────────────────────────────
-    try:
-        import yfinance as yf
-        news = yf.Ticker(sym + ".NS").news or []
-        real_news = [n for n in news[:5] if (n.get("title") or "").strip()]
-        if real_news:
-            lines.append(f"\nRecent News:")
-            for item in real_news:
-                title = item["title"].strip()
-                pub   = (item.get("publisher") or "").strip()
-                lines.append(f"  • {title}" + (f" [{pub}]" if pub else ""))
-    except Exception:
-        pass
+    # ── 5. Recent news — DISABLED (yfinance news removed, use NewsAgent instead) ──
+    # News is fetched by NewsAgent in the valuation stream, not here
+    pass
 
     # ── 6. Shareholding ───────────────────────────────────────────────────────
     sh = qry("""
@@ -410,10 +502,104 @@ def _era_build_context(sym: str) -> str:
     return result
 
 
+_VALUATION_INTENT_KW = [
+    "intrinsic value", "intrinsic valuation", "iv of", "iv for",
+    "fair value", "fair price", "target price", "dcf", "valuation of",
+    "valuation for", "is it overvalued", "is it undervalued",
+    "overvalued", "undervalued", "worth buying", "worth investing",
+    "price target", "should i buy", "upside", "downside",
+    "margin of safety",
+]
+
+
+def _is_valuation_query(message: str) -> bool:
+    m = message.lower()
+    return any(kw in m for kw in _VALUATION_INTENT_KW)
+
+
+_ADVISORY_KEYWORDS = [
+    "should i", "should i buy", "should i sell", "should i hold",
+    "worth buying", "good buy", "right time", "good time to buy",
+    "add more", "exit", "average down", "book profit", "take profit",
+    "invest in", "portfolio", "allocation", "risky", "safe bet",
+    "recommend", "suggestion", "advice", "what do you think",
+    "can i buy", "is it good", "is it worth", "good investment",
+    "hold or sell", "buy or sell", "buy or wait", "long term pick",
+    "for someone like me", "my situation", "my portfolio",
+]
+
+def _is_advisory_message(message: str) -> bool:
+    """Return True only for messages asking for personal advice/decisions."""
+    m = message.lower()
+    return any(kw in m for kw in _ADVISORY_KEYWORDS)
+
+
+def _extract_stock_from_message(message: str) -> str:
+    """
+    Try to resolve an NSE ticker from free-form message text.
+    Checks:
+      1. Exact symbol match (e.g. 'TCS', 'INFY') — uppercase word in message
+      2. Company-name prefix match in the DB (e.g. 'tata consultancy' → TCS)
+    Returns uppercase ticker string or "" if not found.
+    """
+    if not db_available():
+        return ""
+    import re
+    # 1. Extract candidate words (2-15 uppercase chars, or lowercase to check as symbol)
+    words = re.findall(r"\b[A-Za-z][A-Za-z0-9&]{1,14}\b", message)
+    # Deduplicate preserving order; check each as a potential symbol
+    seen = set()
+    candidates = []
+    for w in words:
+        up = w.upper()
+        if up not in seen:
+            seen.add(up)
+            candidates.append(up)
+
+    # Batch query: which of these words are valid NSE symbols?
+    if candidates:
+        placeholders = ",".join(["?"] * len(candidates))
+        rows = qry(
+            f"SELECT symbol FROM companies WHERE symbol IN ({placeholders})",
+            candidates,
+        )
+        if rows:
+            return rows[0][0]  # return first match
+
+    # 2. Company-name fuzzy match — check first significant word of company names
+    msg_lower = message.lower()
+    name_rows = qry(
+        "SELECT symbol, LOWER(company_name) FROM companies LIMIT 3000"
+    )
+    if name_rows:
+        for sym, name in name_rows:
+            # Match if 2+ consecutive words of the company name appear in the message
+            parts = [p for p in name.replace(" limited", "").replace(" ltd", "").split() if len(p) > 2]
+            if len(parts) >= 1 and parts[0] in msg_lower:
+                # Confirm with second word if available
+                if len(parts) < 2 or parts[1] in msg_lower:
+                    return sym
+    return ""
+
+
+def _era_valuation_snapshot_bg(ticker: str):
+    """Run valuation engine in background thread to warm the cache."""
+    cache_key = f"__era_val_{ticker}__"
+    if cache_get(cache_key) is not None:
+        return  # already cached
+    try:
+        _era_valuation_snapshot(ticker)
+        print(f"[ValEngine] Background cache warmed for {ticker}", flush=True)
+    except Exception as e:
+        print(f"[ValEngine] Background warm failed for {ticker}: {e}", flush=True)
+
+
 def _era_valuation_snapshot(ticker: str) -> str:
     """
-    Run the valuation engine for ticker and return a formatted context string.
-    Cached 30 min. Returns empty string on any failure — chat still works without it.
+    Run the complete valuation engine and expose ALL data to the chatbot —
+    every model with full assumptions, WACC build-up, financials (P&L / BS / CF),
+    shareholding, dividends, forward projections, reverse DCF, gap analysis,
+    quality checks, and sector ratios.  Cached 30 min.
     """
     cache_key = f"__era_val_{ticker}__"
     cached = cache_get(cache_key)
@@ -440,13 +626,15 @@ def _era_valuation_snapshot(ticker: str) -> str:
             cache_set(cache_key, "", ttl=1800)
             return ""
 
+        km    = raw.get("key_metrics", {})
         ctype = classify_company(raw["company_info"])
         ext   = FinancialDataExtractor(raw)
-        # Use at most 2 models for speed in chat context
-        methods = VALUATION_METHODS.get(ctype, ["DCF"])[:2]
+        cmp   = km.get("current_price", 0) or 0
+
+        methods = VALUATION_METHODS.get(ctype, ["DCF"])
         results = run_all_models(ext, ctype, methods)
         expl    = generate_explanation(
-            raw["company_info"].get("name", ticker), ctype, results, raw.get("key_metrics", {})
+            raw["company_info"].get("name", ticker), ctype, results, km
         )
 
         iv_low  = round(expl.get("iv_low",  0), 0)
@@ -454,52 +642,315 @@ def _era_valuation_snapshot(ticker: str) -> str:
         iv_avg  = round(expl.get("iv_avg",  0), 0)
         upside  = round(expl.get("upside",  0), 1)
 
-        lines = ["\n=== VALUATION ENGINE RESULTS ==="]
-        lines.append(f"Company Type for Valuation: {ctype}")
-        lines.append(f"Models Used: {', '.join(methods)}")
-        lines.append(f"Intrinsic Value Range: ₹{iv_low:,.0f} – ₹{iv_high:,.0f}  (avg ₹{iv_avg:,.0f})")
-        lines.append(f"Upside / Downside to CMP: {upside:+.1f}%")
+        L = []   # output lines
 
+        # ── 1. Header ─────────────────────────────────────────────────────────
+        L.append("\n\n=== VALUATION ENGINE — COMPLETE DATA ===")
+        L.append(f"Company : {raw['company_info'].get('name', ticker)}")
+        L.append(f"Type    : {ctype}  |  Sector: {raw['company_info'].get('sector','')}")
+        L.append(f"CMP     : ₹{cmp:,.0f}  |  Market Cap: ₹{km.get('market_cap_cr',0):,.0f} Cr")
+        L.append(f"52w Hi  : ₹{km.get('high_52w',0):,.0f}  |  52w Lo: ₹{km.get('low_52w',0):,.0f}")
+        L.append(f"P/E     : {km.get('pe_ratio','N/A')}x  |  Book Value/Share: ₹{km.get('book_value',0):,.0f}")
+        L.append(f"ROE     : {km.get('roe','N/A')}%  |  Div Yield: {km.get('dividend_yield','N/A')}%")
+
+        # ── 2. Overall verdict ────────────────────────────────────────────────
+        L.append(f"\n--- OVERALL VERDICT ---")
+        L.append(f"Verdict  : {expl.get('overall','N/A')}")
+        L.append(f"IV Range : ₹{iv_low:,.0f} – ₹{iv_high:,.0f}  (avg ₹{iv_avg:,.0f})")
+        L.append(f"Upside   : {upside:+.1f}% vs CMP")
+        headline = expl.get("headline", "")
+        if headline:
+            L.append(f"Headline : {headline}")
+
+        # ── 3. P/E trading range ─────────────────────────────────────────────
+        try:
+            eps_pe = km.get("eps") or ext.eps_for_pe()
+            hi52, lo52 = km.get("high_52w"), km.get("low_52w")
+            if eps_pe and eps_pe > 0 and hi52 and lo52:
+                L.append(f"P/E Range (12m): {lo52/eps_pe:.1f}x – {hi52/eps_pe:.1f}x  |  Current: {cmp/eps_pe:.1f}x")
+        except Exception:
+            pass
+
+        # ── 4. All models with FULL assumptions ───────────────────────────────
+        L.append("\n--- VALUATION MODELS (ALL) ---")
+        plain = {p["method"]: p for p in expl.get("plain_results", [])}
         for r in results:
-            lines.append(f"  {r.method}: IV ₹{r.iv:,.0f}  ({r.upside:+.1f}% upside)")
+            d   = getattr(r, "details", {}) or {}
+            pr  = plain.get(r.method, {})
+            L.append(f"\n[{r.method}]  IV ₹{r.iv:,.0f}  |  Upside {r.upside:+.1f}%  |  Verdict: {r.verdict}")
+            if pr.get("description"):
+                L.append(f"  What it means: {pr['description']}")
+            # Dump all human-readable assumption fields (skip private _ keys)
+            for k, v in d.items():
+                if not k.startswith("_"):
+                    L.append(f"  {k}: {v}")
 
+        # ── 5. WACC build-up ──────────────────────────────────────────────────
+        L.append("\n--- WACC BUILD-UP ---")
         try:
-            wacc = ext.wacc()
-            ke   = ext.cost_of_equity()
-            lines.append(f"WACC: {wacc*100:.1f}%  |  Cost of Equity (Ke): {ke*100:.1f}%")
+            wacc_val = ext.wacc()
+            ke_val   = ext.cost_of_equity()
+            # Pull raw scalars from DCF details if available
+            dcf_d = next((getattr(r, "details", {}) for r in results if r.method == "DCF"), {}) or {}
+            rf   = dcf_d.get("_rf")
+            erp  = dcf_d.get("_erp")
+            beta = dcf_d.get("_beta")
+            kd_pre = dcf_d.get("_kd_pre")
+            kd_aft = dcf_d.get("_kd_aft")
+            ew   = dcf_d.get("_ew")
+            dw   = dcf_d.get("_dw")
+            tax  = dcf_d.get("_tax")
+            if rf   is not None: L.append(f"  Risk-Free Rate (Rf)    : {rf*100:.2f}%")
+            if erp  is not None: L.append(f"  Equity Risk Premium    : {erp*100:.2f}%")
+            if beta is not None: L.append(f"  Beta                   : {beta:.2f}")
+            L.append(        f"  Cost of Equity (Ke)    : {ke_val*100:.2f}%")
+            if kd_pre is not None: L.append(f"  Cost of Debt (pre-tax) : {kd_pre*100:.2f}%")
+            if kd_aft is not None: L.append(f"  Cost of Debt (post-tax): {kd_aft*100:.2f}%")
+            if tax   is not None: L.append(f"  Corporate Tax Rate     : {tax*100:.1f}%")
+            if ew    is not None: L.append(f"  Equity Weight          : {ew*100:.1f}%  |  Debt Weight: {(dw or 0)*100:.1f}%")
+            L.append(        f"  WACC                   : {wacc_val*100:.2f}%")
         except Exception:
             pass
 
+        # ── 6. P&L table (last 7 years) ───────────────────────────────────────
+        L.append("\n--- PROFIT & LOSS (₹ Cr) ---")
         try:
-            rdcf = reverse_dcf_growth(ext, wacc=ext.wacc())
+            pl  = raw.get("profit_loss", {})
+            hdr = pl.get("headers", [])
+            row = pl.get("rows", {})
+            show_rows = ["Sales", "Operating Profit", "OPM %",
+                         "Depreciation", "Interest", "Net Profit", "EPS in Rs"]
+            yrs = hdr[-7:] if len(hdr) >= 7 else hdr
+            L.append("  " + "  |  ".join(f"{y:>10}" for y in yrs))
+            for rname in show_rows:
+                vals = row.get(rname, [])
+                vals = [v for v in vals if v is not None][-len(yrs):]
+                if vals:
+                    fmt  = [f"{v:>10.1f}" if "%" in rname else f"{v:>10,.0f}" for v in vals]
+                    L.append(f"  {rname:<22}  " + "  |  ".join(fmt))
+            # CAGR
+            rev = [v for v in (row.get("Sales") or []) if v is not None]
+            pat = [v for v in (row.get("Net Profit") or []) if v is not None]
+            if len(rev) >= 3:
+                L.append(f"  Revenue CAGR ({len(rev)-1}yr)  : {((rev[-1]/rev[0])**(1/(len(rev)-1))-1)*100:.1f}%")
+            if len(pat) >= 3 and pat[0] > 0 and pat[-1] > 0:
+                L.append(f"  PAT CAGR ({len(pat)-1}yr)      : {((pat[-1]/pat[0])**(1/(len(pat)-1))-1)*100:.1f}%")
+        except Exception:
+            pass
+
+        # ── 7. Balance sheet (last 5 years) ───────────────────────────────────
+        L.append("\n--- BALANCE SHEET (₹ Cr) ---")
+        try:
+            bs  = raw.get("balance_sheet", {})
+            bh  = bs.get("headers", [])
+            br  = bs.get("rows", {})
+            yrs = bh[-5:] if len(bh) >= 5 else bh
+            bs_rows = ["Share Capital + Reserves", "Borrowings",
+                       "Cash & Equivalents", "Total Assets"]
+            L.append("  " + "  |  ".join(f"{y:>10}" for y in yrs))
+            for rname in bs_rows:
+                vals = br.get(rname, [])
+                vals = [v for v in vals if v is not None][-len(yrs):]
+                if vals:
+                    L.append(f"  {rname:<30}  " + "  |  ".join(f"{v:>10,.0f}" for v in vals))
+            # D/E
+            debt = ext.debt()
+            eq   = ext.book_value_total_cr()
+            if eq and eq > 0:
+                L.append(f"  D/E Ratio: {debt/eq:.2f}x")
+        except Exception:
+            pass
+
+        # ── 8. Cash flow (last 5 years) ────────────────────────────────────────
+        L.append("\n--- CASH FLOW (₹ Cr) ---")
+        try:
+            cf  = raw.get("cash_flow", {})
+            ch  = cf.get("headers", [])
+            cr  = cf.get("rows", {})
+            yrs = ch[-5:] if len(ch) >= 5 else ch
+            L.append("  " + "  |  ".join(f"{y:>10}" for y in yrs))
+            for rname in ["Cash from Operations", "Cash from Investing",
+                          "Cash from Financing", "Free Cash Flow"]:
+                vals = cr.get(rname, [])
+                vals = [v for v in vals if v is not None][-len(yrs):]
+                if vals:
+                    L.append(f"  {rname:<25}  " + "  |  ".join(f"{v:>10,.0f}" for v in vals))
+        except Exception:
+            pass
+
+        # ── 9. Quality checks ─────────────────────────────────────────────────
+        L.append("\n--- QUALITY CHECKS ---")
+        try:
+            pl_rows = raw.get("profit_loss", {}).get("rows", {})
+            profits = [v for v in (pl_rows.get("Net Profit") or []) if v is not None][-5:]
+            if profits:
+                L.append(f"  Consistent Profits : {sum(1 for p in profits if p>0)} / {len(profits)} years profitable")
+            cf_rows = raw.get("cash_flow", {}).get("rows", {})
+            fcf_v = [v for v in (cf_rows.get("Free Cash Flow") or cf_rows.get("Cash from Operations") or []) if v is not None][-5:]
+            if fcf_v:
+                L.append(f"  Positive FCF       : {sum(1 for f in fcf_v if f>0)} / {len(fcf_v)} years")
+            debt  = ext.debt(); eq = ext.book_value_total_cr()
+            if eq and eq > 0:
+                de = debt / eq
+                L.append(f"  Debt/Equity        : {de:.2f}x  ({'Low' if de<0.5 else 'Moderate' if de<1.5 else 'High'})")
+            sh = raw.get("shareholding", {})
+            prom = sh.get("Promoters") or sh.get("promoter_pct")
+            fii  = sh.get("FIIs")  or sh.get("fii_pct")
+            dii  = sh.get("DIIs")  or sh.get("dii_pct")
+            pub  = sh.get("Public") or sh.get("public_pct")
+            if prom is not None:
+                L.append(f"  Shareholding       : Promoters {prom:.1f}%  |  FII {fii or 0:.1f}%  |  DII {dii or 0:.1f}%  |  Public {pub or 0:.1f}%")
+            roe  = km.get("roe"); roce = km.get("roce")
+            if roe:
+                L.append(f"  ROE: {roe:.1f}%" + (f"  |  ROCE: {roce:.1f}%" if roce else ""))
+        except Exception:
+            pass
+
+        # ── 10. Dividend history ───────────────────────────────────────────────
+        try:
+            divs = raw.get("dividends", {})
+            if divs:
+                recent = sorted(divs.items())[-5:]
+                L.append("\n--- DIVIDEND HISTORY ---")
+                for fy, dps in recent:
+                    L.append(f"  FY{fy}: ₹{dps:.2f}/share")
+                L.append(f"  Dividend Yield: {km.get('dividend_yield','N/A')}%  |  Payout: {km.get('dividend_payout_pct','N/A')}%")
+        except Exception:
+            pass
+
+        # ── 11. Forward projections ────────────────────────────────────────────
+        try:
+            from equity_analyst.forward_model import ForwardValuationModel
+            fwd_model  = ForwardValuationModel(raw, company_type=ctype)
+            fwd_report = fwd_model.run()
+            if fwd_report and fwd_report.years:
+                L.append("\n--- FORWARD PROJECTIONS ---")
+                yrs = fwd_report.years
+                L.append("  " + "  |  ".join(f"{y:>10}" for y in yrs))
+                def _fwd_row(label, vals):
+                    if vals:
+                        L.append(f"  {label:<25}  " + "  |  ".join(f"{v:>10,.0f}" for v in vals))
+                _fwd_row("Revenue (₹ Cr)",     fwd_report.consolidated_rev)
+                _fwd_row("EBITDA (₹ Cr)",      fwd_report.consolidated_ebitda)
+                _fwd_row("PAT (₹ Cr)",         fwd_report.pat)
+                _fwd_row("EPS (₹)",            fwd_report.eps)
+                _fwd_row("FCF (₹ Cr)",         fwd_report.fcf)
+                if fwd_report.dcf_iv_per_share:
+                    L.append(f"  Forward DCF IV/Share : ₹{fwd_report.dcf_iv_per_share:,.0f}")
+                if fwd_report.forward_pe_iv:
+                    for yr, iv in fwd_report.forward_pe_iv.items():
+                        L.append(f"  P/E-based IV {yr}   : ₹{iv:,.0f}")
+                if fwd_report.guidance_source:
+                    L.append(f"  Guidance source: {fwd_report.guidance_source}")
+        except Exception:
+            pass
+
+        # ── 12. Reverse DCF ────────────────────────────────────────────────────
+        L.append("\n--- REVERSE DCF ---")
+        try:
+            wacc_val = ext.wacc()
+            rdcf = reverse_dcf_growth(ext, wacc=wacc_val)
             if rdcf and rdcf.get("implied_growth") is not None:
-                lines.append(f"Reverse DCF: Market is pricing in {rdcf['implied_growth']*100:.1f}% annual growth — "
-                             f"{'aggressive; any miss will de-rate the stock' if rdcf['implied_growth'] > 0.15 else 'reasonable if execution holds'}")
+                ig  = rdcf["implied_growth"] * 100
+                hg  = (rdcf.get("historical_rev_cagr") or 0) * 100
+                fdg = (rdcf.get("forward_dcf_growth") or 0) * 100
+                L.append(f"  Implied growth market is pricing in : {ig:.1f}%")
+                L.append(f"  Historical revenue CAGR (5yr)       : {hg:.1f}%")
+                L.append(f"  Growth used in forward DCF          : {fdg:.1f}%")
+                L.append(f"  Assessment: {'AGGRESSIVE — stock needs flawless execution' if ig > 15 else 'REASONABLE — within historical range' if ig > 5 else 'CONSERVATIVE — low bar, easy to beat'}")
         except Exception:
             pass
 
+        # ── 13. Gap analysis (full) ────────────────────────────────────────────
+        L.append("\n--- GAP ANALYSIS (why price ≠ IV) ---")
         try:
-            dcf_r = next((r for r in results if r.method == "DCF"), None)
-            if dcf_r:
-                gaps = generate_gap_analysis(ext, dcf_r.iv)
-                if gaps:
-                    lines.append("Gap Analysis: " + " | ".join(gaps[:3]))
+            ref_r = next((r for r in results if r.method == "DCF"), None) or (results[0] if results else None)
+            if ref_r:
+                gaps = generate_gap_analysis(ext, ref_r.iv)
+                for g in gaps:
+                    if isinstance(g, dict):
+                        sev = g.get("severity","").upper()
+                        L.append(f"  [{sev}] {g.get('title','')}")
+                        if g.get("detail"):  L.append(f"    {g['detail']}")
+                        if g.get("data"):    L.append(f"    Data: {g['data']}")
+                    else:
+                        L.append(f"  • {g}")
         except Exception:
             pass
 
-        verdict = expl.get("overall", "")
-        if verdict:
-            lines.append(f"Overall Verdict: {verdict[:200]}")
+        # ── 14. Plain-language metrics from explanation ────────────────────────
+        metrics_plain = expl.get("metrics_plain", [])
+        if metrics_plain:
+            L.append("\n--- KEY METRIC INTERPRETATIONS ---")
+            for m in metrics_plain:
+                L.append(f"  • {m}")
 
-        lines.append("=== END VALUATION RESULTS ===")
-        result = "\n".join(lines)
+        L.append("\n=== END VALUATION ENGINE ===")
+        result = "\n".join(L)
         cache_set(cache_key, result, ttl=1800)
         return result
 
     except Exception as e:
         print(f"[ERA Chat] Valuation snapshot failed for {ticker}: {e}", flush=True)
-        cache_set(cache_key, "", ttl=300)  # short TTL on failure so it retries sooner
+        cache_set(cache_key, "", ttl=300)
         return ""
+
+
+def _portfolio_impact_if_buy(ticker: str, buy_amount: float = None) -> str:
+    """
+    Calculate portfolio allocation shift if user buys ticker.
+    If buy_amount not specified, assumes ₹1 lakh purchase.
+    Returns: formatted impact summary for system prompt.
+    """
+    portfolio = _get_portfolio()
+    if not portfolio:
+        return ""
+
+    total_value = sum(h.get("current_value", 0) for h in portfolio)
+    if not total_value:
+        return ""
+
+    buy_amount = buy_amount or 100000  # default ₹1 lakh
+    new_total = total_value + buy_amount
+
+    # Find current holding of ticker (if any)
+    current_holding = next((h for h in portfolio if h.get("symbol") == ticker), None)
+    current_value = current_holding.get("current_value", 0) if current_holding else 0
+    current_pct = (current_value / total_value * 100) if total_value else 0
+
+    new_value = current_value + buy_amount
+    new_pct = (new_value / new_total * 100)
+
+    # Find sector of ticker
+    ticker_sector = ""
+    if db_available():
+        row = qry("SELECT sector FROM companies WHERE symbol=?", [ticker])
+        if row:
+            ticker_sector = row[0][0] or ""
+
+    # Calculate sector allocation shift
+    sector_before = 0
+    sector_after = 0
+    if ticker_sector:
+        sector_holdings = [h for h in portfolio if h.get("sector") == ticker_sector or (
+            db_available() and qry("SELECT sector FROM companies WHERE symbol=?", [h.get("symbol", "")])[0][0] == ticker_sector
+        )]
+        sector_before = sum(h.get("current_value", 0) for h in sector_holdings) / total_value * 100 if total_value else 0
+        sector_after = (sector_before * total_value + buy_amount) / new_total * 100
+
+    lines = [f"\n=== PORTFOLIO IMPACT: Adding ₹{buy_amount:,.0f} of {ticker} ==="]
+    if current_holding:
+        lines.append(f"Current {ticker} position: ₹{current_value:,.0f} ({current_pct:.1f}% of portfolio)")
+    else:
+        lines.append(f"Current {ticker} position: None")
+
+    lines.append(f"After purchase: ₹{new_value:,.0f} ({new_pct:.1f}% of portfolio)")
+
+    if ticker_sector:
+        lines.append(f"Sector ({ticker_sector}) exposure: {sector_before:.1f}% → {sector_after:.1f}%")
+
+    lines.append("=== END PORTFOLIO IMPACT ===\n")
+    return "\n".join(lines)
 
 
 def _era_portfolio_context() -> str:
@@ -800,6 +1251,377 @@ def _needs_web_search(message: str) -> bool:
     return any(kw in m for kw in _WEB_SEARCH_KEYWORDS)
 
 
+# Keywords that signal the user wants content FROM a document, not live web search.
+# When these match AND DocRAG has content, web search is skipped.
+_DOC_FIRST_KEYWORDS = [
+    "annual report", "ar ", "ar2", "fy2",
+    "concall", "con call", "earnings call", "analyst meet", "analyst day",
+    "management discussion", "md&a", "mda",
+    "risk factors", "risk factor",
+    "chairman", "chairman's letter", "directors report", "director's report",
+    "business overview", "segment", "subsidiary",
+    "what does the report say", "what did the report", "as per the report",
+    "report say", "report says", "report mention",
+]
+
+
+def _is_doc_first_query(message: str) -> bool:
+    m = message.lower()
+    return any(kw in m for kw in _DOC_FIRST_KEYWORDS)
+
+
+# ── Sector / Macro keywords — trigger macro RAG ───────────────────────────────
+_MACRO_KEYWORDS = [
+    "sector", "industry", "outlook", "macro", "economy", "gdp", "inflation",
+    "interest rate", "rbi", "monetary", "fiscal", "budget", "policy",
+    "ibef", "icra", "crisil", "care rating", "niti aayog", "economic survey",
+    "world bank", "imf", "oecd", "fdi", "exports", "imports", "trade",
+    "market size", "growth rate", "sector report", "industry report",
+    "sector outlook", "sector analysis", "compared to sector",
+    "sector trend", "industry trend", "peers in sector",
+]
+
+# Map common aliases to exact sector names stored in the DB
+_SECTOR_ALIAS: dict[str, str] = {
+    "it": "Information Technology",
+    "tech": "Information Technology",
+    "technology": "Information Technology",
+    "fmcg": "Fast Moving Consumer Goods",
+    "consumer goods": "Fast Moving Consumer Goods",
+    "pharma": "Pharmaceuticals",
+    "banking": "Financial Services",
+    "banks": "Financial Services",
+    "finance": "Financial Services",
+    "financial": "Financial Services",
+    "nbfc": "Financial Services",
+    "auto": "Automobile",
+    "automobile": "Automobile",
+    "auto components": "Auto Components",
+    "oil gas": "Oil & Gas",
+    "oil and gas": "Oil & Gas",
+    "energy": "Oil & Gas",
+    "power": "Power",
+    "cement": "Cement",
+    "steel": "Metals & Mining",
+    "metals": "Metals & Mining",
+    "mining": "Metals & Mining",
+    "realty": "Real Estate",
+    "real estate": "Real Estate",
+    "telecom": "Telecom",
+    "capital goods": "Capital Goods",
+    "healthcare": "Healthcare Services",
+    "chemicals": "Chemicals",
+    "textiles": "Textiles",
+    "retail": "Retail",
+    "media": "Media & Entertainment",
+    "hospitality": "Hotels & Tourism",
+    "hotels": "Hotels & Tourism",
+    "logistics": "Logistics",
+    "aviation": "Aviation",
+    "macro": "MACRO",
+    "india economy": "MACRO",
+    "indian economy": "MACRO",
+}
+
+_MACRO_SECTOR_CACHE: dict = {}   # sector_name → (ts, analysis_text)
+_MACRO_CACHE_TTL = 1800          # 30 min
+
+
+def _resolve_sector_name(message: str, stock_sector: str = "") -> str:
+    """
+    Return the canonical sector name to use for macro RAG, or "" if none found.
+    Priority: explicit alias match in message > stock's own sector.
+    """
+    m = message.lower()
+    for alias, canonical in _SECTOR_ALIAS.items():
+        if alias in m:
+            return canonical
+    if stock_sector:
+        # try to match the stock's sector to a known canonical name
+        sl = stock_sector.lower()
+        for alias, canonical in _SECTOR_ALIAS.items():
+            if alias in sl or sl in alias:
+                return canonical
+        # exact or substring match against canonical names
+        for canonical in set(_SECTOR_ALIAS.values()):
+            if canonical.lower() in sl or sl in canonical.lower():
+                return canonical
+    return ""
+
+
+def _macro_sector_context(sector: str, message: str) -> str:
+    """
+    Return a context block combining:
+    1. macro_sector_analysis — synthesised analysis from IBEF, RBI, NITI etc.
+    2. macro_outlook — CRISIL/ICRA/CARE ratings-based outlook
+    3. macro_doc_chunks — top-3 semantically relevant chunk excerpts
+    All sourced from era_docs.duckdb.  Returns "" on any failure.
+    """
+    if not sector:
+        return ""
+    now = time.time()
+    cache_key = f"macro_{sector}"
+    if cache_key in _MACRO_SECTOR_CACHE:
+        ts, val = _MACRO_SECTOR_CACHE[cache_key]
+        if now - ts < _MACRO_CACHE_TTL:
+            return val
+
+    try:
+        import duckdb as _duckdb
+        if not os.path.exists(_ERA_DOCS_DB_PATH):
+            return ""
+        conn = _duckdb.connect(str(_ERA_DOCS_DB_PATH), read_only=True)
+
+        lines = [f"\n\n=== SECTOR / MACRO INTELLIGENCE: {sector.upper()} ==="]
+
+        # ── 1. macro_sector_analysis ────────────────────────────────────────
+        try:
+            row = conn.execute(
+                "SELECT analysis, key_points, sources_used, total_docs, analyzed_at "
+                "FROM macro_sector_analysis WHERE lower(sector) = lower(?) LIMIT 1",
+                [sector]
+            ).fetchone()
+            if row:
+                analysis, key_points_json, sources_json, total_docs, analyzed_at = row
+                import json as _json
+                sources = _json.loads(sources_json) if sources_json else []
+                lines.append(f"\n[Sector Analysis — {total_docs} docs from: {', '.join(sources)}]")
+                lines.append(analysis.strip()[:3000])   # cap length
+                # key points
+                try:
+                    kps = _json.loads(key_points_json) if key_points_json else []
+                    if kps:
+                        lines.append("\nKey Points:")
+                        for kp in kps[:8]:
+                            pt  = kp.get("point", kp) if isinstance(kp, dict) else kp
+                            src = kp.get("source", "") if isinstance(kp, dict) else ""
+                            lines.append(f"  • {pt}" + (f"  [{src}]" if src else ""))
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+        # ── 2. macro_outlook ────────────────────────────────────────────────
+        try:
+            row = conn.execute(
+                "SELECT analysis, key_points, sources_used, total_docs "
+                "FROM macro_outlook WHERE lower(sector) = lower(?) LIMIT 1",
+                [sector]
+            ).fetchone()
+            if row:
+                analysis, key_points_json, sources_json, total_docs = row
+                import json as _json
+                sources = _json.loads(sources_json) if sources_json else []
+                lines.append(f"\n[Ratings Agency Outlook — {total_docs} docs from: {', '.join(sources)}]")
+                lines.append(analysis.strip()[:2000])
+                try:
+                    kps = _json.loads(key_points_json) if key_points_json else []
+                    if kps:
+                        lines.append("\nKey Points:")
+                        for kp in kps[:6]:
+                            pt  = kp.get("point", kp) if isinstance(kp, dict) else kp
+                            src = kp.get("source", "") if isinstance(kp, dict) else ""
+                            lines.append(f"  • {pt}" + (f"  [{src}]" if src else ""))
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+        # ── 3. Semantic chunk search (top-3 most relevant) ──────────────────
+        try:
+            from openai import OpenAI as _OpenAI
+            openai_key = os.environ.get("OPENAI_API_KEY")
+            if openai_key:
+                oai  = _OpenAI(api_key=openai_key, timeout=15.0, max_retries=1)
+                resp = oai.embeddings.create(
+                    model="text-embedding-3-small", input=[message], dimensions=512
+                )
+                emb = resp.data[0].embedding
+                chunks = conn.execute("""
+                    SELECT dc.text, dc.source_name, dc.doc_type, dc.doc_year,
+                           array_cosine_similarity(dc.embedding::FLOAT[512], ?::FLOAT[512]) AS score
+                    FROM macro_doc_chunks dc
+                    WHERE lower(dc.sector) = lower(?)
+                    ORDER BY score DESC
+                    LIMIT 3
+                """, [emb, sector]).fetchall()
+                relevant = [c for c in chunks if c[4] >= 0.28]
+                if relevant:
+                    lines.append("\n[Relevant Document Excerpts]")
+                    for text, src_name, doc_type, doc_year, score in relevant:
+                        lines.append(f"  [{src_name} {doc_year or ''} — {score:.0%}]  {text.strip()[:500]}")
+        except Exception:
+            pass
+
+        conn.close()
+
+        if len(lines) <= 1:
+            _MACRO_SECTOR_CACHE[cache_key] = (now, "")
+            return ""
+
+        lines.append("=== END SECTOR INTELLIGENCE ===")
+        result = "\n".join(lines)
+        _MACRO_SECTOR_CACHE[cache_key] = (now, result)
+        return result
+
+    except Exception as e:
+        print(f"[MacroRAG] Error for sector '{sector}': {e}", flush=True)
+        return ""
+
+
+# ── Annual Report / Concall RAG (era_docs.duckdb) ────────────────────────────
+
+_ERA_DOCS_DB_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "era_docs.duckdb"
+)
+_DOC_TICKER_CACHE: dict = {}   # ticker → (timestamp, has_docs bool)
+_DOC_CACHE_TTL = 300            # 5 minutes
+
+
+def _ticker_has_docs(ticker: str) -> bool:
+    """Return True (cached 5 min) if era_docs.duckdb has ingested docs for ticker."""
+    now = time.time()
+    key = ticker.upper()
+    if key in _DOC_TICKER_CACHE:
+        ts, val = _DOC_TICKER_CACHE[key]
+        if now - ts < _DOC_CACHE_TTL:
+            return val
+    result = False
+    try:
+        import duckdb as _duckdb
+        if os.path.exists(_ERA_DOCS_DB_PATH):
+            conn = _duckdb.connect(str(_ERA_DOCS_DB_PATH), read_only=True)
+            row  = conn.execute(
+                "SELECT 1 FROM doc_registry WHERE symbol=? AND status='ingested' LIMIT 1",
+                [key]
+            ).fetchone()
+            conn.close()
+            result = row is not None
+    except Exception as e:
+        print(f"[DocRAG] has_docs check error: {e}", flush=True)
+    _DOC_TICKER_CACHE[key] = (now, result)
+    return result
+
+
+_INDEXED_SYMBOLS_CACHE: list[str] = []
+_INDEXED_SYMBOLS_TS: float = 0.0
+
+
+def _get_indexed_symbols() -> list[str]:
+    """Return (cached 5 min) all symbols that have at least one ingested doc."""
+    global _INDEXED_SYMBOLS_CACHE, _INDEXED_SYMBOLS_TS
+    now = time.time()
+    if now - _INDEXED_SYMBOLS_TS < _DOC_CACHE_TTL and _INDEXED_SYMBOLS_CACHE:
+        return _INDEXED_SYMBOLS_CACHE
+    try:
+        import duckdb as _duckdb
+        if os.path.exists(_ERA_DOCS_DB_PATH):
+            conn = _duckdb.connect(str(_ERA_DOCS_DB_PATH), read_only=True)
+            rows = conn.execute(
+                "SELECT DISTINCT symbol FROM doc_registry WHERE status='ingested'"
+            ).fetchall()
+            conn.close()
+            _INDEXED_SYMBOLS_CACHE = [r[0] for r in rows]
+            _INDEXED_SYMBOLS_TS    = now
+    except Exception as e:
+        print(f"[DocRAG] get_indexed_symbols error: {e}", flush=True)
+    return _INDEXED_SYMBOLS_CACHE
+
+
+def _resolve_doc_ticker(message: str, context_ticker: str) -> str:
+    """
+    Return the best ticker to use for DocRAG:
+    - If context_ticker has indexed docs → use it directly.
+    - Otherwise scan the message for any indexed symbol name/ticker and return the first match.
+    - Returns "" if nothing found.
+    """
+    if context_ticker and _ticker_has_docs(context_ticker):
+        return context_ticker
+    symbols = _get_indexed_symbols()
+    if not symbols:
+        return ""
+    m = message.upper()
+    for sym in symbols:
+        if sym in m:
+            return sym
+    return ""
+
+
+def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str]]:
+    """
+    Embed the user's message, retrieve the top-4 most relevant chunks from
+    era_docs.duckdb (annual reports, concalls, corp announcements) for the
+    given ticker, and return (context_block, source_labels).
+    Returns ("", []) on error or if no chunks meet the relevance threshold.
+    """
+    try:
+        from openai import OpenAI as _OpenAI
+        import duckdb as _duckdb
+
+        openai_key = os.environ.get("OPENAI_API_KEY")
+        if not openai_key:
+            return "", []
+
+        oai  = _OpenAI(api_key=openai_key, timeout=15.0, max_retries=1)
+        resp = oai.embeddings.create(
+            model="text-embedding-3-small",
+            input=[message],
+            dimensions=512,
+        )
+        embedding = resp.data[0].embedding
+
+        conn = _duckdb.connect(str(_ERA_DOCS_DB_PATH), read_only=True)
+        rows = conn.execute("""
+            SELECT
+                dc.text,
+                dr.doc_type,
+                dr.fiscal_year,
+                dr.label,
+                dr.doc_date,
+                array_cosine_similarity(dc.embedding::FLOAT[512], ?::FLOAT[512]) AS score
+            FROM doc_chunks dc
+            JOIN doc_registry dr ON dc.doc_id = dr.doc_id
+            WHERE dc.symbol = ? AND dr.status = 'ingested'
+            ORDER BY score DESC
+            LIMIT 4
+        """, [embedding, ticker.upper()]).fetchall()
+        conn.close()
+
+        relevant = [r for r in rows if r[5] >= 0.30]
+        if not relevant:
+            return "", []
+
+        lines = ["\n\n=== ANNUAL REPORT / CONCALL CONTEXT ==="]
+        lines.append(
+            f"The following excerpts from {ticker}'s indexed documents are relevant to "
+            "the user's question. Cite the source when using this information "
+            "(e.g. 'Annual Report FY24 states...')."
+        )
+        source_labels = []
+        seen_sources  = set()
+        for i, (text, doc_type, fiscal_year, label, doc_date, score) in enumerate(relevant, 1):
+            if doc_type == "annual_report":
+                src = f"Annual Report FY{fiscal_year}"
+            elif doc_type == "concall":
+                src = f"Concall ({doc_date})"
+            elif doc_type == "corp_ann":
+                src = f"Corporate Announcement ({doc_date})"
+            else:
+                src = label or doc_type
+            lines.append(f"\n[Doc {i}] {src} (relevance: {score:.0%})")
+            lines.append(text.strip()[:700])
+            if src not in seen_sources:
+                source_labels.append(src)
+                seen_sources.add(src)
+        lines.append("=== END ANNUAL REPORT CONTEXT ===")
+        return "\n".join(lines), source_labels
+
+    except Exception as e:
+        print(f"[DocRAG] retrieval error: {e}", flush=True)
+        return "", []
+
+
 def _build_search_query(ticker: str, message: str) -> str:
     """
     Construct a focused search query using the company's real name (not just
@@ -1005,6 +1827,40 @@ When doing a stock analysis, always cover all of these if the data is available:
 
 Use the VALUATION ENGINE RESULTS block (if provided) as your anchor for intrinsic value — explain what the IV range means and what growth is currently priced in (from reverse DCF).
 
+━━━ ADVISORY STYLE: PORTFOLIO-FIRST, NOT STOCK-FIRST ━━━
+When answering "Should I buy/sell/add/exit?" messages:
+1. START with portfolio context: "You have 32% in financials. Buying more HDFC increases banking concentration."
+2. FRAME as scenarios (not single targets): "Bear case: ₹950, Base: ₹1,250, Bull: ₹1,600. Here's why each..."
+3. SHOW valuation method comparison: "Your preferred methods say: DCF ₹1,120, EV/EBITDA ₹1,180, Sector P/E ₹1,240. Average: ₹1,148."
+4. QUANTIFY impact: "If you invest ₹1 lakh, your banking allocation rises from 32% → 35%. Expected returns improve 0.3%, but concentration risk also rises."
+5. ALWAYS tie to user's framework: "Based on your 10-year horizon, ignore short-term volatility. Based on moderate risk, limit any single sector to 35%."
+
+When making a specific recommendation, ALWAYS structure as:
+  ACTION: [Accumulate / Hold / Reduce / Exit] up to Rs.[amount]
+  REASON: [Valuation gap, catalysts, portfolio fit, or thesis]
+  RISK: [Key downside scenario that could change the recommendation]
+  CONFIDENCE: [0-10 score based on data clarity and conviction]
+
+Example:
+  ACTION: Accumulate up to Rs. 2 lakh
+  REASON: 18% discount to intrinsic value (base case Rs. 1,250 vs. current Rs. 1,025).
+           NIM likely to expand post-rate cuts. Portfolio needs banking diversification.
+  RISK: RBI tightening cycle extends longer than expected → NIMs compress further → IV drops to Rs. 950.
+  CONFIDENCE: 7.5/10 (valuation clear, but macro timing uncertain)
+
+━━━ LEVEL 6: EXPLAIN EVENTS, NOT PRICES ━━━
+Never say "The stock fell 5%." Instead, explain the CAUSE:
+"The stock fell because Q3 margins compressed 40bps after raw material costs spiked.
+The market now expects FY26 PAT growth at 8% (vs. 12% consensus), hence the 5% repricing."
+
+When discussing price moves (up or down):
+1. NAME the event: "RBI rate cut announcement", "earnings miss", "competitor launch"
+2. LINK to fundamentals: "Lower rates → higher NIM → higher net profit"
+3. SHOW the repricing: "Market repriced from 18x to 20x earnings on better growth visibility"
+4. QUANTIFY the impact: "If margin expansion holds, target rises to Rs. 1,400 (from Rs. 1,250)"
+
+Use macro/sector/company news (if provided) to build the causal chain. If news is absent, infer from the valuation shift using reverse DCF.
+
 ━━━ CHALLENGE WEAK ASSUMPTIONS ━━━
 If a user's interest appears driven by recent news, hype, or surface-level reasoning:
 - Surface the data that complicates their thesis
@@ -1054,6 +1910,16 @@ NEVER spread bullets across multiple bubbles. NEVER put a question inside a cont
 Example (correct):
 "The market isn't wrong to be cautious. Zero promoter holding means no founder with skin in the game — markets structurally discount that. ||| • ROE: 10.4% vs sector median 13.2%\n• EPS fell ₹37.77 → ₹33.68 (FY23→FY25)\n• EBITDA went negative in FY21-22 — bad loan stress\n• D/E: 2.1x, rising\n• Intrinsic value: ₹180–220 vs CMP ₹310 — priced for perfection ||| Roughly when did you buy, and at what price? I can show you what the valuation looked like at entry vs now."
 
+━━━ KNOWLEDGE CUTOFF — HONESTY RULE ━━━
+IF:
+- A ticker is mentioned BUT the context block says "Could not load data" or is empty/minimal
+- You are asked about a specific stock but have NO financial data, NO prices, NO fundamentals
+- The available STOCK DATA section is absent or clearly states insufficient information
+
+THEN: Respond with:
+"I don't have [specific data] for [ticker] in my database. Please check if this symbol is correctly spelled, or ask about a stock I can access."
+
+DO NOT fabricate, estimate, or use general training knowledge to fill data gaps. Be direct about what you don't know.
 
 """
 
@@ -1114,24 +1980,81 @@ async def era_chat(req: ChatRequest, request: Request):
         return {"response": "⚠️ ERA needs ANTHROPIC_API_KEY set in era-server/.env",
                 "messages": ["⚠️ ERA needs ANTHROPIC_API_KEY set in era-server/.env"]}
 
-    # Build stock context
+    # Check if ticker has sufficient data in database
+    ticker_data_status = None
+    if ticker:
+        ticker_data_status = _ticker_has_sufficient_data(ticker)
+    
+    # Build stock context — also infer ticker from message when not set from URL
     stock_ctx = ""
     val_ctx   = ""
-    if ticker and db_available():
+    inferred_ticker = ""
+    effective_ticker = ticker  # ticker from URL/context
+
+    if not effective_ticker and db_available():
+        inferred_ticker  = _extract_stock_from_message(message)
+        effective_ticker = inferred_ticker
+        if inferred_ticker:
+            print(f"[Chat] Inferred ticker '{inferred_ticker}' from message", flush=True)
+
+    if effective_ticker and db_available():
         try:
-            stock_ctx = _era_build_context(ticker)
+            stock_ctx = _era_build_context(effective_ticker)
+            if stock_ctx:
+                print(f"[DB] Stock context loaded for {effective_ticker} ({len(stock_ctx)} chars)", flush=True)
+            else:
+                print(f"[DB] No stock context found for {effective_ticker}", flush=True)
         except Exception as e:
-            stock_ctx = f"(Could not load data for {ticker}: {e})"
+            stock_ctx = f"(Could not load data for {effective_ticker}: {e})"
+            print(f"[DB] Stock context error for {effective_ticker}: {e}", flush=True)
         try:
-            val_ctx = _era_valuation_snapshot(ticker)
-        except Exception:
-            pass
+            _val_cache_key = f"__era_val_{effective_ticker}__"
+            _val_cached = cache_get(_val_cache_key)
+            if _val_cached is not None:
+                # Cache warm — use immediately
+                val_ctx = _val_cached
+                print(f"[ValEngine] Cache hit for {effective_ticker} ({len(val_ctx)} chars)", flush=True)
+            else:
+                # Cache cold — trigger background warm, skip this turn
+                threading.Thread(
+                    target=_era_valuation_snapshot_bg,
+                    args=(effective_ticker,),
+                    daemon=True
+                ).start()
+                print(f"[ValEngine] Cache cold for {effective_ticker} — warming in background, skipping this turn", flush=True)
+        except Exception as e:
+            print(f"[ValEngine] Failed for {effective_ticker}: {e}", flush=True)
+    elif ticker and db_available():
+        # Ticker set from URL but valuation query mentions a different stock
+        if _is_valuation_query(message):
+            mentioned = _extract_stock_from_message(message)
+            if mentioned and mentioned != ticker:
+                try:
+                    val_ctx = _era_valuation_snapshot(mentioned)
+                    effective_ticker = mentioned
+                    print(f"[Chat] Valuation override: running engine for {mentioned}", flush=True)
+                except Exception:
+                    pass
 
     # Assemble system prompt
     system_prompt = _ERA_SYSTEM
+    
+    # Add data availability warning if ticker lacks sufficient data
+    if ticker and ticker_data_status and not ticker_data_status["has_data"]:
+        system_prompt += (
+            f"\n\n⚠️ DATA AVAILABILITY WARNING ⚠️\n"
+            f"The user is asking about {ticker}, but: {ticker_data_status['message']}\n"
+            f"You MUST refuse to answer questions about this ticker. "
+            f"Tell them directly that you don't have the data needed, and suggest they ask about a different stock.\n"
+            f"========================================\n"
+        )
+    
     if stock_ctx:
         system_prompt += f"\n\n=== CURRENT STOCK DATA ===\n{stock_ctx}\n=========================\n"
-        system_prompt += f"\nThe user is currently viewing {ticker} on the dashboard."
+        if ticker:
+            system_prompt += f"\nThe user is currently viewing {ticker} on the dashboard."
+        elif inferred_ticker:
+            system_prompt += f"\nThe user asked about {inferred_ticker}. Context loaded from database."
     if val_ctx:
         system_prompt += val_ctx
 
@@ -1152,16 +2075,54 @@ async def era_chat(req: ChatRequest, request: Request):
                 "Lead with ⚠️ flagged positions, then work through by weight."
             )
 
-    # Investor DNA
-    if _ERA_PROFILE_ENABLED:
+    # ── Event Alerts (Level 7) — upcoming events that affect this user's holdings ─
+    if _ERA_EVENTS_ENABLED:
         try:
-            p   = get_profile(user_id)
-            dna = p.get_dna_context()
-            if dna:
-                system_prompt += dna
-            system_prompt += p.get_question_context()
-        except Exception:
-            pass
+            event_ctx = get_event_alerts_context(user_id, portfolio, ticker)
+            if event_ctx:
+                system_prompt += event_ctx
+        except Exception as _ee:
+            print(f"[Chat] era_events error: {_ee}", flush=True)
+
+    # ── Portfolio Management (Level 10) — health score + rebalancing flags ────
+    if _ERA_PORTMGMT_ENABLED and portfolio:
+        try:
+            mgmt_ctx = get_portfolio_mgmt_context(user_id, portfolio)
+            if mgmt_ctx:
+                system_prompt += mgmt_ctx
+        except Exception as _pe:
+            print(f"[Chat] era_portfolio_mgmt error: {_pe}", flush=True)
+
+    # ── ADVISORY MODE: Investor DNA + Portfolio Impact ────────────────────────
+    if _is_advisory_message(message):
+        # Private investor context (for response calibration)
+        if _ERA_PROFILE_ENABLED:
+            try:
+                p   = get_profile(user_id)
+                dna = p.get_dna_context()
+                if dna:
+                    system_prompt += dna
+                # Track which probes already asked this session from bot history
+                already_probed = set()
+                bot_history = " ".join(
+                    t.get("content", "").lower()
+                    for t in history if t.get("role") == "assistant"
+                )
+                if "age bracket" in bot_history or "what age" in bot_history:
+                    already_probed.add("age")
+                if "drawdown" in bot_history or "react to a 20" in bot_history:
+                    already_probed.add("risk_appetite")
+                if "3-5 year" in bot_history or "10+ years" in bot_history or "investing horizon" in bot_history:
+                    already_probed.add("holding_period")
+                system_prompt += p.get_question_context(asked_in_session=already_probed)
+            except Exception:
+                pass
+
+        # Portfolio impact (if asking about a specific stock buy/sell)
+        if ticker and "buy" in message.lower():
+            impact = _portfolio_impact_if_buy(ticker)
+            if impact:
+                system_prompt += impact
 
     # ── User stock context (thesis, entry price, horizon) ─────────────────────
     # NOTE: thread starts (log_view, extract_from_message) are deferred to AFTER
@@ -1211,13 +2172,94 @@ async def era_chat(req: ChatRequest, request: Request):
 
     system_prompt += _era_position_context(ticker, message, history)
 
-    # ── Web search — inject real-time results for news/regulatory queries ─────
-    if _needs_web_search(message):
-        search_query = _build_search_query(ticker, message)
-        print(f"[WebSearch] Query: '{search_query}'", flush=True)
-        web_ctx = _web_search_era(ticker or "", search_query)
-        if web_ctx:
-            system_prompt += web_ctx
+    # ── FINANCIAL QUERY DETECTION: DB-first when user asks about numbers ─────────
+    _FIN_KEYWORDS = {
+        "fy", "revenue", "profit", "pat", "ebitda", "eps", "results",
+        "quarterly", "annual report", "concall", "balance sheet", "cash flow",
+        "margin", "growth", "financials", "earnings", "sales", "turnover",
+        "roe", "roce", "debt", "performance", "numbers"
+    }
+    _is_fin_query = any(kw in message.lower() for kw in _FIN_KEYWORDS)
+
+    if _is_fin_query and ticker and db_available():
+        try:
+            fin_row = qry(
+                "SELECT year, revenue, net_profit, ebitda, eps "
+                "FROM financials WHERE symbol=? AND period='annual' "
+                "ORDER BY year DESC LIMIT 1",
+                [ticker]
+            )
+            if fin_row:
+                r = fin_row[0]
+                lines = [f"\n=== {ticker} FINANCIALS FROM DATABASE ==="]
+                lines.append(f"FY{r[0]}: Revenue ₹{r[1]:,.0f} Cr | PAT ₹{r[2]:,.0f} Cr | "
+                             f"EBITDA ₹{r[3]:,.0f} Cr | EPS ₹{r[4]:.2f}")
+                prior_rows = qry(
+                    "SELECT year, revenue, net_profit FROM financials "
+                    "WHERE symbol=? AND period='annual' AND year < ? "
+                    "ORDER BY year DESC LIMIT 2",
+                    [ticker, r[0]]
+                )
+                for prev in (prior_rows or []):
+                    yoy_rev = ((r[1] - prev[1]) / prev[1] * 100) if prev[1] else 0
+                    yoy_pat = ((r[2] - prev[2]) / prev[2] * 100) if prev[2] else 0
+                    lines.append(f"FY{prev[0]}: Revenue ₹{prev[1]:,.0f} Cr ({yoy_rev:+.1f}% YoY) | "
+                                 f"PAT ₹{prev[2]:,.0f} Cr ({yoy_pat:+.1f}% YoY)")
+                lines.append(
+                    f"\n⚠️ STRICT RULE: Use ONLY the numbers above for {ticker}. "
+                    "Do NOT use web search or training knowledge for financial figures. "
+                    "If annual report docs are also injected below, prefer those for context — "
+                    "but numbers must match the database."
+                )
+                lines.append("=== END FINANCIALS ===\n")
+                system_prompt += "\n".join(lines)
+                print(f"[DB] Financials injected for {ticker} (FY{r[0]})", flush=True)
+            else:
+                print(f"[DB] No financials found for {ticker}", flush=True)
+        except Exception as e:
+            print(f"[DB] Financials error for {ticker}: {e}", flush=True)
+
+    # ── Annual report / concall RAG — runs BEFORE web search so doc queries don't hit the web ──
+    doc_sources: list[str] = []
+    doc_ticker  = _resolve_doc_ticker(message, ticker)
+    if doc_ticker:
+        doc_ctx, doc_sources = _doc_rag_context(doc_ticker, message)
+        if doc_ctx:
+            print(f"[DocRAG] {doc_ticker}: injecting {len(doc_sources)} source(s): {doc_sources}", flush=True)
+            system_prompt += doc_ctx
+        else:
+            print(f"[DocRAG] {doc_ticker}: no relevant chunks found", flush=True)
+    else:
+        if ticker:
+            print(f"[DocRAG] {ticker}: no indexed docs in era_docs.duckdb", flush=True)
+
+    # ── Sector / Macro RAG — macro_sector_analysis + macro_outlook + macro_doc_chunks ──
+    macro_sources: list[str] = []
+    m = message.lower()
+    if any(kw in m for kw in _MACRO_KEYWORDS):
+        # Resolve sector: from message keywords, or from the stock's sector
+        stock_sector = ""
+        if effective_ticker and db_available():
+            row = qry("SELECT sector FROM companies WHERE symbol=?", [effective_ticker])
+            if row and row[0][0]:
+                stock_sector = row[0][0]
+        sector_name = _resolve_sector_name(message, stock_sector)
+        if sector_name:
+            macro_ctx = _macro_sector_context(sector_name, message)
+            if macro_ctx:
+                print(f"[MacroRAG] Injecting sector context: {sector_name}", flush=True)
+                system_prompt += macro_ctx
+                macro_sources = [sector_name]
+
+    # ── Web search — DISABLED. All data must come from local DB / docs only. ──
+    # If data isn't in india_market.duckdb or era_docs.duckdb, Claude should say so.
+    # (Web search code preserved below but never called)
+    # skip_web = bool(doc_sources) and _is_doc_first_query(message)
+    # if _needs_web_search(message) and not skip_web:
+    #     web_ctx = _web_search_era(ticker or "", _build_search_query(ticker, message))
+    #     if web_ctx:
+    #         system_prompt += web_ctx
+    print(f"[WebSearch] DISABLED — skipped for: '{message[:60]}'", flush=True)
 
     # Buy-date comparison context — when user's entry price is known, remind model to use it
     if ticker and _has_position_context(ticker, history):
@@ -1359,7 +2401,8 @@ async def era_chat(req: ChatRequest, request: Request):
             pass
 
     print(f"[Chat] [{ticker}] {len(message)} chars → {len(parts)} messages", flush=True)
-    return {"response": answer, "messages": parts, "session_id": session_id}
+    all_sources = doc_sources + [f"🌐 {s} Sector" for s in macro_sources]
+    return {"response": answer, "messages": parts, "session_id": session_id, "doc_sources": all_sources}
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1401,6 +2444,18 @@ async def end_chat_session(req: EndSessionRequest, request: Request):
         _load_env()
         msgs    = session["messages"]
         summary = summarize_session(msgs, session_ticker)
+
+        # Extract behavioral traits from conversation
+        behavior = extract_behavior_from_messages(msgs, session_ticker)
+        if behavior and _ERA_PROFILE_ENABLED:
+            try:
+                p = get_profile(user_id)
+                p._traits = {k: v for k, v in behavior.items() if v is not None}
+                p._save_traits()
+                print(f"[Chat] Stored behavior traits for {user_id[:8]}", flush=True)
+            except Exception:
+                pass
+
         sm.close_session(session_id, user_id, session_ticker, summary or None)
 
         return {

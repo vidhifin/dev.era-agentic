@@ -413,6 +413,109 @@ def summarize_session(messages: list, ticker: str) -> str | None:
         return None
 
 
+def extract_behavior_from_messages(messages: list, ticker: str) -> dict | None:
+    """
+    Ask Haiku to analyze conversation and extract rich behavioral traits.
+    All scores 0.0-1.0 unless noted. Use null for fields with insufficient evidence.
+    """
+    if not messages or len(messages) < 2:
+        return None
+    try:
+        client = _get_anthropic_client()
+        if not client:
+            return None
+        conv = "\n".join(
+            f"{m['role'].upper()}: {m['content'][:250]}"
+            for m in messages[-25:]
+        )
+        ticker_line = f"Stock discussed: {ticker}\n" if ticker else ""
+        prompt = (
+            f"{ticker_line}"
+            f"Analyze this investor's behavior from the conversation below. "
+            f"Return ONLY a valid JSON object. Use null for any field where there is insufficient evidence.\n\n"
+            f"Fields to extract:\n"
+            f"- risk_tolerance: \"Conservative\" | \"Moderate\" | \"Aggressive\" | null\n"
+            f"- behavior: panic_sell_score, fomo_score, conviction_score, patience_score, "
+            f"averaging_down_score, profit_booking_score, concentration_preference (each 0.0-1.0)\n"
+            f"- investment_style: value_investor, growth_investor, quality_investor, "
+            f"dividend_investor, momentum_investor, turnaround_investor (each 0.0-1.0)\n"
+            f"- sector_preferences: banking, it, pharma, defence, psu (each 0.0-1.0)\n"
+            f"- research_style: annual_reports, earnings_calls, youtube_research, "
+            f"broker_reports, macro_research (each 0.0-1.0)\n"
+            f"- decision_making: valuation_driven, story_driven, technical_analysis, "
+            f"fundamentals (each 0.0-1.0)\n"
+            f"- portfolio_behavior: avg_holding_period_years (float), "
+            f"portfolio_turnover (\"low\"|\"medium\"|\"high\"), "
+            f"cash_preference (\"low\"|\"medium\"|\"high\"), "
+            f"diversification_preference (\"low\"|\"medium\"|\"high\")\n\n"
+            f"Return flat JSON with keys matching the DB column names exactly:\n"
+            f"risk_tolerance, panic_sell_score, fomo_score, conviction_score, patience_score, "
+            f"averaging_down_score, profit_booking_score, concentration_preference, "
+            f"value_investor, growth_investor, quality_investor, dividend_investor, "
+            f"momentum_investor, turnaround_investor, "
+            f"sector_banking, sector_it, sector_pharma, sector_defence, sector_psu, "
+            f"research_annual_reports, research_earnings_calls, research_youtube, "
+            f"research_broker_reports, research_macro, "
+            f"decision_valuation, decision_story, decision_technical, decision_fundamentals, "
+            f"avg_holding_period_years, portfolio_turnover, cash_preference, diversification_preference\n\n"
+            f"ONLY return the JSON object, no explanation.\n\n"
+            f"CONVERSATION:\n{conv}"
+        )
+        resp = client.messages.create(
+            model="claude-haiku-4-5-20251001",
+            max_tokens=600,
+            messages=[{"role": "user", "content": prompt}]
+        )
+        text = resp.content[0].text.strip()
+        import re
+        json_match = re.search(r'\{.*\}', text, re.DOTALL)
+        if json_match:
+            text = json_match.group(0)
+        result = json.loads(text)
+
+        # Map to DB column names
+        return {
+            "risk_tolerance":             result.get("risk_tolerance"),
+            "panic_sell_score":           result.get("panic_sell_score"),
+            "fomo_score":                 result.get("fomo_score"),
+            "conviction_score":           result.get("conviction_score"),
+            "patience_score":             result.get("patience_score"),
+            "averaging_down_score":       result.get("averaging_down_score"),
+            "profit_booking_score":       result.get("profit_booking_score"),
+            "concentration_preference":   result.get("concentration_preference"),
+            "value_investor":             result.get("value_investor"),
+            "growth_investor":            result.get("growth_investor"),
+            "quality_investor":           result.get("quality_investor"),
+            "dividend_investor":          result.get("dividend_investor"),
+            "momentum_investor":          result.get("momentum_investor"),
+            "turnaround_investor":        result.get("turnaround_investor"),
+            "sector_banking":             result.get("sector_banking"),
+            "sector_it":                  result.get("sector_it"),
+            "sector_pharma":              result.get("sector_pharma"),
+            "sector_defence":             result.get("sector_defence"),
+            "sector_psu":                 result.get("sector_psu"),
+            "research_annual_reports":    result.get("research_annual_reports"),
+            "research_earnings_calls":    result.get("research_earnings_calls"),
+            "research_youtube":           result.get("research_youtube"),
+            "research_broker_reports":    result.get("research_broker_reports"),
+            "research_macro":             result.get("research_macro"),
+            "decision_valuation":         result.get("decision_valuation"),
+            "decision_story":             result.get("decision_story"),
+            "decision_technical":         result.get("decision_technical"),
+            "decision_fundamentals":      result.get("decision_fundamentals"),
+            "avg_holding_period_years":   result.get("avg_holding_period_years"),
+            "portfolio_turnover":         result.get("portfolio_turnover"),
+            "cash_preference":            result.get("cash_preference"),
+            "diversification_preference": result.get("diversification_preference"),
+        }
+    except json.JSONDecodeError as e:
+        print(f"[Sessions] extract_behavior JSON error: {e}", flush=True)
+        return None
+    except Exception as e:
+        print(f"[Sessions] extract_behavior_from_messages error: {e}", flush=True)
+        return None
+
+
 def generate_suggested_questions(messages: list, ticker: str) -> list:
     """Generate 4 AI-suggested follow-up questions using Claude Haiku."""
     if not messages or len(messages) < 2:

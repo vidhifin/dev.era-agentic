@@ -113,6 +113,15 @@
   .era-msg.bot .era-bubble ul{padding-left:18px;margin:6px 0;}
   .era-msg.bot .era-bubble li{margin:3px 0;}
   .era-msg-time{font-size:.68rem;color:var(--t2);margin-top:4px;}
+  .era-doc-sources{
+    display:flex;flex-wrap:wrap;gap:5px;margin-top:5px;
+  }
+  .era-doc-pill{
+    font-size:.66rem;color:var(--purple);
+    background:rgba(111,66,193,.09);border:1px solid rgba(111,66,193,.25);
+    border-radius:20px;padding:2px 9px;
+    display:inline-flex;align-items:center;gap:4px;
+  }
 
   /* Typing indicator */
   #era-typing{
@@ -179,17 +188,7 @@
     border-left:1px solid var(--border);padding:16px 14px;
     overflow-y:auto;display:flex;flex-direction:column;gap:4px;
   }
-  .dna-title{font-size:.72rem;font-weight:700;color:var(--purple);
-             text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px;}
-  #dna-section{display:none;}
-  #dna-section.visible{display:block;}
-  .dna-trait{margin-bottom:10px;}
-  .dna-trait-name{font-size:.68rem;color:var(--t2);margin-bottom:2px;}
-  .dna-trait-val{font-size:.78rem;color:var(--t1);}
-  .dna-conf{
-    display:inline-block;height:3px;background:var(--purple);
-    border-radius:2px;margin-top:3px;
-  }
+  /* DNA styling removed — DNA context now injected silently into Claude's system prompt */
 
   /* ── Chat history sidebar items ── */
   .new-chat-btn{
@@ -304,12 +303,7 @@
     </div>
     <div id="stock-suggestions"></div>
 
-    <!-- Investor DNA (shown only when profile data available) -->
-    <div id="dna-section">
-      <div class="hist-divider" style="margin:12px 0;"></div>
-      <div class="dna-title">Your Investor DNA</div>
-      <div id="dna-traits"></div>
-    </div>
+    <!-- Investor DNA removed from UI (but still computed in background and injected into Claude's system prompt) -->
 
   </div>
 
@@ -373,9 +367,7 @@ window.addEventListener('load', async () => {
     }
   } catch(e) {}
 
-  // Load DNA
-  loadDNA();
-
+  // DNA now computed in background (no UI display)
   // Load chat history into sidebar
   loadHistory();
 
@@ -435,34 +427,11 @@ async function refreshSuggestedQuestions() {
 }
 
 // ── DNA ───────────────────────────────────────────────────────────────────────
-async function loadDNA() {
-  try {
-    const r = await fetch('/api/dna/profile');
-    const d = await r.json();
-    if (!d.enabled || !d.profile || Object.keys(d.profile).length === 0) return;
-
-    const section = document.getElementById('dna-section');
-    const wrap    = document.getElementById('dna-traits');
-    wrap.innerHTML = '';
-    let hasTraits = false;
-    for (const [trait, data] of Object.entries(d.profile)) {
-      if (data.confidence < 0.6) continue;
-      hasTraits = true;
-      const div = document.createElement('div');
-      div.className = 'dna-trait';
-      const pct = Math.round(data.confidence * 100);
-      div.innerHTML = `
-        <div class="dna-trait-name">${trait.replace(/_/g,' ')}</div>
-        <div class="dna-trait-val">${data.value}</div>
-        <div class="dna-conf" style="width:${pct}%"></div>`;
-      wrap.appendChild(div);
-    }
-    if (hasTraits) section.classList.add('visible');
-  } catch(e) {}
-}
+// DNA computation removed from UI (moved to backend in chat_route.py)
+// DNA context is now silently injected into Claude's system prompt
 
 // ── Messages ──────────────────────────────────────────────────────────────────
-function addMessage(role, text) {
+function addMessage(role, text, docSources) {
   const msgs = document.getElementById('era-messages');
   const div  = document.createElement('div');
   div.className = `era-msg ${role}`;
@@ -485,7 +454,14 @@ function addMessage(role, text) {
   html = out.join('').replace(/<br>$/, '');
 
   const now = new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
-  div.innerHTML = `<div class="era-bubble">${html}</div><div class="era-msg-time">${now}</div>`;
+  let sourcesHtml = '';
+  if (role === 'bot' && docSources && docSources.length > 0) {
+    const pills = docSources.map(s =>
+      `<span class="era-doc-pill">📄 ${s}</span>`
+    ).join('');
+    sourcesHtml = `<div class="era-doc-sources">${pills}</div>`;
+  }
+  div.innerHTML = `<div class="era-bubble">${html}</div>${sourcesHtml}<div class="era-msg-time">${now}</div>`;
   msgs.appendChild(div);
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const ct = msgs.getBoundingClientRect().top;
@@ -535,22 +511,15 @@ async function send() {
     });
     const d = await r.json();
     const parts = d.messages || [d.response || 'Something went wrong.'];
-    history.push({role:'assistant', content: d.response || parts.join(' ')});
+    const fullText = parts.join('\n\n');
+    history.push({role:'assistant', content: d.response || fullText});
     if (d.session_id) {
       currentSessionId = d.session_id;
     }
 
-    for (let i = 0; i < parts.length; i++) {
-      typing.style.display = 'block';
-      document.getElementById('era-messages').scrollTop = 99999;
-      const delay = i === 0 ? 200 : Math.min(300 + parts[i].length * 6, 1000);
-      await new Promise(r => setTimeout(r, delay));
-      typing.style.display = 'none';
-      addMessage('bot', parts[i]);
-    }
-
-    // Refresh DNA after every 5 exchanges
-    if (history.length % 10 === 0) loadDNA();
+    await new Promise(r => setTimeout(r, 200));
+    typing.style.display = 'none';
+    addMessage('bot', fullText, d.doc_sources || []);
 
     // Refresh suggested questions (server regenerates every 2 exchanges)
     refreshSuggestedQuestions();
