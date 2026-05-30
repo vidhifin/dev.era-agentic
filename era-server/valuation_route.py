@@ -1027,8 +1027,8 @@ async def sotp_valuation(symbol: str, _role: str = Depends(require_analyst)):
     symbol = symbol.upper().strip()
 
     try:
-        import db_config
-        con = db_config.connect(read_only=True)
+        from db_connection import get_db
+        con = get_db()
     except Exception as e:
         return JSONResponse(status_code=503, content={"error": f"DB connection failed: {e}"})
 
@@ -1295,11 +1295,7 @@ async def sotp_valuation(symbol: str, _role: str = Depends(require_analyst)):
         import traceback as _tb
         _tb.print_exc()
         return JSONResponse(status_code=500, content={"error": str(e)})
-    finally:
-        try:
-            con.close()
-        except Exception:
-            pass
+    # db_connection uses thread-local connections — do not close
 
 
 # ══════════════════════════════════════════════════════════════════════════════

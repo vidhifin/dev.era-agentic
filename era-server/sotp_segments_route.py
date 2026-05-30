@@ -153,8 +153,8 @@ def _compute_peer_multiples() -> dict[str, float]:
     if not all_symbols:
         return {}
     try:
-        import db_config
-        con = db_config.connect(read_only=True)
+        from db_connection import get_db
+        con = get_db()
         try:
             placeholders = ",".join(["?" for _ in all_symbols])
             rows = con.execute(f"""
@@ -196,7 +196,7 @@ def _compute_peer_multiples() -> dict[str, float]:
                   AND  f.debt IS NOT NULL
             """, all_symbols).fetchall()
         finally:
-            con.close()
+            pass  # db_connection uses thread-local connections — do not close
 
         # Build symbol → ev_ebit map (sanity filter: 5x – 200x)
         sym_map: dict[str, float] = {}
@@ -276,6 +276,23 @@ def _ensure_cache_table() -> None:
     conn = duckdb.connect(str(DOCS_DB_PATH), read_only=False)
     try:
         conn.execute(_CACHE_SCHEMA)
+        # Migration: if table exists but lacks PRIMARY KEY (old EC2 schema),
+        # recreate it so INSERT OR REPLACE works correctly.
+        constraints = conn.execute("""
+            SELECT constraint_type FROM duckdb_constraints()
+            WHERE table_name = 'sotp_segments_cache'
+              AND constraint_type IN ('PRIMARY KEY', 'UNIQUE')
+        """).fetchall()
+        if not constraints:
+            log.info("sotp_segments_cache: missing PK — recreating table with correct schema")
+            conn.execute("ALTER TABLE sotp_segments_cache RENAME TO sotp_segments_cache_old")
+            conn.execute(_CACHE_SCHEMA)
+            conn.execute("""
+                INSERT INTO sotp_segments_cache
+                SELECT symbol, fiscal_year, computed_at, result_json
+                FROM sotp_segments_cache_old
+            """)
+            conn.execute("DROP TABLE sotp_segments_cache_old")
         conn.commit()
     finally:
         conn.close()
@@ -386,14 +403,11 @@ def _save_cache(symbol: str, fiscal_year: int, result: dict) -> None:
 def _is_banking_sector(symbol: str) -> bool:
     """Return True if company is a bank/NBFC based on sector/industry in companies table."""
     try:
-        import db_config
-        con = db_config.connect(read_only=True)
-        try:
-            row = con.execute(
-                "SELECT sector, industry FROM companies WHERE symbol = ?", [symbol]
-            ).fetchone()
-        finally:
-            con.close()
+        from db_connection import get_db
+        con = get_db()
+        row = con.execute(
+            "SELECT sector, industry FROM companies WHERE symbol = ?", [symbol]
+        ).fetchone()
         if row:
             sector   = (row[0] or "").lower()
             industry = (row[1] or "").lower()
@@ -408,34 +422,30 @@ def _is_banking_sector(symbol: str) -> bool:
 def _get_market_data(symbol: str) -> dict:
     """Fetch latest price, net debt, shares outstanding from india_market.duckdb."""
     try:
-        import db_config
-        con = db_config.connect(read_only=True)
-        try:
-            # Latest annual financials
-            fin = con.execute("""
-                SELECT debt, cash_equivalents, shares_outstanding, equity
-                FROM   financials
-                WHERE  symbol = ? AND quarter = 0
-                ORDER  BY year DESC
-                LIMIT  1
-            """, [symbol]).fetchone()
+        from db_connection import get_db
+        con = get_db()
+        # Latest annual financials
+        fin = con.execute("""
+            SELECT debt, cash_equivalents, shares_outstanding, equity
+            FROM   financials
+            WHERE  symbol = ? AND quarter = 0
+            ORDER  BY year DESC
+            LIMIT  1
+        """, [symbol]).fetchone()
 
-            # Latest price
-            price_row = con.execute("""
-                SELECT close FROM prices
-                WHERE  symbol = ?
-                ORDER  BY date DESC LIMIT 1
-            """, [symbol]).fetchone()
+        # Latest price
+        price_row = con.execute("""
+            SELECT close FROM prices
+            WHERE  symbol = ?
+            ORDER  BY date DESC LIMIT 1
+        """, [symbol]).fetchone()
 
-            # Shares from shareholding if missing
-            shares_row = con.execute("""
-                SELECT total_shares FROM shareholding
-                WHERE  symbol = ?
-                ORDER  BY quarter_end DESC LIMIT 1
-            """, [symbol]).fetchone()
-
-        finally:
-            con.close()
+        # Shares from shareholding if missing
+        shares_row = con.execute("""
+            SELECT total_shares FROM shareholding
+            WHERE  symbol = ?
+            ORDER  BY quarter_end DESC LIMIT 1
+        """, [symbol]).fetchone()
 
         debt          = (fin[0] or 0) if fin else 0
         cash          = (fin[1] or 0) if fin else 0
