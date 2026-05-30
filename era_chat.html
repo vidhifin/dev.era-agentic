@@ -113,6 +113,15 @@
   .era-msg.bot .era-bubble ul{padding-left:18px;margin:6px 0;}
   .era-msg.bot .era-bubble li{margin:3px 0;}
   .era-msg-time{font-size:.68rem;color:var(--t2);margin-top:4px;}
+  .era-doc-sources{
+    display:flex;flex-wrap:wrap;gap:5px;margin-top:5px;
+  }
+  .era-doc-pill{
+    font-size:.66rem;color:var(--purple);
+    background:rgba(111,66,193,.09);border:1px solid rgba(111,66,193,.25);
+    border-radius:20px;padding:2px 9px;
+    display:inline-flex;align-items:center;gap:4px;
+  }
 
   /* Typing indicator */
   #era-typing{
@@ -173,21 +182,49 @@
   #era-exit:disabled{background:#c8ccd4;cursor:not-allowed;}
   .era-main{position:relative;}
 
-  /* ── DNA panel (right) ── */
+  /* ── Right panel (suggestions + DNA) ── */
   .era-dna{
-    width:220px;flex-shrink:0;background:var(--card);
+    width:230px;flex-shrink:0;background:var(--card);
     border-left:1px solid var(--border);padding:16px 14px;
-    overflow-y:auto;display:none;
+    overflow-y:auto;display:flex;flex-direction:column;gap:4px;
   }
-  .era-dna.visible{display:block;}
-  .dna-title{font-size:.72rem;font-weight:700;color:var(--purple);
-             text-transform:uppercase;letter-spacing:.06em;margin-bottom:12px;}
-  .dna-trait{margin-bottom:10px;}
-  .dna-trait-name{font-size:.68rem;color:var(--t2);margin-bottom:2px;}
-  .dna-trait-val{font-size:.78rem;color:var(--t1);}
-  .dna-conf{
-    display:inline-block;height:3px;background:var(--purple);
-    border-radius:2px;margin-top:3px;
+  /* DNA styling removed — DNA context now injected silently into Claude's system prompt */
+
+  /* ── Chat history sidebar items ── */
+  .new-chat-btn{
+    display:flex;align-items:center;gap:7px;
+    background:var(--blue);color:#fff;border:none;border-radius:8px;
+    padding:9px 12px;font-size:.8rem;font-weight:600;cursor:pointer;
+    width:100%;text-align:left;margin-bottom:10px;transition:background .15s;
+    font-family:inherit;
+  }
+  .new-chat-btn:hover{background:var(--blue-l);}
+  .new-chat-btn svg{width:14px;height:14px;fill:#fff;flex-shrink:0;}
+
+  .hist-btn{
+    display:block;width:100%;background:none;border:1px solid var(--border);
+    border-radius:8px;padding:8px 10px;text-align:left;cursor:pointer;
+    transition:all .15s;margin-bottom:4px;font-family:inherit;
+  }
+  .hist-btn:hover{border-color:var(--blue);background:rgba(0,111,205,.05);}
+  .hist-btn.active-session{border-color:rgba(0,111,205,.4);background:rgba(0,111,205,.05);}
+  .hist-ticker{font-size:.78rem;font-weight:700;color:var(--t1);}
+  .hist-preview{
+    font-size:.71rem;color:var(--t2);margin-top:2px;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px;
+  }
+  .hist-meta{display:flex;gap:6px;align-items:center;margin-top:3px;}
+  .hist-time{font-size:.65rem;color:var(--t2);}
+  .hist-count{font-size:.65rem;color:var(--t2);}
+  .hist-active-dot{
+    width:6px;height:6px;border-radius:50%;background:#16a34a;flex-shrink:0;
+  }
+  .hist-divider{
+    height:1px;background:var(--border);margin:10px 0;
+  }
+  #history-empty{
+    font-size:.75rem;color:var(--t2);padding:4px 8px;
+    font-style:italic;
   }
 </style>
 </head>
@@ -219,24 +256,19 @@
 
 <div class="era-body">
 
-  <!-- Sidebar: suggestions -->
+  <!-- Left sidebar: chat history only -->
   <div class="era-sidebar" id="era-sidebar">
-    <div class="sidebar-label">Quick questions</div>
-    <button class="sug-btn" onclick="ask('Analyse my full portfolio — what are the strengths and weak spots?')">Analyse my portfolio</button>
-    <button class="sug-btn" onclick="ask('Which of my holdings are overvalued right now?')">Overvalued holdings</button>
-    <button class="sug-btn" onclick="ask('Where is my portfolio most concentrated and is that a risk?')">Concentration risk</button>
-    <button class="sug-btn" onclick="ask('Which stocks in my portfolio have the best and worst earnings quality?')">Earnings quality</button>
-    <button class="sug-btn" onclick="ask('How has promoter holding changed across my portfolio?')">Promoter changes</button>
-    <div class="sidebar-label" id="stock-qs-label" style="display:none">
-      Current stock
-      <span id="qs-refresh-indicator" style="display:none;font-size:.6rem;color:var(--blue);margin-left:4px;">updating…</span>
-    </div>
-    <div id="stock-suggestions"></div>
+    <button class="new-chat-btn" onclick="newChat()">
+      <svg viewBox="0 0 24 24"><path d="M19 11h-6V5h-2v6H5v2h6v6h2v-6h6z"/></svg>
+      New Chat
+    </button>
+    <div class="sidebar-label">Recent Chats</div>
+    <div id="history-empty" style="display:none">No conversations yet</div>
+    <div id="history-list"></div>
   </div>
 
   <!-- Main chat -->
   <div class="era-main">
-    <button id="era-exit" onclick="exitChat()" title="Close this session and save to long-term memory">Exit Chat</button>
     <div id="era-messages"></div>
     <div id="era-typing"><span></span><span></span><span></span></div>
     <div class="era-disclaimer">
@@ -251,10 +283,28 @@
     </div>
   </div>
 
-  <!-- DNA panel -->
+  <!-- Right panel: suggested questions + DNA -->
   <div class="era-dna" id="era-dna-panel">
-    <div class="dna-title">Your Investor DNA</div>
-    <div id="dna-traits"></div>
+
+    <!-- Portfolio quick questions — hidden after first message -->
+    <div id="quick-questions-section">
+    <div class="sidebar-label">Quick questions</div>
+    <button class="sug-btn" onclick="ask('Analyse my full portfolio — what are the strengths and weak spots?')">Analyse my portfolio</button>
+    <button class="sug-btn" onclick="ask('Which of my holdings are overvalued right now?')">Overvalued holdings</button>
+    <button class="sug-btn" onclick="ask('Where is my portfolio most concentrated and is that a risk?')">Concentration risk</button>
+    <button class="sug-btn" onclick="ask('Which stocks in my portfolio have the best and worst earnings quality?')">Earnings quality</button>
+    <button class="sug-btn" onclick="ask('How has promoter holding changed across my portfolio?')">Promoter changes</button>
+    </div>
+
+    <!-- AI-generated stock questions (populated dynamically) -->
+    <div class="sidebar-label" id="stock-qs-label" style="display:none">
+      Current stock
+      <span id="qs-refresh-indicator" style="display:none;font-size:.6rem;color:var(--blue);margin-left:4px;">updating…</span>
+    </div>
+    <div id="stock-suggestions"></div>
+
+    <!-- Investor DNA removed from UI (but still computed in background and injected into Claude's system prompt) -->
+
   </div>
 
 </div>
@@ -264,6 +314,23 @@ const API = '';  // same origin
 let history = [];
 let currentTicker = new URLSearchParams(window.location.search).get('ticker') || '';
 let currentSessionId = null;  // set from chat response, used for tab-close beacon
+let isNewChatPending = false; // true on the first send after "New Chat" is clicked
+
+// ── Anonymous session identity ────────────────────────────────────────────────
+function getAnonId() {
+  let id = localStorage.getItem('era_anon_id');
+  if (!id) {
+    // Generate a UUID-like id; use crypto.randomUUID() if available
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+      id = 'anon_' + crypto.randomUUID();
+    } else {
+      id = 'anon_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
+    }
+    localStorage.setItem('era_anon_id', id);
+  }
+  return id;
+}
+const anonId = getAnonId();
 
 function getCookie(name) {
   const v = document.cookie.split('; ').find(r => r.startsWith(name + '='));
@@ -300,8 +367,9 @@ window.addEventListener('load', async () => {
     }
   } catch(e) {}
 
-  // Load DNA
-  loadDNA();
+  // DNA now computed in background (no UI display)
+  // Load chat history into sidebar
+  loadHistory();
 
   // Personalised greeting — use Google name if signed in
   const googleName = getCookie('era_user_name');
@@ -336,7 +404,7 @@ async function refreshSuggestedQuestions() {
   const indicator = document.getElementById('qs-refresh-indicator');
   indicator.style.display = 'inline';
   try {
-    const url = `/api/era/suggested_questions?ticker=${encodeURIComponent(currentTicker)}`;
+    const url = `/api/era/suggested_questions?ticker=${encodeURIComponent(currentTicker)}&anon_id=${encodeURIComponent(anonId)}`;
     console.log('[Frontend] Fetching:', url);
     const r = await fetch(url);
     const d = await r.json();
@@ -359,32 +427,11 @@ async function refreshSuggestedQuestions() {
 }
 
 // ── DNA ───────────────────────────────────────────────────────────────────────
-async function loadDNA() {
-  try {
-    const r = await fetch('/api/dna/profile');
-    const d = await r.json();
-    if (!d.enabled || !d.profile || Object.keys(d.profile).length === 0) return;
-
-    const panel = document.getElementById('era-dna-panel');
-    panel.classList.add('visible');
-    const wrap  = document.getElementById('dna-traits');
-    wrap.innerHTML = '';
-    for (const [trait, data] of Object.entries(d.profile)) {
-      if (data.confidence < 0.6) continue;
-      const div = document.createElement('div');
-      div.className = 'dna-trait';
-      const pct = Math.round(data.confidence * 100);
-      div.innerHTML = `
-        <div class="dna-trait-name">${trait.replace(/_/g,' ')}</div>
-        <div class="dna-trait-val">${data.value}</div>
-        <div class="dna-conf" style="width:${pct}%"></div>`;
-      wrap.appendChild(div);
-    }
-  } catch(e) {}
-}
+// DNA computation removed from UI (moved to backend in chat_route.py)
+// DNA context is now silently injected into Claude's system prompt
 
 // ── Messages ──────────────────────────────────────────────────────────────────
-function addMessage(role, text) {
+function addMessage(role, text, docSources) {
   const msgs = document.getElementById('era-messages');
   const div  = document.createElement('div');
   div.className = `era-msg ${role}`;
@@ -407,7 +454,14 @@ function addMessage(role, text) {
   html = out.join('').replace(/<br>$/, '');
 
   const now = new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
-  div.innerHTML = `<div class="era-bubble">${html}</div><div class="era-msg-time">${now}</div>`;
+  let sourcesHtml = '';
+  if (role === 'bot' && docSources && docSources.length > 0) {
+    const pills = docSources.map(s =>
+      `<span class="era-doc-pill">📄 ${s}</span>`
+    ).join('');
+    sourcesHtml = `<div class="era-doc-sources">${pills}</div>`;
+  }
+  div.innerHTML = `<div class="era-bubble">${html}</div>${sourcesHtml}<div class="era-msg-time">${now}</div>`;
   msgs.appendChild(div);
   requestAnimationFrame(() => requestAnimationFrame(() => {
     const ct = msgs.getBoundingClientRect().top;
@@ -436,30 +490,46 @@ async function send() {
   document.getElementById('era-messages').scrollTop = 99999;
 
   try {
+    const sendNewChat = isNewChatPending;
+    isNewChatPending = false;
+
+    // Hide the generic quick questions after the first message
+    const qqSection = document.getElementById('quick-questions-section');
+    if (qqSection) qqSection.style.display = 'none';
+
     const r = await fetch('/api/era/chat', {
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ticker:currentTicker, message, history:history.slice(-8)}),
+      body: JSON.stringify({
+        ticker:     currentTicker,
+        message,
+        history:    history.slice(-8),
+        anon_id:    anonId,
+        new_chat:   sendNewChat,
+        session_id: currentSessionId || '',
+      }),
     });
     const d = await r.json();
     const parts = d.messages || [d.response || 'Something went wrong.'];
-    history.push({role:'assistant', content: d.response || parts.join(' ')});
-    if (d.session_id) currentSessionId = d.session_id;
-
-    for (let i = 0; i < parts.length; i++) {
-      typing.style.display = 'block';
-      document.getElementById('era-messages').scrollTop = 99999;
-      const delay = i === 0 ? 200 : Math.min(300 + parts[i].length * 6, 1000);
-      await new Promise(r => setTimeout(r, delay));
-      typing.style.display = 'none';
-      addMessage('bot', parts[i]);
+    const fullText = parts.join('\n\n');
+    history.push({role:'assistant', content: d.response || fullText});
+    if (d.session_id) {
+      currentSessionId = d.session_id;
     }
 
-    // Refresh DNA after every 5 exchanges
-    if (history.length % 10 === 0) loadDNA();
+    await new Promise(r => setTimeout(r, 200));
+    typing.style.display = 'none';
+    addMessage('bot', fullText, d.doc_sources || []);
 
     // Refresh suggested questions (server regenerates every 2 exchanges)
     refreshSuggestedQuestions();
+
+    // Always show session immediately (with first_msg fallback title),
+    // then refresh again after 2.5s to pick up the Haiku-generated name.
+    loadHistory();
+    if (history.length === 2) {
+      setTimeout(loadHistory, 2500);
+    }
 
   } catch(e) {
     typing.style.display = 'none';
@@ -470,43 +540,162 @@ async function send() {
   }
 }
 
-// ── Exit chat and save to long-term memory ────────────────────────────────────
-async function exitChat() {
-  if (!currentSessionId) {
-    alert('No active session to close.');
-    return;
-  }
+// ── Chat History ─────────────────────────────────────────────────────────────
+function _relTime(ts) {
+  const diff = Date.now() / 1000 - ts;
+  if (diff < 60)      return 'just now';
+  if (diff < 3600)    return Math.round(diff / 60)   + 'm ago';
+  if (diff < 86400)   return Math.round(diff / 3600) + 'h ago';
+  if (diff < 604800)  return Math.round(diff / 86400) + 'd ago';
+  return new Date(ts * 1000).toLocaleDateString('en-IN', {day:'numeric', month:'short'});
+}
 
-  const exitBtn = document.getElementById('era-exit');
-  const sendBtn = document.getElementById('era-send');
-  exitBtn.disabled = true;
-  sendBtn.disabled = true;
-
+async function loadHistory() {
   try {
-    const r = await fetch('/api/era/chat/end_session', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ticker: currentTicker}),
-    });
+    const r = await fetch(`/api/era/history?anon_id=${encodeURIComponent(anonId)}&limit=25`);
     const d = await r.json();
-
-    if (d.ok) {
-      addMessage('bot', `Session closed and saved to memory. ${d.summary ? '✓ Summary generated.' : '(No summary generated, but session was saved.)'}`);
-      currentSessionId = null;
-      document.getElementById('era-input').disabled = true;
-      sendBtn.disabled = true;
-      exitBtn.disabled = true;
-    } else {
-      alert(`Error: ${d.reason || d.error}`);
-      exitBtn.disabled = false;
-      sendBtn.disabled = false;
-    }
+    console.log('[ERA History]', d);
+    renderHistory(d.sessions || []);
   } catch(e) {
-    alert(`Failed to close session: ${e.message}`);
-    exitBtn.disabled = false;
-    sendBtn.disabled = false;
+    console.error('[ERA History] error:', e);
   }
 }
+
+function renderHistory(sessions) {
+  const el = document.getElementById('history-list');
+  const emptyEl = document.getElementById('history-empty');
+  if (!sessions.length) {
+    if (emptyEl) emptyEl.style.display = 'block';
+    el.innerHTML = '';
+    return;
+  }
+  if (emptyEl) emptyEl.style.display = 'none';
+  el.innerHTML = sessions.map(s => {
+    // Title priority: AI-generated name → first message preview → ticker → 'General Chat'
+    const title = s.chat_name
+      || (s.first_msg ? s.first_msg.slice(0, 40) + (s.first_msg.length > 40 ? '…' : '') : null)
+      || s.ticker
+      || 'General Chat';
+    const time     = _relTime(s.last_active);
+    const msgs     = s.message_count || 0;
+    const isActive = s.status === 'active';
+    const isCurrent = isActive && s.session_id === currentSessionId;
+    const activeClass = isCurrent ? ' active-session' : '';
+    const ticker  = (s.ticker || '').replace(/'/g, "\\'");
+    const safeTitle = title.replace(/"/g, '&quot;');
+    return `<button class="hist-btn${activeClass}"
+        onclick="loadSession('${s.session_id}','${ticker}')"
+        title="${safeTitle}">
+      <div class="hist-ticker">${safeTitle}</div>
+      <div class="hist-meta">
+        ${isActive ? '<span class="hist-active-dot"></span>' : ''}
+        <span class="hist-time">${time}</span>
+      </div>
+    </button>`;
+  }).join('');
+}
+
+async function loadSession(sessionId, ticker) {
+  try {
+    const r = await fetch(
+      `/api/era/session/${sessionId}?anon_id=${encodeURIComponent(anonId)}`
+    );
+    if (!r.ok) return;
+    const d = await r.json();
+    if (!d.messages || !d.messages.length) return;
+
+    // Clear current view
+    document.getElementById('era-messages').innerHTML = '';
+    history = [];
+
+    // Update ticker context
+    currentTicker = ticker || '';
+    const badge = document.getElementById('era-ticker-badge');
+    if (currentTicker) {
+      badge.textContent = '📊 ' + currentTicker;
+      badge.style.display = 'inline-block';
+    } else {
+      badge.style.display = 'none';
+    }
+
+    // Hide generic quick questions — we're in a live conversation
+    const qqSection = document.getElementById('quick-questions-section');
+    if (qqSection) qqSection.style.display = 'none';
+
+    // Replay messages
+    for (const msg of d.messages) {
+      addMessage(msg.role === 'user' ? 'user' : 'bot', msg.content);
+      history.push(msg);
+    }
+
+    // Set currentSessionId so new messages continue THIS specific session
+    currentSessionId = sessionId;
+    addMessage('bot', '↩ Loaded from history. You can continue this conversation.');
+
+    // Scroll to bottom
+    const msgs = document.getElementById('era-messages');
+    msgs.scrollTop = msgs.scrollHeight;
+
+    if (currentTicker) updateStockSuggestions(currentTicker);
+
+  } catch(e) {
+    console.error('[History] Failed to load session:', e);
+  }
+}
+
+async function newChat() {
+  // Save the current session to long-term memory before clearing
+  if (currentSessionId) {
+    try {
+      await fetch('/api/era/chat/end_session', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ticker: currentTicker || '', anon_id: anonId, session_id: currentSessionId}),
+      });
+    } catch(e) { /* silent — don't block new chat on save failure */ }
+  }
+
+  // Clear the screen
+  document.getElementById('era-messages').innerHTML = '';
+  history = [];
+  // Restore quick questions for the fresh conversation
+  const qqSection = document.getElementById('quick-questions-section');
+  if (qqSection) qqSection.style.display = '';
+
+  // Re-enable input in case a previous session ended
+  document.getElementById('era-input').disabled = false;
+  document.getElementById('era-send').disabled = false;
+
+  // Clear AI-generated suggested questions from the previous chat
+  document.getElementById('stock-suggestions').innerHTML = '';
+  document.getElementById('stock-qs-label').style.display = 'none';
+  // Restore hardcoded portfolio quick-question buttons
+  const hardcodedBtns = document.querySelector('.era-sidebar').querySelectorAll('.sug-btn');
+  hardcodedBtns.forEach(btn => btn.style.display = '');
+
+  currentSessionId = null;
+  isNewChatPending = true;
+
+  // Restore ticker from URL
+  currentTicker = new URLSearchParams(window.location.search).get('ticker') || '';
+  const badge = document.getElementById('era-ticker-badge');
+  if (currentTicker) {
+    badge.textContent = '📊 ' + currentTicker;
+    badge.style.display = 'inline-block';
+    updateStockSuggestions(currentTicker);
+  } else {
+    badge.style.display = 'none';
+  }
+
+  addMessage('bot', currentTicker
+    ? `New conversation started. I'm looking at **${currentTicker}** with you. What would you like to explore?`
+    : 'New conversation started. What would you like to discuss?'
+  );
+  document.getElementById('era-input').focus();
+  loadHistory();
+}
+
+// ── Exit chat and save to long-term memory ────────────────────────────────────
 
 // Auto-resize textarea
 document.getElementById('era-input').addEventListener('input', function() {
@@ -570,21 +759,9 @@ async function checkSummarizationAndClose() {
   }
 }
 
-window.addEventListener('beforeunload', async (event) => {
-  if (!currentTicker) return;
-  
-  // Check if summarization is in progress
-  const canClose = await checkSummarizationAndClose();
-  
-  if (isSummarizing && !canClose) {
-    // Show warning
-    event.preventDefault();
-    event.returnValue = 'Saving your chat to memory... please wait before closing.';
-    return false;
-  }
-  
-  // Send beacon to end session
-  const payload = JSON.stringify({ ticker: currentTicker });
+window.addEventListener('beforeunload', () => {
+  if (!currentSessionId) return;
+  const payload = JSON.stringify({ ticker: currentTicker || '', anon_id: anonId, session_id: currentSessionId });
   navigator.sendBeacon('/api/era/chat/end_session', new Blob([payload], { type: 'application/json' }));
 });
 </script>

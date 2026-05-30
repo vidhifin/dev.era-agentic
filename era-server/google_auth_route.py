@@ -85,31 +85,35 @@ async def verify_google_credential(req: CredentialPayload, response: Response):
 
     print(f"[GoogleAuth] Signed in: {email} ({name})", flush=True)
 
-    # ── Persist user profile to era_user.duckdb for server-side use ───────────
+    # ── Persist user profile to era-server/era_user.db (SQLite) ──────────────
     # (e.g. morning brief uses this to personalise with the user's real name)
     try:
-        import duckdb
-        from pathlib import Path
-        db_path = str(Path(__file__).parent.parent / "era_user.duckdb")
-        con = duckdb.connect(db_path)
+        import sqlite3 as _sqlite3
+        _ERA_SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
+        _db_path = os.path.join(_ERA_SERVER_DIR, "era_user.db")
+        con = _sqlite3.connect(_db_path)
+        con.execute("PRAGMA journal_mode=WAL")
         con.execute("""
             CREATE TABLE IF NOT EXISTS user_profiles (
                 user_id    TEXT PRIMARY KEY,
                 email      TEXT,
                 name       TEXT,
-                sub        TEXT,
+                google_sub TEXT,
+                created_at TEXT,
                 updated_at TEXT
             )
         """)
+        _now = __import__('datetime').datetime.now().isoformat()
         con.execute("""
-            INSERT INTO user_profiles (user_id, email, name, sub, updated_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO user_profiles (user_id, email, name, google_sub, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT (user_id) DO UPDATE SET
                 email      = excluded.email,
                 name       = excluded.name,
-                sub        = excluded.sub,
+                google_sub = excluded.google_sub,
                 updated_at = excluded.updated_at
-        """, [email, email, name, sub, __import__('datetime').datetime.now().isoformat()])
+        """, [email, email, name, sub, _now, _now])
+        con.commit()
         con.close()
         print(f"[GoogleAuth] Profile saved to DB for {email}", flush=True)
     except Exception as e:
