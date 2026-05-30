@@ -187,7 +187,11 @@ def login_page():
     p = _html("login.html")
     if p.exists():
         return FileResponse(str(p))
-    return JSONResponse({"error": "login.html not found in project root"}, status_code=404)
+    # Expose _PROJECT_DIR in error so we can diagnose path resolution issues
+    return JSONResponse(
+        {"error": f"login.html not found. _PROJECT_DIR={_PROJECT_DIR!r} exists={_PROJECT_DIR.exists()}"},
+        status_code=404,
+    )
 
 
 @app.get("/auth/google/callback")
@@ -895,8 +899,10 @@ def holdings_raw(access_token: Optional[str] = None):
 
 if __name__ == "__main__":
     import uvicorn
-    # reload=False — keeps uvicorn single-process (no WatchFiles child spawning).
-    # With reload=True the WatchFiles child imports `main` via a non-canonical path
-    # (e.g. equity_analyst/../era-server/main), causing _PROJECT_DIR to resolve
-    # to the wrong directory and HTML files to return 404.
-    uvicorn.run("main:app", host="0.0.0.0", port=5050, reload=False)
+    # Pass `app` object directly (not "main:app" string) so uvicorn does NOT
+    # re-import main.py as a fresh module.  When passed as a string, uvicorn
+    # calls importlib.import_module("main") which re-evaluates _PROJECT_DIR in
+    # a new module context where __file__ may resolve differently.  Passing the
+    # object reuses the already-initialised app and its captured _PROJECT_DIR.
+    print(f"[ERA] Starting uvicorn. _PROJECT_DIR={_PROJECT_DIR!r}", flush=True)
+    uvicorn.run(app, host="0.0.0.0", port=5050, reload=False)
