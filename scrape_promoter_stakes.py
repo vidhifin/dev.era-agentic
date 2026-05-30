@@ -48,9 +48,20 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-import requests
-from bs4 import BeautifulSoup
 import duckdb
+
+# requests + BeautifulSoup are only needed for the live scraping functions,
+# not for get_listed_subsidiaries (which just reads DuckDB).  Lazy-import them
+# so the module can be imported by the API server even if these packages are
+# absent from the EC2 environment.
+try:
+    import requests as _requests
+    from bs4 import BeautifulSoup as _BeautifulSoup
+    _SCRAPE_DEPS_OK = True
+except ImportError:
+    _requests = None          # type: ignore
+    _BeautifulSoup = None     # type: ignore
+    _SCRAPE_DEPS_OK = False
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 _HERE    = Path(__file__).parent
@@ -128,7 +139,7 @@ def _get_screener_id(html: str) -> str | None:
     Also checked in div/section data attributes as fallback.
     """
     # Primary: style tags (BuildAlgos confirmed method)
-    soup = BeautifulSoup(html, "lxml")
+    soup = _BeautifulSoup(html, "lxml")
     for style in soup.find_all("style"):
         ids = re.findall(r'data-row-company-id=["\']?(\d+)["\']?', str(style))
         if ids:
@@ -155,7 +166,7 @@ def _parse_quarter(text: str) -> str | None:
         return None
 
 
-def _scrape_promoter_entities(symbol: str, session: requests.Session) -> list[dict]:
+def _scrape_promoter_entities(symbol: str, session: "_requests.Session") -> list[dict]:
     """
     1. Fetch company page → extract screenerID
     2. Call /api/3/{screenerID}/investors/promoters/quarterly/
@@ -345,9 +356,14 @@ def scrape_promoter_stakes(symbols: list[str] | None = None, latest_only: bool =
     print(f"    Estimated time: {len(todo) * SCRAPE_DELAY / 3600:.1f}–"
           f"{len(todo) * SCRAPE_DELAY * 2 / 3600:.1f} hrs\n", flush=True)
 
+    if not _SCRAPE_DEPS_OK:
+        print("[scrape] ERROR: 'requests' and 'beautifulsoup4' are required for scraping. "
+              "Install them with: pip install requests beautifulsoup4", flush=True)
+        return
+
     name_index = _build_name_index(con)
     # Use a persistent session so cookies carry over from page → API call
-    session    = requests.Session()
+    session    = _requests.Session()
 
     inserted = 0
     skipped  = 0
@@ -410,7 +426,11 @@ def scrape_promoter_stakes(symbols: list[str] | None = None, latest_only: bool =
 def test_api(symbol: str = "ICICIBANK"):
     """Quick sanity-check: scrape one symbol and print the result."""
     print(f"\n🔍  Testing API with symbol: {symbol}", flush=True)
-    session = requests.Session()
+    if not _SCRAPE_DEPS_OK:
+        print("   ❌ 'requests' or 'beautifulsoup4' not installed — cannot run test", flush=True)
+        return
+
+    session = _requests.Session()
 
     # Step 1: load company page
     page_url = f"https://www.screener.in/company/{symbol}/consolidated/"
@@ -424,7 +444,7 @@ def test_api(symbol: str = "ICICIBANK"):
     if not screener_id:
         print("   ❌ Could not find screenerID — check page HTML", flush=True)
         # Dump a snippet of the page for debugging
-        soup = BeautifulSoup(r.text, "lxml")
+        soup = _BeautifulSoup(r.text, "lxml")
         styles = soup.find_all("style")
         print(f"   Page has {len(styles)} <style> tags", flush=True)
         if styles:
