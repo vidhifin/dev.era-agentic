@@ -1038,7 +1038,9 @@ async def sotp_valuation(symbol: str, _role: str = Depends(require_analyst)):
             return JSONResponse(status_code=503,
                 content={"error": "scrape_promoter_stakes not available — ensure table is populated."})
 
-        subs = _get_subs(symbol, con=con)
+        # promoter_stakes lives in local india_market.duckdb (not MotherDuck).
+        # Call without con= so scrape_promoter_stakes uses its own local connection.
+        subs = _get_subs(symbol)
         if not subs:
             return JSONResponse(status_code=404, content={
                 "error": f"No listed subsidiaries found for {symbol}. "
