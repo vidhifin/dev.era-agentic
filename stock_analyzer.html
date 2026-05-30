@@ -7978,6 +7978,37 @@ function doPlot(payload, peArr) {
     });
   }
 
+  // ── Listing date annotation (Option 2) ──────────────────────────────────
+  // If price data starts 6+ months after the earliest EPS bar, the stock was
+  // recently listed or re-listed. Mark the first price date with a vertical
+  // dashed line and a label so the gap is immediately explained.
+  {
+    const _firstPriceDate = dates.length > 0 ? dates[0] : null;
+    const _firstEpsDate   = epsYears.length > 0 ? epsYears[0] : null;
+    if (_firstPriceDate && _firstEpsDate) {
+      const _gapMs = new Date(_firstPriceDate) - new Date(_firstEpsDate);
+      const _gapMo = _gapMs / (30.44 * 24 * 3600 * 1000);
+      if (_gapMo > 6) {
+        const _listedLabel = new Date(_firstPriceDate)
+          .toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+        layout.shapes.push({
+          type: 'line', xref: 'x', yref: 'y domain',
+          x0: _firstPriceDate, x1: _firstPriceDate, y0: 0, y1: 1,
+          line: { color: 'rgba(37,99,235,0.4)', width: 1.5, dash: 'dot' },
+        });
+        layout.annotations.push({
+          x: _firstPriceDate, y: 0.96, xref: 'x', yref: 'y domain',
+          xanchor: 'left', yanchor: 'top',
+          text: `Listed ${_listedLabel}`,
+          showarrow: false,
+          font: { size: 9.5, color: 'rgba(37,99,235,0.75)', family: 'Inter,sans-serif' },
+          bgcolor: 'rgba(37,99,235,0.06)',
+          borderpad: 3,
+        });
+      }
+    }
+  }
+
   const traces = [];
 
   // ── 1. High/Low shaded band (uses adjusted H/L for consistency) ───────────
@@ -8462,6 +8493,27 @@ async function run() {
     const peArr      = computePE(payload_display.dates, payload_display.close, annualData, payload_display.adjclose);
 
     showStats(payload_display, peArr);
+
+    // ── Smart default time range (Option 1) ─────────────────────────────────
+    // If price history is < 2 years (recently listed / re-listed stock), default
+    // to 'all' so the chart opens zoomed into the actual data, not a mostly-empty
+    // 5Y window. Only overrides if the user hasn't already picked a period this
+    // session (i.e. _currentPeriod is still the hard-coded default '5y').
+    {
+      const _pDates = payload_display.dates || [];
+      if (_pDates.length > 1 && _currentPeriod === '5y') {
+        const _spanMs  = new Date(_pDates[_pDates.length - 1]) - new Date(_pDates[0]);
+        const _spanYrs = _spanMs / (365.25 * 24 * 3600 * 1000);
+        if (_spanYrs < 2) {
+          _currentPeriod = 'all';
+          document.querySelectorAll('.period-btn:not(#log-scale-btn)').forEach(b => b.classList.remove('active'));
+          const _allBtn = [...document.querySelectorAll('.period-btn:not(#log-scale-btn)')]
+            .find(b => b.textContent.trim() === 'ALL');
+          if (_allBtn) _allBtn.classList.add('active');
+        }
+      }
+    }
+
     doPlot(payload_display, peArr);
     // Trigger badge + colour update for the default period after chart renders
     const _activePerBtn = document.querySelector('.period-btn.active:not(#log-scale-btn)');
