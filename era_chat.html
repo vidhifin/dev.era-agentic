@@ -368,16 +368,31 @@ window.addEventListener('load', async () => {
   } catch(e) {}
 
   // DNA now computed in background (no UI display)
-  // Load chat history into sidebar
-  loadHistory();
-
-  // Personalised greeting — use Google name if signed in
+  // Load chat history into sidebar; auto-resume most recent active session if one exists.
   const googleName = getCookie('era_user_name');
   const firstName  = googleName ? googleName.split(' ')[0] : null;
   const greet = currentTicker
     ? `${firstName ? 'Hey ' + firstName + '! ' : 'Hi! '}You're looking at **${currentTicker}**. I have its full financials, shareholding history, and your portfolio position if you hold it. What would you like to know?`
     : `${firstName ? 'Hey ' + firstName + '! ' : 'Hi! '}I'm ERA — your personal market analyst. I have data on 2,364 NSE stocks and your live Zerodha portfolio. Ask me anything.`;
-  addMessage('bot', greet);
+
+  const _sessions = await loadHistory();
+
+  // Auto-resume: prefer a session matching current ticker; fall back to any recent active one.
+  // "active" sessions with message_count > 0 are real conversations (not just freshly created).
+  const _matchTicker = _sessions.find(s =>
+    s.status === 'active' && s.message_count > 0 &&
+    (!currentTicker || (s.ticker || '').toUpperCase() === currentTicker.toUpperCase())
+  );
+  const _anyActive = _sessions.find(s => s.status === 'active' && s.message_count > 0);
+  const _toResume  = _matchTicker || _anyActive;
+
+  if (_toResume) {
+    // Silently restore the conversation — no "loaded from history" banner on auto-resume
+    await loadSession(_toResume.session_id, _toResume.ticker || '', /* silent */ true);
+  } else {
+    // No prior session — show the standard greeting
+    addMessage('bot', greet);
+  }
 });
 
 const _staticStockQs = (ticker) => [
@@ -556,8 +571,10 @@ async function loadHistory() {
     const d = await r.json();
     console.log('[ERA History]', d);
     renderHistory(d.sessions || []);
+    return d.sessions || [];
   } catch(e) {
     console.error('[ERA History] error:', e);
+    return [];
   }
 }
 
@@ -595,7 +612,7 @@ function renderHistory(sessions) {
   }).join('');
 }
 
-async function loadSession(sessionId, ticker) {
+async function loadSession(sessionId, ticker, silent = false) {
   try {
     const r = await fetch(
       `/api/era/session/${sessionId}?anon_id=${encodeURIComponent(anonId)}`
@@ -630,7 +647,12 @@ async function loadSession(sessionId, ticker) {
 
     // Set currentSessionId so new messages continue THIS specific session
     currentSessionId = sessionId;
-    addMessage('bot', '↩ Loaded from history. You can continue this conversation.');
+
+    // Only show "loaded from history" banner when user manually clicks a session;
+    // suppress it on auto-resume (page load) so it doesn't feel jarring.
+    if (!silent) {
+      addMessage('bot', '↩ Loaded from history. You can continue this conversation.');
+    }
 
     // Scroll to bottom
     const msgs = document.getElementById('era-messages');

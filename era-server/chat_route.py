@@ -2015,13 +2015,23 @@ async def era_chat(req: ChatRequest, request: Request):
                 val_ctx = _val_cached
                 print(f"[ValEngine] Cache hit for {effective_ticker} ({len(val_ctx)} chars)", flush=True)
             else:
-                # Cache cold — trigger background warm, skip this turn
-                threading.Thread(
-                    target=_era_valuation_snapshot_bg,
-                    args=(effective_ticker,),
-                    daemon=True
-                ).start()
-                print(f"[ValEngine] Cache cold for {effective_ticker} — warming in background, skipping this turn", flush=True)
+                # Cache cold — run synchronously if the user is asking a valuation question
+                # so they get the correct engine numbers on the FIRST ask, not a cold-start
+                # estimate computed from raw EPS/P/E in the system prompt.
+                # For non-valuation messages, trigger background warm and skip this turn.
+                if _is_valuation_query(message):
+                    print(f"[ValEngine] Cache cold, valuation query — running synchronously for {effective_ticker}", flush=True)
+                    try:
+                        val_ctx = _era_valuation_snapshot(effective_ticker)
+                    except Exception as _ve:
+                        print(f"[ValEngine] Sync run failed: {_ve}", flush=True)
+                else:
+                    threading.Thread(
+                        target=_era_valuation_snapshot_bg,
+                        args=(effective_ticker,),
+                        daemon=True
+                    ).start()
+                    print(f"[ValEngine] Cache cold for {effective_ticker} — warming in background, skipping this turn", flush=True)
         except Exception as e:
             print(f"[ValEngine] Failed for {effective_ticker}: {e}", flush=True)
     elif ticker and db_available():
