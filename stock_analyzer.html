@@ -8315,7 +8315,23 @@ function setPeriod(btn, p) {
   if (p === '1y')  d.setFullYear(d.getFullYear() - 1);
   if (p === '5y')  d.setFullYear(d.getFullYear() - 5);
   if (p === '10y') d.setFullYear(d.getFullYear() - 10);
-  const start = p === 'all' ? '1996-01-01' : d.toISOString().slice(0, 10);
+  // For 'all', use the first available PRICE date (not the fixed 1996 floor).
+  // This means recently-listed / re-listed stocks (e.g. HEXT IPO Feb 2025) open
+  // at their actual listing date rather than a mostly-empty 30-year timeline.
+  // A 5-week padding before the first date gives visual breathing room.
+  let start;
+  if (p === 'all') {
+    const _firstPx = _lastStockPayload?.dates?.[0];
+    if (_firstPx) {
+      const _padStart = new Date(_firstPx);
+      _padStart.setDate(_padStart.getDate() - 35);   // ~5 weeks padding
+      start = _padStart.toISOString().slice(0, 10);
+    } else {
+      start = '1996-01-01';
+    }
+  } else {
+    start = d.toISOString().slice(0, 10);
+  }
 
   Plotly.relayout('chart', {
     'xaxis.range':  [start, now],
@@ -8494,22 +8510,50 @@ async function run() {
 
     showStats(payload_display, peArr);
 
-    // ── Smart default time range (Option 1) ─────────────────────────────────
-    // If price history is < 2 years (recently listed / re-listed stock), default
-    // to 'all' so the chart opens zoomed into the actual data, not a mostly-empty
-    // 5Y window. Only overrides if the user hasn't already picked a period this
-    // session (i.e. _currentPeriod is still the hard-coded default '5y').
+    // ── Smart default time range + listing banner (Options 1 & 3) ──────────
+    // If price history is < 2 years (recently listed / re-listed stock):
+    //   Option 1: default period to 'all' — setPeriod('all') now uses the
+    //             first price date as start, not 1996, so the chart zooms to
+    //             the actual data window.
+    //   Option 3: inject a small info banner above the chart explaining the gap.
     {
       const _pDates = payload_display.dates || [];
-      if (_pDates.length > 1 && _currentPeriod === '5y') {
+      // Always remove any stale banner from a previous ticker load
+      const _oldBanner = document.getElementById('listing-notice');
+      if (_oldBanner) _oldBanner.remove();
+
+      if (_pDates.length > 1) {
         const _spanMs  = new Date(_pDates[_pDates.length - 1]) - new Date(_pDates[0]);
         const _spanYrs = _spanMs / (365.25 * 24 * 3600 * 1000);
-        if (_spanYrs < 2) {
+        if (_spanYrs < 2 && _currentPeriod === '5y') {
+          // Option 1: switch default period to ALL (which now starts at listing date)
           _currentPeriod = 'all';
           document.querySelectorAll('.period-btn:not(#log-scale-btn)').forEach(b => b.classList.remove('active'));
           const _allBtn = [...document.querySelectorAll('.period-btn:not(#log-scale-btn)')]
             .find(b => b.textContent.trim() === 'ALL');
           if (_allBtn) _allBtn.classList.add('active');
+
+          // Option 3: info banner above the chart
+          const _listedFmt = new Date(_pDates[0])
+            .toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+          const _banner = document.createElement('div');
+          _banner.id = 'listing-notice';
+          _banner.style.cssText = [
+            'margin: 0 0 6px',
+            'padding: 7px 12px',
+            'background: rgba(37,99,235,0.06)',
+            'border-left: 3px solid rgba(37,99,235,0.45)',
+            'border-radius: 4px',
+            'font-size: 12px',
+            'color: #1e3a8a',
+            'font-family: Inter,-apple-system,sans-serif',
+            'line-height: 1.5',
+          ].join(';');
+          _banner.textContent =
+            `Price data available from ${_listedFmt} — this stock was recently listed ` +
+            `or re-listed on NSE. Financial history (EPS bars) predates the listing.`;
+          const _chartEl = document.getElementById('chart');
+          if (_chartEl) _chartEl.insertAdjacentElement('beforebegin', _banner);
         }
       }
     }
