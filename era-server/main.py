@@ -66,12 +66,36 @@ from data_sources.zerodha import get_holdings, get_status, _load_env
 from synthesizer          import run as synthesize
 
 # ── HTML file locations ───────────────────────────────────────────────────────
-# Use .resolve() to normalise any symlink / equity_analyst/../era-server paths
-# that pm2 may inject into __file__ — without it, the intermediate path component
-# might not exist on EC2 causing Path.exists() to return False even when the
-# target file is present.
-_ERA_SERVER_DIR = Path(__file__).resolve().parent   # era-agentic/era-server/
-_PROJECT_DIR    = _ERA_SERVER_DIR.parent            # era-agentic/
+# uvicorn WatchFiles sets __file__ in various ways depending on how the child
+# process is spawned.  Rather than trusting __file__, locate the project root
+# by searching upward from multiple candidates for a known marker file
+# (stock_analyzer.html lives in era-agentic/, never inside era-server/).
+def _find_project_root() -> Path:
+    """Return the era-agentic/ directory regardless of __file__ weirdness."""
+    import os
+    candidates: list[Path] = []
+    try:
+        candidates.append(Path(__file__).resolve().parent.parent)   # resolved
+    except Exception:
+        pass
+    try:
+        candidates.append(Path(os.path.abspath(__file__)).parent.parent)  # abspath
+    except Exception:
+        pass
+    try:
+        candidates.append(Path.cwd().parent)   # CWD is era-server/, parent is era-agentic/
+        candidates.append(Path.cwd())
+    except Exception:
+        pass
+    candidates.append(Path("/home/ubuntu/era-agentic"))   # known EC2 path
+
+    for c in candidates:
+        if (c / "stock_analyzer.html").exists():
+            return c
+    return candidates[0]   # best-effort fallback
+
+_PROJECT_DIR    = _find_project_root()
+_ERA_SERVER_DIR = _PROJECT_DIR / "era-server"
 
 def _html(name: str) -> Path:
     """Resolve path to a static HTML file in the project root."""
@@ -871,4 +895,8 @@ def holdings_raw(access_token: Optional[str] = None):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("main:app", host="0.0.0.0", port=5050, reload=True)
+    # reload=False — keeps uvicorn single-process (no WatchFiles child spawning).
+    # With reload=True the WatchFiles child imports `main` via a non-canonical path
+    # (e.g. equity_analyst/../era-server/main), causing _PROJECT_DIR to resolve
+    # to the wrong directory and HTML files to return 404.
+    uvicorn.run("main:app", host="0.0.0.0", port=5050, reload=False)
