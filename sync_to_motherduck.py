@@ -17,8 +17,9 @@ import sys
 from pathlib import Path
 
 # ── Load .env ─────────────────────────────────────────────────────────────────
-_script_dir = Path(__file__).parent
-_env_path   = _script_dir / "era-agentic" / "era-server" / ".env"
+_script_dir = Path(__file__).parent.resolve()
+# sync_to_motherduck.py lives inside era-agentic/, so era-server/.env is one level down
+_env_path   = _script_dir / "era-server" / ".env"
 
 try:
     from dotenv import load_dotenv

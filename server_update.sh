@@ -62,16 +62,26 @@ echo "$(date '+%Y-%m-%d %H:%M:%S')  Restarting ERA server…" >> "$LOG_FILE"
 pm2 restart era-api >> "$LOG_FILE" 2>&1 || pm2 start era-api >> "$LOG_FILE" 2>&1
 
 if [ $PRICE_CODE -eq 0 ]; then
-    echo "$(date '+%Y-%m-%d %H:%M:%S')  [1/2] Price gap fill done ✅" >> "$LOG_FILE"
+    echo "$(date '+%Y-%m-%d %H:%M:%S')  [1/3] Price gap fill done ✅" >> "$LOG_FILE"
 else
-    echo "$(date '+%Y-%m-%d %H:%M:%S')  [1/2] Price gap fill FAILED (exit $PRICE_CODE) ❌" >> "$LOG_FILE"
-    echo "$(date '+%Y-%m-%d %H:%M:%S')  Aborting — skipping S3 upload." >> "$LOG_FILE"
+    echo "$(date '+%Y-%m-%d %H:%M:%S')  [1/3] Price gap fill FAILED (exit $PRICE_CODE) ❌" >> "$LOG_FILE"
+    echo "$(date '+%Y-%m-%d %H:%M:%S')  Aborting — skipping MotherDuck sync and S3 upload." >> "$LOG_FILE"
     echo "════════════════════════════════════════" >> "$LOG_FILE"
     exit $PRICE_CODE
 fi
 
-# ── Step 2: Upload DB → S3 ────────────────────────────────────────
-echo "$(date '+%Y-%m-%d %H:%M:%S')  [2/2] Uploading DB to S3…" >> "$LOG_FILE"
+# ── Step 2: Sync new price rows → MotherDuck ─────────────────────
+echo "$(date '+%Y-%m-%d %H:%M:%S')  [2/3] Syncing to MotherDuck…" >> "$LOG_FILE"
+"$PYTHON" "$REPO_DIR/sync_to_motherduck.py" >> "$LOG_FILE" 2>&1
+MD_CODE=$?
+if [ $MD_CODE -eq 0 ]; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S')  [2/3] MotherDuck sync done ✅" >> "$LOG_FILE"
+else
+    echo "$(date '+%Y-%m-%d %H:%M:%S')  [2/3] MotherDuck sync FAILED (exit $MD_CODE) ⚠️  — continuing to S3" >> "$LOG_FILE"
+fi
+
+# ── Step 3: Upload DB → S3 ────────────────────────────────────────
+echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] Uploading DB to S3…" >> "$LOG_FILE"
 
 if command -v aws &>/dev/null; then
     aws s3 cp "$DB_PATH" "$S3_BUCKET/india_market.duckdb" \
@@ -79,12 +89,12 @@ if command -v aws &>/dev/null; then
     S3_CODE=$?
 
     if [ $S3_CODE -eq 0 ]; then
-        echo "$(date '+%Y-%m-%d %H:%M:%S')  [2/2] S3 upload done ✅" >> "$LOG_FILE"
+        echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] S3 upload done ✅" >> "$LOG_FILE"
     else
-        echo "$(date '+%Y-%m-%d %H:%M:%S')  [2/2] S3 upload FAILED (exit $S3_CODE) ⚠️" >> "$LOG_FILE"
+        echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] S3 upload FAILED (exit $S3_CODE) ⚠️" >> "$LOG_FILE"
     fi
 else
-    echo "$(date '+%Y-%m-%d %H:%M:%S')  [2/2] aws CLI not found — skipping S3 upload" >> "$LOG_FILE"
+    echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] aws CLI not found — skipping S3 upload" >> "$LOG_FILE"
 fi
 
 echo "$(date '+%Y-%m-%d %H:%M:%S')  ERA server update complete" >> "$LOG_FILE"
