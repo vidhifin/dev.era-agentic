@@ -61,7 +61,8 @@ if not _local_raw:
     else:
         _local_raw = _candidate_local   # fallback to local (will fail gracefully)
 LOCAL_DB_PATH = (
-    _local_raw if os.path.isabs(_local_raw) else os.path.join(_THIS_DIR, _local_raw)
+    _local_raw if os.path.isabs(_local_raw)
+    else os.path.abspath(os.path.join(_THIS_DIR, _local_raw))
 )
 
 ONLINE_DB_NAME = os.environ.get("ONLINE_DB_NAME", "").strip() or "india_market"

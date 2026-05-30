@@ -64,16 +64,14 @@ except ImportError:
     _SCRAPE_DEPS_OK = False
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
-_HERE    = Path(__file__).parent
+_HERE    = Path(__file__).parent.resolve()   # absolute path, resolves symlinks
 _DB_PATH = _HERE / "india_market.duckdb"
-
-# Try db_config for MotherDuck support
-try:
-    sys.path.insert(0, str(_HERE / "era-server"))
-    import db_config
-    _USE_DB_CONFIG = True
-except ImportError:
-    _USE_DB_CONFIG = False
+# NOTE: promoter_stakes lives ONLY in the local india_market.duckdb — never in
+# MotherDuck.  Do NOT use db_config here: it inherits LOCAL_DB_PATH from the
+# server's .env which may contain a relative path that resolves incorrectly
+# (e.g. era-server/.env has LOCAL_DB_PATH=../../india_market.duckdb which
+# db_config resolves relative to era-agentic/ → /home/india_market.duckdb).
+# Always open _DB_PATH directly.
 
 SCRAPE_DELAY = 1.5   # seconds between companies
 PAGE_DELAY   = 0.5   # extra pause between page fetch and API call
@@ -103,8 +101,7 @@ _API_HDR = {
 #  DB CONNECTION
 # ══════════════════════════════════════════════════════════════════════════════
 def get_db(read_only: bool = False) -> duckdb.DuckDBPyConnection:
-    if _USE_DB_CONFIG:
-        return db_config.connect(read_only=read_only)
+    """Always connect to the local india_market.duckdb next to this script."""
     return duckdb.connect(str(_DB_PATH), read_only=read_only)
 
 
