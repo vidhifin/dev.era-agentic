@@ -49,21 +49,36 @@ _load_dotenv()
 DB_MODE = os.environ.get("DB_MODE", "local").strip().lower() or "local"
 
 _local_raw = os.environ.get("LOCAL_DB_PATH", "").strip()
-if not _local_raw:
-    # Default: look for india_market.duckdb in this directory first,
-    # then fall back to the parent ERA/ directory (the real data store).
-    _candidate_local = os.path.join(_THIS_DIR, "india_market.duckdb")
-    _candidate_parent = os.path.join(os.path.dirname(_THIS_DIR), "india_market.duckdb")
+
+# Auto-detection candidates (always computed; used as fallback if env path is unusable)
+_candidate_local  = os.path.join(_THIS_DIR, "india_market.duckdb")
+_candidate_parent = os.path.join(os.path.dirname(_THIS_DIR), "india_market.duckdb")
+
+def _autodetect_local_db() -> str:
+    """Return the best auto-detected local DB path."""
     if os.path.exists(_candidate_local) and os.path.getsize(_candidate_local) > 1_000_000:
-        _local_raw = _candidate_local   # local copy is real (>1MB)
-    elif os.path.exists(_candidate_parent):
-        _local_raw = _candidate_parent  # use parent ERA/ DB
+        return _candidate_local   # real DB sitting next to db_config.py
+    if os.path.exists(_candidate_parent):
+        return _candidate_parent  # parent ERA/ directory
+    return _candidate_local       # fallback (will fail gracefully)
+
+if _local_raw:
+    # Resolve relative paths against db_config.py's own directory
+    _resolved = (
+        _local_raw if os.path.isabs(_local_raw)
+        else os.path.abspath(os.path.join(_THIS_DIR, _local_raw))
+    )
+    # Validate: if the env-supplied path doesn't exist or is tiny (<1 MB),
+    # it's almost certainly stale/wrong — fall back to auto-detection so a
+    # misconfigured LOCAL_DB_PATH in era-server/.env (e.g. ../../india_market.duckdb
+    # which resolves relative to era-agentic/ not era-server/) doesn't silently
+    # break all local-DB queries.
+    if os.path.exists(_resolved) and os.path.getsize(_resolved) > 1_000_000:
+        LOCAL_DB_PATH = _resolved
     else:
-        _local_raw = _candidate_local   # fallback to local (will fail gracefully)
-LOCAL_DB_PATH = (
-    _local_raw if os.path.isabs(_local_raw)
-    else os.path.abspath(os.path.join(_THIS_DIR, _local_raw))
-)
+        LOCAL_DB_PATH = _autodetect_local_db()
+else:
+    LOCAL_DB_PATH = _autodetect_local_db()
 
 ONLINE_DB_NAME = os.environ.get("ONLINE_DB_NAME", "").strip() or "india_market"
 MOTHERDUCK_TOKEN = os.environ.get("MOTHERDUCK_TOKEN", "").strip()
