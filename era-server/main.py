@@ -203,6 +203,15 @@ def google_callback():
     return JSONResponse({"error": "auth_callback.html not found in project root"}, status_code=404)
 
 
+@app.get("/auth/google/callback")
+def google_callback():
+    """Serve the OAuth callback page (handles the redirect from Google)."""
+    p = _html("auth_callback.html")
+    if p.exists():
+        return FileResponse(str(p))
+    return JSONResponse({"error": "auth_callback.html not found in project root"}, status_code=404)
+
+
 @app.get("/")
 def index(request: Request, key: str = None):
     """
