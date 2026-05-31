@@ -250,7 +250,7 @@
       <span class="g-avatar" id="g-avatar-initials">G</span>
       <span id="g-user-display"></span>
     </span>
-    <a href="/" class="back-btn">← Dashboard</a>
+    <a id="dashboard-back-btn" href="/" class="back-btn">← Dashboard</a>
   </div>
 </div>
 
@@ -314,6 +314,15 @@ const API = '';  // same origin
 let history = [];
 let currentTicker = new URLSearchParams(window.location.search).get('ticker') || '';
 let currentSessionId = null;  // set from chat response, used for tab-close beacon
+
+// Dashboard button: go to stock page if ticker in URL, otherwise go to Markets root
+(function() {
+  const _btn = document.getElementById('dashboard-back-btn');
+  if (_btn && currentTicker) {
+    _btn.href = '/?ticker=' + encodeURIComponent(currentTicker);
+  }
+  // If no ticker, href stays as '/' which is the Markets page
+})();
 let isNewChatPending = false; // true on the first send after "New Chat" is clicked
 
 // ── Anonymous session identity ────────────────────────────────────────────────
