@@ -623,17 +623,24 @@ def _era_valuation_snapshot(ticker: str) -> str:
     try:
         import sys
         from pathlib import Path as _P
-        _ea_path = str(_P(__file__).parent.parent)
-        if _ea_path not in sys.path:
-            sys.path.insert(0, _ea_path)
+        # Must add equity_analyst/ BEFORE era-agentic/ so that
+        # "from equity_analyst import ..." resolves to the inner equity_analyst.py
+        # (matching valuation_route.py's import style).
+        # Using equity_analyst.local_db_fetcher style fails because valuation_route.py
+        # already registered the inner equity_analyst.py as sys.modules['equity_analyst'].
+        _ea_pkg  = str(_P(__file__).parent.parent / "equity_analyst")
+        _ea_root = str(_P(__file__).parent.parent)
+        for _p in [_ea_pkg, _ea_root]:
+            if _p not in sys.path:
+                sys.path.insert(0, _p)
 
-        from equity_analyst.local_db_fetcher import LocalDBFetcher
-        from equity_analyst.equity_analyst import (
+        from equity_analyst import (
             FinancialDataExtractor, classify_company,
             run_all_models, VALUATION_METHODS,
             generate_explanation, reverse_dcf_growth,
             generate_gap_analysis,
         )
+        from local_db_fetcher import LocalDBFetcher
 
         raw = LocalDBFetcher(ticker).fetch()
         if raw is None:
@@ -834,7 +841,7 @@ def _era_valuation_snapshot(ticker: str) -> str:
 
         # ── 11. Forward projections ────────────────────────────────────────────
         try:
-            from equity_analyst.forward_model import ForwardValuationModel
+            from forward_model import ForwardValuationModel
             fwd_model  = ForwardValuationModel(raw, company_type=ctype)
             fwd_report = fwd_model.run()
             if fwd_report and fwd_report.years:
@@ -2232,8 +2239,10 @@ async def era_chat(req: ChatRequest, request: Request):
                 lines.append(
                     f"\n⚠️ STRICT RULE: Use ONLY the numbers above for {ticker}. "
                     "Do NOT use web search or training knowledge for financial figures. "
-                    "If annual report docs are also injected below, prefer those for context — "
-                    "but numbers must match the database."
+                    "SOURCE PRIORITY: VALUATION ENGINE > Database financials > Annual report docs. "
+                    "For intrinsic value, fair value, DCF, or 'what is this stock worth' questions — "
+                    "ALWAYS use the VALUATION ENGINE RESULTS block (if present). "
+                    "Annual report docs are supplementary context for qualitative questions only."
                 )
                 lines.append("=== END FINANCIALS ===\n")
                 system_prompt += "\n".join(lines)
