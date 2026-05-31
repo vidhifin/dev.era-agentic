@@ -2368,10 +2368,11 @@ async def era_chat(req: ChatRequest, request: Request):
             session_messages.append({"role": "assistant", "content": answer})
             print(
                 f"[Chat] Persisting session {session_id[:8]}: "
-                f"{len(session_messages)} msgs, turn {session_count + 1}",
+                f"{len(session_messages)} msgs, turn {session_count + 1}, user={user_id[:20]}",
                 flush=True,
             )
             get_session_manager().save_messages(session_id, session_messages, session_count + 1)
+            print(f"[Chat] Session {session_id[:8]} saved OK ✓", flush=True)
 
             # Generate a descriptive chat name on the FIRST exchange (session_count == 0)
             if session_count == 0:
@@ -2387,8 +2388,11 @@ async def era_chat(req: ChatRequest, request: Request):
                 threading.Thread(target=_gen_name, daemon=True).start()
 
         except Exception as e:
+            import traceback as _tb2
             print(f"[Chat] Session save FAILED: {e}", flush=True)
-            _tb.print_exc()
+            _tb2.print_exc()
+    elif _SESSION_ENABLED and not session_id:
+        print(f"[Chat] WARNING: session_id is None — session was not created (check session load error above)", flush=True)
 
     # ── 2. All other era_user.duckdb writes — started AFTER session is saved ───
     if _ERA_PROFILE_ENABLED:
@@ -2594,6 +2598,75 @@ async def get_session_detail(session_id: str, anon_id: str = "", request: Reques
         return {"session_id": session_id, "messages": messages}
     except Exception as e:
         return JSONResponse(status_code=500, content={"error": str(e)[:100]})
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  DEBUG ENDPOINT — shows session DB health for the requesting user
+# ══════════════════════════════════════════════════════════════════════════════
+@router.get("/api/era/debug_sessions")
+async def debug_sessions(anon_id: str = "", request: Request = None):
+    """
+    Diagnostic endpoint — returns session DB state for the requesting user.
+    Hit this after sending a chat message to verify history is saving.
+    """
+    import sqlite3 as _sqlite3
+    user_id = ((request.cookies.get("era_user_email") if request else None) or anon_id or "default")
+    cookie_email = (request.cookies.get("era_user_email") if request else None)
+
+    out = {
+        "session_enabled": _SESSION_ENABLED,
+        "db_path":         DB_PATH if _SESSION_ENABLED else "n/a",
+        "db_exists":       os.path.exists(DB_PATH) if _SESSION_ENABLED else False,
+        "resolved_user_id": user_id,
+        "cookie_email":    cookie_email,
+        "anon_id_param":   anon_id,
+        "sessions":        [],
+        "total_sessions":  0,
+        "total_messages":  0,
+        "error":           None,
+    }
+
+    if not _SESSION_ENABLED:
+        return out
+
+    try:
+        # Import the DB_PATH from chat_sessions module
+        from chat_sessions import DB_PATH as _db_path
+        out["db_path"]   = _db_path
+        out["db_exists"] = os.path.exists(_db_path)
+
+        con = _sqlite3.connect(_db_path, check_same_thread=False, timeout=5)
+        con.row_factory = _sqlite3.Row
+
+        out["total_sessions"] = con.execute("SELECT COUNT(*) FROM chat_sessions").fetchone()[0]
+        out["total_messages"] = con.execute("SELECT COUNT(*) FROM chat_messages").fetchone()[0]
+
+        rows = con.execute("""
+            SELECT session_id, user_id, ticker, status, message_count, last_active, chat_name
+            FROM chat_sessions
+            WHERE user_id=?
+            ORDER BY last_active DESC LIMIT 10
+        """, (user_id,)).fetchall()
+        out["sessions"] = [dict(r) for r in rows]
+
+        # Also show ALL distinct user_ids so we can detect mismatch
+        uid_rows = con.execute(
+            "SELECT DISTINCT user_id, COUNT(*) as n FROM chat_sessions GROUP BY user_id"
+        ).fetchall()
+        out["all_user_ids"] = [{"user_id": r["user_id"][:30], "sessions": r["n"]} for r in uid_rows]
+
+        con.close()
+    except Exception as e:
+        out["error"] = str(e)
+
+    return out
+
+
+# reuse DB_PATH from chat_sessions
+try:
+    from chat_sessions import DB_PATH
+except Exception:
+    DB_PATH = "n/a"
 
 
 # ══════════════════════════════════════════════════════════════════════════════
