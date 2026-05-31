@@ -315,13 +315,18 @@ let history = [];
 let currentTicker = new URLSearchParams(window.location.search).get('ticker') || '';
 let currentSessionId = null;  // set from chat response, used for tab-close beacon
 
-// Dashboard button: go to stock page if ticker in URL, otherwise go to Markets root
+// Dashboard button: build URL with the persisted key so the user lands on the
+// stock analyzer (not the landing page). Key is saved by stock_analyzer.html.
 (function() {
   const _btn = document.getElementById('dashboard-back-btn');
-  if (_btn && currentTicker) {
-    _btn.href = '/?ticker=' + encodeURIComponent(currentTicker);
-  }
-  // If no ticker, href stays as '/' which is the Markets page
+  if (!_btn) return;
+  const _key = localStorage.getItem('era_dashboard_key') || '';
+  let _href = '/dashboard';
+  const _params = new URLSearchParams();
+  if (_key)         _params.set('key',    _key);
+  if (currentTicker) _params.set('ticker', currentTicker);
+  const _qs = _params.toString();
+  _btn.href = _qs ? _href + '?' + _qs : _href;
 })();
 let isNewChatPending = false; // true on the first send after "New Chat" is clicked
 

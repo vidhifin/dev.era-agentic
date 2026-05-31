@@ -3650,6 +3650,8 @@ const $ = id => document.getElementById(id);
 // ── Auth: key + role from URL ──────────────────────────────────────────────
 const _ERA_KEY  = new URLSearchParams(location.search).get('key') || '';
 const _ERA_ROLE = _ERA_KEY ? 'pending' : 'public'; // resolved async below
+// Persist key so the ERA Chat "← Dashboard" button can link back correctly
+if (_ERA_KEY) localStorage.setItem('era_dashboard_key', _ERA_KEY);
 
 function _adminHeaders() {
   return _ERA_KEY ? {'X-ERA-Key': _ERA_KEY, 'Content-Type':'application/json'}
