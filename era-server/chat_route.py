@@ -638,22 +638,37 @@ def _era_valuation_snapshot(ticker: str) -> str:
             FinancialDataExtractor, classify_company,
             run_all_models, VALUATION_METHODS,
             generate_explanation, reverse_dcf_growth,
-            generate_gap_analysis,
+            generate_gap_analysis, select_models_with_rationale,
         )
         from local_db_fetcher import LocalDBFetcher
+        # Lazy import to reuse the EXACT same beta + model-selection as the
+        # Valuation Engine tab — this guarantees identical IV numbers in chat.
+        from valuation_route import _get_blended_beta
 
         raw = LocalDBFetcher(ticker).fetch()
         if raw is None:
             cache_set(cache_key, "", ttl=1800)
             return ""
 
-        km    = raw.get("key_metrics", {})
+        km  = raw.get("key_metrics", {})
+        cmp = km.get("current_price", 0) or 0
+
+        # ── Mirror valuation_route.py exactly ────────────────────────────────
+        raw["company_info"]["ticker"] = ticker   # needed for TICKER_TYPE_OVERRIDES
         ctype = classify_company(raw["company_info"])
         ext   = FinancialDataExtractor(raw)
-        cmp   = km.get("current_price", 0) or 0
 
-        methods = VALUATION_METHODS.get(ctype, ["DCF"])
-        results = run_all_models(ext, ctype, methods)
+        # Same blended-beta override the Valuation Engine tab uses
+        _blended, _ = _get_blended_beta(ticker, ctype)
+        _beta        = _blended if _blended is not None else ext.infer_beta(ctype)
+
+        # Same decision-tree model selection as the Valuation Engine tab
+        selection = select_models_with_rationale(ext, ctype, raw)
+        methods   = (selection["selected"]
+                     if selection.get("selected")
+                     else VALUATION_METHODS.get(ctype, ["DCF"]))
+
+        results = run_all_models(ext, ctype, methods, overrides={"beta": _beta})
         expl    = generate_explanation(
             raw["company_info"].get("name", ticker), ctype, results, km
         )
@@ -1927,6 +1942,15 @@ BUBBLE RULES:
 • FINAL bubble: Your ONE follow-up question — always stands alone
 
 NEVER spread bullets across multiple bubbles. NEVER put a question inside a content bubble.
+
+FORMATTING RULES — CRITICAL:
+• NEVER use markdown tables (no | col | col | rows). The chat does not render them.
+• For valuation model comparisons, use bullet points like:
+    • P/B + Excess Return: ₹888 (−30% vs CMP) → OVERVALUED
+    • Bank FCFE DCF: ₹838 (−34% vs CMP) → OVERVALUED
+    • Average IV: ₹863 — stock is trading at a 32% premium to fair value
+• For data grids, use plain text pairs: "ROE: 16.1%  |  PAT Margin: 29.7%  |  P/E: 16.8x"
+• Bold (**text**) is fine. Italics (*text*) is fine. Bullet points (•) are fine.
 
 Example (correct):
 "The market isn't wrong to be cautious. Zero promoter holding means no founder with skin in the game — markets structurally discount that. ||| • ROE: 10.4% vs sector median 13.2%\n• EPS fell ₹37.77 → ₹33.68 (FY23→FY25)\n• EBITDA went negative in FY21-22 — bad loan stress\n• D/E: 2.1x, rising\n• Intrinsic value: ₹180–220 vs CMP ₹310 — priced for perfection ||| Roughly when did you buy, and at what price? I can show you what the valuation looked like at entry vs now."
