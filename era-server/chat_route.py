@@ -33,8 +33,11 @@ _PROFILE_PATH = os.path.join(
     "era_profile.py"
 )
 _parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Use append (NOT insert(0)) so era-server/ stays ahead in sys.path.
+# insert(0) would make era-agentic/ shadow era-server/chat_sessions.py
+# with the older root-level chat_sessions.py — killing session persistence.
 if _parent not in sys.path:
-    sys.path.insert(0, _parent)
+    sys.path.append(_parent)
 
 if os.path.exists(_PROFILE_PATH):
     try:
@@ -54,12 +57,23 @@ except Exception as e:
 
 # ── Chat session manager (short-term + long-term memory) ──────────────────────
 _SESSION_ENABLED = False
+_extract_behavior_from_messages = None
 try:
-    from chat_sessions import get_session_manager, summarize_session, generate_suggested_questions, generate_chat_name, extract_behavior_from_messages
+    from chat_sessions import get_session_manager, summarize_session, generate_suggested_questions, generate_chat_name
+    # extract_behavior_from_messages was added later — import separately so older installs still work
+    try:
+        from chat_sessions import extract_behavior_from_messages as _extract_behavior_from_messages
+    except ImportError:
+        def _extract_behavior_from_messages(messages, ticker):
+            return None
+        print("[Chat] extract_behavior_from_messages not found in chat_sessions — using stub", flush=True)
+    extract_behavior_from_messages = _extract_behavior_from_messages
     _SESSION_ENABLED = True
     print("[Chat] chat_sessions loaded ✓", flush=True)
 except Exception as e:
+    import traceback as _tb_init
     print(f"[Chat] chat_sessions not loaded: {e}", flush=True)
+    _tb_init.print_exc()
 
 if not _ERA_PROFILE_ENABLED:
     def get_profile(): return None
