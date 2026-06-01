@@ -1833,10 +1833,14 @@ class FinancialDataExtractor:
 
         Note: Historical DPS CAGR for high-growth companies (e.g. Bajaj Finance)
         may be 40–50%+ — this is a growth-phase figure, not a perpetual rate.
-        The 12% cap prevents the GGM denominator from collapsing.
+        Cap = min(Rf, INDIA_TERMINAL_GROWTH) = 5% — no perpetual dividend growth
+        can rationally exceed long-run nominal GDP growth (and must stay below Ke).
         """
         FLOOR = 0.03
-        CAP   = 0.12   # User-specified: cap at 12% for all companies
+        # Perpetual g must never exceed long-run GDP growth (terminal growth).
+        # min(Rf, INDIA_TERMINAL_GROWTH) anchors to the more conservative of the two,
+        # consistent with Gordon Growth Model stability requirements.
+        CAP   = min(INDIA_RISK_FREE_RATE, INDIA_TERMINAL_GROWTH)   # = 5%
 
         # ── Priority 1: actual declared DPS history (last 5 years) ──────
         hist = self._actual_dps_history()
@@ -2727,8 +2731,16 @@ class DDMModel:
                 {'Note': f'DDM not run — {reason}',
                  '_skipped': True, '_skip_reasons': [reason]})
 
-        d1    = dps * (1 + g)
-        iv_ps = d1 / (ke - g)
+        d1 = dps * (1 + g)
+        # Floor (Ke − g) at 3.5% — prevents a thin spread from producing
+        # astronomically high IVs when Ke is close to g.
+        _KE_MINUS_G_FLOOR = 0.035
+        raw_denom = ke - g
+        denom     = max(raw_denom, _KE_MINUS_G_FLOOR)
+        if raw_denom < _KE_MINUS_G_FLOOR:
+            print(f"[DDM] (Ke−g) = {raw_denom*100:.1f}% < floor {_KE_MINUS_G_FLOOR*100:.1f}%"
+                  f" → floored to {_KE_MINUS_G_FLOOR*100:.1f}%")
+        iv_ps = d1 / denom
         details = {
             'DPS Source':             dps_source,
             'DPS (₹)':               f"₹{dps:.2f}",
@@ -2736,7 +2748,9 @@ class DDMModel:
             'Growth Rate (g) Method': g_method,
             'Dividend Growth (g)':    f"{g*100:.1f}%",
             'Cost of Equity (Ke)':    f"{ke*100:.1f}%",
-            'Ke − g':                 f"{(ke-g)*100:.1f}%",
+            'Ke − g':                 f"{denom*100:.1f}% (raw {raw_denom*100:.1f}%)"
+                                      if raw_denom < _KE_MINUS_G_FLOOR
+                                      else f"{denom*100:.1f}%",
             'Intrinsic Value/Share':  f"₹{iv_ps:,.0f}",
             '_rf':    INDIA_RISK_FREE_RATE,
             '_erp':   INDIA_MARKET_PREMIUM,
