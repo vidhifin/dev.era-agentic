@@ -463,22 +463,20 @@ async def promise_score(
         promises   = _extract_promises(symbol, fwd, promise_year)
 
         if not promises:
-            return {
+            # Company has indexed documents but no measurable forward-looking
+            # guidance could be extracted from the promise_year filing. (Earlier
+            # this path crashed with UnboundLocalError — it referenced the
+            # cache-branch summary vars that were never assigned here.)
+            return JSONResponse({
                 "symbol": symbol,
+                "error": (
+                    f"No forward-looking promises could be extracted from {symbol}'s "
+                    f"FY{promise_year} report. The filing may not contain measurable, "
+                    f"quantified guidance to track."
+                ),
                 "promise_year": promise_year,
                 "delivery_year": delivery_year,
-                "cached": True,
-                "summary": {
-                    "total_promises":    len(cached),
-                    "met":               met,
-                    "missed":            missed,
-                    "unmeasured":        unmeasured,
-                    "measurable":        measurable,
-                    "delivery_rate_pct": delivery_rate,
-                    "label":             label,
-                },
-                "breakdown": cached,
-            }
+            }, status_code=404)
 
         # Deduplicate by metric key, cap at MAX_PROMISES
         seen: set[str] = set()
