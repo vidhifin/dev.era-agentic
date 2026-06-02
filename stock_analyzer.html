@@ -5228,9 +5228,13 @@ async function runInlineValuation(sym) {
 
     const coreModels  = models.filter(m => !isAside(m));
     const asideModels = models.filter(isAside);
-    let rowsHtml = coreModels.map(m => buildRow(m, false)).join('');
+    let rowsHtml = '';
+    if (coreModels.length) {
+      rowsHtml += `<tr><td colspan="4" style="padding:6px 10px 5px;font-size:.69rem;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.03em;">How we valued this company</td></tr>`;
+      rowsHtml += coreModels.map(m => buildRow(m, false)).join('');
+    }
     if (asideModels.length) {
-      rowsHtml += `<tr><td colspan="4" style="padding:10px 10px 4px;font-size:.69rem;font-weight:700;color:#9ca3af;text-transform:uppercase;letter-spacing:.03em;border-top:1px solid #e8ebf0;">Also calculated — set aside for this type of company</td></tr>`;
+      rowsHtml += `<tr><td colspan="4" style="padding:11px 10px 5px;font-size:.69rem;font-weight:700;color:#9ca3af;text-transform:uppercase;letter-spacing:.03em;border-top:1px solid #e8ebf0;">Also calculated — set aside for this type of company</td></tr>`;
       rowsHtml += asideModels.map(m => buildRow(m, true)).join('');
     }
     $('val-model-rows').innerHTML = rowsHtml;
@@ -11098,22 +11102,43 @@ function _sseHandleEvent(data, sym, es, results) {
 // ── Full valuation renderer ───────────────────────────────────────────────
 function _renderFullValuation(d, sym, results) {
   if (typeof _renderValMoS === 'function') _renderValMoS(d);
-  var noteDiv = document.getElementById('val-model-note');
-  var isFinCo = /bank|finance|insurance|nbfc/i.test(d.sector||'');
-  if (noteDiv) { noteDiv.style.display=isFinCo?'block':'none'; if(isFinCo) noteDiv.textContent='ℹ️  Financial company: DDM and P/B are weighted more heavily than DCF.'; }
-
   var models = d.models || [];
-  var mrEl = document.getElementById('val-model-rows');
-  if (mrEl) mrEl.innerHTML = models.map(function(m) {
+  var blend = d.blend || {};
+  function _isAside(m){ var b=blend[m.method||m.name]; return !!(b && b.in_blend===false); }
+  function _reasonFor(m){ var b=blend[m.method||m.name]; return (b&&b.reason)||''; }
+  function _buildRow(m, aside){
     var iv=safeNum(m.iv!=null?m.iv:m.intrinsic_value), up=safeNum(m.upside!=null?m.upside:0);
     var sk=iv===0||!!(m.details&&m.details.skipped);
-    var vc=sk?'#9ca3af':vcColor(up);
-    var ivS=sk?'<span style="color:#9ca3af;font-style:italic;">N/A</span>':'₹'+iv.toLocaleString('en-IN',{maximumFractionDigits:0});
+    var vc=(sk||aside)?'#9ca3af':vcColor(up);
+    var ivS=sk?'<span style="color:#9ca3af;font-style:italic;">N/A</span>':'<span style="'+(aside?'color:#9ca3af;':'')+'">₹'+iv.toLocaleString('en-IN',{maximumFractionDigits:0})+'</span>';
     var upS=sk?'—':(up>=0?'+':'')+up.toFixed(1)+'%';
-    var vcS=sk?'<span style="color:#9ca3af;font-style:italic;">N/A</span>':'<span style="color:'+vc+';">'+(safeStr(m.verdict)||'—')+'</span>';
+    var vcS=sk?'<span style="color:#9ca3af;font-style:italic;">Not applicable</span>':(aside?'<span style="color:#9ca3af;font-style:italic;">not used</span>':'<span style="color:'+vc+';">'+(safeStr(m.verdict)||'—')+'</span>');
     var fb=(_resolvedRole==='analyst'||_resolvedRole==='admin')?'<button onclick="_openValFlag('+JSON.stringify(m.method||'')+','+iv+')" style="background:none;border:1px solid #e1e4e8;border-radius:4px;padding:2px 7px;font-size:.68rem;color:#6e7891;cursor:pointer;margin-left:4px;">📝</button>':'';
-    return '<tr style="border-bottom:1px solid #f0f2f5;'+(sk?'opacity:0.65;':'')+'"><td style="padding:7px 10px;font-weight:500;">'+(safeStr(m.method||m.name)||'—')+fb+'</td><td style="padding:7px 10px;text-align:right;">'+ivS+'</td><td style="padding:7px 10px;text-align:right;font-weight:600;">'+upS+'</td><td style="padding:7px 10px;text-align:right;font-size:.77rem;">'+vcS+'</td></tr>';
-  }).join('');
+    var reason=aside?_reasonFor(m):'';
+    var reasonHtml=reason?'<div style="font-size:.68rem;color:#9ca3af;font-weight:400;margin-top:2px;line-height:1.4;">'+reason+'</div>':'';
+    return '<tr style="border-bottom:1px solid #f0f2f5;'+(aside?'opacity:0.75;':(sk?'opacity:0.65;':''))+'"><td style="padding:7px 10px;font-weight:500;'+(aside?'color:#9ca3af;':'')+'">'+(safeStr(m.method||m.name)||'—')+fb+reasonHtml+'</td><td style="padding:7px 10px;text-align:right;">'+ivS+'</td><td style="padding:7px 10px;text-align:right;font-weight:600;'+(aside?'color:#9ca3af;':'')+'">'+(sk?'—':upS)+'</td><td style="padding:7px 10px;text-align:right;font-size:.77rem;">'+vcS+'</td></tr>';
+  }
+  var coreModels=models.filter(function(m){return !_isAside(m);});
+  var asideModels=models.filter(_isAside);
+  var rowsHtml='';
+  if(coreModels.length){
+    rowsHtml+='<tr><td colspan="4" style="padding:6px 10px 5px;font-size:.69rem;font-weight:700;color:#475569;text-transform:uppercase;letter-spacing:.03em;">How we valued this company</td></tr>';
+    rowsHtml+=coreModels.map(function(m){return _buildRow(m,false);}).join('');
+  }
+  if(asideModels.length){
+    rowsHtml+='<tr><td colspan="4" style="padding:11px 10px 5px;font-size:.69rem;font-weight:700;color:#9ca3af;text-transform:uppercase;letter-spacing:.03em;border-top:1px solid #e8ebf0;">Also calculated — set aside for this type of company</td></tr>';
+    rowsHtml+=asideModels.map(function(m){return _buildRow(m,true);}).join('');
+  }
+  var mrEl = document.getElementById('val-model-rows');
+  if (mrEl) mrEl.innerHTML = rowsHtml;
+
+  var noteDiv = document.getElementById('val-model-note');
+  var isFinCo = /bank|finance|insurance|nbfc/i.test(d.sector||'');
+  if (noteDiv) {
+    if(asideModels.length){ noteDiv.textContent='ℹ️  The greyed-out methods below were calculated but set aside — they don’t fit this type of company.'; noteDiv.style.display='block'; }
+    else if(isFinCo){ noteDiv.textContent='ℹ️  For a financial company, book-value and cash-flow methods carry the most weight.'; noteDiv.style.display='block'; }
+    else { noteDiv.style.display='none'; }
+  }
 
   var chips=[
     d.pe_ratio!=null?'P/E: '+d.pe_ratio.toFixed(1)+'x':null,

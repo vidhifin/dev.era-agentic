@@ -136,7 +136,10 @@ def _serve_html(path: Path) -> HTMLResponse:
         html = entry[1]
     return HTMLResponse(
         content=html,
-        headers={"Cache-Control": "public, max-age=300"},
+        # no-cache → browser revalidates every load, so a deploy is visible
+        # immediately (the in-memory mtime cache above still avoids re-reading
+        # the 643 KB file on every request, so this costs almost nothing).
+        headers={"Cache-Control": "no-cache"},
     )
 
 
