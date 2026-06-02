@@ -434,7 +434,8 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(require_anal
         results   = run_all_models(ext, ctype, methods, overrides=_model_overrides)
         expl      = generate_explanation(
             raw["company_info"].get("name", ticker), ctype, results,
-            raw.get("key_metrics", {})
+            raw.get("key_metrics", {}),
+            nse_sector=raw["company_info"].get("sector"),
         )
     except Exception as e:
         traceback.print_exc()
@@ -562,7 +563,8 @@ async def download_excel(
         results   = run_all_models(ext, ctype, methods)
         expl      = generate_explanation(
             raw["company_info"].get("name", ticker), ctype, results,
-            raw.get("key_metrics", {})
+            raw.get("key_metrics", {}),
+            nse_sector=raw["company_info"].get("sector"),
         )
 
         # Write to a temp file then stream it
@@ -868,7 +870,9 @@ async def valuation_stream(
 
             # ── Step 7: Build final result ────────────────────────────────
             expl = await loop.run_in_executor(
-                None, lambda: generate_explanation(name, ctype, results, km)
+                None, lambda: generate_explanation(
+                    name, ctype, results, km,
+                    nse_sector=raw['company_info'].get('sector'))
             )
 
             full_result = {

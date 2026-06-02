@@ -1258,6 +1258,24 @@ def classify_company(company_info: Dict) -> str:
     if ticker and ticker in TICKER_TYPE_OVERRIDES:
         return TICKER_TYPE_OVERRIDES[ticker]
 
+    # -- 1b. Direct NSE-sector -> ctype map (clean 24-sector taxonomy) ---------
+    _NSE_SECTOR_TO_CTYPE = {
+        'banks': 'Banks', 'finance': 'Banks', 'insurance': 'Insurance',
+        'information technology': 'SaaS', 'healthcare': 'Pharma',
+        'power': 'Infrastructure', 'utilities': 'Infrastructure',
+        'telecommunication': 'Infrastructure', 'construction': 'Infrastructure',
+        'oil, gas & consumable fuels': 'Commodities', 'metals & mining': 'Commodities',
+        'realty': 'Real Estate', 'diversified': 'Holding Companies',
+        'capital goods': 'Manufacturing', 'automobile and auto components': 'Manufacturing',
+        'chemicals': 'Manufacturing', 'fast moving consumer goods': 'Manufacturing',
+        'textiles': 'Manufacturing', 'forest materials': 'Manufacturing',
+        'construction materials': 'Manufacturing', 'consumer durables': 'Manufacturing',
+        'consumer services': 'Manufacturing',
+        'media, entertainment & publication': 'Manufacturing', 'services': 'Manufacturing',
+    }
+    if sector in _NSE_SECTOR_TO_CTYPE:
+        return _NSE_SECTOR_TO_CTYPE[sector]
+
     # ── 2. Sector-field keyword match ─────────────────────────────────────────
     for company_type, keywords in SECTOR_KEYWORDS.items():
         for kw in keywords:
@@ -1298,7 +1316,7 @@ def classify_company(company_info: Dict) -> str:
         r'|\bit\s+services\b'
         r'|\bsystems\b.*\blimited\b'  # e.g. "Mastech Systems Limited"
     )
-    if re.search(_it_name_re, name):
+    if not sector and re.search(_it_name_re, name):
         return 'SaaS'
 
     return 'Manufacturing'  # Default
@@ -3606,7 +3624,8 @@ METHOD_PLAIN = {
 
 
 def generate_explanation(cname: str, ctype: str, results: List[ValuationResult],
-                          km: Dict) -> Dict:
+                          km: Dict, nse_sector: str = None,
+                          payout_pct: float = None) -> Dict:
     px  = km.get('current_price', 0)
     pe  = km.get('pe_ratio', 0)
     roe = km.get('roe', 0)
@@ -3614,27 +3633,50 @@ def generate_explanation(cname: str, ctype: str, results: List[ValuationResult],
 
     valid = [r for r in results if r.iv > 0 and r.verdict != 'Insufficient Data']
     ivs   = [r.iv for r in valid]
-    vc    = {r.verdict: vc + 1 for r, vc in
-             zip(valid, [results.count(r) for r in valid])}  # vote count
-    votes = {}
-    for r in valid:
-        votes[r.verdict] = votes.get(r.verdict, 0) + 1
 
-    overall = max(votes, key=votes.get) if votes else 'Insufficient Data'
+    # ── H1 fix: sector-aware, reliability-weighted blend ─────────────────────
+    # A weighted MEDIAN over the models that BOTH apply to this sector AND
+    # produced a valid IV — replaces the old equal-weight mean + majority vote,
+    # so a single off-model IV can no longer "spoil the broth". Sector weights,
+    # DDM-if-payer, the SOTP company-level overlay, and drop-&-renormalise all
+    # live in model_weight_resolver.py. Falls back to the legacy trimmed-mean
+    # if the resolver can't be imported or yields no central value.
+    if payout_pct is None:
+        payout_pct = km.get('dividend_payout_pct')
 
-    # Trim outlier IVs: if 3+ models, drop any whose value is more than 4× or
-    # less than ¼ of the median — prevents DDM/P&L-mismatch outliers (e.g.
-    # DDM ₹19 alongside DCF ₹3,400) from blowing up the reported range.
-    if len(ivs) >= 3:
-        sorted_ivs = sorted(ivs)
-        median_iv  = sorted_ivs[len(sorted_ivs) // 2]
-        trimmed    = [iv for iv in ivs if median_iv / 4 <= iv <= median_iv * 4]
-        if len(trimmed) >= 2:
-            ivs = trimmed
+    blend = None
+    try:
+        try:
+            from equity_analyst.model_weight_resolver import resolve_blend, verdict_from
+        except ImportError:
+            from model_weight_resolver import resolve_blend, verdict_from
+        blend = resolve_blend(results, nse_sector=nse_sector, ctype=ctype,
+                              payout_pct=payout_pct)
+    except Exception:
+        blend = None
 
-    low_iv  = min(ivs) if ivs else px
-    high_iv = max(ivs) if ivs else px
-    avg_iv  = sum(ivs) / len(ivs) if ivs else px
+    if blend and blend.get('central', 0) > 0:
+        low_iv  = blend['low']
+        high_iv = blend['high']
+        avg_iv  = blend['central']
+        overall = verdict_from(avg_iv, px)
+    else:
+        # ── legacy fallback: majority vote + trimmed mean ────────────────────
+        votes = {}
+        for r in valid:
+            votes[r.verdict] = votes.get(r.verdict, 0) + 1
+        overall = max(votes, key=votes.get) if votes else 'Insufficient Data'
+        # Trim outlier IVs: if 3+ models, drop any > 4× or < ¼ of the median.
+        if len(ivs) >= 3:
+            sorted_ivs = sorted(ivs)
+            median_iv  = sorted_ivs[len(sorted_ivs) // 2]
+            trimmed    = [iv for iv in ivs if median_iv / 4 <= iv <= median_iv * 4]
+            if len(trimmed) >= 2:
+                ivs = trimmed
+        low_iv  = min(ivs) if ivs else px
+        high_iv = max(ivs) if ivs else px
+        avg_iv  = sum(ivs) / len(ivs) if ivs else px
+
     upside  = (avg_iv - px) / px * 100 if px else 0
 
     if overall == 'UNDERVALUED':
@@ -6087,7 +6129,8 @@ def main():
     # 5. Generate explanation
     expl = generate_explanation(
         raw['company_info'].get('name', ticker),
-        ctype, results, raw['key_metrics']
+        ctype, results, raw['key_metrics'],
+        nse_sector=raw['company_info'].get('sector'),
     )
 
     # 6. Print summary

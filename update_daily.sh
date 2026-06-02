@@ -52,6 +52,22 @@ echo "$(date '+%Y-%m-%d %H:%M:%S')  ERA daily update starting (python: $PYTHON)"
 
 cd "$SCRIPT_DIR" || exit 1
 
+# --- Step 0: stop era-server to free the DuckDB write lock; ALWAYS restart on exit ---
+echo "$(date '+%Y-%m-%d %H:%M:%S')  [0] Stopping era-server (frees DB lock)..." >> "$LOG_FILE"
+pkill -f 'era-server/main.py'
+for i in 1 2 3 4 5 6; do pgrep -f 'era-server/main.py' >/dev/null || break; sleep 1; done
+restart_era() {
+  pgrep -f 'era-server/main.py' >/dev/null && return
+  cd "$SCRIPT_DIR"; nohup venv/bin/python3 era-server/main.py > era.log 2>&1 &
+  sleep 4
+  if pgrep -f 'era-server/main.py' >/dev/null; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S')  [restart] era-server back up (PID $(pgrep -f 'era-server/main.py'|head -1))" >> "$LOG_FILE"
+  else
+    echo "$(date '+%Y-%m-%d %H:%M:%S')  [restart] era-server FAILED to start - check era.log" >> "$LOG_FILE"
+  fi
+}
+trap restart_era EXIT
+
 # ── Step 1: Pull latest NSE prices into local DuckDB ─────────────
 echo "$(date '+%Y-%m-%d %H:%M:%S')  [1/3] Pulling NSE prices…" >> "$LOG_FILE"
 "$PYTHON" india_market.py --update >> "$LOG_FILE" 2>&1
@@ -64,6 +80,16 @@ else
     echo "$(date '+%Y-%m-%d %H:%M:%S')  Aborting — skipping MotherDuck and S3 sync." >> "$LOG_FILE"
     echo "════════════════════════════════════════" >> "$LOG_FILE"
     exit $PRICE_CODE
+fi
+
+# --- Step 1b: Recompute sector benchmarks (all 7 metrics) ---
+echo "$(date '+%Y-%m-%d %H:%M:%S')  [1b] Recomputing sector benchmarks..." >> "$LOG_FILE"
+"$PYTHON" recompute_sector_benchmarks.py india_market.duckdb >> "$LOG_FILE" 2>&1
+BENCH_CODE=$?
+if [ $BENCH_CODE -eq 0 ]; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S')  [1b] Sector benchmarks recomputed OK" >> "$LOG_FILE"
+else
+    echo "$(date '+%Y-%m-%d %H:%M:%S')  [1b] Benchmark recompute FAILED (exit $BENCH_CODE) - continuing" >> "$LOG_FILE"
 fi
 
 # ── Step 2: Sync new price rows → MotherDuck ─────────────────────

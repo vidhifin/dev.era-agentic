@@ -57,6 +57,12 @@ sleep 2
 "$PYTHON" india_market.py --fill-gap --gap-from "$LAST_DATE" >> "$LOG_FILE" 2>&1
 PRICE_CODE=$?
 
+# --- Recompute sector benchmarks (all 7) while server is stopped (DB lock free) ---
+echo "$(date '+%Y-%m-%d %H:%M:%S')  [1b] Recomputing sector benchmarks..." >> "$LOG_FILE"
+"$PYTHON" recompute_sector_benchmarks.py "$DB_PATH" >> "$LOG_FILE" 2>&1 \
+  && echo "$(date '+%Y-%m-%d %H:%M:%S')  [1b] Sector benchmarks recomputed OK" >> "$LOG_FILE" \
+  || echo "$(date '+%Y-%m-%d %H:%M:%S')  [1b] Benchmark recompute FAILED - continuing" >> "$LOG_FILE"
+
 # Always restart ERA server
 echo "$(date '+%Y-%m-%d %H:%M:%S')  Restarting ERA server…" >> "$LOG_FILE"
 pm2 restart era-api >> "$LOG_FILE" 2>&1 || pm2 start era-api >> "$LOG_FILE" 2>&1

@@ -88,3 +88,12 @@ synthetic_index_prices.csv
 # ── Downloaded PDFs (reproduced by ingest scripts) ──────────────────────────
 docs/
 era_docs_tmp/
+
+# ── Backups & DB sidecar files (never commit) ───────────────────────────────
+*.bak
+*.bak*
+*.old
+*.db-shm
+*.db-wal
+*.duckdb.bak
+*.parquet
