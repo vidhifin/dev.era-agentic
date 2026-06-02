@@ -5193,34 +5193,60 @@ async function runInlineValuation(sym) {
     // ── Overview tab ────────────────────────────────────────────────────
     _renderValMoS(d);
 
-    const noteDiv = $('val-model-note');
-    const isFinCo = /bank|finance|insurance|nbfc/i.test(d.sector||'');
-    if (isFinCo) { noteDiv.textContent='ℹ️  Financial company: DDM and P/B are weighted more heavily than DCF.'; noteDiv.style.display='block'; }
-    else { noteDiv.style.display='none'; }
-
     const models = d.models || [];
-    $('val-model-rows').innerHTML = models.map(m => {
+    const blend  = d.blend || {};
+    const isAside   = (m) => { const b = blend[m.method || m.name]; return !!(b && b.in_blend === false); };
+    const reasonFor = (m) => { const b = blend[m.method || m.name]; return (b && b.reason) || ''; };
+
+    const buildRow = (m, aside) => {
       const iv      = safeNum(m.iv ?? m.intrinsic_value);
       const up      = safeNum(m.upside ?? 0);
       const skipped = iv === 0 || !!(m.details && m.details.skipped);
-      const vc      = skipped ? '#9ca3af' : vcColor(up);
+      const vc      = (skipped || aside) ? '#9ca3af' : vcColor(up);
       const ivStr   = skipped
         ? '<span style="color:#9ca3af;font-style:italic;">N/A</span>'
-        : `₹${iv.toLocaleString('en-IN',{maximumFractionDigits:0})}`;
+        : `<span style="${aside?'color:#9ca3af;':''}">₹${iv.toLocaleString('en-IN',{maximumFractionDigits:0})}</span>`;
       const upStr   = skipped ? '—' : `${up>=0?'+':''}${up.toFixed(1)}%`;
       const vcStr   = skipped
         ? '<span style="color:#9ca3af;font-style:italic;">Not applicable</span>'
-        : `<span style="color:${vc};">${safeStr(m.verdict)||'—'}</span>`;
+        : (aside
+            ? '<span style="color:#9ca3af;font-style:italic;">not used</span>'
+            : `<span style="color:${vc};">${safeStr(m.verdict)||'—'}</span>`);
       const flagBtn = (_resolvedRole==='analyst'||_resolvedRole==='admin')
         ? `<button onclick='_openValFlag(${JSON.stringify(m.method||'')},${iv})' style="background:none;border:1px solid #e1e4e8;border-radius:4px;padding:2px 7px;font-size:.68rem;color:#6e7891;cursor:pointer;margin-left:4px;" title="Flag an issue">📝</button>`
         : '';
-      return `<tr style="border-bottom:1px solid #f0f2f5;${skipped?'opacity:0.65;':''}">
-        <td style="padding:7px 10px;font-weight:500;">${safeStr(m.method||m.name)||'—'}${flagBtn}</td>
+      const reason = aside ? reasonFor(m) : '';
+      const reasonHtml = reason
+        ? `<div style="font-size:.68rem;color:#9ca3af;font-weight:400;margin-top:2px;line-height:1.4;">${reason}</div>` : '';
+      return `<tr style="border-bottom:1px solid #f0f2f5;${aside?'opacity:0.75;':(skipped?'opacity:0.65;':'')}">
+        <td style="padding:7px 10px;font-weight:500;${aside?'color:#9ca3af;':''}">${safeStr(m.method||m.name)||'—'}${flagBtn}${reasonHtml}</td>
         <td style="padding:7px 10px;text-align:right;">${ivStr}</td>
-        <td style="padding:7px 10px;text-align:right;font-weight:600;">${upStr}</td>
+        <td style="padding:7px 10px;text-align:right;font-weight:600;${aside?'color:#9ca3af;':''}">${skipped?'—':upStr}</td>
         <td style="padding:7px 10px;text-align:right;font-size:.77rem;">${vcStr}</td>
       </tr>`;
-    }).join('');
+    };
+
+    const coreModels  = models.filter(m => !isAside(m));
+    const asideModels = models.filter(isAside);
+    let rowsHtml = coreModels.map(m => buildRow(m, false)).join('');
+    if (asideModels.length) {
+      rowsHtml += `<tr><td colspan="4" style="padding:10px 10px 4px;font-size:.69rem;font-weight:700;color:#9ca3af;text-transform:uppercase;letter-spacing:.03em;border-top:1px solid #e8ebf0;">Also calculated — set aside for this type of company</td></tr>`;
+      rowsHtml += asideModels.map(m => buildRow(m, true)).join('');
+    }
+    $('val-model-rows').innerHTML = rowsHtml;
+
+    // Dynamic note — reflects the actual method mix, not a hardcoded line
+    const noteDiv = $('val-model-note');
+    const isFinCo = /bank|finance|insurance|nbfc/i.test(d.sector||'');
+    if (asideModels.length) {
+      noteDiv.textContent = 'ℹ️  The greyed-out methods below were calculated but set aside — they don’t fit this type of company.';
+      noteDiv.style.display='block';
+    } else if (isFinCo) {
+      noteDiv.textContent = 'ℹ️  For a financial company, book-value and cash-flow methods carry the most weight.';
+      noteDiv.style.display='block';
+    } else {
+      noteDiv.style.display='none';
+    }
 
     const chips = [
       d.pe_ratio    !=null ? `P/E: ${d.pe_ratio.toFixed(1)}x`           : null,

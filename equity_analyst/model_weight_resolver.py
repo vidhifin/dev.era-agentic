@@ -27,6 +27,7 @@ DDM_PAYOUT_MIN = 15.0      # %  — DDM kept only if trailing payout ≥ this AN
 SOTP_W_HOLDCO  = 0.55      # weight when the company is a pure holding company (Diversified)
 SOTP_W_OPCO    = 0.30      # weight when an operating co (e.g. ICICI) also has material subs
 FAIR_BAND      = 0.12      # ±12% band around central → "fairly priced"
+BAND_WEIGHT_MIN = 0.15     # models below this normalised weight stay out of the displayed IV band
 
 # ── sector × model weight matrix (rows sum to 1.0; only models that EXIST) ───
 SECTOR_MODEL_WEIGHTS: Dict[str, Dict[str, float]] = {
@@ -125,14 +126,16 @@ def resolve_blend(results: List,
     central = sector-weighted median over the models that both apply AND produced a valid IV."""
     ivs = _valid_ivs(results)                      # only models that produced a value
     if not ivs:
-        return {"central": 0.0, "low": 0.0, "high": 0.0,
-                "weights": {}, "models_used": [], "models_dropped": []}
+        return {"central": 0.0, "low": 0.0, "high": 0.0, "band_low": 0.0, "band_high": 0.0,
+                "weights": {}, "models_used": [], "models_dropped": [], "dropped_detail": {}}
 
     base = _base_weights(nse_sector, ctype)
 
     # Rule 1 — DDM-if-payer: drop DDM only when payout is KNOWN and below the floor
-    if payout_pct is not None and payout_pct < DDM_PAYOUT_MIN:
+    ddm_dropped_payout = False
+    if payout_pct is not None and payout_pct < DDM_PAYOUT_MIN and "DDM" in base:
         base.pop("DDM", None)
+        ddm_dropped_payout = True
 
     # Rule 2 — SOTP company-level overlay: if a valid SOTP IV exists, inject it on top
     # and shrink the operating models to (1 - w_sotp). (SOTP is never in the static matrix.)
@@ -153,13 +156,30 @@ def resolve_blend(results: List,
     pairs = [(ivs[m], live[m]) for m in live]
     central = weighted_median(pairs)
     used_ivs = [ivs[m] for m in live]
+
+    # Displayed band: ignore negligible-weight models so a ~10% method doesn't
+    # set the headline floor/ceiling (e.g. a bank's small DDM leg). Fall back to
+    # all used models if the threshold would leave fewer than two.
+    band = {m: w for m, w in live.items() if w >= BAND_WEIGHT_MIN}
+    if len(band) < 2:
+        band = dict(live)
+    band_ivs = [ivs[m] for m in band]
+
+    dropped = sorted(m for m in ivs if m not in live)
+    dropped_detail = {
+        m: ("ddm_payout" if (m == "DDM" and ddm_dropped_payout) else "sector")
+        for m in dropped
+    }
     return {
         "central": round(central, 2),
         "low":  round(min(used_ivs), 2),
         "high": round(max(used_ivs), 2),
+        "band_low":  round(min(band_ivs), 2),
+        "band_high": round(max(band_ivs), 2),
         "weights": {m: round(w, 3) for m, w in live.items()},
         "models_used": sorted(live, key=lambda m: -live[m]),
-        "models_dropped": sorted(m for m in ivs if m not in live),
+        "models_dropped": dropped,
+        "dropped_detail": dropped_detail,
     }
 
 
@@ -202,6 +222,7 @@ if __name__ == "__main__":
     check("T1 bank central=500", b1["central"] == 500)
     check("T1 bank low=300/high=520", b1["low"] == 300 and b1["high"] == 520)
     check("T1 DDM kept (payer)", "DDM" in b1["weights"])
+    check("T1 band 460-500 (small P/E & DDM trimmed from band)", b1["band_low"] == 460 and b1["band_high"] == 500)
 
     # T2 — Bank, NON-payer: DDM dropped & weight redistributed → central still 500, range excl. DDM
     b2 = resolve_blend(bank, nse_sector="Banks", payout_pct=5)
@@ -209,6 +230,8 @@ if __name__ == "__main__":
     check("T2 central=500", b2["central"] == 500)
     check("T2 low=460 (DDM 300 not in range)", b2["low"] == 460)
     check("T2 weights renormalise to 1", approx(sum(b2["weights"].values()), 1.0, 1e-6))
+    check("T2 DDM drop reason = payout", b2["dropped_detail"].get("DDM") == "ddm_payout")
+    check("T2 band high=500 (P/E 520 trimmed)", b2["band_high"] == 500)
 
     # T3 — Metals: P/E is a 600 outlier but EXCLUDED by the sector (weight 0) → ignored
     metals = [R("EV/EBITDA",200), R("EV/EBIT",180), R("DCF",150), R("P/E Multiple",600)]
@@ -216,6 +239,8 @@ if __name__ == "__main__":
     check("T3 P/E excluded", "P/E Multiple" not in b3["weights"])
     check("T3 central=180 (outlier ignored)", b3["central"] == 180)
     check("T3 high=200 (not 600)", b3["high"] == 200)
+    check("T3 P/E drop reason = sector", b3["dropped_detail"].get("P/E Multiple") == "sector")
+    check("T3 band 150-200", b3["band_low"] == 150 and b3["band_high"] == 200)
 
     # T4 — ICICI: bank models + a valid SOTP → SOTP injected at 0.30, central stays 480, range to 560
     icici = [R("P/B + Excess Return",480), R("Bank FCFE DCF",450), R("P/E Multiple",500),

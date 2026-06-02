@@ -486,6 +486,7 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(require_anal
         "upside":   round(expl.get("upside", 0), 2),
         "models":   [_result_to_dict(r) for r in results],
         "plain_results": expl.get("plain_results", []),
+        "blend":    expl.get("blend", {}),
         "metrics_plain": expl.get("metrics_plain", []),
         "risks":         expl.get("risks", []),
         "shareholding":  raw.get("shareholding", {}),
@@ -897,6 +898,7 @@ async def valuation_stream(
                 'upside':          round(expl.get('upside', 0), 2),
                 'models':          [_result_to_dict(r) for r in results],
                 'plain_results':   expl.get('plain_results', []),
+                'blend':           expl.get('blend', {}),
                 'metrics_plain':   expl.get('metrics_plain', []),
                 'risks':           expl.get('risks', []),
                 'model_selection': {

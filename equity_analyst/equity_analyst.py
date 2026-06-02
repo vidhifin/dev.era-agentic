@@ -3623,6 +3623,22 @@ METHOD_PLAIN = {
 }
 
 
+def _blend_reason(method: str, code: str) -> str:
+    """Plain-English, retail-friendly reason a method was set aside from the blend."""
+    m = (method or "").lower()
+    if "ddm" in m or "dividend" in m:
+        if code == "ddm_payout":
+            return "This company pays little or no dividend, so a dividend-based value isn't meaningful here."
+        return "Dividends aren't the right lens for valuing this type of company."
+    if "p/e" in m:
+        return "Profits swing too much in this kind of business to value it on a simple P/E."
+    if "ev/ebitda" in m or "ev/ebit" in m or "ev/revenue" in m:
+        return "Enterprise-value multiples don't fit this type of company."
+    if "dcf" in m:
+        return "A standard DCF doesn't suit this type of company's balance sheet."
+    return "This method doesn't fit this type of company, so it's set aside."
+
+
 def generate_explanation(cname: str, ctype: str, results: List[ValuationResult],
                           km: Dict, nse_sector: str = None,
                           payout_pct: float = None) -> Dict:
@@ -3655,11 +3671,17 @@ def generate_explanation(cname: str, ctype: str, results: List[ValuationResult],
     except Exception:
         blend = None
 
+    blend_info = {}   # method -> {in_blend: bool, reason: str} for the UI
     if blend and blend.get('central', 0) > 0:
-        low_iv  = blend['low']
-        high_iv = blend['high']
+        # Displayed range uses the tightened band (negligible-weight methods excluded)
+        low_iv  = blend.get('band_low', blend['low'])
+        high_iv = blend.get('band_high', blend['high'])
         avg_iv  = blend['central']
         overall = verdict_from(avg_iv, px)
+        for m in blend.get('weights', {}):
+            blend_info[m] = {'in_blend': True, 'reason': ''}
+        for m, code in blend.get('dropped_detail', {}).items():
+            blend_info[m] = {'in_blend': False, 'reason': _blend_reason(m, code)}
     else:
         # ── legacy fallback: majority vote + trimmed mean ────────────────────
         votes = {}
@@ -3718,6 +3740,7 @@ def generate_explanation(cname: str, ctype: str, results: List[ValuationResult],
         'overall': overall, 'headline': headline,
         'current_price': px, 'iv_low': low_iv, 'iv_high': high_iv, 'iv_avg': avg_iv,
         'upside': upside, 'plain_results': plain_results,
+        'blend': blend_info,
         'metrics_plain': metrics_plain,
         'risks': [
             "⚠  This is an automated analysis, NOT investment advice.",
