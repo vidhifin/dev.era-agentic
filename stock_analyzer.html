@@ -6822,6 +6822,7 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
     </div>` : '';
 
   wrap.innerHTML = `
+    ${_forwardSignalsHtml(g)}
     <div class="${hasBrokerData ? 'fwd-cols-wrap' : ''}">
       <div>
         <div class="fwd-col-hd">📊 Analyst Consensus</div>
@@ -6830,6 +6831,45 @@ function _injectAnalystSection(g, { px, currentPE, sectorPE }) {
       ${brokerCol}
     </div>
     <div style="border-top:1px solid #e1e4e8;margin:4px 0 16px;"></div>`;
+}
+
+// ── ERA forward layer: Management Guidance + Order Book cards (lead the tab) ──
+function _forwardSignalsHtml(g) {
+  let html = '';
+  const mg = g.management_guidance;
+  if (mg && ((mg.guidance && mg.guidance.length) || (mg.highlights && mg.highlights.length))) {
+    const oc = {improving:'#16a34a', stable:'#0ea5e9', weakening:'#dc2626', mixed:'#d97706'}[mg.outlook] || '#6e7891';
+    const chips = (mg.guidance||[]).map(x =>
+      `<span style="background:#eef4ff;border:1px solid #c7dcff;color:#1a4db7;border-radius:14px;padding:2px 9px;font-size:.72rem;">
+         ${safeStr(x.metric)}: <b>${safeStr(x.value)}</b>${x.period?` <span style="color:#6e7891">(${safeStr(x.period)})</span>`:''}</span>`).join('');
+    const hl = (mg.highlights||[]).slice(0,3).map(h=>`<li>${safeStr(h)}</li>`).join('');
+    html += `<div class="fwd-narrative" style="border-left:3px solid ${oc};">
+      <div class="fwd-narrative-hd"><span style="font-size:1.1rem">🗣️</span> Management Guidance
+        ${mg.outlook?`<span style="margin-left:auto;font-size:.68rem;font-weight:700;text-transform:uppercase;color:${oc};">${safeStr(mg.outlook)}</span>`:''}
+      </div>
+      ${chips?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px;">${chips}</div>`:''}
+      ${hl?`<ul style="margin:6px 0 0;padding-left:18px;font-size:.78rem;color:#4a5568;line-height:1.55;">${hl}</ul>`:''}
+      <p class="fwd-analyst-source">What management said · latest earnings call${mg.transcript_date?` (${mg.transcript_date})`:''} · extracted by ERA</p>
+    </div>`;
+  }
+  const ob = g.order_book;
+  if (ob) {
+    const parts = [];
+    if (ob.book_pct_mcap != null)        parts.push(`Order book <b>${ob.book_pct_mcap}%</b> of market cap`);
+    else if (ob.inflow25_pct_mcap != null) parts.push(`FY25 order inflow <b>${ob.inflow25_pct_mcap}%</b> of market cap`);
+    if (ob.book_x_revenue != null)       parts.push(`<b>${ob.book_x_revenue}×</b> annual revenue`);
+    if (ob.pe != null && ob.sector_pe_median != null) parts.push(`P/E <b>${ob.pe}</b> vs sector median ${ob.sector_pe_median}`);
+    if (parts.length) {
+      const review = ob.quality && String(ob.quality).startsWith('review');
+      html += `<div class="fwd-narrative" style="border-left:3px solid #6366f1;">
+        <div class="fwd-narrative-hd"><span style="font-size:1.1rem">📦</span> Order Book
+          ${review?`<span style="margin-left:auto;font-size:.65rem;color:#d97706;">⚠ figures need review</span>`:''}</div>
+        <p style="font-size:.82rem;color:#374151;line-height:1.7;margin:6px 0 0;">${parts.join(' · ')}</p>
+        <p class="fwd-analyst-source">From ${ob.n_filings||0} NSE order-bagging filings · extracted by ERA</p>
+      </div>`;
+    }
+  }
+  return html;
 }
 
 // ── Assumptions pane ──────────────────────────────────────────────────────
