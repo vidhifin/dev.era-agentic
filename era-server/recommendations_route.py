@@ -1,35 +1,29 @@
 """
-Recommendations Tracker — FastAPI routes for storing & tracking ERA stock picks.
+Recommendations Tracker - FastAPI routes for storing & tracking ERA stock picks.
 
 Routes:
-  GET    /api/recommendations              → list all, enriched with live DuckDB price
-  POST   /api/recommendations              → add new recommendation
-  PATCH  /api/recommendations/{id}         → update note / price
-  DELETE /api/recommendations/{id}         → remove
+  GET    /api/recommendations              -> list all, enriched with live DuckDB price
+  POST   /api/recommendations              -> add new recommendation
+  PATCH  /api/recommendations/{id}         -> update note / price
+  DELETE /api/recommendations/{id}         -> remove
+  POST   /api/recommendations/sync-picks   -> run weekly pick engine (Pipeline 2)
 
 Storage: SQLite (era_recommendations.db in era-server/)
 Live prices fetched from india_market.duckdb at list time.
-
-Called by morning_brief.py to auto-log stock picks:
-  from recommendations_route import log_recommendation
-  log_recommendation(ticker, company_name, reason, price, source="morning_brief", iv=None)
 """
 
 import os
 import sqlite3
 import uuid
 from datetime import datetime, date
-from typing import Optional
-
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
 
 from db_connection import qry as _duckdb_qry   # reads from india_market.duckdb
 
 router = APIRouter()
 
-# ── SQLite setup ──────────────────────────────────────────────────────────────
+# -- SQLite setup --------------------------------------------------------------
 _DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "era_recommendations.db")
 
 
@@ -59,7 +53,12 @@ def _init_db():
             )
         """)
         # Migrations for older DBs
-        for col, typ in [("analyst_note", "TEXT"), ("iv_low", "REAL"), ("iv_high", "REAL")]:
+        for col, typ in [
+            ("analyst_note", "TEXT"),
+            ("iv_low",       "REAL"),
+            ("iv_high",      "REAL"),
+            ("user_id",      "TEXT"),   # added: per-user recommendation tracking
+        ]:
             try:
                 c.execute(f"ALTER TABLE recommendations ADD COLUMN {col} {typ}")
             except Exception:
@@ -70,30 +69,7 @@ def _init_db():
 _init_db()
 
 
-# ── Request models ────────────────────────────────────────────────────────────
-
-class RecCreate(BaseModel):
-    ticker:               str
-    company_name:         Optional[str] = None
-    sector:               Optional[str] = None
-    reason:               Optional[str] = None
-    source:               Optional[str] = "manual"
-    recommended_at_price: Optional[float] = None
-    iv_estimate:          Optional[float] = None
-    iv_low:               Optional[float] = None
-    iv_high:              Optional[float] = None
-    recommended_date:     Optional[str]  = None   # YYYY-MM-DD; defaults to today
-    analyst_note:         Optional[str] = None
-
-
-class RecPatch(BaseModel):
-    analyst_note:         Optional[str]  = None
-    reason:               Optional[str]  = None
-    recommended_at_price: Optional[float] = None
-    iv_estimate:          Optional[float] = None
-
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
+# -- Helpers -------------------------------------------------------------------
 
 def _live_prices(tickers: list[str]) -> dict[str, float]:
     """Fetch latest close price for each ticker from DuckDB."""
@@ -136,9 +112,9 @@ def _company_info(ticker: str) -> dict:
     return {}
 
 
-# ══════════════════════════════════════════════════════════════════════════════
+# ==============================================================================
 #  GET /api/recommendations
-# ══════════════════════════════════════════════════════════════════════════════
+# ==============================================================================
 
 @router.get("/api/recommendations")
 async def list_recommendations():
@@ -151,13 +127,12 @@ async def list_recommendations():
         ).fetchall()]
 
     if not recs:
-        return {"recommendations": [], "stats": {}}
+        return {"recommendations": []}
 
-    # Fetch live prices in one batch
     tickers    = list({r["ticker"] for r in recs})
     prices_now = _live_prices(tickers)
 
-    today = date.today()
+    today    = date.today()
     enriched = []
     for r in recs:
         sym        = r["ticker"]
@@ -165,7 +140,6 @@ async def list_recommendations():
         price_now  = prices_now.get(sym, 0)
         ret_pct    = ((price_now - price_then) / price_then * 100) if price_then and price_now else None
 
-        # Days held
         rec_date_str = r.get("recommended_date") or r.get("created_at", "")[:10]
         days_held    = None
         try:
@@ -174,7 +148,6 @@ async def list_recommendations():
         except Exception:
             pass
 
-        # Upside to IV if we have both
         upside_to_iv = None
         iv = r.get("iv_estimate")
         if iv and price_now and price_now > 0:
@@ -182,97 +155,18 @@ async def list_recommendations():
 
         enriched.append({
             **r,
-            "price_now":      round(price_now, 2) if price_now else None,
-            "return_pct":     round(ret_pct, 2) if ret_pct is not None else None,
-            "days_held":      days_held,
-            "upside_to_iv":   upside_to_iv,
+            "price_now":    round(price_now, 2) if price_now else None,
+            "return_pct":   round(ret_pct, 2) if ret_pct is not None else None,
+            "days_held":    days_held,
+            "upside_to_iv": upside_to_iv,
         })
 
-    # ── Summary stats ─────────────────────────────────────────────────────────
-    valid_returns = [e["return_pct"] for e in enriched if e["return_pct"] is not None]
-    positive      = sum(1 for r in valid_returns if r > 0)
-    avg_ret       = round(sum(valid_returns) / len(valid_returns), 1) if valid_returns else None
-    best = max(enriched, key=lambda e: e["return_pct"] if e["return_pct"] is not None else -999, default=None)
-    worst = min(enriched, key=lambda e: e["return_pct"] if e["return_pct"] is not None else 999, default=None)
-
-    stats = {
-        "total":         len(enriched),
-        "positive":      positive,
-        "avg_return_pct": avg_ret,
-        "best":           {"ticker": best["ticker"], "return_pct": best["return_pct"]} if best else None,
-        "worst":          {"ticker": worst["ticker"], "return_pct": worst["return_pct"]} if worst else None,
-    }
-
-    return {"recommendations": enriched, "stats": stats}
+    return {"recommendations": enriched}
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  POST /api/recommendations
-# ══════════════════════════════════════════════════════════════════════════════
-
-@router.post("/api/recommendations")
-async def add_recommendation(req: RecCreate):
-    ticker = req.ticker.upper().strip().replace(".NS", "").replace(".BO", "")
-    if not ticker:
-        return JSONResponse(status_code=400, content={"error": "ticker required"})
-
-    # Auto-fill company_name and sector from DuckDB if not provided
-    company_name = req.company_name
-    sector       = req.sector
-    if not company_name or not sector:
-        info = _company_info(ticker)
-        company_name = company_name or info.get("company_name", ticker)
-        sector       = sector       or info.get("sector", "")
-
-    # Auto-fill price if not provided (latest close)
-    price = req.recommended_at_price
-    if price is None:
-        prices = _live_prices([ticker])
-        price  = prices.get(ticker)
-
-    rec_date = req.recommended_date or date.today().isoformat()
-
-    rec_id = str(uuid.uuid4())
-    with _conn() as c:
-        c.execute(
-            """INSERT INTO recommendations
-               (id, ticker, company_name, sector, reason, source,
-                recommended_at_price, iv_estimate, iv_low, iv_high,
-                recommended_date, analyst_note, created_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (rec_id, ticker, company_name, sector, req.reason, req.source or "manual",
-             price, req.iv_estimate, req.iv_low, req.iv_high,
-             rec_date, req.analyst_note, datetime.utcnow().isoformat()),
-        )
-        c.commit()
-
-    return {"ok": True, "id": rec_id, "ticker": ticker,
-            "company_name": company_name, "recommended_at_price": price}
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-#  PATCH /api/recommendations/{id}
-# ══════════════════════════════════════════════════════════════════════════════
-
-@router.patch("/api/recommendations/{rec_id}")
-async def update_recommendation(rec_id: str, req: RecPatch):
-    updates = {k: v for k, v in req.dict().items() if v is not None}
-    if not updates:
-        return JSONResponse(status_code=400, content={"error": "Nothing to update"})
-
-    set_clause = ", ".join(f"{k} = ?" for k in updates)
-    values     = list(updates.values()) + [rec_id]
-
-    with _conn() as c:
-        c.execute(f"UPDATE recommendations SET {set_clause} WHERE id = ?", values)
-        c.commit()
-
-    return {"ok": True}
-
-
-# ══════════════════════════════════════════════════════════════════════════════
+# ==============================================================================
 #  DELETE /api/recommendations/{id}
-# ══════════════════════════════════════════════════════════════════════════════
+# ==============================================================================
 
 @router.delete("/api/recommendations/{rec_id}")
 async def delete_recommendation(rec_id: str):
@@ -282,9 +176,9 @@ async def delete_recommendation(rec_id: str):
     return {"ok": True}
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  VALUATION HELPER  — run equity models for a ticker, return IV range
-# ══════════════════════════════════════════════════════════════════════════════
+# ==============================================================================
+#  VALUATION HELPER  - run equity models for a ticker, return IV range
+# ==============================================================================
 
 def _run_valuation(ticker: str) -> dict:
     """
@@ -324,59 +218,121 @@ def _run_valuation(ticker: str) -> dict:
         return {}
 
 
-# ══════════════════════════════════════════════════════════════════════════════
+# ==============================================================================
 #  POST /api/recommendations/sync-picks
-#  Weekly picks — max 4 companies, with valuation IV range. Weekly cadence.
-# ══════════════════════════════════════════════════════════════════════════════
+#  Weekly picks - max 4 companies, with valuation IV range. Weekly cadence.
+# ==============================================================================
 
 PICKS_PER_WEEK = 4   # hard cap on total recommendations per weekly sync
 
-@router.post("/api/recommendations/sync-picks")
-async def sync_picks(force: bool = False):
-    """
-    Runs stock pickers and logs up to PICKS_PER_WEEK results to the DB.
-    Weekly cadence — won't re-run if picks already exist for this Mon–Sun week,
-    unless force=true (clears this week's picks and re-runs from scratch).
 
-    Filters applied before logging:
-    • FCF > 0  (via stock_picker query)
-    • Benjamin Graham rule: CMP ≤ min(25×7yr_avg_EPS, 20×TTM_EPS)  (via stock_picker query)
-    • Model IV check: only log if iv_avg >= current_price (model agrees it's not overvalued)
+def _gather_candidates(mb: dict, sector_fn, dips_fn,
+                       symbol_filter: list | None = None) -> list[tuple]:
+    """
+    Run sector-aware scoring + dip candidates, return a flat candidate list.
+
+    Each candidate is a tuple:
+        (symbol, company_name, sector, price, reason_str, div_yield)
+
+    sector_fn replaces the old QARP + Momentum pair.
+    symbol_filter: when provided, screeners only consider those tickers.
+    """
+    candidates = []
+
+    # Sector-aware 5-pillar picks (replaces QARP + Momentum)
+    try:
+        from stock_picker import _reason as _build_reason
+        picks = sector_fn(
+            mb.get("sector_picks", {}),
+            symbol_filter=symbol_filter,
+        )
+        for s in (picks or []):
+            sym = s.get("symbol", "")
+            if not sym:
+                continue
+            candidates.append((
+                sym,
+                s.get("company_name", ""),
+                s.get("sector", ""),
+                s.get("price"),
+                _build_reason(s),
+                s.get("div_yield") or 0,
+            ))
+    except Exception as e:
+        print(f"[sync-picks] Sector picks error (filter={bool(symbol_filter)}): {e}", flush=True)
+
+    # Dip candidates (unchanged)
+    try:
+        dips = dips_fn(
+            mb.get("yesterday_dips", {}),
+            symbol_filter=symbol_filter,
+        )
+        for s in (dips or [])[:1]:
+            sym = s.get("symbol", "")
+            if not sym:
+                continue
+            candidates.append((
+                sym, s.get("company_name", ""), s.get("sector", ""), s.get("price"),
+                (f"Dip opportunity - quality stock pulled back. "
+                 f"Day change: {s.get('day_change_pct', '?')}%, "
+                 f"P/E: {s.get('pe', '?')}x, ROE: {s.get('roe', '?')}%"),
+                0,
+            ))
+    except Exception as e:
+        print(f"[sync-picks] Dips error (filter={bool(symbol_filter)}): {e}", flush=True)
+
+    return candidates
+
+
+def _execute_weekly_picks(user_id: str, force: bool = False) -> dict:
+    """
+    Core weekly pick engine — shared by the sync-picks API route and
+    run_weekly_picks.py. Neither duplicates this logic.
+
+    Steps:
+      1. Weekly gate: skip if already ran this Mon–Sun cycle (unless force=True)
+      2. Layer 0: build user-behavior candidate universe (user_signals.py)
+      3. Gather: sector-aware scoring (Pass 1: user filter, Pass 2: global fallback)
+      4. Valuation gate: skip any stock where Model IV < CMP
+      5. Log up to PICKS_PER_WEEK results to era_recommendations.db
+
+    Returns a result dict (always safe to return — never raises).
     """
     import sys
-
-    # ── Weekly gate: find Monday of the current week ──────────────────────────
     from datetime import timedelta
-    today  = date.today()
-    monday = today - timedelta(days=today.weekday())   # Monday 00:00 of this week
+
+    today       = date.today()
+    monday      = today - timedelta(days=today.weekday())
     next_monday = monday + timedelta(days=7)
 
+    # -- Weekly gate -----------------------------------------------------------
     with _conn() as c:
         week_count = c.execute(
-            "SELECT COUNT(*) FROM recommendations WHERE source='morning_brief' AND recommended_date >= ?",
-            [monday.isoformat()]
+            "SELECT COUNT(*) FROM recommendations "
+            "WHERE source='morning_brief' AND recommended_date >= ?",
+            [monday.isoformat()],
         ).fetchone()[0]
 
     if week_count > 0 and not force:
         return {
             "ok": True,
             "already_synced_this_week": True,
-            "week_start": monday.isoformat(),
-            "next_sync":  next_monday.isoformat(),
+            "week_start":  monday.isoformat(),
+            "next_sync":   next_monday.isoformat(),
             "total": 0,
         }
 
-    # When forced, clear this week's auto-picks and start fresh
     if week_count > 0 and force:
         with _conn() as c:
             c.execute(
-                "DELETE FROM recommendations WHERE source='morning_brief' AND recommended_date >= ?",
-                [monday.isoformat()]
+                "DELETE FROM recommendations "
+                "WHERE source='morning_brief' AND recommended_date >= ?",
+                [monday.isoformat()],
             )
             c.commit()
-        print(f"[sync-picks] Force-cleared {week_count} existing pick(s) for week of {monday}", flush=True)
+        print(f"[weekly-picks] Force-cleared {week_count} pick(s) for week of {monday}", flush=True)
 
-    # ── Load pickers ──────────────────────────────────────────────────────────
+    # -- Load pickers ----------------------------------------------------------
     _alerts_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "alerts")
     if _alerts_dir not in sys.path:
         sys.path.insert(0, _alerts_dir)
@@ -384,104 +340,81 @@ async def sync_picks(force: bool = False):
     try:
         import yaml
         _cfg_path = os.path.join(_alerts_dir, "config.yaml")
-        with open(_cfg_path) as f:
+        with open(_cfg_path, encoding="utf-8") as f:
             cfg = yaml.safe_load(f)
         mb = cfg.get("morning_brief", {})
 
         from stock_picker import (
-            quality_at_reasonable_price,
-            momentum_compounders,
-            yesterday_dip_candidates,
+            sector_quality_picks     as _sector_picks,
+            yesterday_dip_candidates as _dips,
         )
     except Exception as e:
-        return JSONResponse(status_code=500, content={"error": f"Picker load failed: {e}"})
+        return {"ok": False, "error": f"Picker load failed: {e}"}
 
-    # ── Gather candidates — take top 2 from each bucket ──────────────────────
-    # Each candidate: (sym, company_name, sector, price, reason, div_yield)
-    candidates = []
-
-    def _div_flag(row: dict) -> str:
-        dy = row.get("div_yield") or 0
-        return f" | 💰 Dividend yield: {dy:.1f}%" if dy >= 2.0 else ""
-
+    # -- Layer 0: user-behavior candidate universe ----------------------------
+    user_filter   = None
+    universe_meta = {"is_new_user": True, "priority_1": [], "priority_2": []}
     try:
-        qarp = quality_at_reasonable_price(mb.get("quality_ideas", {}).get("criteria", {}))
-        for s in (qarp or [])[:2]:
-            sym = s.get("symbol", "")
-            if not sym: continue
-            gv = s.get("graham_value")
-            gv_str = f", Graham value: ₹{gv:,.0f}" if gv else ""
-            candidates.append((
-                sym, s.get("company_name",""), s.get("sector",""), s.get("price"),
-                (f"Quality at Reasonable Price — "
-                 f"P/E: {s.get('pe','?')}x, ROE: {s.get('roe','?')}%, "
-                 f"PAT margin: {s.get('pat_margin','?')}%, D/E: {s.get('de_ratio','?')}x"
-                 f"{gv_str}"
-                 f"{_div_flag(s)}"),
-                s.get("div_yield") or 0,
-            ))
+        from user_signals import build_user_candidate_universe
+        universe      = build_user_candidate_universe(user_id)
+        universe_meta = universe
+        if not universe["is_new_user"]:
+            p1       = universe["priority_1"]
+            p2       = universe["priority_2"]
+            combined = p1 + [t for t in p2 if t not in set(p1)]
+            if combined:
+                user_filter = combined
+                print(
+                    f"[weekly-picks] Layer 0: user={user_id!r} | "
+                    f"P1={len(p1)} | P2={len(p2)} | filter={len(combined)}",
+                    flush=True,
+                )
     except Exception as e:
-        print(f"[sync-picks] QARP error: {e}", flush=True)
+        print(f"[weekly-picks] Layer 0 error (non-fatal, full universe): {e}", flush=True)
 
-    try:
-        momentum = momentum_compounders(mb.get("momentum_ideas", {}).get("criteria", {}))
-        for s in (momentum or [])[:2]:
-            sym = s.get("symbol", "")
-            if not sym: continue
-            candidates.append((
-                sym, s.get("company_name",""), s.get("sector",""), s.get("price"),
-                (f"Momentum compounder — consistent growth & strong balance sheet. "
-                 f"EPS growth: {s.get('eps_growth','?')}%, "
-                 f"Rev growth: {s.get('rev_growth','?')}%, ROE: {s.get('roe','?')}%"
-                 f"{_div_flag(s)}"),
-                s.get("div_yield") or 0,
-            ))
-    except Exception as e:
-        print(f"[sync-picks] Momentum error: {e}", flush=True)
+    # -- Gather candidates -----------------------------------------------------
+    # Pass 1: user-filtered universe (or full universe for new users)
+    candidates = _gather_candidates(mb, _sector_picks, _dips, symbol_filter=user_filter)
 
-    try:
-        dips = yesterday_dip_candidates(mb.get("yesterday_dips", {}))
-        for s in (dips or [])[:1]:
-            sym = s.get("symbol", "")
-            if not sym: continue
-            candidates.append((
-                sym, s.get("company_name",""), s.get("sector",""), s.get("price"),
-                (f"Dip opportunity — quality stock pulled back. "
-                 f"Day change: {s.get('day_change_pct','?')}%, "
-                 f"P/E: {s.get('pe','?')}x, ROE: {s.get('roe','?')}%"),
-                0,
-            ))
-    except Exception as e:
-        print(f"[sync-picks] Dips error: {e}", flush=True)
+    # Pass 2: always append global picks as fallback so IV gate always has
+    # enough candidates even if every user-filtered pick is overvalued.
+    if user_filter:
+        try:
+            global_candidates = _gather_candidates(mb, _sector_picks, _dips, symbol_filter=None)
+            seen_syms = {c[0] for c in candidates}
+            added = 0
+            for cand in global_candidates:
+                if cand[0] not in seen_syms:
+                    candidates.append(cand)
+                    seen_syms.add(cand[0])
+                    added += 1
+            if added:
+                print(f"[weekly-picks] +{added} global fallback candidates", flush=True)
+        except Exception as e:
+            print(f"[weekly-picks] Global fallback error (non-fatal): {e}", flush=True)
 
-    # Deduplicate by ticker, cap at PICKS_PER_WEEK
-    seen   = set()
-    picks  = []
+    # Deduplicate, cap at 5× PICKS_PER_WEEK to give IV gate room to work
+    seen, picks = set(), []
     for cand in candidates:
-        sym = cand[0]
-        if sym not in seen:
-            seen.add(sym)
+        if cand[0] not in seen:
+            seen.add(cand[0])
             picks.append(cand)
-        if len(picks) >= PICKS_PER_WEEK:
+        if len(picks) >= PICKS_PER_WEEK * 5:
             break
 
-    # ── For each pick: run valuation, skip if model says overvalued ───────────
-    logged = 0
-    errors = []
+    # -- Valuation gate + log -------------------------------------------------
+    logged, errors = 0, []
     for sym, company_name, sector, price, reason, div_yield in picks:
+        if logged >= PICKS_PER_WEEK:
+            break
         try:
-            print(f"[sync-picks] Running valuation for {sym}…", flush=True)
-            val = _run_valuation(sym)
+            print(f"[weekly-picks] Valuing {sym}…", flush=True)
+            val    = _run_valuation(sym)
             iv_avg = val.get("iv_avg", 0)
 
-            # Overvaluation guard: skip if our model IV average is below the CMP.
-            # This catches stocks that pass the Graham rule on raw EPS but whose
-            # full DCF/EV model still shows them as overvalued (e.g. high-growth
-            # companies priced for perfection).
             if price and iv_avg and iv_avg < price:
                 print(
-                    f"[sync-picks] Skipping {sym} — model IV ₹{iv_avg:,.0f} < "
-                    f"CMP ₹{price:,.0f} (overvalued per our models)",
+                    f"[weekly-picks] Skip {sym} — IV ₹{iv_avg:,.0f} < CMP ₹{price:,.0f}",
                     flush=True,
                 )
                 continue
@@ -493,24 +426,80 @@ async def sync_picks(force: bool = False):
                 iv_estimate=val.get("iv_avg"),
                 iv_low=val.get("iv_low"),
                 iv_high=val.get("iv_high"),
+                user_id=user_id,
             )
             logged += 1
         except Exception as e:
             errors.append(f"{sym}: {e}")
 
-    print(f"[sync-picks] Week of {monday} — logged {logged}/{len(picks)} picks", flush=True)
+    print(f"[weekly-picks] Week of {monday} — {logged}/{len(picks)} picks logged", flush=True)
     return {
-        "ok":        True,
-        "total":     logged,
-        "week_start": monday.isoformat(),
-        "next_sync": next_monday.isoformat(),
-        "errors":    errors,
+        "ok":              True,
+        "total":           logged,
+        "week_start":      monday.isoformat(),
+        "next_sync":       next_monday.isoformat(),
+        "errors":          errors,
+        "user_id":         user_id,
+        "step0_active":    user_filter is not None,
+        "step0_p1_count":  len(universe_meta.get("priority_1", [])),
+        "step0_p2_count":  len(universe_meta.get("priority_2", [])),
     }
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  UTILITY — called by morning_brief.py to auto-log picks
-# ══════════════════════════════════════════════════════════════════════════════
+@router.post("/api/recommendations/sync-picks")
+async def sync_picks(request: Request, force: bool = False):
+    """
+    Trigger the weekly pick engine via HTTP.
+    All logic lives in _execute_weekly_picks() — shared with run_weekly_picks.py.
+    """
+    user_id = (
+        request.cookies.get("era_user_email", "").strip()
+        or request.query_params.get("anon_id", "").strip()
+        or "default"
+    )
+    result = _execute_weekly_picks(user_id=user_id, force=force)
+    if not result.get("ok"):
+        return JSONResponse(status_code=500, content=result)
+    return result
+
+
+# ==============================================================================
+#  GET /api/recommendations/user-signals  - debug endpoint
+#  Returns the Step 0 candidate universe for the current user.
+# ==============================================================================
+
+@router.get("/api/recommendations/user-signals")
+async def get_user_signals(request: Request):
+    """
+    Debug endpoint: returns the Step 0 candidate universe computed from
+    user activity (stock views, chat history, analytics events, behavioral traits).
+
+    Useful for inspecting why certain stocks were or weren't recommended.
+    """
+    user_id = (
+        request.cookies.get("era_user_email", "").strip()
+        or request.query_params.get("anon_id", "").strip()
+        or "default"
+    )
+    try:
+        from user_signals import build_user_candidate_universe
+        universe = build_user_candidate_universe(user_id)
+        return {
+            "user_id":     user_id,
+            "is_new_user": universe["is_new_user"],
+            "priority_1":  universe["priority_1"][:50],   # cap for readability
+            "priority_2_count": len(universe["priority_2"]),
+            "priority_2_sample": universe["priority_2"][:20],
+            "sector_bias": universe["sector_bias"],
+            "signals":     universe["signals"],
+        }
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"error": str(e), "user_id": user_id})
+
+
+# ==============================================================================
+#  UTILITY - log a pick to the recommendations DB
+# ==============================================================================
 
 def log_recommendation(
     ticker: str,
@@ -522,6 +511,7 @@ def log_recommendation(
     iv_low: float = None,
     iv_high: float = None,
     sector: str = "",
+    user_id: str = "",
 ) -> str:
     """
     Idempotent: won't add a duplicate if ticker was already recommended this week.
@@ -544,21 +534,82 @@ def log_recommendation(
             info = _company_info(ticker)
             company_name = company_name or info.get("company_name", ticker)
             sector       = sector       or info.get("sector", "")
-
         if price is None:
             prices = _live_prices([ticker])
             price  = prices.get(ticker)
 
         rec_id = str(uuid.uuid4())
         c.execute(
-            """INSERT INTO recommendations
-               (id, ticker, company_name, sector, reason, source,
-                recommended_at_price, iv_estimate, iv_low, iv_high,
-                recommended_date, created_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (rec_id, ticker, company_name, sector, reason, source,
-             price, iv_estimate, iv_low, iv_high,
-             today.isoformat(), datetime.utcnow().isoformat()),
+            "INSERT INTO recommendations"
+            " (id, ticker, company_name, sector, reason, source,"
+            "  recommended_at_price, iv_estimate, iv_low, iv_high,"
+            "  recommended_date, user_id)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                rec_id, ticker, company_name, sector, reason, source,
+                price, iv_estimate, iv_low, iv_high,
+                today.isoformat(), user_id or "",
+            ],
         )
         c.commit()
-        return rec_id
+    return rec_id
+
+
+# ==============================================================================
+#  POST /api/recommendations
+# ==============================================================================
+
+@router.post("/api/recommendations")
+async def add_recommendation(request: Request):
+    """Manually add a new recommendation."""
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"error": "Invalid JSON"})
+
+    ticker = (body.get("ticker") or "").upper().strip()
+    if not ticker:
+        return JSONResponse(status_code=400, content={"error": "ticker is required"})
+
+    rec_id = log_recommendation(
+        ticker       = ticker,
+        company_name = body.get("company_name", ""),
+        reason       = body.get("reason", ""),
+        price        = body.get("recommended_at_price"),
+        source       = body.get("source", "manual"),
+        iv_estimate  = body.get("iv_estimate"),
+        iv_low       = body.get("iv_low"),
+        iv_high      = body.get("iv_high"),
+        sector       = body.get("sector", ""),
+        user_id      = body.get("user_id", ""),
+    )
+    return {"ok": True, "id": rec_id}
+
+
+# ==============================================================================
+#  PATCH /api/recommendations/{id}
+# ==============================================================================
+
+@router.patch("/api/recommendations/{rec_id}")
+async def update_recommendation(rec_id: str, request: Request):
+    """Update analyst_note or price on an existing recommendation."""
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"error": "Invalid JSON"})
+
+    allowed = {"analyst_note", "recommended_at_price", "reason", "iv_estimate", "iv_low", "iv_high"}
+    updates = {k: v for k, v in body.items() if k in allowed}
+    if not updates:
+        return JSONResponse(status_code=400, content={"error": "No updatable fields provided"})
+
+    set_clause = ", ".join(k + " = ?" for k in updates)
+    values     = list(updates.values()) + [rec_id]
+
+    with _conn() as c:
+        c.execute(
+            "UPDATE recommendations SET " + set_clause + " WHERE id = ?",
+            values,
+        )
+        c.commit()
+    return {"ok": True}

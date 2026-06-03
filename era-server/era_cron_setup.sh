@@ -22,6 +22,10 @@ NSE_CRON="30 0,6,12,18 * * 1-5  cd $SCRIPT_DIR && $PYTHON nse_calendar_scraper.p
 # Macro web scraper: once daily at 6 AM IST (00:30 UTC) — also weekdays
 MACRO_CRON="35 0 * * 1-5  cd $SCRIPT_DIR && $PYTHON macro_web_scraper.py >> $LOG_DIR/macro_web.log 2>&1"
 
+# Weekly picks engine (Pipeline 2): every Monday at 8 AM IST (02:30 UTC)
+# run_weekly_picks.py has its own Monday + NSE-holiday guard — safe to run weekly.
+WEEKLY_PICKS_CRON="30 2 * * 1  cd $SCRIPT_DIR && $PYTHON run_weekly_picks.py >> $LOG_DIR/weekly_picks.log 2>&1"
+
 # ── Inject into crontab (idempotent block) ────────────────────────────────────
 MARKER_START="# === ERA auto-generated crons START ==="
 MARKER_END="# === ERA auto-generated crons END ==="
@@ -34,6 +38,7 @@ STRIPPED=$(echo "$CURRENT" | \
 NEW_BLOCK="$MARKER_START
 $NSE_CRON
 $MACRO_CRON
+$WEEKLY_PICKS_CRON
 $MARKER_END"
 
 (echo "$STRIPPED"; echo "$NEW_BLOCK") | crontab -
