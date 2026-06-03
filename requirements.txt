@@ -1,0 +1,12 @@
+flask
+duckdb
+requests
+beautifulsoup4
+lxml
+yfinance
+pypdf
+openai
+tiktoken
+anthropic
+boto3
+pandas

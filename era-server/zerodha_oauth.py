@@ -56,7 +56,8 @@ paste the token immediately after Zerodha redirects.</p>
 
     _update_env_key("KITE_ACCESS_TOKEN", access_token)
     print(f"[Zerodha] ✅ Connected — {user_name}", flush=True)
-    return RedirectResponse("/?zerodha=connected", status_code=302)
+    frontend_url = os.environ.get("FRONTEND_URL", "http://localhost:3000").rstrip("/")
+    return RedirectResponse(f"{frontend_url}/?zerodha=connected", status_code=302)
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────

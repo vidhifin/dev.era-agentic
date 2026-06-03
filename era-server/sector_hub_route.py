@@ -661,14 +661,63 @@ def list_sectors():
         return JSONResponse({"error": "Database unavailable"}, status_code=503)
     try:
         rows = qry("""
-            SELECT sector, COUNT(*) as cnt
-            FROM companies WHERE sector IS NOT NULL
-            GROUP BY sector ORDER BY cnt DESC
+            WITH latest_fin AS (
+                SELECT f.symbol, f.eps
+                FROM financials f
+                INNER JOIN (
+                    SELECT symbol, MAX(year) AS max_year
+                    FROM financials WHERE quarter=0 AND year>=2021 GROUP BY symbol
+                ) lf ON f.symbol = lf.symbol AND f.year = lf.max_year
+                WHERE f.quarter = 0
+            ),
+            latest_price AS (
+                SELECT p.symbol, p.close AS price
+                FROM prices p
+                INNER JOIN (SELECT symbol, MAX(date) AS max_date FROM prices GROUP BY symbol) lp
+                ON p.symbol = lp.symbol AND p.date = lp.max_date
+            ),
+            yr_ago_price AS (
+                SELECT p.symbol, p.close AS ago_close
+                FROM prices p
+                INNER JOIN (
+                    SELECT symbol, MAX(date) AS mdate 
+                    FROM prices 
+                    WHERE date <= CURRENT_DATE - INTERVAL '365 days' 
+                    GROUP BY symbol
+                ) y ON p.symbol = y.symbol AND p.date = y.mdate
+            )
+            SELECT c.sector, COUNT(c.symbol) as cnt, 
+                   AVG(lp.price / NULLIF(lf.eps, 0)) as avg_pe,
+                   AVG((lp.price - yp.ago_close) / NULLIF(yp.ago_close, 0)) * 100 as ytd_return
+            FROM companies c
+            LEFT JOIN latest_fin lf ON lf.symbol = c.symbol
+            LEFT JOIN latest_price lp ON lp.symbol = c.symbol
+            LEFT JOIN yr_ago_price yp ON yp.symbol = c.symbol
+            WHERE c.sector IS NOT NULL
+            GROUP BY c.sector
+            ORDER BY cnt DESC
         """)
-        sectors = [
-            {"sector": r[0], "slug": _sector_slug(r[0]), "company_count": r[1]}
-            for r in rows if r[0]
-        ]
+        sectors = []
+        for r in rows:
+            if not r[0]: continue
+            sector_name = r[0]
+            company_count = r[1]
+            avg_pe = sf(r[2], 1) if r[2] is not None else 0
+            ytd_return = sf(r[3], 1) if r[3] is not None else 0
+            
+            # Filter outliers
+            if avg_pe and (avg_pe < 0 or avg_pe > 500):
+                avg_pe = 0
+            if ytd_return and (ytd_return < -99 or ytd_return > 1000):
+                ytd_return = 0
+
+            sectors.append({
+                "sector": sector_name, 
+                "slug": _sector_slug(sector_name), 
+                "company_count": company_count,
+                "avgPE": avg_pe,
+                "ytdReturn": ytd_return
+            })
         result = {"sectors": sectors, "total": len(sectors)}
         _cache_set("sectors_list", result, ttl=_TTL_FAST)
         return JSONResponse(result)

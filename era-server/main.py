@@ -154,7 +154,7 @@ app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=([os.getenv("ALLOWED_ORIGIN", "*")] if os.getenv("ALLOWED_ORIGIN") else ["*"]),
-    allow_methods=["GET", "POST"],
+    allow_methods=["*"],
     allow_headers=["*"],
 )
 
@@ -757,7 +757,7 @@ async def get_market_news():
          for i, a in enumerate(all_articles)]
     )
 
-    api_key = os.getenv("ANTHROPIC_API_KEY")
+    api_key = os.getenv("OPENAI_API_KEY") or os.getenv("ANTHROPIC_API_KEY")
     if not api_key:
         items = [
             {"headline": a["headline"], "theme": a.get("category"), "impact": "neutral",
@@ -768,14 +768,25 @@ async def get_market_news():
         return JSONResponse({"items": items})
 
     try:
-        import anthropic as _ant
-        client = _ant.Anthropic(api_key=api_key)
-        resp = client.messages.create(
-            model="claude-haiku-4-5-20251001",
-            max_tokens=1800,
-            messages=[{"role": "user", "content": f"{_MARKET_NEWS_PROMPT}\n\nArticles:\n{articles_text}"}],
-        )
-        raw = resp.content[0].text.strip()
+        if os.getenv("OPENAI_API_KEY"):
+            import openai
+            client = openai.OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+            resp = client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[{"role": "user", "content": f"{_MARKET_NEWS_PROMPT}\n\nArticles:\n{articles_text}"}],
+                max_tokens=1800,
+                temperature=0.2,
+            )
+            raw = resp.choices[0].message.content.strip()
+        else:
+            import anthropic as _ant
+            client = _ant.Anthropic(api_key=api_key)
+            resp = client.messages.create(
+                model="claude-haiku-4-5-20251001",
+                max_tokens=1800,
+                messages=[{"role": "user", "content": f"{_MARKET_NEWS_PROMPT}\n\nArticles:\n{articles_text}"}],
+            )
+            raw = resp.content[0].text.strip()
         if raw.startswith("```"):
             raw = "\n".join(raw.split("\n")[1:-1]).strip()
         start, end = raw.find("["), raw.rfind("]")
@@ -838,7 +849,7 @@ async def get_global_news(force: int = 0):
          for i, a in enumerate(all_articles)]
     )
 
-    api_key = os.getenv("ANTHROPIC_API_KEY")
+    api_key = os.getenv("OPENAI_API_KEY") or os.getenv("ANTHROPIC_API_KEY")
     if not api_key:
         items = [
             {"headline": a["headline"], "theme": a.get("category"), "impact": "neutral",
@@ -849,14 +860,25 @@ async def get_global_news(force: int = 0):
         return JSONResponse({"items": items})
 
     try:
-        import anthropic as _ant
-        client = _ant.Anthropic(api_key=api_key)
-        resp = client.messages.create(
-            model="claude-haiku-4-5-20251001",
-            max_tokens=1000,
-            messages=[{"role": "user", "content": f"{_GLOBAL_NEWS_PROMPT}\n\nArticles:\n{articles_text}"}],
-        )
-        raw = resp.content[0].text.strip()
+        if os.getenv("OPENAI_API_KEY"):
+            import openai
+            client = openai.OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+            resp = client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[{"role": "user", "content": f"{_GLOBAL_NEWS_PROMPT}\n\nArticles:\n{articles_text}"}],
+                max_tokens=1000,
+                temperature=0.2,
+            )
+            raw = resp.choices[0].message.content.strip()
+        else:
+            import anthropic as _ant
+            client = _ant.Anthropic(api_key=api_key)
+            resp = client.messages.create(
+                model="claude-haiku-4-5-20251001",
+                max_tokens=1000,
+                messages=[{"role": "user", "content": f"{_GLOBAL_NEWS_PROMPT}\n\nArticles:\n{articles_text}"}],
+            )
+            raw = resp.content[0].text.strip()
         if raw.startswith("```"):
             raw = "\n".join(raw.split("\n")[1:-1]).strip()
         start, end = raw.find("["), raw.rfind("]")

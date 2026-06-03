@@ -1,0 +1,20 @@
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  typescript: {
+    ignoreBuildErrors: true,
+  },
+  images: {
+    unoptimized: true,
+  },
+  allowedDevOrigins: ['spur-buckskin-agreeable.ngrok-free.dev'],
+  async rewrites() {
+    return [
+      {
+        source: '/api/:path*',
+        destination: 'http://127.0.0.1:5050/api/:path*' // Proxy to Backend
+      }
+    ]
+  }
+}
+
+export default nextConfig

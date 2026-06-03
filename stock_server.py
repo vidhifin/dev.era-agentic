@@ -169,11 +169,84 @@ def _yf_sectors_for(symbols: list) -> dict:
     return result
 
 
+import uuid
+from werkzeug.security import generate_password_hash, check_password_hash
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  FLASK
 # ══════════════════════════════════════════════════════════════════════════════
 app = Flask(__name__, static_folder=SERVER_DIR)
 CORS(app)
+
+
+# ── Auth Endpoints (Local JSON Storage) ─────────────────────────────────────────
+_USERS_FILE = os.path.join(SERVER_DIR, "users.json")
+
+def _load_users():
+    if os.path.exists(_USERS_FILE):
+        with open(_USERS_FILE, "r") as f:
+            try:
+                return json.load(f)
+            except Exception:
+                return {}
+    return {}
+
+def _save_users(users):
+    with open(_USERS_FILE, "w") as f:
+        json.dump(users, f, indent=2)
+
+@app.route("/api/auth/register", methods=["POST"])
+def auth_register():
+    data = request.json
+    email = data.get("email", "").strip()
+    password = data.get("password", "")
+    name = data.get("name", "").strip()
+    
+    if not email or not password:
+        return jsonify({"error": "Email and password are required"}), 400
+        
+    users = _load_users()
+    if email in users:
+        return jsonify({"error": "User already exists"}), 400
+        
+    user_id = str(uuid.uuid4())
+    users[email] = {
+        "id": user_id,
+        "name": name,
+        "email": email,
+        "password_hash": generate_password_hash(password)
+    }
+    _save_users(users)
+    
+    token = str(uuid.uuid4()) # Mock token
+    return jsonify({
+        "success": True,
+        "token": token,
+        "user": {"id": user_id, "name": name, "email": email}
+    })
+
+@app.route("/api/auth/login", methods=["POST"])
+def auth_login():
+    data = request.json
+    email = data.get("email", "").strip()
+    password = data.get("password", "")
+    
+    if not email or not password:
+        return jsonify({"error": "Email and password are required"}), 400
+        
+    users = _load_users()
+    user = users.get(email)
+    
+    if not user or not check_password_hash(user["password_hash"], password):
+        return jsonify({"error": "Invalid email or password"}), 401
+        
+    token = str(uuid.uuid4()) # Mock token
+    return jsonify({
+        "success": True,
+        "token": token,
+        "user": {"id": user["id"], "name": user["name"], "email": user["email"]}
+    })
+
 
 
 @app.route("/health")
