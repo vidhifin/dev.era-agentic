@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -20,14 +20,18 @@ import {
   Briefcase,
   ShieldCheck,
   Newspaper,
+  User,
+  LogOut,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { watchlist } from "@/lib/mock-data";
+import { supabase } from "@/lib/supabase";
+import { useRouter } from "next/navigation";
 
 const navItems = [
-  { name: "Dashboard", href: "/", icon: LayoutDashboard },
+  { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { name: "News", href: "/news", icon: Newspaper },
   { name: "Screener", href: "/screener", icon: Filter },
   { name: "Sector Hub", href: "/sectors", icon: Layers },
@@ -35,13 +39,38 @@ const navItems = [
   { name: "Macro Analysis", href: "/macro", icon: TrendingUp },
   { name: "Valuation", href: "/valuation", icon: Calculator },
   { name: "Broker Connect", href: "/broker", icon: Briefcase },
-  { name: "Admin", href: "/admin", icon: ShieldCheck },
 ];
 
 export function AppSidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [userProfile, setUserProfile] = useState<any>(null);
   const pathname = usePathname();
+  const router = useRouter();
+
+  useEffect(() => {
+    const fetchUser = async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        setUserProfile(user);
+      }
+    };
+    fetchUser();
+
+    // Listen for auth state changes
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUserProfile(session?.user || null);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    router.push("/");
+  };
 
   return (
     <aside
@@ -53,14 +82,14 @@ export function AppSidebar() {
       {/* Logo */}
       <div className="flex h-16 items-center justify-between border-b border-border/50 px-4">
         {!collapsed && (
-          <div className="flex items-center gap-2">
+          <Link href="/" className="flex items-center gap-2 hover:opacity-80 transition-opacity">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/20">
               <TrendingUp className="h-5 w-5 text-primary" />
             </div>
             <span className="text-lg font-semibold tracking-tight">
               ERA<span className="text-primary"> AI</span>
             </span>
-          </div>
+          </Link>
         )}
         <Button
           variant="ghost"
@@ -140,7 +169,7 @@ export function AppSidebar() {
             {watchlist.slice(0, 4).map((stock) => (
               <Link
                 key={stock.ticker}
-                href={`/?ticker=${stock.ticker}`}
+                href={`/dashboard?ticker=${stock.ticker}`}
                 className="flex items-center justify-between rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-secondary/50"
               >
                 <span className="font-medium">{stock.ticker}</span>
@@ -159,21 +188,52 @@ export function AppSidebar() {
         </div>
       )}
 
-      {/* Bottom actions */}
-      <div className="border-t border-border/50 p-3">
-        <div
-          className={cn(
-            "flex items-center gap-2",
-            collapsed ? "flex-col" : "justify-between"
-          )}
-        >
-          <Button variant="ghost" size="icon" className="h-8 w-8">
-            <Bell className="h-4 w-4" />
-          </Button>
-          <Button variant="ghost" size="icon" className="h-8 w-8">
-            <Settings className="h-4 w-4" />
-          </Button>
-        </div>
+      {/* Bottom actions & Profile */}
+      <div className="border-t border-border/50 p-3 mt-auto">
+        {userProfile ? (
+          <div
+            onClick={() => router.push("/dashboard/profile")}
+            className={cn(
+              "flex items-center gap-3 rounded-lg bg-secondary/30 p-2 cursor-pointer hover:bg-secondary/50 transition-colors",
+              collapsed ? "justify-center" : "justify-between"
+            )}
+          >
+            <div className="flex items-center gap-3">
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/20 text-primary shrink-0">
+                <User className="h-4 w-4" />
+              </div>
+              {!collapsed && (
+                <div className="flex flex-col truncate max-w-[120px]">
+                  <span className="text-sm font-medium truncate">
+                    {userProfile.user_metadata?.full_name || "User"}
+                  </span>
+                  <span className="text-xs text-muted-foreground truncate">
+                    {userProfile.email}
+                  </span>
+                </div>
+              )}
+            </div>
+            {!collapsed && (
+              <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive" onClick={handleLogout}>
+                <LogOut className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
+        ) : (
+          <div
+            className={cn(
+              "flex items-center gap-2",
+              collapsed ? "flex-col" : "justify-between"
+            )}
+          >
+            <Button variant="ghost" size="icon" className="h-8 w-8">
+              <Bell className="h-4 w-4" />
+            </Button>
+            <Button variant="ghost" size="icon" className="h-8 w-8">
+              <Settings className="h-4 w-4" />
+            </Button>
+          </div>
+        )}
       </div>
     </aside>
   );

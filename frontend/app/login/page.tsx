@@ -1,326 +1,492 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Activity,
-  Eye,
-  EyeOff,
-  ArrowRight,
-  Mail,
-  Lock,
-  Sparkles,
-} from "lucide-react";
+import { supabase } from "@/lib/supabase";
 
-export default function LoginPage() {
-  const router = useRouter();
-  const [showPassword, setShowPassword] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+/* ─────────────────────────────────────────────
+   ANIMATED CANVAS — Institutional Chart Grid
+───────────────────────────────────────────── */
+function MarketCanvas() {
+  const ref = useRef<HTMLCanvasElement>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsLoading(true);
-    
-    try {
-      const response = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ email, password }),
-      });
-      
-      const data = await response.json();
-      
-      if (!response.ok) {
-        throw new Error(data.error || "Login failed");
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const resize = () => {
+      canvas.width = canvas.offsetWidth * window.devicePixelRatio;
+      canvas.height = canvas.offsetHeight * window.devicePixelRatio;
+      ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+    };
+    resize();
+    window.addEventListener("resize", resize);
+
+    // Generate two line series
+    const genSeries = (start: number, volatility: number, len: number) => {
+      const pts: number[] = [start];
+      for (let i = 1; i < len; i++) {
+        pts.push(pts[i - 1] + (Math.random() - 0.47) * volatility);
       }
-      
-      // Store token locally
-      localStorage.setItem("token", data.token);
-      localStorage.setItem("user", JSON.stringify(data.user));
-      
-      router.push("/");
-    } catch (error: any) {
-      alert(error.message);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+      return pts;
+    };
+
+    const W = () => canvas.offsetWidth;
+    const H = () => canvas.offsetHeight;
+
+    const series1 = genSeries(120, 6, 80);
+    const series2 = genSeries(180, 9, 80);
+
+    let frame = 0;
+
+    const draw = () => {
+      const w = W(), h = H();
+      ctx.clearRect(0, 0, w, h);
+
+      // ── subtle grid ──
+      ctx.strokeStyle = "rgba(180,160,100,0.035)";
+      ctx.lineWidth = 1;
+      for (let y = 0; y < h; y += 40) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+      }
+      for (let x = 0; x < w; x += 60) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+      }
+
+      const drawLine = (
+        pts: number[],
+        colorStart: string,
+        colorEnd: string,
+        fillColor: string,
+        offset: number
+      ) => {
+        const min = Math.min(...pts), max = Math.max(...pts);
+        const range = max - min || 1;
+        const padT = h * 0.1, padB = h * 0.15;
+        const toY = (v: number) => padT + ((max - v) / range) * (h - padT - padB);
+        const step = w / (pts.length - 1);
+        const shift = (frame * 0.4 + offset) % (step * pts.length);
+
+        ctx.save();
+
+        // fill
+        ctx.beginPath();
+        ctx.moveTo(-shift, h);
+        pts.forEach((v, i) => {
+          const x = i * step - shift;
+          i === 0 ? ctx.lineTo(x, toY(v)) : ctx.lineTo(x, toY(v));
+        });
+        ctx.lineTo((pts.length - 1) * step - shift, h);
+        ctx.closePath();
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, fillColor);
+        grad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        // line
+        const lineGrad = ctx.createLinearGradient(0, 0, w, 0);
+        lineGrad.addColorStop(0, colorStart);
+        lineGrad.addColorStop(1, colorEnd);
+        ctx.beginPath();
+        pts.forEach((v, i) => {
+          const x = i * step - shift;
+          i === 0 ? ctx.moveTo(x, toY(v)) : ctx.lineTo(x, toY(v));
+        });
+        ctx.strokeStyle = lineGrad;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      drawLine(series1, "oklch(0.72 0.19 160 / 0.0)", "oklch(0.72 0.19 160 / 0.6)", "oklch(0.72 0.19 160 / 0.04)", 0);
+      drawLine(series2, "rgba(150,180,220,0.0)", "rgba(150,180,220,0.5)", "rgba(150,180,220,0.03)", 120);
+
+      // fade edges
+      const lGrad = ctx.createLinearGradient(0, 0, w * 0.25, 0);
+      lGrad.addColorStop(0, "rgba(9,10,14,1)");
+      lGrad.addColorStop(1, "rgba(9,10,14,0)");
+      ctx.fillStyle = lGrad; ctx.fillRect(0, 0, w * 0.25, h);
+
+      const rGrad = ctx.createLinearGradient(w * 0.75, 0, w, 0);
+      rGrad.addColorStop(0, "rgba(9,10,14,0)");
+      rGrad.addColorStop(1, "rgba(9,10,14,1)");
+      ctx.fillStyle = rGrad; ctx.fillRect(w * 0.75, 0, w * 0.25, h);
+
+      const bGrad = ctx.createLinearGradient(0, h * 0.7, 0, h);
+      bGrad.addColorStop(0, "rgba(9,10,14,0)");
+      bGrad.addColorStop(1, "rgba(9,10,14,1)");
+      ctx.fillStyle = bGrad; ctx.fillRect(0, h * 0.7, w, h * 0.3);
+
+      frame++;
+      requestAnimationFrame(draw);
+    };
+
+    const raf = requestAnimationFrame(draw);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", resize); };
+  }, []);
+
+  return <canvas ref={ref} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: 0.9 }} />;
+}
+
+/* ─────────────────────────────────────────────
+   TICKER
+───────────────────────────────────────────── */
+const TICKS = [
+  { s: "RELIANCE", v: "2,847.30", c: "+1.24%", up: true },
+  { s: "TCS", v: "3,921.15", c: "+0.87%", up: true },
+  { s: "HDFC BANK", v: "1,654.80", c: "−0.42%", up: false },
+  { s: "NIFTY 50", v: "21,894.55", c: "+0.76%", up: true },
+  { s: "INFY", v: "1,423.65", c: "+2.11%", up: true },
+  { s: "SENSEX", v: "72,500.12", c: "+0.94%", up: true },
+  { s: "BAJFINANCE", v: "6,832.40", c: "+0.63%", up: true },
+  { s: "WIPRO", v: "452.90", c: "−0.18%", up: false },
+];
+
+function Ticker() {
+  return (
+    <div style={{ overflow: "hidden", borderBottom: "1px solid oklch(0.72 0.19 160 / 0.1)", background: "rgba(9,10,14,0.95)" }}>
+      <div style={{ display: "flex", animation: "ticker 35s linear infinite", whiteSpace: "nowrap", padding: "7px 0" }}>
+        {[...TICKS, ...TICKS, ...TICKS].map((t, i) => (
+          <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: "10px", padding: "0 28px", fontFamily: "'DM Mono', monospace", fontSize: "11px", letterSpacing: "0.06em" }}>
+            <span style={{ color: "oklch(0.72 0.19 160)", fontWeight: 600 }}>{t.s}</span>
+            <span style={{ color: "#a1a1aa" }}>{t.v}</span>
+            <span style={{ color: t.up ? "#6ea87e" : "#b86b6b" }}>{t.c}</span>
+            <span style={{ color: "#2a2a2a" }}>|</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ─────────────────────────────────────────────
+   LEFT PANEL — Showcase
+───────────────────────────────────────────── */
+function ShowcasePanel() {
+  const stats = [
+    { label: "Assets Tracked", value: "₹2.4T+", sub: "Total AUM on platform" },
+    { label: "Accuracy Rate", value: "94.2%", sub: "AI signal precision" },
+    { label: "Live Instruments", value: "5,200+", sub: "Equities, F&O, ETFs" },
+  ];
 
   return (
-    <div className="min-h-screen bg-background flex flex-col md:flex-row">
-      {/* Left Panel - Branding */}
-      <div className="hidden md:flex md:w-2/5 lg:w-1/2 relative overflow-hidden">
-        {/* Gradient Background */}
-        <div className="absolute inset-0 bg-gradient-to-br from-accent/20 via-background to-background" />
-        
-        {/* Grid Pattern */}
-        <div
-          className="absolute inset-0 opacity-[0.03]"
-          style={{
-            backgroundImage: `linear-gradient(var(--border) 1px, transparent 1px),
-                             linear-gradient(90deg, var(--border) 1px, transparent 1px)`,
-            backgroundSize: "60px 60px",
-          }}
-        />
+    <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", padding: "60px 40px", position: "relative", zIndex: 2 }}>
+      {/* Top badge */}
+      <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", marginBottom: "32px" }}>
+        <div style={{ width: "6px", height: "6px", borderRadius: "50%", background: "#6ea87e", animation: "pulse 2s ease-in-out infinite" }} />
+        <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "11px", color: "#6ea87e", letterSpacing: "0.2em", textTransform: "uppercase" }}>Live Markets Open</span>
+      </div>
 
-        {/* Floating Elements */}
-        <div className="absolute top-20 left-20 w-72 h-72 bg-accent/10 rounded-full blur-3xl animate-pulse" />
-        <div className="absolute bottom-32 right-20 w-96 h-96 bg-chart-profit/10 rounded-full blur-3xl animate-pulse" style={{ animationDelay: "1s" }} />
-
-        {/* Content */}
-        <div className="relative z-10 flex flex-col justify-between p-8 lg:p-12 w-full">
-          {/* Logo */}
-          <div className="flex items-center gap-3">
-            <div className="relative">
-              <div className="absolute inset-0 bg-accent/30 blur-lg rounded-lg" />
-              <div className="relative h-10 w-10 rounded-lg bg-gradient-to-br from-accent to-accent/70 flex items-center justify-center">
-                <Activity className="h-5 w-5 text-accent-foreground" />
-              </div>
-            </div>
-            <span className="text-xl font-bold tracking-tight">ERA AI</span>
-          </div>
-
-          {/* Main Content */}
-          <div className="space-y-6 lg:space-y-8">
-            <div className="space-y-3 lg:space-y-4">
-              <h1 className="text-2xl lg:text-4xl font-bold leading-tight text-balance">
-                India&apos;s Most Intelligent
-                <br />
-                <span className="text-accent">Stock Analytics Platform</span>
-              </h1>
-              <p className="text-base lg:text-lg text-muted-foreground max-w-md text-pretty">
-                AI-powered insights, real-time market data, and professional-grade
-                analysis tools for the modern investor.
-              </p>
-            </div>
-
-            {/* Stats */}
-            <div className="flex gap-6 lg:gap-8">
-              <div>
-                <p className="text-2xl lg:text-3xl font-bold text-accent">50K+</p>
-                <p className="text-sm text-muted-foreground">Active Users</p>
-              </div>
-              <div>
-                <p className="text-2xl lg:text-3xl font-bold text-chart-profit">5000+</p>
-                <p className="text-sm text-muted-foreground">Stocks Tracked</p>
-              </div>
-              <div>
-                <p className="text-2xl lg:text-3xl font-bold">99.9%</p>
-                <p className="text-sm text-muted-foreground">Uptime</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Bottom Quote - Hidden on tablets for space */}
-          <div className="glass-card p-4 lg:p-6 max-w-md hidden lg:block">
-            <p className="text-sm italic text-muted-foreground">
-              &quot;ERA AI transformed my investment strategy. The AI insights
-              are remarkably accurate.&quot;
-            </p>
-            <div className="mt-4 flex items-center gap-3">
-              <div className="h-10 w-10 rounded-full bg-accent/20 flex items-center justify-center">
-                <span className="text-sm font-semibold">RK</span>
-              </div>
-              <div>
-                <p className="text-sm font-medium">Rajesh Kumar</p>
-                <p className="text-xs text-muted-foreground">Portfolio Manager, Mumbai</p>
-              </div>
-            </div>
-          </div>
+      {/* Brand */}
+      <div style={{ display: "flex", alignItems: "center", gap: "14px", marginBottom: "48px" }}>
+        <div style={{ width: "44px", height: "44px", borderRadius: "10px", background: "linear-gradient(135deg, oklch(0.72 0.19 160) 0%, oklch(0.65 0.19 160) 100%)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <path d="M3 18L8 13L12 16L17 10L21 13" stroke="#09100e" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <div style={{ fontFamily: "'Playfair Display', serif", fontSize: "22px", fontWeight: 700, color: "#ffffff", letterSpacing: "0.02em" }}>ERA AI</div>
+          <div style={{ fontFamily: "'DM Mono', monospace", fontSize: "9px", color: "#a1a1aa", letterSpacing: "0.3em", textTransform: "uppercase", marginTop: "2px" }}>Institutional Grade</div>
         </div>
       </div>
 
-      {/* Right Panel - Login Form */}
-      <div className="flex-1 flex items-center justify-center p-4 sm:p-6 lg:p-12 min-h-screen md:min-h-0">
-        <div className="w-full max-w-md space-y-6 sm:space-y-8">
-          {/* Mobile Logo */}
-          <div className="md:hidden flex items-center justify-center gap-3 mb-6 sm:mb-8">
-            <div className="h-10 w-10 rounded-lg bg-gradient-to-br from-accent to-accent/70 flex items-center justify-center">
-              <Activity className="h-5 w-5 text-accent-foreground" />
-            </div>
-            <span className="text-xl font-bold tracking-tight">ERA AI</span>
+      {/* Headline */}
+      <div style={{ marginBottom: "52px" }}>
+        <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: "52px", fontWeight: 700, lineHeight: 1.05, letterSpacing: "-0.01em", color: "#ffffff", margin: "0 0 20px" }}>
+          Where Capital<br />
+          <span style={{ color: "oklch(0.72 0.19 160)", fontStyle: "italic" }}>Meets Clarity.</span>
+        </h1>
+        <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "15px", lineHeight: 1.75, color: "#a1a1aa", maxWidth: "360px", margin: 0 }}>
+          Institutional-grade analytics, AI-powered signals, and real-time intelligence — built for the serious investor.
+        </p>
+      </div>
+
+      {/* Stats */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "1px", background: "oklch(0.72 0.19 160 / 0.08)", borderRadius: "12px", overflow: "hidden", border: "1px solid oklch(0.72 0.19 160 / 0.08)", marginBottom: "52px" }}>
+        {stats.map((s) => (
+          <div key={s.label} style={{ background: "#09100e", padding: "16px", textAlign: "center" }}>
+            <div style={{ fontFamily: "'DM Mono', monospace", fontSize: "18px", fontWeight: 600, color: "oklch(0.72 0.19 160)", marginBottom: "4px" }}>{s.value}</div>
+            <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "10px", fontWeight: 600, color: "#a1a1aa", letterSpacing: "0.04em", textTransform: "uppercase", marginBottom: "2px" }}>{s.label}</div>
+            <div style={{ fontFamily: "'DM Mono', monospace", fontSize: "9px", color: "#71717a" }}>{s.sub}</div>
           </div>
+        ))}
+      </div>
 
-          {/* Header */}
-          <div className="text-center md:text-left">
-            <h2 className="text-xl sm:text-2xl font-bold">Welcome back</h2>
-            <p className="text-muted-foreground mt-2">
-              Sign in to access your dashboard
-            </p>
-          </div>
+      {/* Quote / trust */}
+      <div style={{ borderLeft: "2px solid oklch(0.72 0.19 160 / 0.25)", paddingLeft: "20px" }}>
+        <p style={{ fontFamily: "'Playfair Display', serif", fontSize: "14px", fontStyle: "italic", color: "#a1a1aa", lineHeight: 1.7, margin: "0 0 8px" }}>
+          "ERA's signals outperformed our legacy research desk by 23% in the first quarter."
+        </p>
+        <div style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#71717a", letterSpacing: "0.1em" }}>— Portfolio Director, Tier-1 Indian MF</div>
+      </div>
 
-          {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-6">
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    id="email"
-                    type="email"
-                    placeholder="name@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="pl-10 h-11 sm:h-12 bg-secondary/50 border-border/50 focus:border-accent text-base"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="password">Password</Label>
-                  <Link
-                    href="/forgot-password"
-                    className="text-xs text-accent hover:text-accent/80 transition-colors"
-                  >
-                    Forgot password?
-                  </Link>
-                </div>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    id="password"
-                    type={showPassword ? "text" : "password"}
-                    placeholder="Enter your password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="pl-10 pr-10 h-11 sm:h-12 bg-secondary/50 border-border/50 focus:border-accent text-base"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                  >
-                    {showPassword ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Checkbox id="remember" />
-              <Label htmlFor="remember" className="text-sm font-normal cursor-pointer">
-                Remember me for 30 days
-              </Label>
-            </div>
-
-            <Button
-              type="submit"
-              disabled={isLoading}
-              className={cn(
-                "w-full h-11 sm:h-12 bg-accent hover:bg-accent/90 text-accent-foreground font-semibold text-base",
-                "transition-all duration-300",
-                isLoading && "opacity-70"
-              )}
-            >
-              {isLoading ? (
-                <div className="flex items-center gap-2">
-                  <div className="h-4 w-4 border-2 border-accent-foreground/30 border-t-accent-foreground rounded-full animate-spin" />
-                  Signing in...
-                </div>
-              ) : (
-                <div className="flex items-center gap-2">
-                  Sign in
-                  <ArrowRight className="h-4 w-4" />
-                </div>
-              )}
-            </Button>
-          </form>
-
-          {/* Divider */}
-          <div className="relative">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-border/50" />
-            </div>
-            <div className="relative flex justify-center text-xs">
-              <span className="bg-background px-4 text-muted-foreground">
-                Or continue with
-              </span>
-            </div>
-          </div>
-
-          {/* Social Login */}
-          <div className="grid grid-cols-2 gap-3 sm:gap-4">
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 sm:h-12 bg-secondary/30 border-border/50 hover:bg-secondary/50 hover:border-accent/30 text-sm sm:text-base"
-            >
-              <svg className="h-4 w-4 sm:h-5 sm:w-5 mr-2" viewBox="0 0 24 24">
-                <path
-                  fill="currentColor"
-                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                />
-                <path
-                  fill="currentColor"
-                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                />
-                <path
-                  fill="currentColor"
-                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                />
-                <path
-                  fill="currentColor"
-                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                />
-              </svg>
-              Google
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 sm:h-12 bg-secondary/30 border-border/50 hover:bg-secondary/50 hover:border-accent/30 text-sm sm:text-base"
-            >
-              <svg className="h-4 w-4 sm:h-5 sm:w-5 mr-2" fill="currentColor" viewBox="0 0 24 24">
-                <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z" />
-              </svg>
-              GitHub
-            </Button>
-          </div>
-
-          {/* Sign Up Link */}
-          <p className="text-center text-sm text-muted-foreground">
-            Don&apos;t have an account?{" "}
-            <Link
-              href="/signup"
-              className="text-accent hover:text-accent/80 font-medium transition-colors"
-            >
-              Sign up for free
-            </Link>
-          </p>
-
-          {/* Pro Badge */}
-          <div className="glass-card p-3 sm:p-4 flex items-center gap-3">
-            <div className="h-10 w-10 rounded-lg bg-gradient-to-br from-amber-500/20 to-amber-600/20 flex items-center justify-center">
-              <Sparkles className="h-5 w-5 text-amber-500" />
-            </div>
-            <div className="flex-1">
-              <p className="text-sm font-medium">Get ERA Pro</p>
-              <p className="text-xs text-muted-foreground">
-                Unlimited AI queries, real-time alerts & more
-              </p>
-            </div>
-            <ArrowRight className="h-4 w-4 text-muted-foreground" />
-          </div>
+      {/* Trust logos */}
+      <div style={{ marginTop: "48px", paddingTop: "28px", borderTop: "1px solid oklch(0.72 0.19 160 / 0.06)" }}>
+        <div style={{ fontFamily: "'DM Mono', monospace", fontSize: "9px", color: "#52525b", letterSpacing: "0.25em", textTransform: "uppercase", marginBottom: "16px" }}>Trusted by professionals at</div>
+        <div style={{ display: "flex", gap: "32px", alignItems: "center" }}>
+          {["HDFC AMC", "Zerodha", "Kotak", "Groww", "ICICI Direct"].map((b) => (
+            <span key={b} style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "13px", fontWeight: 600, color: "#52525b", letterSpacing: "-0.01em" }}>{b}</span>
+          ))}
         </div>
       </div>
     </div>
+  );
+}
+
+/* ─────────────────────────────────────────────
+   MAIN LOGIN PAGE
+───────────────────────────────────────────── */
+export default function LoginPage() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPw, setShowPw] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [remember, setRemember] = useState(false);
+  const [focused, setFocused] = useState<string | null>(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => { setTimeout(() => setMounted(true), 80); }, []);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      if (data.session) {
+        localStorage.setItem("token", data.session.access_token);
+        localStorage.setItem("user", JSON.stringify(data.user));
+        router.push("/dashboard");
+      }
+    } catch (err: any) {
+      alert(err.message);
+    } finally { setLoading(false); }
+  };
+
+  const inputStyle = (name: string) => ({
+    width: "100%",
+    background: focused === name ? "oklch(0.72 0.19 160 / 0.04)" : "rgba(255,255,255,0.02)",
+    border: `1px solid ${focused === name ? "oklch(0.72 0.19 160 / 0.35)" : "rgba(255,255,255,0.06)"}`,
+    borderRadius: "8px",
+    padding: "13px 16px 13px 42px",
+    fontFamily: "'DM Mono', monospace",
+    fontSize: "13px",
+    color: "#ffffff",
+    outline: "none",
+    transition: "all 0.2s",
+    caretColor: "oklch(0.72 0.19 160)",
+    boxShadow: focused === name ? "0 0 0 3px oklch(0.72 0.19 160 / 0.06), 0 0 15px oklch(0.72 0.19 160 / 0.06)" : "none",
+  } as React.CSSProperties);
+
+  return (
+    <>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;1,400;1,700&family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500;600&display=swap');
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { background: #09100e; color: #ffffff; }
+        ::placeholder { color: rgba(160,150,120,0.3) !important; }
+        @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-33.333%); } }
+        @keyframes pulse { 0%,100% { opacity:0.7; } 50% { opacity:1; } }
+        @keyframes fadeUp { from { opacity:0; transform:translateY(20px); } to { opacity:1; transform:translateY(0); } }
+        @keyframes fadeRight { from { opacity:0; transform:translateX(-20px); } to { opacity:1; transform:translateX(0); } }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
+        .form-enter { animation: fadeUp 0.65s cubic-bezier(0.16,1,0.3,1) both 0.1s; }
+        .panel-enter { animation: fadeRight 0.65s cubic-bezier(0.16,1,0.3,1) both; }
+        .divider { height:1px; background: linear-gradient(90deg, transparent, oklch(0.72 0.19 160 / 0.12), transparent); }
+        .social-btn { background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.06); color: #d4d4d8; border-radius: 8px; padding: 12px; cursor: pointer; display:flex; align-items:center; justify-content:center; gap:8px; font-family:'DM Sans',sans-serif; font-size:13px; font-weight:500; transition:all 0.2s; width:100%; }
+        .social-btn:hover { background: oklch(0.72 0.19 160 / 0.05); border-color: oklch(0.72 0.19 160 / 0.2); color: oklch(0.80 0.19 160); }
+        .submit-btn { width:100%; background: linear-gradient(135deg, oklch(0.72 0.19 160) 0%, oklch(0.80 0.19 160) 100%); border:none; color:#09100e; border-radius:8px; padding:14px 24px; font-family:'DM Sans',sans-serif; font-weight:700; font-size:13px; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer; transition:all 0.25s; position:relative; overflow:hidden; }
+        .submit-btn:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 8px 32px oklch(0.72 0.19 160 / 0.25); }
+        .submit-btn:active:not(:disabled) { transform:translateY(0); }
+        .submit-btn:disabled { opacity:0.5; cursor:not-allowed; }
+        .submit-btn::after { content:''; position:absolute; inset:0; background:linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.15) 50%, transparent 100%); background-size:200% 100%; opacity:0; transition:opacity 0.3s; }
+        .submit-btn:hover::after { opacity:1; animation: shimmer 1.2s infinite; }
+        input:-webkit-autofill { -webkit-box-shadow: 0 0 0 100px #0e1510 inset !important; -webkit-text-fill-color: #ffffff !important; }
+      `}</style>
+
+      <div style={{ minHeight: "100vh", background: "#09100e", display: "flex", flexDirection: "column", position: "relative", overflow: "hidden" }}>
+        {/* Back Button */}
+        <Link href="/" className="back-btn" style={{ position: "absolute", top: "24px", left: "24px", zIndex: 50, display: "flex", alignItems: "center", gap: "8px", color: "#a1a1aa", textDecoration: "none", fontFamily: "'DM Sans', sans-serif", fontSize: "14px", fontWeight: 500, transition: "color 0.2s" }}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+          <span>Back to Home</span>
+        </Link>
+        <style>{`.back-btn:hover { color: #ffffff !important; }`}</style>
+        {/* Background canvas */}
+        <div style={{ position: "absolute", inset: 0, zIndex: 0 }}>
+          <MarketCanvas />
+        </div>
+
+        {/* Top vignette */}
+        <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: "160px", background: "linear-gradient(to bottom, #09100e, transparent)", zIndex: 1, pointerEvents: "none" }} />
+
+        {/* Ticker */}
+        <div style={{ position: "relative", zIndex: 10 }}>
+          <Ticker />
+        </div>
+
+        {/* Horizontal rule with logo center */}
+        <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: "1px", background: "oklch(0.72 0.19 160 / 0.06)", zIndex: 5 }} />
+
+        {/* Main layout */}
+        <div style={{ flex: 1, display: "flex", justifyContent: "center", position: "relative", zIndex: 10, maxWidth: "1100px", margin: "0 auto", width: "100%" }}>
+          {/* Left panel — hidden on mobile */}
+          <div className="panel-enter" style={{ flex: 1, maxWidth: "550px", position: "relative", borderRight: "1px solid oklch(0.72 0.19 160 / 0.06)" }} id="showcase">
+            <style>{`@media(max-width:900px){#showcase{display:none;}}`}</style>
+            <ShowcasePanel />
+          </div>
+
+          {/* Right panel — form */}
+          <div style={{ width: "100%", maxWidth: "480px", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: "48px 32px" }}>
+            <div className="form-enter" style={{ width: "100%", maxWidth: "420px", background: "rgba(0,0,0,0.45)", backdropFilter: "blur(20px)", padding: "40px", borderRadius: "24px", border: "1px solid rgba(255,255,255,0.08)", boxShadow: "0 25px 50px -12px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.1)" }}>
+              {/* Mobile logo */}
+              <div style={{ display: "none", marginBottom: "32px" }} id="mobile-logo">
+                <style>{`@media(max-width:900px){#mobile-logo{display:flex;align-items:center;gap:12px;}}`}</style>
+                <div style={{ width: "36px", height: "36px", borderRadius: "8px", background: "linear-gradient(135deg, oklch(0.72 0.19 160), oklch(0.65 0.19 160))", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 18L8 13L12 16L17 10L21 13" stroke="#09100e" strokeWidth="2.5" strokeLinecap="round"/></svg>
+                </div>
+                <span style={{ fontFamily: "'Playfair Display', serif", fontWeight: 700, fontSize: "18px", color: "#ffffff" }}>ERA AI</span>
+              </div>
+
+              {/* Form header */}
+              <div style={{ marginBottom: "36px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "14px" }}>
+                  <div style={{ width: "4px", height: "4px", borderRadius: "50%", background: "oklch(0.72 0.19 160)" }} />
+                  <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "9px", color: "#a1a1aa", letterSpacing: "0.3em", textTransform: "uppercase" }}>Secure Access</span>
+                </div>
+                <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "32px", fontWeight: 700, color: "#ffffff", lineHeight: 1.15, marginBottom: "10px" }}>
+                  Welcome back.
+                </h2>
+                <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "14px", color: "#a1a1aa" }}>
+                  Sign in to access your intelligence dashboard.
+                </p>
+              </div>
+
+              {/* Form */}
+              <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                {/* Email */}
+                <div>
+                  <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#a1a1aa", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Email</label>
+                  <div style={{ position: "relative" }}>
+                    <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
+                      <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>
+                    </svg>
+                    <input
+                      type="email" placeholder="name@fund.com" value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      onFocus={() => setFocused("email")}
+                      onBlur={() => setFocused(null)}
+                      style={inputStyle("email")} required
+                    />
+                  </div>
+                </div>
+
+                {/* Password */}
+                <div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+                    <label style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#a1a1aa", letterSpacing: "0.2em", textTransform: "uppercase" }}>Password</label>
+                    <Link href="/forgot-password" style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "11px", color: "#a1a1aa", textDecoration: "none", transition: "color 0.2s" }}
+                      onMouseEnter={(e) => (e.currentTarget.style.color = "oklch(0.72 0.19 160)")}
+                      onMouseLeave={(e) => (e.currentTarget.style.color = "#a1a1aa")}>
+                      Forgot password
+                    </Link>
+                  </div>
+                  <div style={{ position: "relative" }}>
+                    <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
+                      <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                    </svg>
+                    <input
+                      type={showPw ? "text" : "password"} placeholder="••••••••••••" value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      onFocus={() => setFocused("password")}
+                      onBlur={() => setFocused(null)}
+                      style={{ ...inputStyle("password"), paddingRight: "42px" }} required
+                    />
+                    <button type="button" onClick={() => setShowPw(!showPw)}
+                      style={{ position: "absolute", right: "14px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "#a1a1aa", transition: "color 0.2s", padding: "4px" }}
+                      onMouseEnter={(e) => (e.currentTarget.style.color = "oklch(0.72 0.19 160)")}
+                      onMouseLeave={(e) => (e.currentTarget.style.color = "#a1a1aa")}>
+                      {showPw
+                        ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                        : <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                      }
+                    </button>
+                  </div>
+                </div>
+
+                {/* Remember */}
+                <label style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer", userSelect: "none" }}>
+                  <div onClick={() => setRemember(!remember)}
+                    style={{ width: "16px", height: "16px", borderRadius: "4px", border: `1px solid ${remember ? "oklch(0.72 0.19 160 / 0.5)" : "rgba(255,255,255,0.06)"}`, background: remember ? "oklch(0.72 0.19 160 / 0.15)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "all 0.2s", cursor: "pointer" }}>
+                    {remember && <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="2.5"><polyline points="2,6 5,9 10,3"/></svg>}
+                  </div>
+                  <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "#a1a1aa" }}>Keep me signed in for 30 days</span>
+                </label>
+
+                <div style={{ marginTop: "6px" }}>
+                  <button type="submit" className="submit-btn" disabled={loading}>
+                    {loading
+                      ? <span style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}>
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ animation: "spin 1s linear infinite" }}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+                          Authenticating…
+                        </span>
+                      : <span style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}>
+                          Access Dashboard
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                        </span>
+                    }
+                  </button>
+                </div>
+              </form>
+
+              {/* Divider */}
+              <div style={{ display: "flex", alignItems: "center", gap: "12px", margin: "24px 0" }}>
+                <div className="divider" style={{ flex: 1 }} />
+                <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#52525b", letterSpacing: "0.1em" }}>or</span>
+                <div className="divider" style={{ flex: 1 }} />
+              </div>
+
+              {/* Social */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                <button className="social-btn" onClick={() => supabase.auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${window.location.origin}/dashboard` } })}>
+                  <svg width="15" height="15" viewBox="0 0 24 24">
+                    <path fill="currentColor" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                    <path fill="currentColor" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                    <path fill="currentColor" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                    <path fill="currentColor" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+                  </svg>
+                  Google
+                </button>
+                <button className="social-btn" onClick={() => supabase.auth.signInWithOAuth({ provider: "github", options: { redirectTo: `${window.location.origin}/dashboard` } })}>
+                  <svg width="15" height="15" fill="currentColor" viewBox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
+                  GitHub
+                </button>
+              </div>
+
+              {/* Footer */}
+              <p style={{ textAlign: "center", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "#71717a", marginTop: "28px" }}>
+                New to ERA?{" "}
+                <Link href="/signup" style={{ color: "oklch(0.72 0.19 160)", textDecoration: "none", fontWeight: 600 }}
+                  onMouseEnter={(e) => (e.currentTarget.style.opacity = "0.75")}
+                  onMouseLeave={(e) => (e.currentTarget.style.opacity = "1")}>
+                  Create your account →
+                </Link>
+              </p>
+
+              {/* Security note */}
+              <div style={{ marginTop: "24px", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#52525b" strokeWidth="1.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#52525b", letterSpacing: "0.1em" }}>256-bit encrypted · SOC 2 certified</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
   );
 }

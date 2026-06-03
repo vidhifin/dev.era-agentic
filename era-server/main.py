@@ -48,6 +48,7 @@ from google_auth_route    import router as google_auth_router
 from waitlist_route       import router as waitlist_router
 from broker_connect_route  import router as broker_connect_router
 from analyst_friend_route  import router as analyst_friend_router
+from user_auth_route import router as user_auth_router
 from recommendations_route import router as recommendations_router
 from doc_chat_route        import router as doc_chat_router
 from promise_score_route   import router as promise_score_router
@@ -159,6 +160,7 @@ app.add_middleware(
 )
 
 # ── Include sub-routers ───────────────────────────────────────────────────────
+app.include_router(user_auth_router)
 app.include_router(db_router)
 app.include_router(zerodha_router)
 app.include_router(chat_router)
