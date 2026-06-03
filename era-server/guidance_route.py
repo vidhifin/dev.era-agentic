@@ -54,23 +54,17 @@ def _get_gcon() -> "duckdb.DuckDBPyConnection | None":
 
 
 _DOCS_DB = Path(__file__).parent.parent / "era_docs.duckdb"   # symlink → /home/ubuntu/era_docs.duckdb
-_dcon: "duckdb.DuckDBPyConnection | None" = None
 
 
 def _get_docs_con() -> "duckdb.DuckDBPyConnection | None":
-    """Cached read-only connection to era_docs.duckdb (forward_outlook + order tables)."""
-    global _dcon
-    if _dcon is not None:
-        try:
-            _dcon.execute("SELECT 1")
-            return _dcon
-        except Exception:
-            _dcon = None
+    """Return a FRESH read-only connection to era_docs.duckdb — the caller MUST
+    close it. Do NOT cache/hold this: other routes open the same file read-write,
+    and DuckDB allows only one configuration (read-only vs read-write) per file
+    per process, so a persistent read-only handle makes their writes fail."""
     if not _DOCS_DB.exists():
         return None
     try:
-        _dcon = duckdb.connect(str(_DOCS_DB), read_only=True)
-        return _dcon
+        return duckdb.connect(str(_DOCS_DB), read_only=True)
     except Exception as e:
         print(f"[guidance] era_docs connect error: {e}", flush=True)
         return None
@@ -259,6 +253,7 @@ def get_in_guidance(ticker: str):
         # ── 3.5 ERA forward layer: management guidance (concall) + order book ──
         result["management_guidance"] = None
         result["order_book"] = None
+        dcon = None
         try:
             dcon = _get_docs_con()
             if dcon is not None:
@@ -345,6 +340,12 @@ def get_in_guidance(ticker: str):
                     }
         except Exception as fl_err:
             print(f"[guidance] forward-layer error for {sym}: {fl_err}", flush=True)
+        finally:
+            if dcon is not None:
+                try:
+                    dcon.close()
+                except Exception:
+                    pass
 
         # ── 4. Claude Haiku narrative ─────────────────────────────────────────
         api_key = os.getenv("ANTHROPIC_API_KEY", "")
