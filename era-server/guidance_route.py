@@ -275,12 +275,24 @@ def get_in_guidance(ticker: str):
                     "SELECT sector, outlook, guidance, highlights, transcript_date "
                     "FROM forward_outlook WHERE symbol = ?", [sym]).fetchone()
                 if fo:
+                    _src = None
+                    try:
+                        _sr = dcon.execute(
+                            "SELECT url FROM doc_registry WHERE symbol=? "
+                            "AND doc_type IN ('concall','General Updates') "
+                            "AND CAST(doc_date AS VARCHAR)=? ORDER BY raw_tokens DESC LIMIT 1",
+                            [sym, str(fo[4])]).fetchone()
+                        if _sr and _sr[0] and str(_sr[0]).startswith("http"):
+                            _src = str(_sr[0])
+                    except Exception:
+                        pass
                     result["management_guidance"] = {
                         "sector":          fo[0],
                         "outlook":         fo[1],
                         "guidance":        _jl(fo[2]),
                         "highlights":      _jl(fo[3]),
                         "transcript_date": str(fo[4]) if fo[4] else None,
+                        "source_url":      _src,
                     }
 
                 ob = dcon.execute(
@@ -306,7 +318,17 @@ def get_in_guidance(ticker: str):
                     bm = _pct(book, mcap); im = _pct(i25, mcap)
                     quality = ("review_high_ratio" if ((bm and bm > 200) or (im and im > 200))
                                else ("review_microcap" if (mcap and mcap < 200) else "ok"))
+                    _osrc = []
+                    try:
+                        for _dt, _u in dcon.execute(
+                            "SELECT date, url FROM order_sources WHERE symbol=? "
+                            "AND url IS NOT NULL AND url <> '' ORDER BY date DESC LIMIT 3",
+                            [sym]).fetchall():
+                            _osrc.append({"date": str(_dt), "url": str(_u)})
+                    except Exception:
+                        pass
                     result["order_book"] = {
+                        "sources":           _osrc,
                         "order_book_cr":     book,
                         "book_date":         str(ob[1]) if ob[1] else None,
                         "inflow_2025_cr":    i25,
