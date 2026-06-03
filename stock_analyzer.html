@@ -6849,14 +6849,19 @@ function _forwardSignalsHtml(g) {
       </div>
       ${chips?`<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px;">${chips}</div>`:''}
       ${hl?`<ul style="margin:6px 0 0;padding-left:18px;font-size:.78rem;color:#4a5568;line-height:1.55;">${hl}</ul>`:''}
-      <p class="fwd-analyst-source">What management said · latest earnings call${mg.transcript_date?` (${mg.transcript_date})`:''} · extracted by ERA</p>
+      <p class="fwd-analyst-source">What management said · latest earnings call${mg.transcript_date?` (${mg.transcript_date})`:''} · extracted by ERA${mg.source_url?` · <a href="${mg.source_url}" target="_blank" rel="noopener" style="color:#1a4db7;font-weight:600;">view transcript ↗</a>`:''}</p>
     </div>`;
   }
   const ob = g.order_book;
   if (ob) {
+    const _ocr = v => v==null ? '' : v>=100000 ? '₹'+(v/100000).toFixed(2)+'L Cr'
+                    : v>=1000 ? '₹'+(v/1000).toFixed(1)+'K Cr' : '₹'+Math.round(v)+' Cr';
     const parts = [];
-    if (ob.book_pct_mcap != null)        parts.push(`Order book <b>${ob.book_pct_mcap}%</b> of market cap`);
-    else if (ob.inflow25_pct_mcap != null) parts.push(`FY25 order inflow <b>${ob.inflow25_pct_mcap}%</b> of market cap`);
+    if (ob.order_book_cr != null && ob.book_pct_mcap != null)
+      parts.push(`Order book <b>${_ocr(ob.order_book_cr)}</b> · <b>${ob.book_pct_mcap}%</b> of market cap (${_ocr(ob.mcap_cr)})`);
+    else if (ob.inflow_2025_cr != null && ob.inflow25_pct_mcap != null)
+      parts.push(`FY25 order inflow <b>${_ocr(ob.inflow_2025_cr)}</b> · <b>${ob.inflow25_pct_mcap}%</b> of market cap (${_ocr(ob.mcap_cr)})`);
+    else if (ob.book_pct_mcap != null)  parts.push(`Order book <b>${ob.book_pct_mcap}%</b> of market cap`);
     if (ob.book_x_revenue != null)       parts.push(`<b>${ob.book_x_revenue}×</b> annual revenue`);
     if (ob.pe != null && ob.sector_pe_median != null) parts.push(`P/E <b>${ob.pe}</b> vs sector median ${ob.sector_pe_median}`);
     if (parts.length) {
@@ -6865,7 +6870,7 @@ function _forwardSignalsHtml(g) {
         <div class="fwd-narrative-hd"><span style="font-size:1.1rem">📦</span> Order Book
           ${review?`<span style="margin-left:auto;font-size:.65rem;color:#d97706;">⚠ figures need review</span>`:''}</div>
         <p style="font-size:.82rem;color:#374151;line-height:1.7;margin:6px 0 0;">${parts.join(' · ')}</p>
-        <p class="fwd-analyst-source">From ${ob.n_filings||0} NSE order-bagging filings · extracted by ERA</p>
+        <p class="fwd-analyst-source">From ${ob.n_filings||0} NSE order-bagging filings · extracted by ERA${(ob.sources&&ob.sources.length)?' · '+ob.sources.map((s,i)=>`<a href="${s.url}" target="_blank" rel="noopener" style="color:#1a4db7;font-weight:600;">filing ${i+1} ↗</a>`).join(' · '):''}</p>
       </div>`;
     }
   }
