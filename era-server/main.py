@@ -901,6 +901,99 @@ _warm_news_caches()
 
 
 # ══════════════════════════════════════════════════════════════════════════════
+#  WEEKLY PICKS SCHEDULER
+#  Runs in a background thread — no cron/launchd setup needed on any device.
+#  Fires every Monday between 08:00–09:00 IST (02:30–03:30 UTC).
+#  Uses a sentinel file (weekly_picks_last_run.txt) to avoid double-firing
+#  if the server restarts mid-Monday.
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _weekly_picks_scheduler():
+    """
+    Background thread: wakes every 30 minutes, checks if it's Monday in the
+    08:00–09:00 IST window, and runs the weekly picks engine if not already
+    done this week.
+    """
+    import threading
+    import time as _t
+    from datetime import datetime, timezone, timedelta, date
+
+    # IST = UTC + 5:30
+    _IST_OFFSET = timedelta(hours=5, minutes=30)
+
+    # NSE holidays — keeps server from running picks on market holidays
+    _HOLIDAYS = {
+        date(2025, 1, 26), date(2025, 2, 26), date(2025, 3, 14),
+        date(2025, 3, 31), date(2025, 4, 10), date(2025, 4, 14),
+        date(2025, 4, 18), date(2025, 5, 1),  date(2025, 8, 15),
+        date(2025, 8, 27), date(2025, 10, 2), date(2025, 10, 20),
+        date(2025, 10, 21),date(2025, 11, 5), date(2025, 12, 25),
+        date(2026, 1, 26), date(2026, 2, 26), date(2026, 3, 20),
+        date(2026, 4, 3),  date(2026, 4, 14), date(2026, 4, 21),
+        date(2026, 5, 1),  date(2026, 8, 15), date(2026, 9, 16),
+        date(2026, 10, 2), date(2026, 11, 9), date(2026, 11, 10),
+        date(2026, 12, 25),
+    }
+
+    _SENTINEL = _ERA_SERVER_DIR / "weekly_picks_last_run.txt"
+
+    def _last_run_week() -> str:
+        """Return ISO week string (YYYY-Www) of the last successful run, or ''."""
+        try:
+            return _SENTINEL.read_text().strip()
+        except Exception:
+            return ""
+
+    def _mark_run(monday: date):
+        try:
+            _SENTINEL.write_text(monday.isoformat())
+        except Exception as e:
+            print(f"[weekly-sched] Could not write sentinel: {e}", flush=True)
+
+    def _run_loop():
+        print("[weekly-sched] Scheduler started — checks every 30 min", flush=True)
+        while True:
+            try:
+                now_ist  = datetime.now(timezone.utc) + _IST_OFFSET
+                today    = now_ist.date()
+                hour_ist = now_ist.hour
+
+                # Only act on Mondays, between 08:00–09:00 IST, not a holiday
+                if today.weekday() == 0 and hour_ist == 8 and today not in _HOLIDAYS:
+                    monday = today
+                    if _last_run_week() != monday.isoformat():
+                        print(
+                            f"[weekly-sched] Monday {monday} — firing weekly picks engine",
+                            flush=True,
+                        )
+                        try:
+                            import sys as _sys
+                            _srv = str(_ERA_SERVER_DIR)
+                            if _srv not in _sys.path:
+                                _sys.path.insert(0, _srv)
+                            from run_weekly_picks import run as _run_picks
+                            _run_picks(force=False)
+                            _mark_run(monday)
+                            print(f"[weekly-sched] Picks run complete for {monday}", flush=True)
+                        except Exception as e:
+                            print(f"[weekly-sched] Picks run failed: {e}", flush=True)
+                    else:
+                        print(
+                            f"[weekly-sched] Already ran for week of {monday} — skipping",
+                            flush=True,
+                        )
+            except Exception as e:
+                print(f"[weekly-sched] Loop error (non-fatal): {e}", flush=True)
+
+            _t.sleep(30 * 60)   # check every 30 minutes
+
+    threading.Thread(target=_run_loop, daemon=True, name="weekly-picks-sched").start()
+
+
+_weekly_picks_scheduler()
+
+
+# ══════════════════════════════════════════════════════════════════════════════
 #  LEGACY  —  raw holdings list (used by older extension versions)
 # ══════════════════════════════════════════════════════════════════════════════
 @app.get("/holdings")
