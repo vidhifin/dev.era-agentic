@@ -1356,7 +1356,14 @@ def build_cash_from_yfinance(symbols: list):
                         if cash_val is None or cash_val < 0:
                             continue
                         fy_dt = pd.to_datetime(col_dt)
-                        fy_yr = fy_dt.year if fy_dt.month >= 4 else fy_dt.year - 1
+                        # The financials table labels each annual row by the period-END
+                        # calendar year (Screener "Mar 2026"→2026, "Dec 2025"→2025, via
+                        # _parse_year_from_header). yfinance balance-sheet columns are also
+                        # period-END dates, so the fiscal year is simply the date's calendar
+                        # year — correct for March, December, September year-ends alike.
+                        # (Previous `month>=4 ? year : year-1` was one year low for every
+                        #  March-year-end company, so this function never filled them.)
+                        fy_yr = fy_dt.year
                         con.execute("""
                             UPDATE financials
                             SET cash_equivalents = ?
