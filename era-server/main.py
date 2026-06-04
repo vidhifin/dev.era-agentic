@@ -20,7 +20,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 from typing import Optional
 
@@ -381,25 +381,24 @@ def _install_cron():
 _install_cron()
 
 
+_RSS_REFRESH_INTERVAL = 180  # 3 min
+
+
 def _warm_news_caches():
-    """Pre-fetch news endpoints in a background thread so the first dashboard
-    load doesn't pay the cold-cache cost (~10-30s for 5 ticker news fetches
-    + Claude Haiku market-news analysis)."""
+    """Background thread that refreshes the Google-News RSS cache every 3 min
+    so it never goes cold for a user. RSS fetching is free (no API cost), so
+    the first user load only ever pays the fast per-article GPT calls.
+    Runs once immediately at startup, then every _RSS_REFRESH_INTERVAL seconds."""
     import threading
     def _run():
-        try:
-            import asyncio as _asyncio
-            loop = _asyncio.new_event_loop()
-            _asyncio.set_event_loop(loop)
-            loop.run_until_complete(_asyncio.gather(
-                get_market_news(),
-                get_global_news(force=0),
-                return_exceptions=True,
-            ))
-            loop.close()
-            print("[news] caches warmed at startup", flush=True)
-        except Exception as e:
-            print(f"[news] cache warm failed (non-fatal): {e}", flush=True)
+        while True:
+            try:
+                for q, _cat in (_MARKET_NEWS_QUERIES + _GLOBAL_NEWS_QUERIES):
+                    _fetch_market_rss(q, 3, force=True)   # force refresh _rss_cache
+                print("[news] RSS caches refreshed", flush=True)
+            except Exception as e:
+                print(f"[news] RSS refresh failed (non-fatal): {e}", flush=True)
+            _time_mod.sleep(_RSS_REFRESH_INTERVAL)
     threading.Thread(target=_run, daemon=True).start()
 
 # ── Broker DB: migrate existing KITE_ACCESS_TOKEN from .env → DB ─────────────
@@ -631,7 +630,16 @@ If no articles are worth keeping, return [].
 """
 
 
-def _fetch_market_rss(query: str, max_items: int = 5) -> list:
+_rss_cache: dict = {}        # query → {"ts": float, "data": list}
+_RSS_CACHE_TTL = 600         # 10 min
+
+
+def _fetch_market_rss(query: str, max_items: int = 5, force: bool = False) -> list:
+    # Serve from short-lived cache to avoid re-hitting Google News on every load
+    _now = _time_mod.time()
+    _c = _rss_cache.get(query)
+    if not force and _c and _now - _c["ts"] < _RSS_CACHE_TTL:
+        return _c["data"][:max_items]
     try:
         import feedparser
         import requests as _req
@@ -642,7 +650,14 @@ def _fetch_market_rss(query: str, max_items: int = 5) -> list:
         _CUTOFF = datetime.now(timezone.utc) - timedelta(days=30)
 
         url = f"https://news.google.com/rss/search?q={_req.utils.quote(query)}&hl=en-IN&gl=IN&ceid=IN:en"
-        feed = feedparser.parse(url)
+        # Fetch with an explicit timeout (feedparser.parse(url) has none and can hang)
+        try:
+            resp = _req.get(url, timeout=6,
+                            headers={"User-Agent": "Mozilla/5.0 (ERA news fetcher)"})
+            feed = feedparser.parse(resp.content)
+        except Exception as _fe:
+            print(f"[market-news] RSS timeout/error for '{query}': {_fe}", flush=True)
+            return []
         out = []
         for entry in feed.entries[:max_items * 3]:
             hl = entry.get("title", "").replace("]]>", "").strip()
@@ -676,9 +691,10 @@ def _fetch_market_rss(query: str, max_items: int = 5) -> list:
                 "pub_date": pub_str,
                 "source":   source,
             })
-            if len(out) >= max_items:
+            if len(out) >= max_items * 3:
                 break
-        return out
+        _rss_cache[query] = {"ts": _now, "data": out}
+        return out[:max_items]
     except Exception as e:
         print(f"[market-news] RSS error for '{query}': {e}", flush=True)
         return []
@@ -725,9 +741,24 @@ async def get_my_stock_news(request: Request, force: int = 0):
     if not force and cached and now - cached["ts"] < _MY_STOCK_NEWS_TTL:
         return JSONResponse(cached["data"])
 
-    top_tickers = _get_top_viewed_tickers(5, user_id if user_id != "anon" else "")
+    top_tickers = _get_top_viewed_tickers(10, user_id if user_id != "anon" else "")
     if not top_tickers:
         return JSONResponse({"tickers": [], "news": {}})
+
+    # Filter to only valid NSE stock tickers (must exist in companies table)
+    if db_available():
+        valid = set()
+        try:
+            rows = qry("SELECT symbol FROM companies WHERE symbol IN ({})".format(
+                ",".join("?" * len(top_tickers))
+            ), [e["ticker"] for e in top_tickers])
+            valid = {r[0].upper() for r in rows}
+        except Exception:
+            valid = set()
+        top_tickers = [e for e in top_tickers if e["ticker"].upper() in valid][:5]
+
+    if not top_tickers:
+        return JSONResponse({"tickers": [], "news": {}, "flat_news": []})
 
     async def _fetch_ticker(ticker):
         try:
@@ -765,6 +796,68 @@ async def get_my_stock_news(request: Request, force: int = 0):
     return JSONResponse(result)
 
 
+@app.get("/api/my-stock-news/stream")
+async def stream_my_stock_news(request: Request, force: int = 0):
+    """Stream news one ticker at a time so the UI can show results progressively."""
+    import json as _j
+
+    async def _generate():
+        user_id = request.cookies.get("era_user_email", "") or "anon"
+        top_tickers = _get_top_viewed_tickers(10, user_id if user_id != "anon" else "")
+
+        if not top_tickers:
+            yield f"data: {_j.dumps({'status': 'done'})}\n\n"
+            return
+
+        # Filter to valid NSE tickers only
+        if db_available():
+            try:
+                rows = qry("SELECT symbol FROM companies WHERE symbol IN ({})".format(
+                    ",".join("?" * len(top_tickers))
+                ), [e["ticker"] for e in top_tickers])
+                valid = {r[0].upper() for r in rows}
+                top_tickers = [e for e in top_tickers if e["ticker"].upper() in valid][:5]
+            except Exception:
+                top_tickers = top_tickers[:5]
+
+        if not top_tickers:
+            yield f"data: {_j.dumps({'status': 'done'})}\n\n"
+            return
+
+        # Fetch all tickers CONCURRENTLY, collect all items, sort by pub_date desc
+        async def _fetch(ticker):
+            try:
+                insights = await asyncio.to_thread(news_agent.run, ticker)
+                return ticker, insights
+            except Exception as e:
+                print(f"[my-stock-news-stream] error for {ticker}: {e}", flush=True)
+                return ticker, []
+
+        tasks = [asyncio.create_task(_fetch(tk["ticker"])) for tk in top_tickers]
+        all_items = []
+        for fut in asyncio.as_completed(tasks):
+            ticker, insights = await fut
+            for i in insights:
+                d = i.model_dump()
+                d["ticker"] = ticker
+                all_items.append(d)
+
+        # Sort by pub_date descending (most recent first across all tickers)
+        all_items.sort(key=lambda x: x.get("pub_date") or "", reverse=True)
+
+        for d in all_items:
+            yield f"data: {_j.dumps({'ticker': d['ticker'], 'item': d, 'status': 'ok'})}\n\n"
+            await asyncio.sleep(0)
+
+        yield f"data: {_j.dumps({'status': 'done'})}\n\n"
+
+    return StreamingResponse(
+        _generate(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
+    )
+
+
 async def _fetch_rss_parallel(queries_with_categories, max_items=3):
     """Fetch all RSS feeds concurrently."""
     async def _one(query, category):
@@ -777,82 +870,139 @@ async def _fetch_rss_parallel(queries_with_categories, max_items=3):
     return [art for batch in batches if isinstance(batch, list) for art in batch]
 
 
-@app.get("/api/market-news")
-async def get_market_news():
-    global _market_news_cache
-    now = _time_mod.time()
-    if _market_news_cache["data"] and now - _market_news_cache["ts"] < _MARKET_NEWS_TTL:
-        return JSONResponse(_market_news_cache["data"])
+_ARTICLE_ANALYSE_PROMPT = """\
+You are a financial analyst for Indian equity markets.
+Analyse this ONE news headline and return ONLY a JSON object (no markdown):
+{{
+  "theme": "<{theme_choices}>",
+  "impact": "<positive|negative|neutral>",
+  "timeframe": "<immediate|long_term>",
+  "insight": "<max 22 words — what this means for Indian investors and WHY>"
+}}
+Headline: {headline}
+Snippet: {snippet}"""
 
-    all_articles = await _fetch_rss_parallel(_MARKET_NEWS_QUERIES, max_items=3)
+_ARTICLE_ANALYSE_PROMPT_GLOBAL = """\
+You are a financial analyst. Analyse this ONE global news headline for its impact on Indian equity markets.
+Return ONLY a JSON object (no markdown):
+{{
+  "theme": "<fed|global_markets|commodities|currency|china|other>",
+  "impact": "<positive|negative|neutral>",
+  "timeframe": "<immediate|long_term>",
+  "insight": "<max 22 words — why this matters specifically for Indian markets>"
+}}
+Headline: {headline}
+Snippet: {snippet}"""
 
-    if not all_articles:
-        return JSONResponse({"items": [], "error": "No articles fetched"})
 
-    # Build indexed article list (1-based) for Haiku — newer articles have higher IDs
-    articles_text = "\n".join(
-        [f"{i+1}. [{a['category']}] {a['headline']} — {a['snippet']}"
-         for i, a in enumerate(all_articles)]
-    )
-
-    api_key = os.getenv("ANTHROPIC_API_KEY")
-    if not api_key:
-        items = [
-            {"headline": a["headline"], "theme": a.get("category"), "impact": "neutral",
-             "timeframe": "immediate", "insight": a["headline"][:80],
-             "url": a.get("url", ""), "pub_date": a.get("pub_date", ""), "source": a.get("source", "")}
-            for a in all_articles[:8]
-        ]
-        return JSONResponse({"items": items})
-
+async def _analyse_article(oa, article: dict, prompt_tpl: str, theme_choices: str) -> dict | None:
+    """Call GPT-4o mini for a single article. Returns enriched dict or None on failure."""
     try:
-        import anthropic as _ant
-        client = _ant.Anthropic(api_key=api_key)
-        resp = client.messages.create(
-            model="claude-haiku-4-5-20251001",
-            max_tokens=1800,
-            messages=[{"role": "user", "content": f"{_MARKET_NEWS_PROMPT}\n\nArticles:\n{articles_text}"}],
+        prompt = prompt_tpl.format(
+            headline=article["headline"],
+            snippet=article.get("snippet", "")[:200],
+            theme_choices=theme_choices,
         )
-        raw = resp.content[0].text.strip()
+        resp = await oa.chat.completions.create(
+            model="gpt-4o-mini",
+            max_tokens=120,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        raw = resp.choices[0].message.content.strip()
         if raw.startswith("```"):
             raw = "\n".join(raw.split("\n")[1:-1]).strip()
-        start, end = raw.find("["), raw.rfind("]")
-        if start != -1 and end > start:
-            raw = raw[start:end + 1]
         parsed = _json_mod.loads(raw)
-
-        # Map article_id back to url / pub_date / source
-        for item in parsed:
-            aid = item.pop("article_id", None)
-            if aid and 1 <= aid <= len(all_articles):
-                src = all_articles[aid - 1]
-                item["url"]      = src.get("url", "")
-                item["pub_date"] = src.get("pub_date", "")
-                item["source"]   = src.get("source", "")
-            else:
-                # Fuzzy fallback by headline match
-                hl = item.get("headline", "")
-                item["url"] = ""; item["pub_date"] = ""; item["source"] = ""
-                for a in all_articles:
-                    words = set(hl.lower().split()[:5])
-                    if len(words & set(a["headline"].lower().split())) >= 3:
-                        item["url"]      = a.get("url", "")
-                        item["pub_date"] = a.get("pub_date", "")
-                        item["source"]   = a.get("source", "")
-                        break
-
-        result = {"items": parsed, "fetched_at": int(now)}
-        _market_news_cache = {"ts": now, "data": result}
-        return JSONResponse(result)
+        return {
+            "headline":  article["headline"],
+            "theme":     parsed.get("theme", article.get("category", "other")),
+            "impact":    parsed.get("impact", "neutral"),
+            "timeframe": parsed.get("timeframe", "immediate"),
+            "insight":   parsed.get("insight", article["headline"][:80]),
+            "url":       article.get("url", ""),
+            "pub_date":  article.get("pub_date", ""),
+            "source":    article.get("source", ""),
+        }
     except Exception as e:
-        print(f"[market-news] Claude error: {e}", flush=True)
-        fallback = [
-            {"headline": a["headline"], "theme": a["category"], "impact": "neutral",
-             "timeframe": "immediate", "insight": a["headline"][:80],
-             "url": a.get("url", ""), "pub_date": a.get("pub_date", ""), "source": a.get("source", "")}
-            for a in all_articles[:8]
+        print(f"[article-analyse] GPT error: {e}", flush=True)
+        return {
+            "headline":  article["headline"],
+            "theme":     article.get("category", "other"),
+            "impact":    "neutral",
+            "timeframe": "immediate",
+            "insight":   article["headline"][:80],
+            "url":       article.get("url", ""),
+            "pub_date":  article.get("pub_date", ""),
+            "source":    article.get("source", ""),
+        }
+
+
+@app.get("/api/market-news")
+async def get_market_news(request: Request, force: int = 0):
+    """SSE stream — one event per article as each GPT call returns."""
+    import json as _j
+
+    async def _generate():
+        global _market_news_cache
+        now = _time_mod.time()
+
+        # Serve cached items one by one with small delay for visual streaming
+        if not force and _market_news_cache["data"] and now - _market_news_cache["ts"] < _MARKET_NEWS_TTL:
+            for item in _market_news_cache["data"].get("items", []):
+                yield f"data: {_j.dumps({'item': item, 'status': 'ok'})}\n\n"
+                await asyncio.sleep(0.08)
+            yield f"data: {_j.dumps({'status': 'done'})}\n\n"
+            return
+
+        all_articles = await _fetch_rss_parallel(_MARKET_NEWS_QUERIES, max_items=3)
+        if not all_articles:
+            yield f"data: {_j.dumps({'status': 'done'})}\n\n"
+            return
+
+        # Deduplicate headlines
+        seen, deduped = set(), []
+        for a in all_articles:
+            if a["headline"] not in seen:
+                seen.add(a["headline"])
+                deduped.append(a)
+        articles = deduped[:12]
+
+        api_key = os.getenv("OPENAI_API_KEY")
+        if not api_key:
+            for a in articles:
+                item = {"headline": a["headline"], "theme": a.get("category", "other"),
+                        "impact": "neutral", "timeframe": "immediate",
+                        "insight": a["headline"][:80], "url": a.get("url", ""),
+                        "pub_date": a.get("pub_date", ""), "source": a.get("source", "")}
+                yield f"data: {_j.dumps({'item': item, 'status': 'ok'})}\n\n"
+                await asyncio.sleep(0)
+            yield f"data: {_j.dumps({'status': 'done'})}\n\n"
+            return
+
+        from openai import AsyncOpenAI
+        oa = AsyncOpenAI(api_key=api_key)
+        tasks = [
+            asyncio.create_task(_analyse_article(
+                oa, a, _ARTICLE_ANALYSE_PROMPT,
+                "earnings|regulatory|strategic|macro|flows|index|other"
+            ))
+            for a in articles
         ]
-        return JSONResponse({"items": fallback, "error": str(e)})
+        collected = []
+        for fut in asyncio.as_completed(tasks):
+            item = await fut
+            if item:
+                collected.append(item)
+                yield f"data: {_j.dumps({'item': item, 'status': 'ok'})}\n\n"
+                await asyncio.sleep(0)
+
+        _market_news_cache = {"ts": now, "data": {"items": collected, "fetched_at": int(now)}}
+        yield f"data: {_j.dumps({'status': 'done'})}\n\n"
+
+    return StreamingResponse(
+        _generate(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
+    )
 
 
 _global_news_cache: dict = {"ts": 0.0, "data": None}
@@ -860,78 +1010,363 @@ _GLOBAL_NEWS_TTL = 900  # 15 min
 
 
 @app.get("/api/global-news")
-async def get_global_news(force: int = 0):
-    global _global_news_cache
-    now = _time_mod.time()
-    if not force and _global_news_cache["data"] and now - _global_news_cache["ts"] < _GLOBAL_NEWS_TTL:
-        return JSONResponse(_global_news_cache["data"])
+async def get_global_news(request: Request, force: int = 0):
+    """SSE stream — one event per article as each GPT call returns."""
+    import json as _j
 
-    all_articles = await _fetch_rss_parallel(_GLOBAL_NEWS_QUERIES, max_items=3)
+    async def _generate():
+        global _global_news_cache
+        now = _time_mod.time()
 
-    if not all_articles:
-        return JSONResponse({"items": [], "error": "No articles fetched"})
+        if not force and _global_news_cache["data"] and now - _global_news_cache["ts"] < _GLOBAL_NEWS_TTL:
+            for item in _global_news_cache["data"].get("items", []):
+                yield f"data: {_j.dumps({'item': item, 'status': 'ok'})}\n\n"
+                await asyncio.sleep(0.08)
+            yield f"data: {_j.dumps({'status': 'done'})}\n\n"
+            return
 
-    articles_text = "\n".join(
-        [f"{i+1}. [{a['category']}] {a['headline']} — {a['snippet']}"
-         for i, a in enumerate(all_articles)]
+        all_articles = await _fetch_rss_parallel(_GLOBAL_NEWS_QUERIES, max_items=3)
+        if not all_articles:
+            yield f"data: {_j.dumps({'status': 'done'})}\n\n"
+            return
+
+        seen, deduped = set(), []
+        for a in all_articles:
+            if a["headline"] not in seen:
+                seen.add(a["headline"])
+                deduped.append(a)
+        articles = deduped[:8]
+
+        api_key = os.getenv("OPENAI_API_KEY")
+        if not api_key:
+            for a in articles:
+                item = {"headline": a["headline"], "theme": a.get("category", "other"),
+                        "impact": "neutral", "timeframe": "immediate",
+                        "insight": a["headline"][:80], "url": a.get("url", ""),
+                        "pub_date": a.get("pub_date", ""), "source": a.get("source", "")}
+                yield f"data: {_j.dumps({'item': item, 'status': 'ok'})}\n\n"
+                await asyncio.sleep(0)
+            yield f"data: {_j.dumps({'status': 'done'})}\n\n"
+            return
+
+        from openai import AsyncOpenAI
+        oa = AsyncOpenAI(api_key=api_key)
+        tasks = [
+            asyncio.create_task(_analyse_article(
+                oa, a, _ARTICLE_ANALYSE_PROMPT_GLOBAL, "fed|global_markets|commodities|currency|china|other"
+            ))
+            for a in articles
+        ]
+        collected = []
+        for fut in asyncio.as_completed(tasks):
+            item = await fut
+            if item:
+                collected.append(item)
+                yield f"data: {_j.dumps({'item': item, 'status': 'ok'})}\n\n"
+                await asyncio.sleep(0)
+
+        _global_news_cache = {"ts": now, "data": {"items": collected, "fetched_at": int(now)}}
+        yield f"data: {_j.dumps({'status': 'done'})}\n\n"
+
+    return StreamingResponse(
+        _generate(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
     )
 
-    api_key = os.getenv("ANTHROPIC_API_KEY")
-    if not api_key:
-        items = [
-            {"headline": a["headline"], "theme": a.get("category"), "impact": "neutral",
-             "timeframe": "immediate", "insight": a["headline"][:80],
-             "url": a.get("url", ""), "pub_date": a.get("pub_date", ""), "source": a.get("source", "")}
-            for a in all_articles[:6]
-        ]
-        return JSONResponse({"items": items})
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  SECTOR NEWS — SSE streaming, GPT-4o mini plain-language summaries
+# ══════════════════════════════════════════════════════════════════════════════
+
+_SECTOR_DEFS = [
+    {"sector": "Banking & Finance",   "icon": "🏦", "key": "banking",
+     "queries": ["India banking HDFC ICICI SBI RBI lending NPA results", "India NBFC fintech lending sector"]},
+    {"sector": "IT & Technology",     "icon": "💻", "key": "it",
+     "queries": ["India IT TCS Infosys Wipro HCL technology exports sector results"]},
+    {"sector": "FMCG & Consumer",     "icon": "🛒", "key": "fmcg",
+     "queries": ["India FMCG consumer HUL ITC Nestle Dabur Britannia rural demand"]},
+    {"sector": "Pharma & Healthcare", "icon": "💊", "key": "pharma",
+     "queries": ["India pharma healthcare Sun Cipla DrReddy USFDA approval results"]},
+    {"sector": "Oil & Energy",        "icon": "⛽", "key": "energy",
+     "queries": ["India oil gas energy Reliance ONGC BPCL crude sector"]},
+    {"sector": "Metals & Mining",     "icon": "⚒️", "key": "metals",
+     "queries": ["India metals steel Tata Steel JSW SAIL iron ore mining sector"]},
+    {"sector": "Automobiles",         "icon": "🚗", "key": "auto",
+     "queries": ["India automobile Tata Motors Maruti Mahindra Hero Honda EV sales sector"]},
+    {"sector": "Infrastructure",      "icon": "🏗️", "key": "infra",
+     "queries": ["India infrastructure L&T capex construction real estate sector"]},
+]
+
+_sector_news_cache: dict = {}   # key → {"ts": float, "data": dict}
+_SECTOR_NEWS_TTL = 900          # 15 min
+
+_SECTOR_SUMMARY_PROMPT = (
+    "You are a financial news analyst for Indian equity markets. "
+    "Write in PLAIN ENGLISH for retail investors — no jargon.\n\n"
+    "Below are today's top news headlines for the {sector} sector.\n\n"
+    "Your job:\n"
+    "1. Write a 2-sentence plain-English summary of what is happening in this sector TODAY.\n"
+    "2. For EACH article, write:\n"
+    "   - A 12-word (max) plain-English explanation of what it means for investors.\n"
+    "   - The impact on the stock/sector: positive / negative / neutral\n\n"
+    "CONSISTENCY RULE: the impact for each item MUST directly reflect the headline content. "
+    "Beat expectations → positive. Rising costs or falling margins → negative. "
+    "Do NOT apply macro inferences that contradict the headline text.\n\n"
+    "Return ONLY valid JSON (no markdown):\n"
+    '{{"summary": "<2 sentences>", '
+    '"items": [{{"article_id": 1, "plain_insight": "<12 words max>", "impact": "positive|negative|neutral"}}]}}\n'
+    'If no relevant news: {{"summary": "No significant news for this sector today.", "items": []}}'
+)
+
+
+# Map DB sector names → SECTOR_DEF keys (DB uses different naming than our display names)
+_DB_SECTOR_TO_KEY: dict[str, str] = {
+    "financial services": "banking",
+    "banking":            "banking",
+    "information technology": "it",
+    "technology":         "it",
+    "fast moving consumer goods": "fmcg",
+    "fmcg":               "fmcg",
+    "consumer staples":   "fmcg",
+    "pharmaceuticals":    "pharma",
+    "healthcare":         "pharma",
+    "hospital & healthcare": "pharma",
+    "oil & gas":          "energy",
+    "power":              "energy",
+    "energy":             "energy",
+    "metals & mining":    "metals",
+    "metals":             "metals",
+    "mining":             "metals",
+    "automobile":         "auto",
+    "auto components":    "auto",
+    "automobiles":        "auto",
+    "capital goods":      "infra",
+    "infrastructure":     "infra",
+    "realty":             "infra",
+    "construction":       "infra",
+}
+
+
+def _get_user_sector_preferences(user_id: str) -> set[str]:
+    """Return set of SECTOR_DEF keys (e.g. 'banking', 'it') from user's recently viewed stocks."""
+    if not user_id:
+        return set()
+    try:
+        tickers = _get_top_viewed_tickers(20, user_id)
+        keys = set()
+        for tk in tickers:
+            ticker = tk.get("ticker", "")
+            if not ticker or not db_available():
+                continue
+            rows = qry("SELECT sector FROM companies WHERE symbol = ?", [ticker.upper()])
+            if rows and rows[0][0]:
+                db_sec = rows[0][0].lower().strip()
+                k = _DB_SECTOR_TO_KEY.get(db_sec)
+                if k:
+                    keys.add(k)
+        return keys
+    except Exception as e:
+        print(f"[sector-prefs] error: {e}", flush=True)
+        return set()
+
+
+@app.get("/api/sector-news/stream")
+async def stream_sector_news(request: Request, force: int = 0):
+    import json as _j
+    import time as _t
+
+    async def _generate():
+        now = _t.time()
+        openai_key = os.getenv("OPENAI_API_KEY")
+        user_id = request.cookies.get("era_user_email", "")
+        user_sectors = _get_user_sector_preferences(user_id)
+
+        # Reorder sectors: user's relevant sectors first (by key match), then others
+        ordered_defs = sorted(
+            _SECTOR_DEFS,
+            key=lambda sd: (sd["key"] not in user_sectors, _SECTOR_DEFS.index(sd))
+        )
+        print(f"[sector-news] user_sectors={user_sectors} → order={[s['key'] for s in ordered_defs]}", flush=True)
+
+        from openai import AsyncOpenAI
+        oa = AsyncOpenAI(api_key=openai_key) if openai_key else None
+
+        # Process one sector end to end: RSS → GPT → event dict (or None if empty)
+        async def _process_sector(sd):
+            key = sd["key"]
+
+            cached = _sector_news_cache.get(key)
+            if not force and cached and now - cached["ts"] < _SECTOR_NEWS_TTL:
+                return cached["data"]
+
+            # Fetch all RSS queries for this sector concurrently
+            rss_results = await asyncio.gather(
+                *[asyncio.to_thread(_fetch_market_rss, q, 3) for q in sd["queries"]]
+            )
+            articles = [a for arts in rss_results for a in arts]
+            seen, deduped = set(), []
+            for a in articles:
+                if a["headline"] not in seen:
+                    seen.add(a["headline"])
+                    deduped.append(a)
+            articles = deduped[:5]
+
+            if not articles:
+                return None
+
+            if not oa:
+                items = [{"headline": a["headline"],
+                          "plain_insight": a["headline"][:80],
+                          "url": a.get("url", ""), "pub_date": a.get("pub_date", ""),
+                          "source": a.get("source", "")}
+                         for a in articles]
+                event = {"sector": sd["sector"], "icon": sd["icon"], "key": key,
+                         "summary": f"Top stories from the {sd['sector']} sector.",
+                         "impact": "neutral", "items": items, "status": "ok"}
+                _sector_news_cache[key] = {"ts": now, "data": event}
+                return event
+
+            articles_text = "\n".join(
+                [f"{i+1}. {a['headline']} — {a.get('snippet','')[:150]}"
+                 for i, a in enumerate(articles)]
+            )
+            try:
+                resp = await oa.chat.completions.create(
+                    model="gpt-4o-mini",
+                    max_tokens=500,
+                    response_format={"type": "json_object"},
+                    messages=[{
+                        "role": "user",
+                        "content": _SECTOR_SUMMARY_PROMPT.format(sector=sd["sector"])
+                                   + f"\n\nArticles:\n{articles_text}"
+                    }],
+                )
+                parsed = _j.loads(resp.choices[0].message.content)
+                items = []
+                for item in parsed.get("items", []):
+                    aid = item.get("article_id", 0)
+                    src = articles[aid - 1] if 1 <= aid <= len(articles) else {}
+                    items.append({
+                        "headline":      src.get("headline", ""),
+                        "plain_insight": item.get("plain_insight", ""),
+                        "impact":        item.get("impact", "neutral"),
+                        "url":           src.get("url", ""),
+                        "pub_date":      src.get("pub_date", ""),
+                        "source":        src.get("source", ""),
+                    })
+                pos = sum(1 for i in items if i.get("impact") == "positive")
+                neg = sum(1 for i in items if i.get("impact") == "negative")
+                sector_impact = "positive" if pos > neg else "negative" if neg > pos else "neutral"
+                event = {"sector": sd["sector"], "icon": sd["icon"], "key": key,
+                         "summary": parsed.get("summary", ""),
+                         "impact":  sector_impact,
+                         "items": items, "status": "ok"}
+            except Exception as exc:
+                print(f"[sector-news] GPT error for {key}: {exc}", flush=True)
+                items = [{"headline": a["headline"], "plain_insight": a["headline"][:80],
+                          "url": a.get("url", ""), "pub_date": a.get("pub_date", ""),
+                          "source": a.get("source", "")}
+                         for a in articles]
+                event = {"sector": sd["sector"], "icon": sd["icon"], "key": key,
+                         "summary": f"Top stories from the {sd['sector']} sector.",
+                         "impact": "neutral", "items": items, "status": "ok"}
+
+            _sector_news_cache[key] = {"ts": now, "data": event}
+            return event
+
+        # Two concurrent phases so preferred sectors render first but everything
+        # runs in parallel (total ≈ slowest single sector, not the sum).
+        preferred = [sd for sd in ordered_defs if sd["key"] in user_sectors]
+        rest      = [sd for sd in ordered_defs if sd["key"] not in user_sectors]
+
+        for phase in (preferred, rest):
+            if not phase:
+                continue
+            tasks = [asyncio.create_task(_process_sector(sd)) for sd in phase]
+            for fut in asyncio.as_completed(tasks):
+                event = await fut
+                if event:
+                    yield f"data: {_j.dumps(event)}\n\n"
+                    await asyncio.sleep(0)
+
+        yield f"data: {_j.dumps({'status': 'done'})}\n\n"
+
+    return StreamingResponse(
+        _generate(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
+    )
+
+
+# ── On-demand news summarizer ─────────────────────────────────────────────────
+
+class _NewsSummarizeReq(BaseModel):
+    url: str
+    headline: str
+    insight: str = ""   # short pre-existing insight (context for Claude)
+    ticker: str = ""
+    sector: str = ""
+
+
+_SUMMARIZE_PROMPT = """You are a financial analyst explaining Indian stock market news to a retail investor.
+
+Headline: {headline}
+Brief analyst note: {insight}
+
+Write a plain-English summary (2–3 sentences, max 70 words) that:
+1. Explains WHAT happened in simple terms
+2. States clearly if this is good, bad, or neutral for the stock / sector and WHY
+3. Mentions what to watch for next
+
+No jargon. No bullet points. No labels. Return the summary text only."""
+
+
+@app.post("/api/news/summarize")
+async def summarize_news_item(req: _NewsSummarizeReq):
+    """
+    On-demand AI summary for a single news article.
+    Checks era_docs.duckdb first (shared across all users).
+    Generates via local Ollama (Qwen 2.5) on cache miss and stores the result.
+    """
+    from news_summaries_db import get_summary, save_summary
+
+    if not req.url:
+        raise HTTPException(status_code=400, detail="url is required")
+
+    cached = get_summary(req.url)
+    if cached:
+        return JSONResponse({"summary": cached, "cached": True})
+
+    endpoint = os.getenv("OLLAMA_ENDPOINT", "http://localhost:11434")
+    model = os.getenv("OLLAMA_MODEL", "llama3.2:1b")
+
+    prompt = _SUMMARIZE_PROMPT.format(
+        headline=req.headline,
+        insight=req.insight or "(none)",
+    )
 
     try:
-        import anthropic as _ant
-        client = _ant.Anthropic(api_key=api_key)
-        resp = client.messages.create(
-            model="claude-haiku-4-5-20251001",
-            max_tokens=1000,
-            messages=[{"role": "user", "content": f"{_GLOBAL_NEWS_PROMPT}\n\nArticles:\n{articles_text}"}],
+        from openai import AsyncOpenAI
+        client = AsyncOpenAI(
+            base_url=f"{endpoint}/v1",
+            api_key="ollama",  # dummy, not used by local Ollama
         )
-        raw = resp.content[0].text.strip()
-        if raw.startswith("```"):
-            raw = "\n".join(raw.split("\n")[1:-1]).strip()
-        start, end = raw.find("["), raw.rfind("]")
-        if start != -1 and end > start:
-            raw = raw[start:end + 1]
-        parsed = _json_mod.loads(raw)
-
-        for item in parsed:
-            aid = item.pop("article_id", None)
-            if aid and 1 <= aid <= len(all_articles):
-                src = all_articles[aid - 1]
-                item["url"]      = src.get("url", "")
-                item["pub_date"] = src.get("pub_date", "")
-                item["source"]   = src.get("source", "")
-            else:
-                item["url"] = ""; item["pub_date"] = ""; item["source"] = ""
-                hl = item.get("headline", "")
-                for a in all_articles:
-                    words = set(hl.lower().split()[:5])
-                    if len(words & set(a["headline"].lower().split())) >= 3:
-                        item["url"]      = a.get("url", "")
-                        item["pub_date"] = a.get("pub_date", "")
-                        item["source"]   = a.get("source", "")
-                        break
-
-        result = {"items": parsed, "fetched_at": int(now)}
-        _global_news_cache = {"ts": now, "data": result}
-        return JSONResponse(result)
+        msg = await client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.5,
+            max_tokens=200,
+        )
+        summary = msg.choices[0].message.content.strip()
+        print(f"[news-summarize] OK via Ollama/{model} (cached=False)", flush=True)
     except Exception as e:
-        print(f"[global-news] Claude error: {e}", flush=True)
-        fallback = [
-            {"headline": a["headline"], "theme": a["category"], "impact": "neutral",
-             "timeframe": "immediate", "insight": a["headline"][:80],
-             "url": a.get("url", ""), "pub_date": a.get("pub_date", ""), "source": a.get("source", "")}
-            for a in all_articles[:6]
-        ]
-        return JSONResponse({"items": fallback, "error": str(e)})
+        print(f"[news-summarize] Ollama error: {e}", flush=True)
+        raise HTTPException(status_code=502, detail=f"Ollama not running at {endpoint} or model {model} not found. Run: ollama pull {model} && ollama serve")
+
+    save_summary(req.url, req.headline, summary,
+                 ticker=req.ticker, sector=req.sector, model=model)
+    return JSONResponse({"summary": summary, "cached": False})
 
 
 # Pre-warm news caches at startup (must come after all news endpoints are defined)

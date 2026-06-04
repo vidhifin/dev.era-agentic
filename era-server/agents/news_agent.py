@@ -1,5 +1,5 @@
 """
-News Agent — fetches Google News RSS for a ticker and uses Claude Haiku
+News Agent — fetches Google News RSS for a ticker and uses GPT-4o mini
 to extract structured insights: theme, impact direction, timeframe, and
 a one-line insight per article. Returns a list of NewsInsight objects.
 """
@@ -8,11 +8,13 @@ import os
 import json
 import feedparser
 import requests
-import anthropic
 from datetime import datetime, timezone, timedelta
 from email.utils import parsedate_to_datetime
 from typing import Optional
 from pydantic import BaseModel
+import hashlib
+import pickle
+import time
 
 
 RSS_NOISE_KEYWORDS = [
@@ -40,7 +42,15 @@ COMPANY_ALIASES = {
 
 NEWS_AGENT_PROMPT = """You are a financial news analyst specialising in Indian equity markets.
 
-You will receive a list of news headlines and snippets for a stock. For each DISTINCT news event:
+You will receive a list of news headlines and snippets fetched for a specific Indian stock (NSE ticker).
+
+STRICT FILTER — before analysing, discard any article that:
+- Is about a DIFFERENT company (foreign or domestic) not directly related to the queried stock
+- Is a global markets / macro headline (e.g. "Global Stocks Falter", "S&P 500 falls", "Fed rate decision")
+- Is about a foreign-listed company with a similar name (e.g. "Global-e", "HDFC Ltd USA")
+Only keep articles that are genuinely about this specific Indian stock/company.
+
+For each KEPT DISTINCT news event:
 1. Categorise the news theme: one of [earnings, regulatory, strategic, competitive, macro, analyst_action, other]
 2. Assess impact on the stock: positive / negative / neutral
 3. Assess time horizon: immediate (0-1 week) or long_term (beyond 1 week)
@@ -94,6 +104,49 @@ def _extract_json(text: str) -> str:
 
 
 _MAX_NEWS_AGE_DAYS = 45   # never show articles older than this
+_CACHE_TTL_SECONDS = 1800  # cache results for 30 minutes
+_CACHE_DIR = os.path.join(os.path.expanduser("~"), ".cache", "era_news_agent")  # cross-platform cache
+
+
+def _ensure_cache_dir():
+    """Ensure cache directory exists."""
+    import os
+    os.makedirs(_CACHE_DIR, exist_ok=True)
+
+
+def _get_cache_path(ticker: str) -> str:
+    """Get cache file path for a ticker."""
+    hash_suffix = hashlib.md5(ticker.encode()).hexdigest()[:8]
+    return os.path.join(_CACHE_DIR, f"news_{ticker}_{hash_suffix}.cache")
+
+
+def _load_cache(ticker: str) -> Optional[list[NewsInsight]]:
+    """Load cached news insights if fresh (< 30 min old)."""
+    try:
+        cache_path = _get_cache_path(ticker)
+        if not os.path.exists(cache_path):
+            return None
+        age = time.time() - os.path.getmtime(cache_path)
+        if age > _CACHE_TTL_SECONDS:
+            return None  # cache expired
+        with open(cache_path, 'rb') as f:
+            cached = pickle.load(f)
+            print(f"[NewsAgent] {ticker}: cache hit ({int(age)}s old)", flush=True)
+            return cached
+    except Exception as e:
+        pass  # ignore cache errors
+    return None
+
+
+def _save_cache(ticker: str, insights: list[NewsInsight]):
+    """Save insights to cache."""
+    try:
+        _ensure_cache_dir()
+        cache_path = _get_cache_path(ticker)
+        with open(cache_path, 'wb') as f:
+            pickle.dump(insights, f)
+    except Exception as e:
+        pass  # ignore cache errors
 
 
 def _parse_pub_date(entry) -> datetime:
@@ -113,7 +166,7 @@ def _parse_pub_date(entry) -> datetime:
     return datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
-def _fetch_rss_headlines(company_name: str, ticker: str, max_articles: int = 6) -> list:
+def _fetch_rss_headlines(company_name: str, ticker: str, max_articles: int = 4) -> list:
     """
     Fetch Google News RSS for a company.
     Filters to articles published within the last 30 days and sorts newest-first.
@@ -123,7 +176,10 @@ def _fetch_rss_headlines(company_name: str, ticker: str, max_articles: int = 6) 
     url = f"https://news.google.com/rss/search?q={requests.utils.quote(query)}&hl=en-IN&gl=IN&ceid=IN:en"
     cutoff = datetime.now(timezone.utc) - timedelta(days=_MAX_NEWS_AGE_DAYS)
     try:
-        feed = feedparser.parse(url)
+        # Explicit timeout — feedparser.parse(url) has none and can hang on slow feeds
+        resp = requests.get(url, timeout=6,
+                            headers={"User-Agent": "Mozilla/5.0 (ERA news fetcher)"})
+        feed = feedparser.parse(resp.content)
         raw_articles = []
         for entry in feed.entries:
             headline = entry.get("title", "").replace("]]>", "").strip()
@@ -157,17 +213,25 @@ def run(ticker: str, company_name: Optional[str] = None) -> list[NewsInsight]:
     """
     Main entry point. Fetches news for ticker and runs Claude Haiku analysis.
     Returns list of NewsInsight objects (may be empty).
+    Caches results for 30 minutes to avoid redundant API calls.
     """
+    # Check cache first
+    cached = _load_cache(ticker)
+    if cached is not None:
+        return cached
+
     name = company_name or COMPANY_ALIASES.get(ticker.upper(), ticker)
     articles = _fetch_rss_headlines(name, ticker)
 
     if not articles:
-        return []
+        empty_result = []
+        _save_cache(ticker, empty_result)
+        return empty_result
 
-    api_key = os.getenv("ANTHROPIC_API_KEY")
+    api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
-        print("[NewsAgent] ANTHROPIC_API_KEY not set — returning raw headlines")
-        return [
+        print("[NewsAgent] OPENAI_API_KEY not set — returning raw headlines")
+        fallback_insights = [
             NewsInsight(
                 headline=a["headline"],
                 theme="other",
@@ -178,24 +242,27 @@ def run(ticker: str, company_name: Optional[str] = None) -> list[NewsInsight]:
             )
             for a in articles
         ]
+        _save_cache(ticker, fallback_insights)
+        return fallback_insights
 
-    client = anthropic.Anthropic(api_key=api_key)
+    from openai import OpenAI
+    client = OpenAI(api_key=api_key)
     articles_text = "\n".join(
         [f"{i+1}. {a['headline']} — {a['snippet']}" for i, a in enumerate(articles)]
     )
 
     try:
-        message = client.messages.create(
-            model="claude-haiku-4-5-20251001",
+        message = client.chat.completions.create(
+            model="gpt-4o-mini",
             max_tokens=800,
             messages=[
                 {
                     "role": "user",
-                    "content": f"{NEWS_AGENT_PROMPT}\n\nArticles for {name} ({ticker}):\n{articles_text}",
+                    "content": f"{NEWS_AGENT_PROMPT}\n\nTarget stock: {name} (NSE: {ticker})\n\nArticles:\n{articles_text}",
                 }
             ],
         )
-        raw = _extract_json(message.content[0].text)
+        raw = _extract_json(message.choices[0].message.content)
         parsed = json.loads(raw)
         # Match each insight back to its source URL + pub_date by best-matching headline
         meta_map = {a["headline"]: a for a in articles}
@@ -213,7 +280,8 @@ def run(ticker: str, company_name: Optional[str] = None) -> list[NewsInsight]:
             item["url"]      = matched.get("url", "")      if matched else ""
             item["pub_date"] = matched["pub_dt"].strftime("%Y-%m-%d") if matched and matched.get("pub_dt") else ""
             insights.append(NewsInsight(**item))
+        _save_cache(ticker, insights)
         return insights
     except Exception as e:
-        print(f"[NewsAgent] Claude call error: {e}")
+        print(f"[NewsAgent] GPT call error: {e}")
         return []
