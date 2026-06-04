@@ -11,7 +11,11 @@ const nextConfig = {
     return [
       {
         source: '/api/:path*',
-        destination: 'http://127.0.0.1:5050/api/:path*' // Proxy to Backend
+        destination: 'http://127.0.0.1:5050/api/:path*' // Proxy to Backend API
+      },
+      {
+        source: '/auth/:path*',
+        destination: 'http://127.0.0.1:5050/auth/:path*' // Proxy to Backend Auth Webhooks
       }
     ]
   }

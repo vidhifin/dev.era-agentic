@@ -57,7 +57,7 @@ from analytics_route            import router as analytics_router
 from investor_discovery_route   import router as investor_discovery_router
 from sotp_segments_route        import router as sotp_segments_router
 from sector_hub_route           import router as sector_hub_router
-from macro_analysis_route       import router as macro_analysis_router
+from macro_analysis_route       import router as macro_analysis_route
 from db_connection              import db_available, qry, get_sector
 
 # ── Original agents ───────────────────────────────────────────────────────────
@@ -180,106 +180,10 @@ app.include_router(analytics_router)
 app.include_router(investor_discovery_router)
 app.include_router(sotp_segments_router)
 app.include_router(sector_hub_router)
-app.include_router(macro_analysis_router)
+app.include_router(macro_analysis_route)
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  HTML VIEWS
-# ══════════════════════════════════════════════════════════════════════════════
-@app.get("/login")
-def login_page():
-    """Serve the ERA login / role-selection page."""
-    p = _html("login.html")
-    if p.exists():
-        return FileResponse(str(p))
-    # Expose _PROJECT_DIR in error so we can diagnose path resolution issues
-    return JSONResponse(
-        {"error": f"login.html not found. _PROJECT_DIR={_PROJECT_DIR!r} exists={_PROJECT_DIR.exists()}"},
-        status_code=404,
-    )
 
-
-@app.get("/auth/google/callback")
-def google_callback():
-    """Serve the OAuth callback page (handles the redirect from Google)."""
-    p = _html("auth_callback.html")
-    if p.exists():
-        return FileResponse(str(p))
-    return JSONResponse({"error": "auth_callback.html not found in project root"}, status_code=404)
-
-
-@app.get("/auth/google/callback")
-def google_callback():
-    """Serve the OAuth callback page (handles the redirect from Google)."""
-    p = _html("auth_callback.html")
-    if p.exists():
-        return FileResponse(str(p))
-    return JSONResponse({"error": "auth_callback.html not found in project root"}, status_code=404)
-
-
-@app.get("/")
-def index(request: Request, key: str = None):
-    """
-    / with key   → stock dashboard (existing behaviour — ticker links use this)
-    / without key → landing page
-    """
-    if key:
-        p = _html("stock_analyzer.html")
-        if p.exists():
-            return _serve_html(p)
-        return JSONResponse({"error": "stock_analyzer.html not found"}, status_code=404)
-    # No key — show landing page
-    p = _html("landing.html")
-    if p.exists():
-        return FileResponse(str(p))
-    return RedirectResponse("/login")
-
-
-@app.get("/dashboard")
-def dashboard(request: Request, key: str = None):
-    """Explicit /dashboard route — same as / with key."""
-    if not key:
-        return RedirectResponse("/login")
-    p = _html("stock_analyzer.html")
-    if p.exists():
-        return _serve_html(p)
-    return JSONResponse({"error": "stock_analyzer.html not found"}, status_code=404)
-
-
-@app.get("/era")
-def era_chat_page():
-    """Serve the ERA chat interface."""
-    p = _html("era_chat.html")
-    if p.exists():
-        return FileResponse(str(p))
-    return JSONResponse({"error": "era_chat.html not found in project root"}, status_code=404)
-
-
-@app.get("/brokers-page")
-def brokers_html_page():
-    """Serve the broker connection management page (alias — /brokers is handled by router)."""
-    p = _html("broker_connect.html")
-    if p.exists():
-        return FileResponse(str(p))
-    return JSONResponse({"error": "broker_connect.html not found in project root"}, status_code=404)
-
-
-@app.get("/waitlist")
-def waitlist_page():
-    """Serve the ERA waitlist registration page."""
-    p = _html("waitlist.html")
-    if p.exists():
-        return FileResponse(str(p))
-    return JSONResponse({"error": "waitlist.html not found in project root"}, status_code=404)
-
-
-@app.get("/waitlist/status")
-def waitlist_status_page():
-    """Serve the ERA waitlist live-tracker page."""
-    p = _html("waitlist_status.html")
-    if p.exists():
-        return FileResponse(str(p))
-    return JSONResponse({"error": "waitlist_status.html not found in project root"}, status_code=404)
 
 
 # ══════════════════════════════════════════════════════════════════════════════

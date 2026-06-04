@@ -27,7 +27,6 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { watchlist } from "@/lib/mock-data";
-import { supabase } from "@/lib/supabase";
 import { useRouter } from "next/navigation";
 
 const navItems = [
@@ -50,24 +49,29 @@ export function AppSidebar() {
 
   useEffect(() => {
     const fetchUser = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
-        setUserProfile(user);
+      const token = localStorage.getItem("era_token");
+      if (!token) return;
+      try {
+        const res = await fetch("/api/auth/me", {
+          headers: { "Authorization": `Bearer ${token}` }
+        });
+        if (res.ok) {
+          const user = await res.json();
+          setUserProfile(user);
+        } else {
+          localStorage.removeItem("era_token");
+          localStorage.removeItem("user");
+        }
+      } catch (e) {
+        console.error(e);
       }
     };
     fetchUser();
-
-    // Listen for auth state changes
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUserProfile(session?.user || null);
-    });
-
-    return () => subscription.unsubscribe();
   }, []);
 
-  const handleLogout = async () => {
-    await supabase.auth.signOut();
-    localStorage.removeItem("token");
+  const handleLogout = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    localStorage.removeItem("era_token");
     localStorage.removeItem("user");
     router.push("/");
   };
@@ -205,10 +209,10 @@ export function AppSidebar() {
               {!collapsed && (
                 <div className="flex flex-col truncate max-w-[120px]">
                   <span className="text-sm font-medium truncate">
-                    {userProfile.user_metadata?.full_name || "User"}
+                    {userProfile.name || "User"}
                   </span>
                   <span className="text-xs text-muted-foreground truncate">
-                    {userProfile.email}
+                    {userProfile.email || userProfile.phone || ""}
                   </span>
                 </div>
               )}

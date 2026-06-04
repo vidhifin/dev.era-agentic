@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { supabase } from "@/lib/supabase";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,11 +31,23 @@ export default function ProfilePage() {
 
   useEffect(() => {
     const fetchUser = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) {
+      const token = localStorage.getItem("era_token");
+      if (!token) {
         router.push("/login");
-      } else {
-        setUser(session.user);
+        return;
+      }
+      try {
+        const res = await fetch("/api/auth/me", {
+          headers: { "Authorization": `Bearer ${token}` }
+        });
+        if (res.ok) {
+          const userData = await res.json();
+          setUser(userData);
+        } else {
+          router.push("/login");
+        }
+      } catch (e) {
+        router.push("/login");
       }
       setLoading(false);
     };
@@ -44,8 +55,7 @@ export default function ProfilePage() {
   }, [router]);
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
-    localStorage.removeItem("token");
+    localStorage.removeItem("era_token");
     localStorage.removeItem("user");
     router.push("/login");
   };
@@ -92,7 +102,7 @@ export default function ProfilePage() {
             </div>
             
             <div>
-              <h2 className="text-xl font-bold">{user.user_metadata?.full_name || "ERA Investor"}</h2>
+              <h2 className="text-xl font-bold">{user.name || "ERA Investor"}</h2>
               <p className="text-sm text-muted-foreground mt-1 flex items-center justify-center gap-1">
                 <Shield className="h-3 w-3 text-emerald-500" />
                 Verified Member
@@ -123,31 +133,19 @@ export default function ProfilePage() {
                   <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input 
                     disabled 
-                    value={user.user_metadata?.full_name || "Not provided"} 
+                    value={user.name || "Not provided"} 
                     className="pl-10 bg-secondary/30 border-border/50"
                   />
                 </div>
               </div>
               
               <div className="space-y-2">
-                <Label>Email Address</Label>
+                <Label>Contact Detail</Label>
                 <div className="relative">
                   <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input 
                     disabled 
-                    value={user.email} 
-                    className="pl-10 bg-secondary/30 border-border/50"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label>Member Since</Label>
-                <div className="relative">
-                  <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input 
-                    disabled 
-                    value={new Date(user.created_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })} 
+                    value={user.email || user.phone || "Not provided"} 
                     className="pl-10 bg-secondary/30 border-border/50"
                   />
                 </div>

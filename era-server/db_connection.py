@@ -27,7 +27,8 @@ load_dotenv(os.path.join(_ERA_SERVER_DIR, ".env"))
 
 _MOTHERDUCK_TOKEN = os.getenv("MOTHERDUCK_TOKEN", "").strip()
 _MOTHERDUCK_DB    = os.getenv("MOTHERDUCK_DB", "india_market_updated_07052026").strip()
-_USE_MOTHERDUCK   = bool(_MOTHERDUCK_TOKEN)
+_DB_MODE          = os.getenv("DB_MODE", "local").strip().lower()
+_USE_MOTHERDUCK   = bool(_MOTHERDUCK_TOKEN) and _DB_MODE == "online"
 
 
 def _find_local_db() -> str:
@@ -80,7 +81,7 @@ def get_db():
             os.environ["MOTHERDUCK_TOKEN"] = _MOTHERDUCK_TOKEN
             _tls.conn = duckdb.connect(DB_PATH)
         else:
-            _tls.conn = duckdb.connect(DB_PATH, read_only=True)
+            _tls.conn = duckdb.connect(DB_PATH, read_only=False)
     return _tls.conn
 
 

@@ -30,7 +30,6 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useState, useEffect } from "react";
-import { supabase } from "@/lib/supabase";
 
 // Animation variants
 const fadeInUp = {
@@ -48,19 +47,25 @@ const staggerContainer = {
 };
 
 // Navigation Component
-function Navigation() {
+export function Navigation() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [user, setUser] = useState<any>(null);
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
-      if (data?.user) setUser(data.user);
-    });
-    
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user || null);
-    });
-    return () => subscription.unsubscribe();
+    const fetchUser = async () => {
+      const token = localStorage.getItem("era_token");
+      if (!token) return;
+      try {
+        const res = await fetch("/api/auth/me", {
+          headers: { "Authorization": `Bearer ${token}` }
+        });
+        if (res.ok) {
+          const user = await res.json();
+          setUser(user);
+        }
+      } catch (e) {}
+    };
+    fetchUser();
   }, []);
 
   return (
@@ -86,13 +91,13 @@ function Navigation() {
           {/* Desktop Nav Links */}
           <div className="hidden items-center gap-8 md:flex">
             {["Features", "How it Works", "Pricing", "FAQ"].map((item) => (
-              <a
+              <Link
                 key={item}
-                href={`#${item.toLowerCase().replace(" ", "-")}`}
+                href={`/${item.toLowerCase().replace(/ /g, "-")}`}
                 className="text-sm text-muted-foreground transition-colors hover:text-foreground"
               >
                 {item}
-              </a>
+              </Link>
             ))}
           </div>
 
@@ -102,10 +107,10 @@ function Navigation() {
               <>
                 <Link href="/dashboard/profile?from=home" className="flex items-center gap-2 mr-2 hover:opacity-80 transition-opacity">
                   <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/20 text-primary font-bold text-sm border border-primary/30">
-                    {user.user_metadata?.full_name?.charAt(0).toUpperCase() || user.email?.charAt(0).toUpperCase() || "U"}
+                    {user.name?.charAt(0).toUpperCase() || user.email?.charAt(0).toUpperCase() || user.phone?.charAt(0).toUpperCase() || "U"}
                   </div>
                   <div className="flex flex-col">
-                    <span className="text-sm font-medium text-foreground">{user.user_metadata?.full_name || "User"}</span>
+                    <span className="text-sm font-medium text-foreground">{user.name || "User"}</span>
                   </div>
                 </Link>
                 <Link href="/dashboard">
@@ -158,24 +163,24 @@ function Navigation() {
         >
           <div className="space-y-4 px-4 py-6">
             {["Features", "How it Works", "Pricing", "FAQ"].map((item) => (
-              <a
+              <Link
                 key={item}
-                href={`#${item.toLowerCase().replace(" ", "-")}`}
+                href={`/${item.toLowerCase().replace(/ /g, "-")}`}
                 className="block text-muted-foreground transition-colors hover:text-foreground"
               >
                 {item}
-              </a>
+              </Link>
             ))}
             <div className="flex flex-col gap-3 pt-4">
               {user ? (
                 <>
                   <Link href="/dashboard/profile?from=home" className="flex items-center gap-3 mb-6 p-2 rounded-lg bg-primary/5 border border-primary/20" onClick={() => setMobileMenuOpen(false)}>
                     <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/20 text-primary font-bold text-md border border-primary/30 shrink-0">
-                      {user.user_metadata?.full_name?.charAt(0).toUpperCase() || user.email?.charAt(0).toUpperCase() || "U"}
+                      {user.name?.charAt(0).toUpperCase() || user.email?.charAt(0).toUpperCase() || user.phone?.charAt(0).toUpperCase() || "U"}
                     </div>
                     <div className="flex flex-col truncate">
-                      <div className="text-sm font-medium text-foreground truncate">{user.user_metadata?.full_name || "User"}</div>
-                      <div className="text-xs text-muted-foreground truncate">{user.email}</div>
+                      <div className="text-sm font-medium text-foreground truncate">{user.name || "User"}</div>
+                      <div className="text-xs text-muted-foreground truncate">{user.email || user.phone || ""}</div>
                     </div>
                   </Link>
                   <Link href="/dashboard" className="w-full">
@@ -907,7 +912,7 @@ function ProblemSection() {
 }
 
 // Solution Section - Visual Workflow
-function SolutionSection() {
+export function SolutionSection() {
   const steps = [
     {
       icon: Upload,
@@ -1011,7 +1016,7 @@ function SolutionSection() {
 }
 
 // Features Section - 6 Cards
-function FeaturesSection() {
+export function FeaturesSection() {
   const features = [
     {
       icon: Brain,
@@ -1236,7 +1241,7 @@ function StatsSection() {
 }
 
 // FAQ Section
-function FAQSection() {
+export function FAQSection() {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
 
   const faqs = [
@@ -1373,7 +1378,7 @@ function FinalCTASection() {
 }
 
 // Footer Component
-function Footer() {
+export function Footer() {
   return (
     <footer className="relative border-t border-border/50 py-16">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -1417,12 +1422,12 @@ function Footer() {
                 <ul className="space-y-3">
                   {section.links.map((link) => (
                     <li key={link}>
-                      <a
-                        href="#"
+                      <Link
+                        href={`/${link.toLowerCase().replace(/ /g, "-")}`}
                         className="text-sm text-muted-foreground transition-colors hover:text-foreground"
                       >
                         {link}
-                      </a>
+                      </Link>
                     </li>
                   ))}
                 </ul>
