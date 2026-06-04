@@ -874,6 +874,9 @@ def _blank_annual_rec(symbol: str, yr: int) -> dict:
         "investments_bs":            None,
         "investing_cf":              None,
         "cash_from_financing":       None,
+        "net_cash_flow":             None,
+        "free_cash_flow":            None,
+        "dividend_payout_pct":       None,
     }
 
 
@@ -979,6 +982,9 @@ def _scrape_financials(symbol: str) -> dict:
                             rec["interest_expense"] = _extract_value(row_data,
                                 ["interest", "finance cost", "finance costs",
                                  "interest expense"], i)
+                            rec["dividend_payout_pct"] = _extract_value(row_data,
+                                ["dividend payout", "dividend payout %",
+                                 "dividend payout ratio"], i)
                             if any(v is not None for v in [rec["revenue"], rec["net_profit"]]):
                                 # Only add to result list once (first encounter)
                                 if rec not in result["annual"]:
@@ -1060,6 +1066,13 @@ def _scrape_financials(symbol: str) -> dict:
                                 ["cash from financing", "financing activities",
                                  "net cash from financing",
                                  "net cash used in financing"], i)
+                            # Screener publishes Net Cash Flow and Free Cash Flow as
+                            # computed rows — store them directly rather than re-deriving
+                            # (avoids the OCF−|investingCF| proxy error).
+                            rec["net_cash_flow"] = _extract_value(row_data,
+                                ["net cash flow", "net cash inflow"], i)
+                            rec["free_cash_flow"] = _extract_value(row_data,
+                                ["free cash flow", "fcf"], i)
 
                     # ── Screener.in Ratios table (Book Value, EPS per share, etc.) ──
                     elif len(annual_hdrs) >= 3 and ttype == "ratios" \
@@ -1167,8 +1180,9 @@ def save_financials(symbol: str, data: dict):
          shares_outstanding, cash_equivalents, profit_before_tax, tax_expense,
          book_value_per_share,
          other_income, interest_expense, fixed_assets, investments_bs,
-         investing_cf, cash_from_financing)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+         investing_cf, cash_from_financing,
+         net_cash_flow, free_cash_flow, dividend_payout_pct)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT (symbol, period, year, quarter) DO UPDATE SET
             revenue      = COALESCE(EXCLUDED.revenue,      financials.revenue),
             net_profit   = COALESCE(EXCLUDED.net_profit,   financials.net_profit),
@@ -1191,7 +1205,10 @@ def save_financials(symbol: str, data: dict):
             fixed_assets        = COALESCE(EXCLUDED.fixed_assets,        financials.fixed_assets),
             investments_bs      = COALESCE(EXCLUDED.investments_bs,      financials.investments_bs),
             investing_cf        = COALESCE(EXCLUDED.investing_cf,        financials.investing_cf),
-            cash_from_financing = COALESCE(EXCLUDED.cash_from_financing, financials.cash_from_financing)
+            cash_from_financing = COALESCE(EXCLUDED.cash_from_financing, financials.cash_from_financing),
+            net_cash_flow       = COALESCE(EXCLUDED.net_cash_flow,       financials.net_cash_flow),
+            free_cash_flow      = COALESCE(EXCLUDED.free_cash_flow,      financials.free_cash_flow),
+            dividend_payout_pct = COALESCE(EXCLUDED.dividend_payout_pct, financials.dividend_payout_pct)
     """, [(r["symbol"], r["period"], r["year"], r["quarter"],
            r["revenue"], r["net_profit"], r["ebitda"], r["eps"],
            r["assets"], r["liabilities"], r["equity"], r["debt"],
@@ -1201,7 +1218,9 @@ def save_financials(symbol: str, data: dict):
            r.get("tax_expense"), r.get("book_value_per_share"),
            r.get("other_income"), r.get("interest_expense"),
            r.get("fixed_assets"), r.get("investments_bs"),
-           r.get("investing_cf"), r.get("cash_from_financing"))
+           r.get("investing_cf"), r.get("cash_from_financing"),
+           r.get("net_cash_flow"), r.get("free_cash_flow"),
+           r.get("dividend_payout_pct"))
           for r in all_records])
     con.close()
     return len(all_records)
