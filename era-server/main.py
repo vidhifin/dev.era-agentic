@@ -1309,17 +1309,18 @@ class _NewsSummarizeReq(BaseModel):
     sector: str = ""
 
 
-_SUMMARIZE_PROMPT = """You are a financial analyst explaining Indian stock market news to a retail investor.
+_SUMMARIZE_PROMPT = """You summarize ONE Indian stock-market news item for a retail investor.
 
 Headline: {headline}
 Brief analyst note: {insight}
 
-Write a plain-English summary (2–3 sentences, max 70 words) that:
-1. Explains WHAT happened in simple terms
-2. States clearly if this is good, bad, or neutral for the stock / sector and WHY
-3. Mentions what to watch for next
+Strict rules:
+- Use ONLY facts stated in the headline and note above. Never add numbers, comparisons, expectations, causes, or outcomes that are not explicitly given. In particular, never claim a result "beat expectations", was "more than expected", or "than initially thought" unless the text literally says so.
+- Be terse: 1–2 sentences, 40 words maximum. No filler phrases such as "this means", "as a result", "suggesting that", or "investors should watch".
+- Plain English, no jargon, no bullet points, no labels, no speculation about what happens next.
+- If only a headline is provided (no real note), simply restate it in one clear sentence — do not invent analysis.
 
-No jargon. No bullet points. No labels. Return the summary text only."""
+Return the summary text only."""
 
 
 @app.post("/api/news/summarize")
