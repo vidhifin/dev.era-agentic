@@ -64,6 +64,11 @@ def _init_db():
                 c.execute(f"ALTER TABLE recommendations ADD COLUMN {col} {typ}")
             except Exception:
                 pass
+        # Cleanup: drop legacy column if it exists (added and reverted during a refactor)
+        try:
+            c.execute("ALTER TABLE recommendations DROP COLUMN legacy")
+        except Exception:
+            pass
         c.commit()
 
 
