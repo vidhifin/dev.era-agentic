@@ -867,6 +867,13 @@ def _blank_annual_rec(symbol: str, yr: int) -> dict:
         "profit_before_tax":         None,
         "tax_expense":               None,
         "book_value_per_share":      None,
+        # --- extra Screener line items (previously only filled by the XBRL builder) ---
+        "other_income":              None,
+        "interest_expense":          None,
+        "fixed_assets":              None,
+        "investments_bs":            None,
+        "investing_cf":              None,
+        "cash_from_financing":       None,
     }
 
 
@@ -967,6 +974,11 @@ def _scrape_financials(symbol: str) -> dict:
                             rec["profit_before_tax"] = _extract_value(row_data,
                                 ["profit before tax", "pbt", "earnings before tax",
                                  "profit before taxation"], i)
+                            rec["other_income"] = _extract_value(row_data,
+                                ["other income", "other operating income"], i)
+                            rec["interest_expense"] = _extract_value(row_data,
+                                ["interest", "finance cost", "finance costs",
+                                 "interest expense"], i)
                             if any(v is not None for v in [rec["revenue"], rec["net_profit"]]):
                                 # Only add to result list once (first encounter)
                                 if rec not in result["annual"]:
@@ -1012,6 +1024,13 @@ def _scrape_financials(symbol: str) -> dict:
                                 ["cash equivalents", "cash and cash equivalents",
                                  "cash & bank balances", "cash & equivalents",
                                  "cash and bank"], i)
+                            rec["fixed_assets"] = _extract_value(row_data,
+                                ["fixed assets", "net block", "net fixed assets",
+                                 "property plant", "property, plant",
+                                 "tangible assets"], i)
+                            rec["investments_bs"] = _extract_value(row_data,
+                                ["investments", "non current investments",
+                                 "non-current investments"], i)
 
                     # ── Cash Flow ─────────────────────────────────────────────
                     elif len(annual_hdrs) >= 3 and ttype == "cf" \
@@ -1032,9 +1051,15 @@ def _scrape_financials(symbol: str) -> dict:
                                 ["cash from investing", "investing activities",
                                  "net cash from investing",
                                  "net cash used in investing"], i)
-                            if investing_cf is not None and rec["capital_expenditure"] is None:
-                                # Screener.in shows outflows as negative; CapEx is positive cost
-                                rec["capital_expenditure"] = _sf(abs(investing_cf))
+                            if investing_cf is not None:
+                                rec["investing_cf"] = investing_cf
+                                if rec["capital_expenditure"] is None:
+                                    # Screener.in shows outflows as negative; CapEx is positive cost
+                                    rec["capital_expenditure"] = _sf(abs(investing_cf))
+                            rec["cash_from_financing"] = _extract_value(row_data,
+                                ["cash from financing", "financing activities",
+                                 "net cash from financing",
+                                 "net cash used in financing"], i)
 
                     # ── Screener.in Ratios table (Book Value, EPS per share, etc.) ──
                     elif len(annual_hdrs) >= 3 and ttype == "ratios" \
@@ -1140,8 +1165,10 @@ def save_financials(symbol: str, data: dict):
          assets, liabilities, equity, debt,
          operating_cash_flow, capital_expenditure, depreciation_amortisation,
          shares_outstanding, cash_equivalents, profit_before_tax, tax_expense,
-         book_value_per_share)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+         book_value_per_share,
+         other_income, interest_expense, fixed_assets, investments_bs,
+         investing_cf, cash_from_financing)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT (symbol, period, year, quarter) DO UPDATE SET
             revenue      = COALESCE(EXCLUDED.revenue,      financials.revenue),
             net_profit   = COALESCE(EXCLUDED.net_profit,   financials.net_profit),
@@ -1158,14 +1185,23 @@ def save_financials(symbol: str, data: dict):
             cash_equivalents          = COALESCE(EXCLUDED.cash_equivalents,          financials.cash_equivalents),
             profit_before_tax         = COALESCE(EXCLUDED.profit_before_tax,         financials.profit_before_tax),
             tax_expense               = COALESCE(EXCLUDED.tax_expense,               financials.tax_expense),
-            book_value_per_share      = COALESCE(EXCLUDED.book_value_per_share,      financials.book_value_per_share)
+            book_value_per_share      = COALESCE(EXCLUDED.book_value_per_share,      financials.book_value_per_share),
+            other_income        = COALESCE(EXCLUDED.other_income,        financials.other_income),
+            interest_expense    = COALESCE(EXCLUDED.interest_expense,    financials.interest_expense),
+            fixed_assets        = COALESCE(EXCLUDED.fixed_assets,        financials.fixed_assets),
+            investments_bs      = COALESCE(EXCLUDED.investments_bs,      financials.investments_bs),
+            investing_cf        = COALESCE(EXCLUDED.investing_cf,        financials.investing_cf),
+            cash_from_financing = COALESCE(EXCLUDED.cash_from_financing, financials.cash_from_financing)
     """, [(r["symbol"], r["period"], r["year"], r["quarter"],
            r["revenue"], r["net_profit"], r["ebitda"], r["eps"],
            r["assets"], r["liabilities"], r["equity"], r["debt"],
            r.get("operating_cash_flow"), r.get("capital_expenditure"),
            r.get("depreciation_amortisation"), r.get("shares_outstanding"),
            r.get("cash_equivalents"), r.get("profit_before_tax"),
-           r.get("tax_expense"), r.get("book_value_per_share"))
+           r.get("tax_expense"), r.get("book_value_per_share"),
+           r.get("other_income"), r.get("interest_expense"),
+           r.get("fixed_assets"), r.get("investments_bs"),
+           r.get("investing_cf"), r.get("cash_from_financing"))
           for r in all_records])
     con.close()
     return len(all_records)
