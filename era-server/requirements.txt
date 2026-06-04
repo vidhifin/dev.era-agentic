@@ -16,3 +16,5 @@ duckduckgo-search>=6.0.0
 resend>=2.0.0
 plivo>=4.50.0
 openai>=1.0.0
+trafilatura
+googlenewsdecoder

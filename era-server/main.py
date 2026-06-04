@@ -1323,12 +1323,52 @@ Strict rules:
 Return the summary text only."""
 
 
+_ARTICLE_SUMMARIZE_PROMPT = """You summarize ONE Indian stock-market news article for a retail investor.
+
+Headline: {headline}
+
+Article:
+{body}
+
+Rules:
+- Summarize the article in 2-3 sentences, 60 words maximum.
+- Use ONLY facts stated in the article above. Do not add numbers, comparisons, or claims not present in the text.
+- Plain English, no jargon, no bullet points, no labels, no advice or speculation.
+
+Return the summary text only."""
+
+
+def _fetch_article_body(url: str, max_chars: int = 6000):
+    """Resolve a Google-News redirect token to the real publisher URL and extract
+    the article body via trafilatura. Returns clean text (truncated) or None when
+    decode/fetch/extract fails (e.g. JS-rendered or bot-blocked sites ~25% of the
+    time) — the caller then falls back to a headline-only summary."""
+    try:
+        real = url
+        if "news.google.com" in url:
+            from googlenewsdecoder import gnewsdecoder
+            dec = gnewsdecoder(url, interval=1)
+            real = dec.get("decoded_url") if isinstance(dec, dict) else None
+            if not real:
+                return None
+        import trafilatura
+        html = trafilatura.fetch_url(real)
+        if not html:
+            return None
+        text = trafilatura.extract(html, include_comments=False, include_tables=False)
+        if text and len(text) > 200:
+            return text[:max_chars]
+    except Exception as _e:
+        print(f"[news-summarize] body fetch failed: {_e}", flush=True)
+    return None
+
+
 @app.post("/api/news/summarize")
 async def summarize_news_item(req: _NewsSummarizeReq):
     """
-    On-demand AI summary for a single news article.
-    Checks era_docs.duckdb first (shared across all users).
-    Generates via local Ollama (Qwen 2.5) on cache miss and stores the result.
+    On-demand AI summary for a single news article. Decodes the Google-News
+    link, extracts the real article body (trafilatura), and summarizes it with
+    GPT-4o-mini. Cached in news_cache.duckdb (one summary per article URL).
     """
     from news_summaries_db import get_summary, save_summary
 
@@ -1339,31 +1379,39 @@ async def summarize_news_item(req: _NewsSummarizeReq):
     if cached:
         return JSONResponse({"summary": cached, "cached": True})
 
-    endpoint = os.getenv("OLLAMA_ENDPOINT", "http://localhost:11434")
-    model = os.getenv("OLLAMA_MODEL", "llama3.2:1b")
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=502, detail="OPENAI_API_KEY not set — news summaries unavailable")
+    model = "gpt-4o-mini"
 
-    prompt = _SUMMARIZE_PROMPT.format(
-        headline=req.headline,
-        insight=req.insight or "(none)",
-    )
+    # Try to fetch the real article body (decode Google token → trafilatura).
+    # Summarize the actual article when we get it; otherwise fall back to the
+    # headline + snippet (~25% of sources are JS-rendered or block scrapers).
+    body = await asyncio.to_thread(_fetch_article_body, req.url)
+    if body:
+        print(f"[news-summarize] body extracted ({len(body)} chars) — summarizing article", flush=True)
+        prompt = _ARTICLE_SUMMARIZE_PROMPT.format(headline=req.headline, body=body)
+    else:
+        print("[news-summarize] no body — headline-only fallback", flush=True)
+        prompt = _SUMMARIZE_PROMPT.format(
+            headline=req.headline,
+            insight=req.insight or "(none)",
+        )
 
     try:
         from openai import AsyncOpenAI
-        client = AsyncOpenAI(
-            base_url=f"{endpoint}/v1",
-            api_key="ollama",  # dummy, not used by local Ollama
-        )
+        client = AsyncOpenAI(api_key=api_key)
         msg = await client.chat.completions.create(
             model=model,
             messages=[{"role": "user", "content": prompt}],
-            temperature=0.5,
-            max_tokens=200,
+            temperature=0.3,
+            max_tokens=150,
         )
         summary = msg.choices[0].message.content.strip()
-        print(f"[news-summarize] OK via Ollama/{model} (cached=False)", flush=True)
+        print(f"[news-summarize] OK via {model} (cached=False)", flush=True)
     except Exception as e:
-        print(f"[news-summarize] Ollama error: {e}", flush=True)
-        raise HTTPException(status_code=502, detail=f"Ollama not running at {endpoint} or model {model} not found. Run: ollama pull {model} && ollama serve")
+        print(f"[news-summarize] GPT error: {e}", flush=True)
+        raise HTTPException(status_code=502, detail=f"News summary failed: {e}")
 
     save_summary(req.url, req.headline, summary,
                  ticker=req.ticker, sector=req.sector, model=model)
