@@ -49,10 +49,20 @@ echo "$(date '+%Y-%m-%d %H:%M:%S')  DB latest date: $LAST_DATE" >> "$LOG_FILE"
 
 cd "$REPO_DIR" || exit 1
 
-# Stop ERA server so DuckDB lock is released
+# Stop ERA server so DuckDB lock is released.
+# Wait (up to ~30s) for era-api to actually release the write lock — its
+# in-process scheduler threads can delay shutdown well past a fixed 2s, which
+# otherwise causes "Conflicting lock" failures on the price write below.
 echo "$(date '+%Y-%m-%d %H:%M:%S')  Stopping ERA server…" >> "$LOG_FILE"
 pm2 stop era-api >> "$LOG_FILE" 2>&1
-sleep 2
+if command -v fuser >/dev/null 2>&1; then
+    for _i in $(seq 1 15); do
+        fuser "$DB_PATH" >/dev/null 2>&1 || break
+        sleep 2
+    done
+else
+    sleep 10
+fi
 
 "$PYTHON" india_market.py --fill-gap --gap-from "$LAST_DATE" >> "$LOG_FILE" 2>&1
 PRICE_CODE=$?
