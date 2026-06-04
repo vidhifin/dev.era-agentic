@@ -618,50 +618,40 @@
     }
     .nr:last-child { border-bottom:none; }
     .nr:hover { background:var(--bg); }
-    .nr-sent-bar {
-      width:3px; align-self:stretch; min-height:18px;
-      border-radius:2px; flex-shrink:0; margin-right:11px; margin-top:2px;
-    }
-    .nr-sent-bar.pos { background:#16a34a; }
-    .nr-sent-bar.neg { background:#dc2626; }
-    .nr-sent-bar.neu { background:var(--border); }
     .nr-main { flex:1; min-width:0; }
     .nr-hl {
-      font-size:.84rem; font-weight:600; color:var(--t1);
-      text-decoration:none; line-height:1.4; display:block;
+      font-size:.84rem; font-weight:500; color:var(--t1);
+      line-height:1.4; display:block; cursor:pointer;
     }
     .nr-hl:hover { color:var(--blue-l); }
-    .nr-meta { display:flex; align-items:center; gap:5px; margin-top:4px; flex-wrap:wrap; }
-    .nr-badge {
-      font-size:.61rem; font-weight:700; padding:1px 7px;
-      border-radius:9px; letter-spacing:.3px; white-space:nowrap;
-    }
-    .nr-badge.pos { background:#dcfce7; color:#15803d; }
-    .nr-badge.neg { background:#fee2e2; color:#b91c1c; }
-    .nr-badge.neu { background:var(--bg); color:var(--t3); border:1px solid var(--border); }
-    .nr-badge.theme, .nr-badge.tf {
-      background:var(--bg); color:var(--t2); border:1px solid var(--border);
-    }
-    .nr-ticker-chip {
-      font-size:.62rem; font-weight:700; padding:1px 7px; border-radius:9px;
-      background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe;
-    }
-    .nr-src { font-size:.67rem; color:var(--t3); margin-left:auto; white-space:nowrap; padding-left:8px; }
+    .nr-meta { display:flex; align-items:center; gap:8px; margin-top:5px; flex-wrap:wrap;
+      font-size:.68rem; color:var(--t3); }
+    .nr-dot { font-size:.58rem; line-height:1; }
+    .nr-dot.pos { color:#16a34a; }
+    .nr-dot.neg { color:#dc2626; }
+    .nr-dot.neu { color:var(--t3); }
+    .nr-cat { color:var(--t3); text-transform:capitalize; }
+    .nr-mtxt { color:var(--t3); }
+    .nr-actions { display:flex; align-items:center; gap:6px; flex-shrink:0; margin-left:10px; margin-top:1px; }
     .nr-sum-box {
       margin-top:8px; padding:8px 12px;
-      background:var(--bg); border-radius:6px; border-left:3px solid var(--blue-l);
+      background:var(--bg); border-radius:6px; border-left:2px solid var(--border);
       font-size:.78rem; color:var(--t2); line-height:1.55; display:none;
     }
     .nr-sum-btn {
-      background:none; border:1px solid var(--border); border-radius:12px;
-      padding:3px 9px; font-size:.64rem; font-weight:600; color:var(--t3);
-      cursor:pointer; font-family:inherit; white-space:nowrap;
-      flex-shrink:0; margin-left:10px; margin-top:1px; transition:all .15s;
-      align-self:flex-start;
+      background:none; border:1px solid var(--border); border-radius:7px;
+      padding:4px 9px; font-size:.66rem; font-weight:400; color:var(--t2);
+      cursor:pointer; font-family:inherit; white-space:nowrap; transition:all .15s;
     }
-    .nr-sum-btn:hover { color:var(--blue-l); border-color:var(--blue-l); }
-    .nr-sum-btn.open { color:var(--blue-l); border-color:var(--blue-l); background:rgba(59,130,246,.07); }
+    .nr-sum-btn:hover { color:var(--t1); border-color:var(--t2); }
+    .nr-sum-btn.open { color:var(--t1); border-color:var(--t2); background:var(--bg); }
     .nr-sum-btn:disabled { opacity:.5; cursor:default; }
+    .nr-open {
+      display:inline-flex; align-items:center; justify-content:center;
+      width:28px; height:26px; border:1px solid var(--border); border-radius:7px;
+      color:var(--t2); text-decoration:none; font-size:.9rem; transition:all .15s;
+    }
+    .nr-open:hover { color:var(--t1); border-color:var(--t2); background:var(--bg); }
     @keyframes _nr-spin { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }
     .nr-spinner { display:inline-block; animation:_nr-spin .7s linear infinite; margin-right:4px; }
     .nr-loading, .nr-empty {
@@ -4121,31 +4111,32 @@ function _newsRow(item) {
   var thLbl = _NR_TH_LBL[th] || th.slice(0,5).toUpperCase();
   var tf   = _NR_TF_LBL[item.timeframe] || '';
   var href = item.url ? 'href="'+_esc(item.url)+'" target="_blank" rel="noopener"' : '';
-  var ds   = [item.pub_date, item.source].filter(Boolean).join(' · ');
+  var ds   = [item.source, item.pub_date].filter(Boolean).join(' · ');
   var ins  = item.insight || item.plain_insight || '';
   var tick = item.ticker || '';
   var sec  = item.sector || '';
   return '<div class="nr" data-theme="'+_esc(th)+'" data-ticker="'+_esc(tick.toLowerCase())+'">'
-    +'<div class="nr-sent-bar '+cls+'"></div>'
     +'<div class="nr-main">'
-      +'<a class="nr-hl" '+href+'>'+_esc(item.headline||'')+'</a>'
+      +'<div class="nr-hl" onclick="toggleSummary(this.closest(\'.nr\').querySelector(\'.nr-sum-btn\'))">'+_esc(item.headline||'')+'</div>'
       +'<div class="nr-meta">'
-        +(tick ? '<span class="nr-ticker-chip">'+_esc(tick)+'</span>' : '')
-        +'<span class="nr-badge '+cls+'">'+lbl+'</span>'
-        +(thLbl ? '<span class="nr-badge theme">'+thLbl+'</span>' : '')
-        +(tf    ? '<span class="nr-badge tf">'+tf+'</span>' : '')
-        +(ds    ? '<span class="nr-src">'+_esc(ds)+'</span>' : '')
+        +'<span class="nr-dot '+cls+'">●</span>'
+        +(ds    ? '<span class="nr-mtxt">'+_esc(ds)+'</span>' : '')
+        +(thLbl ? '<span class="nr-cat">'+_esc(thLbl)+'</span>' : '')
+        +(tick  ? '<span class="nr-cat">'+_esc(tick)+'</span>' : '')
       +'</div>'
       +'<div class="nr-sum-box"></div>'
     +'</div>'
-    +'<button class="nr-sum-btn"'
-      +' data-url="'+_esc(item.url||'')+'"'
-      +' data-headline="'+_esc(item.headline||'')+'"'
-      +' data-insight="'+_esc(ins)+'"'
-      +' data-ticker="'+_esc(tick)+'"'
-      +' data-sector="'+_esc(sec)+'"'
-      +' onclick="toggleSummary(this)">↓ Summary</button>'
-    +'</div>';
+    +'<div class="nr-actions">'
+      +'<button class="nr-sum-btn"'
+        +' data-url="'+_esc(item.url||'')+'"'
+        +' data-headline="'+_esc(item.headline||'')+'"'
+        +' data-insight="'+_esc(ins)+'"'
+        +' data-ticker="'+_esc(tick)+'"'
+        +' data-sector="'+_esc(sec)+'"'
+        +' onclick="toggleSummary(this)">Summary ▾</button>'
+      +(item.url ? '<a class="nr-open" href="'+_esc(item.url)+'" target="_blank" rel="noopener" aria-label="Open source" title="Open source">↗</a>' : '')
+    +'</div>'
+  +'</div>';
 }
 
 async function toggleSummary(btn) {
@@ -4159,7 +4150,7 @@ async function toggleSummary(btn) {
   // Already loaded — just toggle visibility
   if (open || btn.dataset.loaded) {
     box.style.display = open ? 'none' : 'block';
-    btn.innerHTML = open ? '↓ Summary' : '↑ Summary';
+    btn.innerHTML = open ? 'Summary ▾' : 'Summary ▴';
     btn.classList.toggle('open', !open);
     return;
   }
@@ -4174,7 +4165,7 @@ async function toggleSummary(btn) {
   if (!url) {
     box.textContent = insight || 'No summary available.';
     box.style.display = 'block';
-    btn.innerHTML = '↑ Summary';
+    btn.innerHTML = 'Summary ▴';
     btn.classList.add('open');
     btn.dataset.loaded = '1';
     return;
@@ -4448,7 +4439,7 @@ function loadSectorNews(force) {
       '<div class="snb-hdr">'
         +'<span class="snb-icon">'+_esc(data.icon||'')+'</span>'
         +'<span class="snb-sector">'+_esc(data.sector)+'</span>'
-        +'<span class="nr-badge '+impCls+'" style="font-size:.61rem;">'+impLbl+'</span>'
+        +'<span class="nr-dot '+impCls+'" style="font-size:.7rem;margin-left:auto;" title="'+_esc(impLbl)+'">●</span>'
       +'</div>'
       +(data.summary ? '<div class="snb-summary">'+_esc(data.summary)+'</div>' : '')
       +'<div class="snb-rows">'+rowsHtml+'</div>';
