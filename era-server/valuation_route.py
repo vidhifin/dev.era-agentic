@@ -63,6 +63,165 @@ router = APIRouter()
 
 _VALUATION_HTML = _PROJECT_DIR / "valuation.html"
 
+# ══════════════════════════════════════════════════════════════════════════════
+#  Gap-analysis document enrichment (deterministic — no LLM, read-only era_docs)
+# ══════════════════════════════════════════════════════════════════════════════
+# generate_gap_analysis() only sees india_market financials. This layer adds the
+# *qualitative* "why" from era_docs (annual reports / concalls / filings) — the
+# semiconductor foray, order book, debt-free status — by quoting the actual
+# source sentence. Nothing is paraphrased or generated; every quote is verbatim.
+_DOCS_DB = _PROJECT_DIR / "era_docs.duckdb"   # symlink → /home/ubuntu/era_docs.duckdb
+
+# theme_key, regex, qualitative-card title, severity
+_GAP_DOC_THEMES = [
+    ("semiconductor",
+     r"semiconductor|OSAT|ATMP|compound semiconductor",
+     "New growth optionality — semiconductor / OSAT foray", "medium"),
+    ("order_book",
+     r"unexecuted order book|order book|order intake|order inflow",
+     "Order-book momentum", "medium"),
+    ("capacity",
+     r"capacity expansion|expansion of capacit|expanding (?:its )?(?:production )?capacit|"
+     r"new (?:manufacturing )?(?:plant|facilit)|greenfield|brownfield",
+     "Capacity expansion underway", "low"),
+    ("debt_free",
+     r"debt[- ]free|net cash position|deleverag",
+     "Debt-free / strong balance sheet", "low"),
+]
+
+_SRC_LABEL = {"annual_report": "Annual Report", "concall": "Earnings Call",
+              "corp_ann": "Exchange Filing"}
+
+
+def _gap_snippet(text: str, pat: str, width: int = 320) -> str:
+    """Extract a clean ±context window around the first regex match. Verbatim."""
+    import re as _re
+    rx = _re.compile(pat, _re.I)
+    m = rx.search(text or "")
+    if not m:
+        return ""
+    s = max(0, m.start() - 130)
+    e = min(len(text), m.end() + width)
+    return _re.sub(r"\s+", " ", text[s:e]).strip()
+
+
+def _enrich_gap_with_docs(ticker: str, gap_reasons: list) -> list:
+    """Attach verbatim document evidence to gap cards and append qualitative
+    cards. Read-only on era_docs; no LLM; safe no-op on any error."""
+    if not ticker:
+        return gap_reasons
+    try:
+        import duckdb
+    except Exception:
+        return gap_reasons
+    if not _DOCS_DB.exists():
+        return gap_reasons
+    con = None
+    try:
+        con = duckdb.connect(str(_DOCS_DB), read_only=True)
+        sym = ticker.upper()
+
+        # best (annual-report-preferred, earliest) chunk per theme
+        theme_hit = {}
+        for key, pat, _title, _sev in _GAP_DOC_THEMES:
+            try:
+                rows = con.execute(
+                    "SELECT text, doc_type FROM doc_chunks "
+                    "WHERE symbol = ? AND regexp_matches(text, ?, 'i') "
+                    "ORDER BY (doc_type = 'annual_report') DESC, chunk_idx ASC LIMIT 1",
+                    [sym, pat],
+                ).fetchall()
+            except Exception:
+                rows = []
+            if rows:
+                quote = _gap_snippet(rows[0][0], pat)
+                if quote:
+                    theme_hit[key] = {"quote": quote,
+                                      "source": _SRC_LABEL.get((rows[0][1] or "").lower(),
+                                                               "Company Filing")}
+
+        # structured capex/capacity promise (cleanest single source)
+        cap_promise = None
+        try:
+            pr = con.execute(
+                "SELECT promise_text, metric FROM promise_vs_delivery WHERE symbol = ?",
+                [sym]).fetchall()
+            cap_promise = next((r[0] for r in pr
+                                if r[0] and (("capex" in (r[1] or "").lower())
+                                             or ("capacity" in (r[1] or "").lower()))), None)
+        except Exception:
+            pass
+
+        # latest management guidance highlights (forward_outlook)
+        guidance = []
+        try:
+            fo = con.execute(
+                "SELECT highlights FROM forward_outlook WHERE symbol = ? "
+                "ORDER BY transcript_date DESC LIMIT 1", [sym]).fetchall()
+            if fo and fo[0][0]:
+                import json as _json
+                guidance = _json.loads(fo[0][0]) if isinstance(fo[0][0], str) else (fo[0][0] or [])
+        except Exception:
+            guidance = []
+
+        # 1) enrich existing cards by title
+        for card in gap_reasons:
+            t = (card.get("title") or "").lower()
+            if "investment cycle" in t or "capex" in t:
+                if cap_promise:
+                    card["quote"]  = cap_promise
+                    card["source"] = "Annual Report (management commentary)"
+                else:
+                    ev = theme_hit.get("semiconductor") or theme_hit.get("capacity")
+                    if ev:
+                        card["quote"], card["source"] = ev["quote"], ev["source"]
+            elif "revenue growth" in t:
+                ev = theme_hit.get("order_book")
+                if ev:
+                    card["quote"], card["source"] = ev["quote"], ev["source"]
+
+        # 2) append qualitative cards not already covered
+        existing = {(c.get("title") or "").lower() for c in gap_reasons}
+        for key, pat, title, sev in _GAP_DOC_THEMES:
+            if key == "capacity":          # folded into the capex card
+                continue
+            ev = theme_hit.get(key)
+            if not ev or title.lower() in existing:
+                continue
+            gap_reasons.append({
+                "title":     title,
+                "detail":    "A qualitative driver the DCF cannot capture — quoted directly from the company's filings:",
+                "data":      "",
+                "quote":     ev["quote"],
+                "source":    ev["source"],
+                "direction": "premium",
+                "severity":  sev,
+            })
+
+        # 3) management guidance card
+        if guidance:
+            bullets = "  •  ".join(str(h) for h in guidance[:4])
+            gap_reasons.append({
+                "title":     "Management's forward guidance",
+                "detail":    "What management told investors to expect, from the latest earnings call:",
+                "data":      "",
+                "quote":     bullets,
+                "source":    "Earnings Call",
+                "direction": "premium",
+                "severity":  "medium",
+            })
+
+        return gap_reasons
+    except Exception as _e:
+        print(f"[valuation] gap doc-enrich error: {_e}", flush=True)
+        return gap_reasons
+    finally:
+        if con is not None:
+            try:
+                con.close()
+            except Exception:
+                pass
+
 # ── SOTP helper import ────────────────────────────────────────────────────────
 try:
     from scrape_promoter_stakes import get_listed_subsidiaries as _get_subs
@@ -461,6 +620,7 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(require_anal
             iv_anchor = dcf_r.iv if dcf_r else (results[0].iv if results else 0)
         if iv_anchor:
             gap_reasons = generate_gap_analysis(ext, iv_anchor)
+            gap_reasons = _enrich_gap_with_docs(ticker, gap_reasons)
     except Exception:
         pass
 
