@@ -71,6 +71,66 @@ _NIFTY_AUTO = [
     "EICHERMOT", "TVSMOTO", "ASHOKLEY", "BALKRISIND", "TIINDIA",
 ]
 
+# ── Thematic / cross-sector baskets ───────────────────────────────────────────
+# These themes (solar, data centre, EV, defence …) are NOT expressible by the
+# coarse `sector`/`industry` columns in india_market.duckdb — the companies are
+# spread across many sectors and no theme keyword exists in the classification.
+# Each basket below is a hand-curated, sector-sanity-checked list of NSE symbols
+# verified to exist in the companies universe. The category pre-step injects the
+# matching list as `symbol IN (...)`, which Haiku then layers metric filters on.
+_SOLAR = [
+    "WAAREEENER", "PREMIERENE", "WEBELSOLAR", "SWSOLAR", "GENSOL",
+    "KPIGREEN", "ACMESOLAR", "WAAREERTL", "SOLEX", "UTLSOLAR",
+]
+_WIND = ["SUZLON", "INOXWIND", "GREENPOWER", "INOXGREEN"]
+_RENEWABLES = [
+    "ADANIGREEN", "TATAPOWER", "JSWENERGY", "NTPCGREEN", "SUZLON",
+    "INOXWIND", "KPIGREEN", "GREENPOWER", "WAAREEENER", "PREMIERENE",
+    "ACMESOLAR", "SJVN", "NHPC", "NLCINDIA",
+]
+_GREEN_HYDROGEN = ["NTPC", "ADANIENT", "RELIANCE", "JSWENERGY", "LINDEINDIA", "OIL"]
+_DATA_CENTER = ["ANANTRAJ", "NETWEB", "RAILTEL", "TATACOMM", "BHARTIARTL", "LT"]
+_SEMICONDUCTORS = ["KAYNES", "CGPOWER", "DIXON", "MOSCHIP", "TATAELXSI"]
+_EV = [
+    "OLAELEC", "OLECTRA", "TATAMOTORS", "M&M", "TVSMOTOR", "EXIDEIND",
+    "ARE&M", "GREAVESCOT", "JBMA", "SERVOTECH", "HBLENGINE",
+]
+_DEFENCE = [
+    "HAL", "BEL", "BDL", "MAZDOCK", "COCHINSHIP", "GRSE", "BEML",
+    "MIDHANI", "DATAPATTNS", "PARAS", "ZENTEC", "SOLARINDS", "MTARTECH",
+    "ASTRAMICRO", "IDEAFORGE", "DCXINDIA", "UNIMECH", "AZAD",
+]
+_DRONES = ["IDEAFORGE", "ZENTEC", "PARAS", "DCXINDIA"]
+_RAILWAYS = [
+    "IRCTC", "IRFC", "RVNL", "IRCON", "RAILTEL", "TITAGARH", "TEXRAIL",
+    "JWL", "CONCOR", "RITES", "BEML", "KERNEX", "HBLENGINE",
+]
+_SHIPBUILDING = ["MAZDOCK", "COCHINSHIP", "GRSE", "GESHIP", "SCI"]
+_FINTECH = [
+    "PAYTM", "POLICYBZR", "ANGELONE", "BSE", "CDSL", "CAMS",
+    "KFINTECH", "MOTILALOFS", "NUVAMA", "360ONE",
+]
+_CAPITAL_MARKETS = [
+    "ANGELONE", "BSE", "MCX", "CDSL", "CAMS", "KFINTECH", "IEX",
+    "NUVAMA", "MOTILALOFS", "360ONE", "ANANDRATHI", "GEOJITFSL",
+]
+_HOSPITALS = [
+    "APOLLOHOSP", "FORTIS", "MAXHEALTH", "NH", "MEDANTA", "KIMS",
+    "ASTERDM", "RAINBOW", "JLHL", "YATHARTH", "KRSNAA",
+]
+_DIAGNOSTICS = ["LALPATHLAB", "METROPOLIS", "THYROCARE", "VIJAYA", "KRSNAA"]
+_HOTELS = [
+    "INDHOTEL", "EIHOTEL", "CHALET", "LEMONTREE", "MHRIL", "ORIENTHOT",
+    "ITCHOTELS", "JUNIPER", "TAJGVK", "ROHLTD", "SAMHI",
+]
+_SUGAR = [
+    "BALRAMCHIN", "TRIVENI", "DALMIASUG", "DHAMPURSUG", "BAJAJHIND",
+    "RENUKA", "DCMSHRIRAM", "EIDPARRY", "AVADHSUGAR", "DWARKESH",
+]
+_PAINTS = ["ASIANPAINT", "BERGEPAINT", "KANSAINER", "INDIGOPNTS", "SHALPAINTS"]
+_TYRES = ["MRF", "APOLLOTYRE", "CEATLTD", "JKTYRE", "BALKRISIND", "TVSSRICHAK", "GOODYEAR"]
+_QUICK_COMMERCE = ["ETERNAL", "SWIGGY", "DMART"]
+
 # Keyword patterns → (label, symbol list) for category pre-step
 _CATEGORY_MAP = [
     (r"\bpsu\s+bank|public\s+sector\s+bank|government\s+bank|nationalis",       "PSU Banks",          _PSU_BANKS),
@@ -83,6 +143,29 @@ _CATEGORY_MAP = [
     (r"\bnifty\s*bank\b|\bbank\s*nifty\b|\bbanknifty\b",                       "Nifty Bank",         _NIFTY_BANK),
     (r"\bnifty\s*fmcg\b|\bfmcg\s+index\b",                                     "Nifty FMCG",         _NIFTY_FMCG),
     (r"\bnifty\s*auto\b|\bauto\s+index\b",                                      "Nifty Auto",         _NIFTY_AUTO),
+
+    # ── Thematic baskets (checked after the bank/index patterns above) ───────
+    # Order: more specific themes first so they win over broader ones.
+    (r"\bgreen\s+hydrogen|\bhydrogen\b",                                        "Green Hydrogen",     _GREEN_HYDROGEN),
+    (r"\bsolar\b|\bphotovolta|\brooftop\s+solar",                               "Solar",              _SOLAR),
+    (r"\bwind\s+energy|\bwind\s+power|\bwind\s+turbine|\bwindmill|\bwind\s+farm","Wind",               _WIND),
+    (r"\brenewable|\bclean\s+energy|\bgreen\s+energy",                          "Renewables",         _RENEWABLES),
+    (r"\bdata\s*cent(?:er|re)|\bdatacenter|\bhyperscal",                        "Data Center",        _DATA_CENTER),
+    (r"\bsemiconductor|\bsemi-?conductor|\bsemicon\b|\bfab\s+plant|\bchip\s+(?:maker|fab|manufactur)", "Semiconductors", _SEMICONDUCTORS),
+    (r"\belectric\s+vehicle|\belectric\s+two.?wheeler|\be-?mobility|\bev\b(?!\s*(?:[/-]\s*|to\s+)?(?:ebitda|sales|revenue|ebit))", "EV", _EV),
+    (r"\bdrone|\buav\b|\bunmanned\s+aerial",                                    "Drones",             _DRONES),
+    (r"\bdefen[cs]e|\bmilitary\b|\bwarship|\bammunition|\bmissile",             "Defence",            _DEFENCE),
+    (r"\brailway|\brailroad|\bvande\s+bharat|\brail\s+(?:stock|compan|sector|space|player|coach|wagon)|\brailways\b", "Railways", _RAILWAYS),
+    (r"\bship\s*build|\bshipyard|\bnaval\s+ship",                               "Shipbuilding",       _SHIPBUILDING),
+    (r"\bfintech|\bfin-?tech|\bdigital\s+payment|\bpayment\s+(?:compan|gateway|app)", "Fintech",      _FINTECH),
+    (r"\bcapital\s+market|\bbroker(?:age)?\b|\bstock\s+exchange|\bdepositor(?:y|ies)|\basset\s+manage|\bamc\b|\bwealth\s+manage", "Capital Markets", _CAPITAL_MARKETS),
+    (r"\bhospital|\bhealthcare\s+provider",                                     "Hospitals",          _HOSPITALS),
+    (r"\bdiagnostic|\bpathology|\bpath\s?lab",                                  "Diagnostics",        _DIAGNOSTICS),
+    (r"\bhotel|\bhospitality\b|\bresort\b",                                     "Hotels",             _HOTELS),
+    (r"\bsugar\b|\bethanol\b",                                                  "Sugar & Ethanol",    _SUGAR),
+    (r"\bpaint\b|\bpaints\b|\bcoatings\b",                                      "Paints",             _PAINTS),
+    (r"\btyre|\btire\b",                                                        "Tyres",              _TYRES),
+    (r"\bquick\s+commerce|\bq-?commerce|\binstant\s+(?:delivery|grocer)",       "Quick Commerce",     _QUICK_COMMERCE),
 ]
 
 
@@ -317,7 +400,11 @@ cement / building material → sector = 'Construction Materials'
 oil / gas / refinery / petroleum → sector = 'Oil, Gas & Consumable Fuels'
 steel / aluminium / metal / mining → sector = 'Metals & Mining'
 media / OTT / broadcasting → sector = 'Media, Entertainment & Publication'
-power / electricity / solar / wind / renewable → sector = 'Power'
+power / electricity / power generation / transmission / utility → sector = 'Power'
+  (NOTE: solar / wind / renewable / EV / defence / data-center and other THEMES are
+   handled by an injected CATEGORY CONTEXT symbol list — do NOT map a theme to a single
+   sector, those companies span many sectors. If a CATEGORY CONTEXT clause is provided,
+   use it verbatim and add only the user's metric filters on top.)
 real estate / developer / realty → sector = 'Realty'
 chemical / agrochem / specialty chem → sector = 'Chemicals'
 telecom → sector = 'Telecommunication'
