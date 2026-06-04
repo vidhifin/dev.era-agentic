@@ -2423,7 +2423,7 @@
     <button id="nav-signals"   class="hdr-nav-btn"        onclick="switchMainTab('signals')">&#x1F4E1; Market Signals</button>
     <button id="nav-learn"     class="hdr-nav-btn"        onclick="switchMainTab('learn')">&#x1F4DA; Learning</button>
     <button id="nav-screener"  class="hdr-nav-btn"        onclick="switchMainTab('screener')">&#x1F50D; Screener</button>
-    <button id="nav-recs"      class="hdr-nav-btn"        onclick="switchMainTab('recs')">&#x1F4CC; Recommendations</button>
+    <button id="nav-recs"      class="hdr-nav-btn"        onclick="switchMainTab('recs')">&#x1F526; Spotlight</button>
   </nav>
   <div class="hdr-right">
     <button id="finding-btn" onclick="openFindingModal()" style="display:none">&#x1F4DD; Feedback</button>
@@ -3340,8 +3340,8 @@
     <!-- Header -->
     <div style="padding:16px 24px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;background:var(--card);position:sticky;top:0;z-index:10;">
       <div>
-        <div style="font-weight:700;font-size:.95rem;">&#x1F4CC; Recommendation Tracker</div>
-        <div style="font-size:.7rem;color:var(--t2);margin-top:2px;">Track stocks ERA suggested &mdash; price when recommended vs now, return %, reason</div>
+        <div style="font-weight:700;font-size:.95rem;">&#x1F526; Spotlight</div>
+        <div style="font-size:.7rem;color:var(--t2);margin-top:2px;">Stocks ERA's model flagged, tracked over time &mdash; entry price vs now, return %, and the rationale. <b>For information only &mdash; not investment advice.</b></div>
       </div>
       <button onclick="recsSyncPicks()" id="recs-sync-btn" style="margin-left:auto;padding:7px 14px;background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;border-radius:8px;cursor:pointer;font-size:.8rem;font-weight:700;font-family:inherit;">&#x26A1; Refresh Picks</button>
     </div>
@@ -3352,7 +3352,7 @@
     <!-- Empty state -->
     <div id="recs-empty" style="padding:56px 24px;text-align:center;color:var(--t2);font-size:.85rem;">
       <div style="font-size:2.2rem;margin-bottom:14px;">📌</div>
-      <div style="font-weight:700;font-size:.95rem;color:var(--t1);margin-bottom:8px;">No recommendations yet</div>
+      <div style="font-weight:700;font-size:.95rem;color:var(--t1);margin-bottom:8px;">Nothing in Spotlight yet</div>
       <div style="font-size:.8rem;color:var(--t2);margin-bottom:20px;line-height:1.7;">
         Click <strong>⚡ Refresh Picks</strong> to get curated picks with valuation.<br>
         Filters: positive FCF · Benjamin Graham undervaluation rule · model IV ≥ CMP.
@@ -3372,7 +3372,7 @@
             <th style="padding:10px 14px;font-size:.67rem;color:var(--t2);text-align:right;white-space:nowrap;font-weight:700;letter-spacing:.04em;">NOW ₹</th>
             <th style="padding:10px 14px;font-size:.67rem;color:var(--t2);text-align:right;white-space:nowrap;font-weight:700;letter-spacing:.04em;">RETURN</th>
             <th style="padding:10px 14px;font-size:.67rem;color:var(--t2);text-align:right;white-space:nowrap;font-weight:700;letter-spacing:.04em;">
-              <span class="era-th-tip" data-tip="<strong>Intrinsic Value</strong><br>ERA's model estimate of what this stock is fundamentally worth — computed via DCF, DDM, EV/EBITDA and other methods at the time it was recommended. A stock trading below its IV is considered undervalued.">IV ₹ <span style="font-size:.6rem;opacity:.6;font-weight:400;">ⓘ</span></span>
+              <span class="era-th-tip" data-tip="<strong>Intrinsic Value</strong><br>ERA's model estimate of what this stock is fundamentally worth — computed via DCF, DDM, EV/EBITDA and other methods at the time it was added to Spotlight. A stock trading below its IV is considered undervalued.">IV ₹ <span style="font-size:.6rem;opacity:.6;font-weight:400;">ⓘ</span></span>
             </th>
             <th style="padding:10px 14px;font-size:.67rem;color:var(--t2);text-align:right;white-space:nowrap;font-weight:700;letter-spacing:.04em;">
               <span class="era-th-tip" data-tip="<strong>Margin of Safety</strong><br>How far today's price is below the Intrinsic Value, as a percentage. A positive MOS means the stock still trades at a discount — your buffer against being wrong. When MOS turns negative the stock has risen above IV.">MOS <span style="font-size:.6rem;opacity:.6;font-weight:400;">ⓘ</span></span>

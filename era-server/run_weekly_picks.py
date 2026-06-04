@@ -76,8 +76,11 @@ if __name__ == "__main__":
         except Exception:
             pass
 
-    from recommendations_route import _execute_weekly_picks
-    result = _execute_weekly_picks(user_id=user_id, force=args.force)
+    # Pick logic now lives in the async sync_picks() endpoint (recommendations_route
+    # was overhauled — _execute_weekly_picks was removed, user_id concept dropped).
+    import asyncio
+    from recommendations_route import sync_picks
+    result = asyncio.run(sync_picks(force=args.force))
 
     if result.get("already_synced_this_week"):
         print(f"[weekly_picks] Already synced this week. Next run: {result['next_sync']}")
