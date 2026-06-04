@@ -1,0 +1,39 @@
+{
+  "investor_slug": "shivani-trivedi",
+  "investor_name": "Shivani Tejas Trivedi",
+  "entity": "Individual Investor",
+  "as_of": "Q4 FY2026 (Mar 2026)",
+  "source": "Trendlyne — BSE Shareholding Disclosures",
+  "source_url": "https://trendlyne.com/portfolio/superstar-shareholders/53798/latest/shivani-tejas-trivedi-portfolio/",
+  "market": "IN",
+  "currency": "INR",
+  "total_value_cr": 628,
+  "holdings_count": 9,
+  "data_note": "Only holdings >=1% stake disclosed. ~81% concentrated in AstraZeneca Pharma India — a high-conviction quality pharma bet.",
+  "_source_type": "static",
+  "_refreshed_at": "2026-06-04T00:00:00Z",
+  "holdings": [
+    { "symbol": "ASTRAZEN",   "company_name": "AstraZeneca Pharma India",   "sector": "Healthcare",        "allocation_pct": 81.1, "value_cr": 510, "change": "unchanged", "conviction": "high",   "stake_pct": 2.4 },
+    { "symbol": "DLINK",      "company_name": "D-Link India",               "sector": "Technology",        "allocation_pct": 5.6,  "value_cr": 35,  "change": "unchanged", "conviction": "medium", "stake_pct": 2.1 },
+    { "symbol": "ULTRAMAR",   "company_name": "Ultramarine & Pigments",     "sector": "Chemicals",         "allocation_pct": 3.8,  "value_cr": 24,  "change": "new",       "conviction": "medium", "stake_pct": 2.1 },
+    { "symbol": "TNPETRO",    "company_name": "Tamilnadu Petroproducts",    "sector": "Chemicals",         "allocation_pct": 2.5,  "value_cr": 16,  "change": "unchanged", "conviction": "medium", "stake_pct": 2.1 },
+    { "symbol": "CONTROLPR",  "company_name": "Control Print",              "sector": "Technology",        "allocation_pct": 2.4,  "value_cr": 15,  "change": "unchanged", "conviction": "low",    "stake_pct": 1.5 },
+    { "symbol": "ABM",        "company_name": "ABM Knowledgeware",          "sector": "Technology",        "allocation_pct": 2.0,  "value_cr": 12,  "change": "unchanged", "conviction": "low",    "stake_pct": 2.8 },
+    { "symbol": "HIGHENE",    "company_name": "High Energy Batteries",      "sector": "Capital Goods",     "allocation_pct": 1.3,  "value_cr": 8,   "change": "unchanged", "conviction": "low",    "stake_pct": 1.9 },
+    { "symbol": "SAMBANDAM",  "company_name": "Sambandam Spinning Mills",   "sector": "Textiles",          "allocation_pct": 0.4,  "value_cr": 2,   "change": "unchanged", "conviction": "low",    "stake_pct": 4.7 },
+    { "symbol": "KGDENIM",    "company_name": "K G Denim",                  "sector": "Textiles",          "allocation_pct": 0.2,  "value_cr": 1,   "change": "unchanged", "conviction": "low",    "stake_pct": 3.2 }
+  ],
+  "top_sectors": [
+    { "name": "Healthcare",   "pct": 81.1 },
+    { "name": "Technology",   "pct": 10.0 },
+    { "name": "Chemicals",    "pct": 6.3  },
+    { "name": "Capital Goods","pct": 1.3  },
+    { "name": "Textiles",     "pct": 0.6  }
+  ],
+  "key_moves": [
+    "New: Ultramarine & Pigments (2.1% stake, Rs 24 Cr) — specialty chemicals",
+    "Dropped below 1% threshold: Atul, NOCIL, Thirumalai Chemicals",
+    "AstraZeneca Pharma India held steady at 2.4% stake worth Rs 510 Cr — held since at least Mar 2024",
+    "Extremely concentrated portfolio: single stock (AstraZeneca) = 81% of total"
+  ]
+}

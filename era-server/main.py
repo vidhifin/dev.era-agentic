@@ -343,6 +343,44 @@ def _warm_health_cache():
 _warm_health_cache()
 
 
+def _install_cron():
+    """
+    Auto-install ERA cron jobs on first startup (Linux/macOS only).
+    Runs era_cron_setup.sh in a background thread so it never blocks the server.
+    Safe on every restart — the script is idempotent (rewrites a labelled block).
+    Skipped silently on Windows or if the script is missing.
+    """
+    import platform
+    import subprocess
+    import threading
+
+    def _run():
+        if platform.system() == "Windows":
+            return  # cron doesn't exist on Windows — skip silently
+        script = _ERA_SERVER_DIR / "era_cron_setup.sh"
+        if not script.exists():
+            print("[cron] era_cron_setup.sh not found — skipping cron install", flush=True)
+            return
+        try:
+            result = subprocess.run(
+                ["bash", str(script)],
+                cwd=str(_ERA_SERVER_DIR),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if result.returncode == 0:
+                print("[cron] cron jobs installed/verified ✓", flush=True)
+            else:
+                print(f"[cron] era_cron_setup.sh exited {result.returncode}: {result.stderr.strip()}", flush=True)
+        except Exception as e:
+            print(f"[cron] cron install failed (non-fatal): {e}", flush=True)
+
+    threading.Thread(target=_run, daemon=True).start()
+
+_install_cron()
+
+
 def _warm_news_caches():
     """Pre-fetch news endpoints in a background thread so the first dashboard
     load doesn't pay the cold-cache cost (~10-30s for 5 ticker news fetches
@@ -898,6 +936,20 @@ async def get_global_news(force: int = 0):
 
 # Pre-warm news caches at startup (must come after all news endpoints are defined)
 _warm_news_caches()
+
+# ── Pre-warm investor portfolio fallbacks at startup ─────────────────────────
+# Runs in a background daemon thread — server starts immediately, portfolios
+# are fetched from SEC EDGAR and saved as static fallbacks in the background.
+# Skips any investor whose static file is < 90 days old.
+def _warm_portfolios():
+    try:
+        from prewarm_portfolios import prewarm_all
+        prewarm_all()
+    except Exception as e:
+        print(f"[prewarm] portfolio pre-warm failed: {e}", flush=True)
+
+import threading as _threading
+_threading.Thread(target=_warm_portfolios, daemon=True, name="prewarm-portfolios").start()
 
 
 # ══════════════════════════════════════════════════════════════════════════════

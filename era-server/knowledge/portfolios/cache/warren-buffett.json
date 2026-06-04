@@ -1,0 +1,217 @@
+{
+  "investor_slug": "warren-buffett",
+  "investor_name": "Warren Buffett",
+  "entity": "Berkshire Hathaway Inc.",
+  "as_of": "2026-Q1",
+  "source": "SEC EDGAR 13F-HR",
+  "source_url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=1067983&type=13F-HR&dateb=&owner=include&count=10",
+  "market": "US",
+  "currency": "USD",
+  "data_note": "Filed 2026-05-15 · Accession 0001193125-26-226661 · Portfolio value ~$263095.7B · 13F reports US-listed equity positions. Updated quarterly.",
+  "holdings": [
+    {
+      "symbol": "American",
+      "company_name": "American Express Co",
+      "sector": "—",
+      "allocation_pct": 17.14,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Coca",
+      "company_name": "Coca Cola Co",
+      "sector": "—",
+      "allocation_pct": 8.17,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Apple",
+      "company_name": "Apple Inc",
+      "sector": "—",
+      "allocation_pct": 7.78,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Occident",
+      "company_name": "Occidental Pete Corp",
+      "sector": "—",
+      "allocation_pct": 6.55,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Apple",
+      "company_name": "Apple Inc",
+      "sector": "—",
+      "allocation_pct": 5.94,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Bank",
+      "company_name": "Bank America Corp",
+      "sector": "—",
+      "allocation_pct": 5.76,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Chevron",
+      "company_name": "Chevron Corporation",
+      "sector": "—",
+      "allocation_pct": 4.58,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Alphabet",
+      "company_name": "Alphabet Inc",
+      "sector": "—",
+      "allocation_pct": 4.51,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Chubb",
+      "company_name": "Chubb Ltd Switz",
+      "sector": "—",
+      "allocation_pct": 4.24,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Apple",
+      "company_name": "Apple Inc",
+      "sector": "—",
+      "allocation_pct": 3.35,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Kraft",
+      "company_name": "Kraft Heinz Co",
+      "sector": "—",
+      "allocation_pct": 2.78,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Bank",
+      "company_name": "Bank America Corp",
+      "sector": "—",
+      "allocation_pct": 2.33,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Coca",
+      "company_name": "Coca Cola Co",
+      "sector": "—",
+      "allocation_pct": 2.32,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Moodys",
+      "company_name": "Moodys Corp",
+      "sector": "—",
+      "allocation_pct": 2.09,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Moodys",
+      "company_name": "Moodys Corp",
+      "sector": "—",
+      "allocation_pct": 1.99,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Apple",
+      "company_name": "Apple Inc",
+      "sector": "—",
+      "allocation_pct": 1.5,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Apple",
+      "company_name": "Apple Inc",
+      "sector": "—",
+      "allocation_pct": 1.4,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Chevron",
+      "company_name": "Chevron Corporation",
+      "sector": "—",
+      "allocation_pct": 1.06,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Delta",
+      "company_name": "Delta Air Lines Inc",
+      "sector": "—",
+      "allocation_pct": 1.01,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Siriusxm",
+      "company_name": "Siriusxm Holdings Inc",
+      "sector": "—",
+      "allocation_pct": 0.95,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "low",
+      "stake_pct": null
+    }
+  ],
+  "top_sectors": [],
+  "key_moves": [],
+  "_source_type": "live",
+  "_cached_at": 1780553489.426657
+}

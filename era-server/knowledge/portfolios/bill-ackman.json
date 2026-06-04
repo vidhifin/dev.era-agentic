@@ -1,0 +1,151 @@
+{
+  "investor_slug": "bill-ackman",
+  "investor_name": "Bill Ackman",
+  "entity": "Pershing Square Capital Management LP",
+  "as_of": "2026-Q1",
+  "source": "SEC EDGAR 13F-HR (direct)",
+  "source_url": "https://www.sec.gov/Archives/edgar/data/1336528/000117266126002336/0001172661-26-002336-index.html",
+  "market": "US",
+  "currency": "USD",
+  "total_value_usd_bn": 13.71,
+  "holdings_count": 11,
+  "data_note": "Q1 2026 (Mar 31, 2026). Filed 2026-05-15. 11 positions, $13.71B AUM. Source: SEC EDGAR infotable.xml direct.",
+  "holdings": [
+    {
+      "symbol": "BN",
+      "company_name": "Brookfield Corp.",
+      "sector": "Financials",
+      "allocation_pct": 17.62,
+      "value_cr": null,
+      "change": "reduced",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "AMZN",
+      "company_name": "Amazon.com Inc.",
+      "sector": "Technology",
+      "allocation_pct": 17.39,
+      "value_cr": null,
+      "change": "added",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "UBER",
+      "company_name": "Uber Technologies Inc.",
+      "sector": "Technology",
+      "allocation_pct": 15.71,
+      "value_cr": null,
+      "change": "reduced",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "MSFT",
+      "company_name": "Microsoft Corp.",
+      "sector": "Technology",
+      "allocation_pct": 15.26,
+      "value_cr": null,
+      "change": "new",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "QSR",
+      "company_name": "Restaurant Brands International",
+      "sector": "Consumer Discretionary",
+      "allocation_pct": 12.2,
+      "value_cr": null,
+      "change": "added",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "META",
+      "company_name": "Meta Platforms Inc.",
+      "sector": "Technology",
+      "allocation_pct": 11.1,
+      "value_cr": null,
+      "change": "reduced",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "HHH",
+      "company_name": "Howard Hughes Holdings Inc.",
+      "sector": "Real Estate",
+      "allocation_pct": 8.7,
+      "value_cr": null,
+      "change": "reduced",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "SEG",
+      "company_name": "Seaport Entertainment Group Inc.",
+      "sector": "Real Estate",
+      "allocation_pct": 0.79,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "low",
+      "stake_pct": null
+    },
+    {
+      "symbol": "GOOG",
+      "company_name": "Alphabet Inc. (Class C)",
+      "sector": "Technology",
+      "allocation_pct": 0.65,
+      "value_cr": null,
+      "change": "reduced",
+      "conviction": "low",
+      "stake_pct": null
+    },
+    {
+      "symbol": "HTZ",
+      "company_name": "Hertz Global Holdings Inc.",
+      "sector": "Consumer Discretionary",
+      "allocation_pct": 0.51,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "low",
+      "stake_pct": null
+    },
+    {
+      "symbol": "GOOGL",
+      "company_name": "Alphabet Inc. (Class A)",
+      "sector": "Technology",
+      "allocation_pct": 0.07,
+      "value_cr": null,
+      "change": "reduced",
+      "conviction": "low",
+      "stake_pct": null
+    }
+  ],
+  "top_sectors": [
+    {
+      "name": "Technology",
+      "pct": 60.2
+    },
+    {
+      "name": "Financials",
+      "pct": 17.6
+    },
+    {
+      "name": "Consumer Discretionary",
+      "pct": 12.7
+    },
+    {
+      "name": "Real Estate",
+      "pct": 9.5
+    }
+  ],
+  "key_moves": [
+    "New position in Microsoft — $2.09B stake (~15% of portfolio)",
+    "Added to Amazon — increased from 14.3% to 17.4%",
+    "Added to Restaurant Brands International — increased to 12.2%",
+    "Exited Hilton Worldwide completely",
+    "Drastically cut Alphabet — GOOG trimmed from 12.5% to 0.65%, GOOGL from 1.4% to 0.07%"
+  ],
+  "_source_type": "static"
+}
