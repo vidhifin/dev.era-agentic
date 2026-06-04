@@ -59,6 +59,23 @@ def get_portfolio(slug: str, force_refresh: bool = False) -> Optional[dict]:
         if cached:
             return cached
 
+        # If static JSON was manually refreshed within 90 days, use it directly.
+        # This prevents the live scraper from overwriting good hand-curated data
+        # with bad Screener.in entity-table results.
+        static = _load_static(slug)
+        if static and static.get("_refreshed_at"):
+            try:
+                from datetime import datetime, timezone
+                refreshed = datetime.fromisoformat(
+                    static["_refreshed_at"].replace("Z", "+00:00")
+                )
+                age_days = (datetime.now(timezone.utc) - refreshed).days
+                if age_days < 90:
+                    log.debug("[portfolio] static JSON fresh (%d days) for %s — skipping live scrape", age_days, slug)
+                    return static
+            except Exception:
+                pass
+
     live = _scrape(slug)
     if live:
         _write_cache(slug, live)
