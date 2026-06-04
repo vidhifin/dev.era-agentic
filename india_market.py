@@ -588,7 +588,10 @@ def fill_recent_gap(from_date: str = "2024-07-06"):
     con.close()
 
     start = from_date
-    end   = datetime.now().strftime("%Y-%m-%d")
+    # yfinance's `end` is EXCLUSIVE — end=today drops today's row, so prices
+    # perpetually lagged one day. Use today+1 to make the current day's close
+    # inclusive (once Yahoo has it post-close).
+    end   = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
     print(f"\n📡  yfinance gap-fill: {start} → {end} for {len(symbols):,} symbols…", flush=True)
     print("   (Downloads in batches of 200 — ~20-40 min)\n", flush=True)
 
