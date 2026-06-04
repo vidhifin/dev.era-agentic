@@ -452,10 +452,15 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(require_anal
     except Exception:
         pass
     try:
-        dcf_r  = next((r for r in results if r.method == 'DCF'), None)
-        dcf_iv = dcf_r.iv if dcf_r else (results[0].iv if results else 0)
-        if dcf_iv:
-            gap_reasons = generate_gap_analysis(ext, dcf_iv)
+        # Anchor gap-analysis on the BLENDED / headline IV (iv_avg) so its narrative
+        # matches what the user sees elsewhere in the response — NOT the pure-DCF IV,
+        # which is often much lower and inflates the reported gap.
+        iv_anchor = round(expl.get("iv_avg", 0), 2) or 0
+        if not iv_anchor:
+            dcf_r     = next((r for r in results if r.method == 'DCF'), None)
+            iv_anchor = dcf_r.iv if dcf_r else (results[0].iv if results else 0)
+        if iv_anchor:
+            gap_reasons = generate_gap_analysis(ext, iv_anchor)
     except Exception:
         pass
 
