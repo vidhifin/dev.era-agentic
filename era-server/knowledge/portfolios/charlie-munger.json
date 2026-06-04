@@ -1,0 +1,198 @@
+{
+  "investor_slug": "charlie-munger",
+  "investor_name": "Charlie Munger",
+  "entity": "Berkshire Hathaway Inc.",
+  "as_of": "2023-Q3",
+  "source": "SEC EDGAR 13F-HR — filed 2023-11-14",
+  "source_url": "https://www.sec.gov/Archives/edgar/data/1067983/000095012323010898/0000950123-23-010898-index.htm",
+  "market": "US",
+  "currency": "USD",
+  "total_value_usd_bn": 311.8,
+  "holdings_count": 37,
+  "data_note": "Final quarter Charlie Munger was active. 13F filed November 14, 2023 — 14 days before his passing on November 28, 2023. Reflects Berkshire Hathaway's consolidated equity positions as of September 30, 2023. Multiple Berkshire subsidiaries are merged per company.",
+  "holdings": [
+    {
+      "symbol": "APPLE",
+      "company_name": "Apple Inc",
+      "sector": "Technology",
+      "allocation_pct": 50.28,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "BANK",
+      "company_name": "Bank Amer Corp",
+      "sector": "Financials",
+      "allocation_pct": 9.07,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "AMERICAN",
+      "company_name": "American Express Co",
+      "sector": "Financials",
+      "allocation_pct": 7.26,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "COCA",
+      "company_name": "Coca Cola Co",
+      "sector": "Consumer Staples",
+      "allocation_pct": 7.18,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "CHEVRON",
+      "company_name": "Chevron Corp New",
+      "sector": "Energy",
+      "allocation_pct": 5.96,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "OCCIDENT",
+      "company_name": "Occidental Pete Corp",
+      "sector": "Energy",
+      "allocation_pct": 4.66,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "KRAFT",
+      "company_name": "Kraft Heinz Co",
+      "sector": "Consumer Staples",
+      "allocation_pct": 3.51,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "MOODYS",
+      "company_name": "Moodys Corp",
+      "sector": "Financials",
+      "allocation_pct": 2.5,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "low",
+      "stake_pct": null
+    },
+    {
+      "symbol": "DAVITA",
+      "company_name": "Davita Inc",
+      "sector": "Healthcare",
+      "allocation_pct": 1.09,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "low",
+      "stake_pct": null
+    },
+    {
+      "symbol": "HP",
+      "company_name": "Hp Inc",
+      "sector": "Technology",
+      "allocation_pct": 0.85,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "low",
+      "stake_pct": null
+    },
+    {
+      "symbol": "LIBERTY",
+      "company_name": "Liberty Media Corp Del",
+      "sector": "Communication",
+      "allocation_pct": 0.84,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "low",
+      "stake_pct": null
+    },
+    {
+      "symbol": "VERISIGN",
+      "company_name": "Verisign Inc",
+      "sector": "Technology",
+      "allocation_pct": 0.83,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "low",
+      "stake_pct": null
+    },
+    {
+      "symbol": "CITIGROU",
+      "company_name": "Citigroup Inc",
+      "sector": "Financials",
+      "allocation_pct": 0.73,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "low",
+      "stake_pct": null
+    },
+    {
+      "symbol": "KROGER",
+      "company_name": "Kroger Co",
+      "sector": "Consumer Staples",
+      "allocation_pct": 0.72,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "low",
+      "stake_pct": null
+    },
+    {
+      "symbol": "VISA",
+      "company_name": "Visa Inc",
+      "sector": "Financials",
+      "allocation_pct": 0.61,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "low",
+      "stake_pct": null
+    }
+  ],
+  "top_sectors": [
+    {
+      "name": "Technology",
+      "pct": 52.0
+    },
+    {
+      "name": "Financials",
+      "pct": 20.2
+    },
+    {
+      "name": "Consumer Staples",
+      "pct": 11.4
+    },
+    {
+      "name": "Energy",
+      "pct": 10.6
+    },
+    {
+      "name": "Healthcare",
+      "pct": 1.1
+    },
+    {
+      "name": "Communication",
+      "pct": 0.8
+    }
+  ],
+  "key_moves": [
+    "Apple at ~50% — the defining Buffett-Munger conviction trade of the decade",
+    "Bank of America, American Express, Coca-Cola — Munger's lifelong quality compounders",
+    "Occidental Petroleum — aggressively built through 2022-23, an energy conviction bet",
+    "Portfolio embodies Munger's core principle: own wonderful businesses forever, pay fair prices"
+  ],
+  "_source_type": "static"
+}

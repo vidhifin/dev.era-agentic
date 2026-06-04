@@ -1,0 +1,217 @@
+{
+  "investor_slug": "seth-klarman",
+  "investor_name": "Seth Klarman",
+  "entity": "Baupost Group LLC",
+  "as_of": "2026-Q1",
+  "source": "SEC EDGAR 13F-HR",
+  "source_url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=1061768&type=13F-HR&dateb=&owner=include&count=10",
+  "market": "US",
+  "currency": "USD",
+  "data_note": "Filed 2026-05-14 · Accession 0001061768-26-000007 · Portfolio value ~$5.12B · 13F reports US-listed equity positions. Updated quarterly.",
+  "holdings": [
+    {
+      "symbol": "Amazon",
+      "company_name": "Amazon Com Inc",
+      "sector": "—",
+      "allocation_pct": 12.7,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Restaura",
+      "company_name": "Restaurant Brands Intl Inc",
+      "sector": "—",
+      "allocation_pct": 11.67,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Wesco",
+      "company_name": "Wesco Intl Inc",
+      "sector": "—",
+      "allocation_pct": 7.69,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Union",
+      "company_name": "Union Pac Corp",
+      "sector": "—",
+      "allocation_pct": 7.31,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Elevance",
+      "company_name": "Elevance Health Inc Formerly",
+      "sector": "—",
+      "allocation_pct": 7.3,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Alphabet",
+      "company_name": "Alphabet Inc",
+      "sector": "—",
+      "allocation_pct": 6.62,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Ferguson",
+      "company_name": "Ferguson Enterprises Inc",
+      "sector": "—",
+      "allocation_pct": 6.58,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Willis",
+      "company_name": "Willis Towers Watson Plc Ltd",
+      "sector": "—",
+      "allocation_pct": 5.08,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "high",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Aon",
+      "company_name": "Aon Plc",
+      "sector": "—",
+      "allocation_pct": 4.85,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Visa",
+      "company_name": "Visa Inc",
+      "sector": "—",
+      "allocation_pct": 4.14,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Teleflex",
+      "company_name": "Teleflex Incorporated",
+      "sector": "—",
+      "allocation_pct": 3.73,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Eagle",
+      "company_name": "Eagle Matls Inc",
+      "sector": "—",
+      "allocation_pct": 3.31,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Genuine",
+      "company_name": "Genuine Parts Co",
+      "sector": "—",
+      "allocation_pct": 3.08,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Liberty",
+      "company_name": "Liberty Global Ltd",
+      "sector": "—",
+      "allocation_pct": 3.07,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Herbalif",
+      "company_name": "Herbalife Ltd",
+      "sector": "—",
+      "allocation_pct": 2.66,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Gds",
+      "company_name": "Gds Hldgs Ltd",
+      "sector": "—",
+      "allocation_pct": 2.4,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Americol",
+      "company_name": "Americold Realty Trust Inc",
+      "sector": "—",
+      "allocation_pct": 1.74,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Molina",
+      "company_name": "Molina Healthcare Inc",
+      "sector": "—",
+      "allocation_pct": 1.65,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Grupo",
+      "company_name": "Grupo Aeromexico Sab De Cv",
+      "sector": "—",
+      "allocation_pct": 1.34,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    },
+    {
+      "symbol": "Norwegia",
+      "company_name": "Norwegian Cruise Line Hldgs",
+      "sector": "—",
+      "allocation_pct": 1.33,
+      "value_cr": null,
+      "change": "unchanged",
+      "conviction": "medium",
+      "stake_pct": null
+    }
+  ],
+  "top_sectors": [],
+  "key_moves": [],
+  "_source_type": "live",
+  "_cached_at": 1780553555.0521872
+}
