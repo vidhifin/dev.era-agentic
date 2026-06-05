@@ -1,11 +1,14 @@
 import { useState, useEffect } from "react";
-import { stockData as fallbackStock, priceHistory as fallbackPrice, financialData as fallbackFin } from "@/lib/mock-data";
+
+const EMPTY_STOCK = null as any;
+const EMPTY_PRICE: any[] = [];
+const EMPTY_FIN = { annual: [] as any[], quarterly: [] as any[] };
 
 export function useStockData(ticker: string = "RELIANCE") {
   const [data, setData] = useState({
-    stockData: fallbackStock,
-    priceHistory: fallbackPrice,
-    financialData: fallbackFin,
+    stockData: EMPTY_STOCK,
+    priceHistory: EMPTY_PRICE,
+    financialData: EMPTY_FIN,
     isLoading: true,
     error: null as string | null
   });
@@ -17,15 +20,15 @@ export function useStockData(ticker: string = "RELIANCE") {
       try {
         const res = await fetch(`/api/stock/${ticker}`);
         const result = await res.json();
-        
+
         if (!result.success) {
           if (isMounted) {
             setData({
-              stockData: fallbackStock as any,
-              priceHistory: fallbackPrice,
-              financialData: fallbackFin,
+              stockData: EMPTY_STOCK,
+              priceHistory: EMPTY_PRICE,
+              financialData: EMPTY_FIN,
               isLoading: false,
-              error: null
+              error: result.error || `No data available for ${ticker}`
             });
           }
           return;
@@ -101,8 +104,8 @@ export function useStockData(ticker: string = "RELIANCE") {
         if (isMounted) {
           setData({
             stockData: newStockData as any,
-            priceHistory: newPriceHistory.length > 0 ? newPriceHistory : fallbackPrice,
-            financialData: newFinData.annual.length > 0 ? newFinData : fallbackFin,
+            priceHistory: newPriceHistory,
+            financialData: newFinData,
             isLoading: false,
             error: null
           });

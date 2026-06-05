@@ -26,9 +26,15 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { watchlist } from "@/lib/mock-data";
+import { api } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { ThemeToggle } from "@/components/theme-toggle";
+
+// Default watchlist tickers (static). Quotes are not available from the symbols
+// endpoint, so the sidebar links to each ticker's dashboard.
+const DEFAULT_WATCHLIST = ["TCS", "HDFCBANK", "INFY", "ICICIBANK", "BHARTIARTL"];
+
+type SymbolHit = { symbol: string; name: string };
 
 const navItems = [
   { name: "Dashboard",       href: "/dashboard",    icon: LayoutDashboard },
@@ -81,10 +87,31 @@ export function AppSidebar() {
     return () => { document.body.style.overflow = ""; };
   }, [mobileOpen]);
 
-  // ── Auth ─────────────────────────────────────────────────────────────────
+  // ── Search ─────────────────────────────────────────────────────────────────
   const [searchQuery, setSearchQuery] = useState("");
-  const [userProfile, setUserProfile] = useState<{ name?: string; email?: string; phone?: string } | null>(null);
+  const [allSymbols, setAllSymbols] = useState<SymbolHit[]>([]);
   const router = useRouter();
+
+  // Load the full NSE symbol list once for client-side search.
+  useEffect(() => {
+    let mounted = true;
+    api
+      .get<SymbolHit[]>("/api/symbols")
+      .then((rows) => { if (mounted) setAllSymbols(rows); })
+      .catch(() => { /* search degrades gracefully to no results */ });
+    return () => { mounted = false; };
+  }, []);
+
+  const searchResults = (() => {
+    const q = searchQuery.trim().toUpperCase();
+    if (!q) return [];
+    return allSymbols
+      .filter((s) => s.symbol.toUpperCase().includes(q) || (s.name || "").toUpperCase().includes(q))
+      .slice(0, 6);
+  })();
+
+  // ── Auth ─────────────────────────────────────────────────────────────────
+  const [userProfile, setUserProfile] = useState<{ name?: string; email?: string; phone?: string } | null>(null);
 
   useEffect(() => {
     const fetchUser = async () => {
@@ -162,6 +189,21 @@ export function AppSidebar() {
               onChange={(e) => setSearchQuery(e.target.value)}
               className="pl-9 bg-secondary/50 border-border/50 focus:border-primary/50 focus:ring-primary/20"
             />
+            {searchResults.length > 0 && (
+              <div className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-lg border border-border/50 bg-popover shadow-float">
+                {searchResults.map((s) => (
+                  <Link
+                    key={s.symbol}
+                    href={`/dashboard?ticker=${s.symbol}`}
+                    onClick={() => setSearchQuery("")}
+                    className="flex flex-col px-3 py-2 transition-colors hover:bg-secondary/50"
+                  >
+                    <span className="text-sm font-medium">{s.symbol}</span>
+                    <span className="truncate text-xs text-muted-foreground">{s.name}</span>
+                  </Link>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -211,22 +253,13 @@ export function AppSidebar() {
             <Star className="h-3.5 w-3.5 text-primary" />
           </div>
           <div className="space-y-1">
-            {watchlist.slice(0, 4).map((stock) => (
+            {DEFAULT_WATCHLIST.slice(0, 4).map((ticker) => (
               <Link
-                key={stock.ticker}
-                href={`/dashboard?ticker=${stock.ticker}`}
+                key={ticker}
+                href={`/dashboard?ticker=${ticker}`}
                 className="flex items-center justify-between rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-secondary/50"
               >
-                <span className="font-medium">{stock.ticker}</span>
-                <span
-                  className={cn(
-                    "text-xs font-mono",
-                    stock.change >= 0 ? "text-primary" : "text-destructive"
-                  )}
-                >
-                  {stock.change >= 0 ? "+" : ""}
-                  {stock.change}%
-                </span>
+                <span className="font-medium">{ticker}</span>
               </Link>
             ))}
           </div>

@@ -1,8 +1,9 @@
 "use client";
 
+import { useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
-import { macroIndicators } from "@/lib/mock-data";
+import { api } from "@/lib/api";
 import {
   TrendingUp,
   TrendingDown,
@@ -25,20 +26,17 @@ import {
   AreaChart,
 } from "recharts";
 
-const niftyData = [
-  { date: "Jan", value: 21500 },
-  { date: "Feb", value: 22100 },
-  { date: "Mar", value: 21800 },
-  { date: "Apr", value: 22500 },
-  { date: "May", value: 23200 },
-  { date: "Jun", value: 23800 },
-  { date: "Jul", value: 24100 },
-  { date: "Aug", value: 24500 },
-  { date: "Sep", value: 24200 },
-  { date: "Oct", value: 24000 },
-  { date: "Nov", value: 24400 },
-  { date: "Dec", value: 24823 },
+// Macro metrics surfaced as indicator cards. `key` matches macro_data.metric.
+const INDICATOR_METRICS: { key: string; name: string; format: (v: number) => string; inverse?: boolean }[] = [
+  { key: "nifty50",             name: "Nifty 50",   format: (v) => v.toLocaleString("en-IN", { maximumFractionDigits: 2 }) },
+  { key: "bse_sensex",          name: "Sensex",     format: (v) => v.toLocaleString("en-IN", { maximumFractionDigits: 2 }) },
+  { key: "india_vix",           name: "India VIX",  format: (v) => v.toFixed(2), inverse: true },
+  { key: "usd_inr",             name: "USD/INR",    format: (v) => v.toFixed(2), inverse: true },
+  { key: "india_repo_rate_pct", name: "Repo Rate",  format: (v) => `${v.toFixed(2)}%`, inverse: true },
+  { key: "brent_crude_usd",     name: "Brent Crude", format: (v) => `$${v.toFixed(2)}`, inverse: true },
 ];
+
+type MacroSeries = Record<string, { date: string; value: number }[]>;
 
 const fiiData = [
   { month: "Jul", fii: -2500, dii: 3200 },
@@ -59,6 +57,61 @@ const getIcon = (name: string) => {
 };
 
 export function MacroAnalysisView() {
+  const [series, setSeries] = useState<MacroSeries>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    const metrics = INDICATOR_METRICS.map((m) => m.key).join(",");
+    setLoading(true);
+    setError(null);
+    api
+      .get<{ metrics: MacroSeries }>(`/api/macro?metrics=${metrics}`)
+      .then((res) => {
+        if (mounted) setSeries(res.metrics || {});
+      })
+      .catch((e) => {
+        if (mounted) setError(e?.message || "Failed to load macro data");
+      })
+      .finally(() => {
+        if (mounted) setLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Derive indicator cards: latest value + % change vs previous data point.
+  const indicators = useMemo(() => {
+    return INDICATOR_METRICS.map((m) => {
+      const points = series[m.key] || [];
+      const last = points.length > 0 ? points[points.length - 1] : null;
+      const prev = points.length > 1 ? points[points.length - 2] : null;
+      const value = last ? m.format(last.value) : "—";
+      let change = "";
+      let isPositive = true;
+      if (last && prev && prev.value !== 0) {
+        const pct = ((last.value - prev.value) / Math.abs(prev.value)) * 100;
+        const up = pct >= 0;
+        change = `${up ? "+" : ""}${pct.toFixed(2)}%`;
+        // For "inverse" metrics (VIX, USD/INR, rates, crude) a rise is unfavourable.
+        isPositive = m.inverse ? !up : up;
+      }
+      return { name: m.name, value, change, isPositive };
+    });
+  }, [series]);
+
+  // Nifty chart: live time series (date + value) downsampled for readability.
+  const niftyData = useMemo(() => {
+    const points = series["nifty50"] || [];
+    if (points.length === 0) return [];
+    const step = Math.max(1, Math.floor(points.length / 60));
+    return points
+      .filter((_, i) => i % step === 0 || i === points.length - 1)
+      .map((p) => ({ date: p.date, value: p.value }));
+  }, [series]);
+
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Header */}
@@ -69,9 +122,20 @@ export function MacroAnalysisView() {
         </p>
       </div>
 
+      {error && (
+        <div className="glass-card rounded-xl border border-destructive/30 p-4 text-sm text-destructive">
+          {error}
+        </div>
+      )}
+      {loading && !error && (
+        <div className="glass-card rounded-xl p-4 text-sm text-muted-foreground">
+          Loading macro data…
+        </div>
+      )}
+
       {/* Key Indicators Grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {macroIndicators.map((indicator, index) => {
+        {indicators.map((indicator, index) => {
           const Icon = getIcon(indicator.name);
           return (
             <div
@@ -135,6 +199,12 @@ export function MacroAnalysisView() {
                   axisLine={false}
                   tickLine={false}
                   tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
+                  tickFormatter={(val: string) =>
+                    val && val.length >= 7
+                      ? new Date(val).toLocaleDateString("en-US", { month: "short", year: "2-digit" })
+                      : val
+                  }
+                  minTickGap={32}
                 />
                 <YAxis
                   axisLine={false}

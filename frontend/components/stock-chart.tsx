@@ -16,7 +16,6 @@ import {
 } from "recharts";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { priceHistory } from "@/lib/mock-data";
 
 const timeRanges = ["1D", "1W", "1M", "3M", "1Y", "5Y", "MAX"];
 
@@ -25,7 +24,7 @@ export function StockChart({ data }: { data?: any[] }) {
   const [activeChart, setActiveChart] = useState<"price" | "eps" | "pe">("price");
   
   const chartData = useMemo(() => {
-    const rawData = data || priceHistory;
+    const rawData = data || [];
     if (!rawData || rawData.length === 0) return [];
     
     // Sort chronologically

@@ -11,20 +11,44 @@ import {
   Send,
   FileText,
   Sparkles,
-  ExternalLink,
   Loader2,
 } from "lucide-react";
-import { aiChatHistory, aiSources } from "@/lib/mock-data";
+import { api, ApiError } from "@/lib/api";
 
 interface Message {
   role: "user" | "assistant";
   message: string;
+  error?: boolean;
 }
 
-export function AgentChatBox() {
-  const [messages, setMessages] = useState<Message[]>(aiChatHistory);
+interface ChatResponse {
+  response: string;
+  messages: string[];
+  session_id: string | null;
+  doc_sources: string[];
+}
+
+// Persist a stable anonymous id in localStorage so the backend can track
+// the conversation across reloads. Generated lazily on the client only.
+function getAnonId(): string {
+  if (typeof window === "undefined") return "";
+  let id = localStorage.getItem("era_anon_id");
+  if (!id) {
+    id =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `anon-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    localStorage.setItem("era_anon_id", id);
+  }
+  return id;
+}
+
+export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [sources, setSources] = useState<string[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const sessionIdRef = useRef<string>("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -33,24 +57,47 @@ export function AgentChatBox() {
     }
   }, [messages]);
 
-  const handleSend = () => {
+  const handleSend = async () => {
     if (!input.trim() || isLoading) return;
 
-    const userMessage: Message = { role: "user", message: input };
+    const text = input.trim();
+    const userMessage: Message = { role: "user", message: text };
+    // Prior turns (before this new user message) for the backend history.
+    const history = messages
+      .filter((m) => !m.error)
+      .map((m) => ({ role: m.role, content: m.message }));
+
     setMessages((prev) => [...prev, userMessage]);
     setInput("");
     setIsLoading(true);
 
-    // Simulate AI response
-    setTimeout(() => {
-      const aiResponse: Message = {
-        role: "assistant",
-        message:
-          "Based on my analysis of the financial documents, I'll provide you with a detailed response. The data suggests positive indicators for long-term growth, though there are some near-term challenges to consider regarding market conditions and competitive pressures.\n\n**Key Points:**\n1. Revenue trajectory remains strong\n2. Margin expansion opportunities identified\n3. Market share gains in core segments",
-      };
-      setMessages((prev) => [...prev, aiResponse]);
+    try {
+      const data = await api.post<ChatResponse>("/api/era/chat", {
+        ticker,
+        message: text,
+        history,
+        anon_id: getAnonId(),
+        session_id: sessionIdRef.current,
+        new_chat: false,
+      });
+      if (data.session_id) sessionIdRef.current = data.session_id;
+      setSources(data.doc_sources || []);
+      setMessages((prev) => [
+        ...prev,
+        { role: "assistant", message: data.response },
+      ]);
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? `ERA error: ${err.message}`
+          : "Could not reach ERA. Please try again.";
+      setMessages((prev) => [
+        ...prev,
+        { role: "assistant", message: msg, error: true },
+      ]);
+    } finally {
       setIsLoading(false);
-    }, 1500);
+    }
   };
 
   return (
@@ -83,6 +130,17 @@ export function AgentChatBox() {
         {/* Messages */}
         <div className="flex-1 overflow-y-auto p-4" ref={scrollRef}>
           <div className="space-y-4">
+            {messages.length === 0 && !isLoading && (
+              <div className="flex h-full flex-col items-center justify-center py-16 text-center text-muted-foreground">
+                <Sparkles className="mb-3 h-8 w-8 text-accent/60" />
+                <p className="text-sm font-medium">
+                  Ask ERA about {ticker ? ticker : "any stock"}
+                </p>
+                <p className="mt-1 text-xs">
+                  Earnings, valuation, financials, or market analysis.
+                </p>
+              </div>
+            )}
             {messages.map((msg, index) => (
               <div
                 key={index}
@@ -101,7 +159,9 @@ export function AgentChatBox() {
                     "max-w-[80%] rounded-2xl px-4 py-3 text-sm",
                     msg.role === "user"
                       ? "bg-primary text-primary-foreground rounded-br-md"
-                      : "bg-secondary/50 border border-border/50 rounded-bl-md"
+                      : msg.error
+                        ? "bg-destructive/10 border border-destructive/30 text-destructive rounded-bl-md"
+                        : "bg-secondary/50 border border-border/50 rounded-bl-md"
                   )}
                 >
                   <div className="whitespace-pre-wrap leading-relaxed">
@@ -183,32 +243,23 @@ export function AgentChatBox() {
           </p>
         </div>
         <div className="h-[calc(100%-80px)] overflow-y-auto p-4">
-          <div className="space-y-3">
-            {aiSources.map((source, index) => (
-              <div
-                key={index}
-                className="group rounded-lg border border-border/50 bg-secondary/30 p-3 transition-all hover:border-accent/30 hover:bg-secondary/50 cursor-pointer"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">{source.name}</p>
-                    <div className="mt-1 flex items-center gap-2">
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] border-border/50"
-                      >
-                        {source.type.toUpperCase()}
-                      </Badge>
-                      <span className="text-[10px] text-muted-foreground">
-                        Pages: {source.pages}
-                      </span>
-                    </div>
-                  </div>
-                  <ExternalLink className="h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
-                </div>
-              </div>
-            ))}
-          </div>
+          {sources.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Sources will appear here after ERA answers.
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {sources.map((source, index) => (
+                <Badge
+                  key={index}
+                  variant="outline"
+                  className="border-border/50 bg-secondary/40 text-[11px] font-normal"
+                >
+                  {source}
+                </Badge>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

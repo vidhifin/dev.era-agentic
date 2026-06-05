@@ -11,7 +11,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { financialData } from "@/lib/mock-data";
 import { TrendingUp, TrendingDown } from "lucide-react";
 
 const formatCurrency = (value: number) => {
@@ -26,8 +25,8 @@ const formatCurrency = (value: number) => {
 export function FinancialTable({ data: propsData }: { data?: any }) {
   const [activeTab, setActiveTab] = useState<"annual" | "quarterly">("annual");
   
-  const sourceData = propsData || financialData;
-  const data = activeTab === "annual" ? sourceData.annual : sourceData.quarterly;
+  const sourceData = propsData || { annual: [], quarterly: [] };
+  const data = (activeTab === "annual" ? sourceData.annual : sourceData.quarterly) || [];
   const periodKey = activeTab === "annual" ? "year" : "quarter";
 
   return (

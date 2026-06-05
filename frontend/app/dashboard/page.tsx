@@ -520,11 +520,11 @@ function DashboardContent() {
               </TabsContent>
 
               <TabsContent value="ai-research" className="mt-6">
-                <AgentChatBox />
+                <AgentChatBox ticker={ticker} />
               </TabsContent>
 
               <TabsContent value="sector" className="mt-6">
-                <SectorBenchmarks />
+                <SectorBenchmarks ticker={ticker} />
               </TabsContent>
             </Tabs>
           </div>
