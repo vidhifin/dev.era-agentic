@@ -14,10 +14,31 @@ const geistMono = Geist_Mono({
   variable: '--font-geist-mono'
 });
 
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://era.fintervue.com'
+const SITE_DESC = 'Bloomberg-terminal alternative for retail investors. Deep quantitative data mixed with qualitative AI research over Annual Reports, Earnings Calls, and Corporate Announcements.'
+
 export const metadata: Metadata = {
-  title: 'ERA AI | Next-Gen Indian Stock Analytics',
-  description: 'Bloomberg-terminal alternative for retail investors. Deep quantitative data mixed with qualitative AI research over Annual Reports, Earnings Calls, and Corporate Announcements.',
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: 'ERA AI | Next-Gen Indian Stock Analytics',
+    template: '%s | ERA AI',
+  },
+  description: SITE_DESC,
+  applicationName: 'ERA AI',
   generator: 'v0.app',
+  alternates: { canonical: '/' },
+  openGraph: {
+    type: 'website',
+    siteName: 'ERA AI',
+    title: 'ERA AI | Next-Gen Indian Stock Analytics',
+    description: SITE_DESC,
+    url: SITE_URL,
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'ERA AI | Next-Gen Indian Stock Analytics',
+    description: SITE_DESC,
+  },
   icons: {
     icon: [
       {
@@ -54,6 +75,19 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body className={`${inter.variable} ${geistMono.variable} font-sans antialiased bg-background`}>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Organization",
+              name: "ERA AI",
+              url: SITE_URL,
+              description: SITE_DESC,
+              applicationCategory: "FinanceApplication",
+            }),
+          }}
+        />
         <ThemeProvider
           attribute="class"
           defaultTheme="light"

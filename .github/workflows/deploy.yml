@@ -75,6 +75,12 @@ jobs:
               pip install --quiet --upgrade pip
               pip install --quiet -r era-server/requirements.txt
 
+              echo "==> [backend] Running DB migrations (alembic upgrade head, prod)"
+              # DATABASE_URL / DB_TARGET come from the server environment (.env on
+              # the box). Migrations run BEFORE reload so the new code meets the new
+              # schema; script_stop:true aborts the deploy if a migration fails.
+              ( cd era-server && DB_TARGET=prod alembic -c alembic.ini upgrade head )
+
               echo "==> [backend] Reloading PM2 app: $PM2_APP"
               pm2 reload "$PM2_APP" --update-env
               pm2 save
