@@ -11,91 +11,47 @@ DB: era_user.duckdb  (same file as era_profile.py — just new tables)
 """
 
 import os
+import sys
 import re
-import sqlite3
 from datetime import datetime, timedelta
-from pathlib import Path
+
+# This module lives at the repo root; the `db` package lives in era-server/.
+# Make the import resolve regardless of the current working directory.
+_ERA_SERVER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "era-server")
+if os.path.isdir(_ERA_SERVER) and _ERA_SERVER not in sys.path:
+    sys.path.insert(0, _ERA_SERVER)
+
+from sqlalchemy import select, func
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from db.engine import SessionLocal
+from db.models import UserStockContext, UserSearchHistory
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "era_user.db")
+
+_STOCK_CONTEXT_COLS = [
+    "ticker", "buy_price", "quantity", "buy_date", "thesis",
+    "time_horizon", "vs_peers_reason", "holding_status", "notes", "updated_at",
+]
 
 
 class UserContext:
     def __init__(self, db_path: str = DB_PATH, user_id: str = "default"):
         self.db_path = db_path
         self.user_id = user_id
-        self._init_db()
 
     def _conn(self):
-        con = sqlite3.connect(self.db_path, check_same_thread=False)
-        con.execute("PRAGMA journal_mode=WAL")
-        return con
-
-    def _init_db(self):
-        con = self._conn()
-        con.executescript("""
-            CREATE TABLE IF NOT EXISTS user_stock_context (
-                user_id         TEXT NOT NULL DEFAULT 'default',
-                ticker          TEXT NOT NULL,
-                buy_price       REAL,
-                quantity        INTEGER,
-                buy_date        TEXT,
-                thesis          TEXT,
-                time_horizon    TEXT,
-                vs_peers_reason TEXT,
-                holding_status  TEXT DEFAULT 'unknown',
-                notes           TEXT,
-                updated_at      TEXT,
-                PRIMARY KEY (user_id, ticker)
-            );
-            CREATE TABLE IF NOT EXISTS user_search_history (
-                id           INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id      TEXT NOT NULL DEFAULT 'default',
-                ticker       TEXT,
-                viewed_at    TEXT,
-                hour_of_day  INTEGER,
-                session_date TEXT
-            );
-        """)
-
-        # Migrate: add user_id to user_stock_context if missing
-        try:
-            existing_cols = [r[1] for r in con.execute("PRAGMA table_info(user_stock_context)").fetchall()]
-            if "user_id" not in existing_cols:
-                con.execute("ALTER TABLE user_stock_context ADD COLUMN user_id TEXT DEFAULT 'default'")
-                con.execute("UPDATE user_stock_context SET user_id='default' WHERE user_id IS NULL")
-                con.commit()
-        except Exception:
-            pass
-
-        # Migrate: add user_id to user_search_history if missing
-        try:
-            existing_cols = [r[1] for r in con.execute("PRAGMA table_info(user_search_history)").fetchall()]
-            if "user_id" not in existing_cols:
-                con.execute("ALTER TABLE user_search_history ADD COLUMN user_id TEXT DEFAULT 'default'")
-                con.execute("UPDATE user_search_history SET user_id='default' WHERE user_id IS NULL")
-                con.commit()
-        except Exception:
-            pass
-
-        con.close()
+        return SessionLocal()
 
     # ── Stock context CRUD ────────────────────────────────────────────────────
 
     def get_stock_context(self, ticker: str) -> dict:
         """Return known investment context for a ticker, or {}."""
-        con = self._conn()
-        row = con.execute(
-            "SELECT ticker, buy_price, quantity, buy_date, thesis, time_horizon, "
-            "vs_peers_reason, holding_status, notes, updated_at "
-            "FROM user_stock_context WHERE user_id=? AND ticker=?",
-            [self.user_id, ticker]
-        ).fetchone()
-        con.close()
-        if not row:
-            return {}
-        cols = ["ticker", "buy_price", "quantity", "buy_date", "thesis",
-                "time_horizon", "vs_peers_reason", "holding_status", "notes", "updated_at"]
-        return dict(zip(cols, row))
+        with SessionLocal() as s:
+            row = s.get(UserStockContext, (self.user_id, ticker))
+            if not row:
+                return {}
+            return {c: getattr(row, c) for c in _STOCK_CONTEXT_COLS}
 
     def save_stock_context(self, ticker: str, **kwargs):
         """Upsert investment context for a ticker. Only overwrites non-None fields."""
@@ -103,86 +59,88 @@ class UserContext:
         merged = {**existing, **{k: v for k, v in kwargs.items() if v is not None}}
         merged["ticker"]     = ticker
         merged["updated_at"] = datetime.now().isoformat()
-        con = self._conn()
-        con.execute("""
-            INSERT INTO user_stock_context
-                (user_id, ticker, buy_price, quantity, buy_date, thesis, time_horizon,
-                 vs_peers_reason, holding_status, notes, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT (user_id, ticker) DO UPDATE SET
-                buy_price       = COALESCE(excluded.buy_price,      buy_price),
-                quantity        = COALESCE(excluded.quantity,        quantity),
-                buy_date        = COALESCE(excluded.buy_date,        buy_date),
-                thesis          = COALESCE(excluded.thesis,          thesis),
-                time_horizon    = COALESCE(excluded.time_horizon,    time_horizon),
-                vs_peers_reason = COALESCE(excluded.vs_peers_reason, vs_peers_reason),
-                holding_status  = COALESCE(excluded.holding_status,  holding_status),
-                notes           = COALESCE(excluded.notes,           notes),
-                updated_at      = excluded.updated_at
-        """, [
-            self.user_id, ticker,
-            merged.get("buy_price"), merged.get("quantity"), merged.get("buy_date"),
-            merged.get("thesis"),    merged.get("time_horizon"),
-            merged.get("vs_peers_reason"), merged.get("holding_status", "unknown"),
-            merged.get("notes"),     merged["updated_at"],
-        ])
-        con.commit()
-        con.close()
+        with SessionLocal() as s:
+            stmt = pg_insert(UserStockContext).values(
+                user_id=self.user_id,
+                ticker=ticker,
+                buy_price=merged.get("buy_price"),
+                quantity=merged.get("quantity"),
+                buy_date=merged.get("buy_date"),
+                thesis=merged.get("thesis"),
+                time_horizon=merged.get("time_horizon"),
+                vs_peers_reason=merged.get("vs_peers_reason"),
+                holding_status=merged.get("holding_status", "unknown"),
+                notes=merged.get("notes"),
+                updated_at=merged["updated_at"],
+            )
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["user_id", "ticker"],
+                set_={
+                    "buy_price":       func.coalesce(stmt.excluded.buy_price,       UserStockContext.buy_price),
+                    "quantity":        func.coalesce(stmt.excluded.quantity,        UserStockContext.quantity),
+                    "buy_date":        func.coalesce(stmt.excluded.buy_date,        UserStockContext.buy_date),
+                    "thesis":          func.coalesce(stmt.excluded.thesis,          UserStockContext.thesis),
+                    "time_horizon":    func.coalesce(stmt.excluded.time_horizon,    UserStockContext.time_horizon),
+                    "vs_peers_reason": func.coalesce(stmt.excluded.vs_peers_reason, UserStockContext.vs_peers_reason),
+                    "holding_status":  func.coalesce(stmt.excluded.holding_status,  UserStockContext.holding_status),
+                    "notes":           func.coalesce(stmt.excluded.notes,           UserStockContext.notes),
+                    "updated_at":      stmt.excluded.updated_at,
+                },
+            )
+            s.execute(stmt)
+            s.commit()
 
     def get_all_contexts(self) -> list:
         """Return all saved stock contexts for this user (for morning brief / profile)."""
-        con = self._conn()
-        rows = con.execute(
-            "SELECT ticker, buy_price, quantity, buy_date, thesis, time_horizon, "
-            "vs_peers_reason, holding_status, notes, updated_at "
-            "FROM user_stock_context WHERE user_id=? ORDER BY updated_at DESC",
-            [self.user_id]
-        ).fetchall()
-        con.close()
-        cols = ["ticker", "buy_price", "quantity", "buy_date", "thesis",
-                "time_horizon", "vs_peers_reason", "holding_status", "notes", "updated_at"]
-        return [dict(zip(cols, r)) for r in rows]
+        with SessionLocal() as s:
+            rows = s.execute(
+                select(UserStockContext)
+                .where(UserStockContext.user_id == self.user_id)
+                .order_by(UserStockContext.updated_at.desc())
+            ).scalars().all()
+        return [{c: getattr(r, c) for c in _STOCK_CONTEXT_COLS} for r in rows]
 
     # ── Search history ────────────────────────────────────────────────────────
 
     def log_view(self, ticker: str):
         """Log a stock view event for personalisation tracking."""
         now = datetime.now()
-        con = self._conn()
-        con.execute("""
-            INSERT INTO user_search_history (user_id, ticker, viewed_at, hour_of_day, session_date)
-            VALUES (?, ?, ?, ?, ?)
-        """, [self.user_id, ticker, now.isoformat(), now.hour, now.strftime("%Y-%m-%d")])
-        con.commit()
-        con.close()
+        with SessionLocal() as s:
+            s.add(UserSearchHistory(
+                user_id=self.user_id,
+                ticker=ticker,
+                viewed_at=now.isoformat(),
+                hour_of_day=now.hour,
+                session_date=now.strftime("%Y-%m-%d"),
+            ))
+            s.commit()
 
     def get_top_searched(self, days: int = 7, limit: int = 10) -> list:
         """Return most-viewed tickers in the last N days — used as brief fallback."""
         cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
-        con = self._conn()
-        rows = con.execute("""
-            SELECT ticker, COUNT(*) as views
-            FROM user_search_history
-            WHERE user_id=? AND session_date >= ?
-            GROUP BY ticker
-            ORDER BY views DESC
-            LIMIT ?
-        """, [self.user_id, cutoff, limit]).fetchall()
-        con.close()
+        with SessionLocal() as s:
+            rows = s.execute(
+                select(UserSearchHistory.ticker, func.count().label("views"))
+                .where(
+                    UserSearchHistory.user_id == self.user_id,
+                    UserSearchHistory.session_date >= cutoff,
+                )
+                .group_by(UserSearchHistory.ticker)
+                .order_by(func.count().desc())
+                .limit(limit)
+            ).all()
         return [{"ticker": r[0], "views": r[1]} for r in rows]
 
     def get_typical_visit_hour(self) -> int | None:
         """Return the most common hour the user visits ERA (for alert timing)."""
-        con = self._conn()
-        row = con.execute("""
-            SELECT hour_of_day, COUNT(*) as c
-            FROM user_search_history
-            WHERE user_id=?
-            GROUP BY hour_of_day
-            ORDER BY c DESC
-            LIMIT 1
-        """, [self.user_id]).fetchone()
-        con.close()
+        with SessionLocal() as s:
+            row = s.execute(
+                select(UserSearchHistory.hour_of_day, func.count().label("c"))
+                .where(UserSearchHistory.user_id == self.user_id)
+                .group_by(UserSearchHistory.hour_of_day)
+                .order_by(func.count().desc())
+                .limit(1)
+            ).first()
         return row[0] if row else None
 
     # ── Missing fields & probing ──────────────────────────────────────────────

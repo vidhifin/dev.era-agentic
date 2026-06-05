@@ -28,7 +28,6 @@ import argparse
 import json
 import os
 import re
-import sqlite3
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -36,6 +35,11 @@ from pathlib import Path
 from typing import Optional
 
 import requests
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from db.engine import SessionLocal
+from db.models import MacroIndicator, MacroNarrative
 
 # ─────────────────────────────────────────────────────────────────────────────
 #  CONFIG
@@ -120,47 +124,18 @@ SECTOR_MACRO_RELEVANCE = {
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-#  SQLITE DB
+#  POSTGRES DB  (schema owned by Alembic; engine selected via DB_TARGET)
 # ─────────────────────────────────────────────────────────────────────────────
 def get_db_path() -> str:
-    for candidate in [_HERE / "era_macro_web.db", _HERE.parent / "era_macro_web.db"]:
-        if candidate.parent.exists():
-            return str(candidate)
-    return str(_HERE / "era_macro_web.db")
+    """Public API: identifier of the active DB backend (now Postgres).
 
-
-def _get_db() -> sqlite3.Connection:
-    con = sqlite3.connect(get_db_path())
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA journal_mode=WAL")
-    return con
-
-
-def _init_db():
-    con = _get_db()
-    con.executescript("""
-        CREATE TABLE IF NOT EXISTS macro_indicators (
-            source_key   TEXT NOT NULL,
-            metric       TEXT NOT NULL,
-            label        TEXT,
-            value        REAL,
-            unit         TEXT,
-            period       TEXT,
-            direction    TEXT,
-            notes        TEXT,
-            scraped_at   TEXT NOT NULL,
-            PRIMARY KEY (source_key, metric)
-        );
-        CREATE TABLE IF NOT EXISTS macro_narratives (
-            source_key  TEXT PRIMARY KEY,
-            raw_text    TEXT,
-            summary     TEXT,
-            scraped_at  TEXT NOT NULL,
-            expires_at  TEXT NOT NULL
-        );
-    """)
-    con.commit()
-    con.close()
+    Returns the resolved connection URL for display/status purposes.
+    """
+    try:
+        from db.engine import resolve_url
+        return resolve_url()
+    except Exception:
+        return "postgres"
 
 
 def _store_indicators(source_key: str, indicators: dict, ttl_h: int):
@@ -168,47 +143,54 @@ def _store_indicators(source_key: str, indicators: dict, ttl_h: int):
     scraped_at = now.isoformat()
     expires_at = (now + timedelta(hours=ttl_h)).isoformat()
 
-    con = _get_db()
-    for metric_key, info in indicators.items():
-        if not isinstance(info, dict):
-            continue
-        try:
-            val = info.get("value")
-            if val is not None:
-                val = float(val)
-        except (TypeError, ValueError):
-            val = None
-        con.execute(
-            """INSERT OR REPLACE INTO macro_indicators
-               (source_key, metric, label, value, unit, period, direction, notes, scraped_at)
-               VALUES (?,?,?,?,?,?,?,?,?)""",
-            (
-                source_key, metric_key,
-                info.get("label"), val, info.get("unit"),
-                info.get("period"), info.get("direction"), info.get("notes"),
-                scraped_at,
+    with SessionLocal() as s:
+        for metric_key, info in indicators.items():
+            if not isinstance(info, dict):
+                continue
+            try:
+                val = info.get("value")
+                if val is not None:
+                    val = float(val)
+            except (TypeError, ValueError):
+                val = None
+            stmt = pg_insert(MacroIndicator).values(
+                source_key=source_key, metric=metric_key,
+                label=info.get("label"), value=val, unit=info.get("unit"),
+                period=info.get("period"), direction=info.get("direction"),
+                notes=info.get("notes"), scraped_at=scraped_at,
+            ).on_conflict_do_update(
+                index_elements=["source_key", "metric"],
+                set_={
+                    "label": info.get("label"), "value": val, "unit": info.get("unit"),
+                    "period": info.get("period"), "direction": info.get("direction"),
+                    "notes": info.get("notes"), "scraped_at": scraped_at,
+                },
             )
+            s.execute(stmt)
+
+        narr = pg_insert(MacroNarrative).values(
+            source_key=source_key, raw_text=None, summary=None,
+            scraped_at=scraped_at, expires_at=expires_at,
+        ).on_conflict_do_update(
+            index_elements=["source_key"],
+            set_={"raw_text": None, "summary": None,
+                  "scraped_at": scraped_at, "expires_at": expires_at},
         )
-    con.execute(
-        """INSERT OR REPLACE INTO macro_narratives
-           (source_key, raw_text, summary, scraped_at, expires_at)
-           VALUES (?,?,?,?,?)""",
-        (source_key, None, None, scraped_at, expires_at)
-    )
-    con.commit()
-    con.close()
+        s.execute(narr)
+        s.commit()
 
 
 def _is_fresh(source_key: str) -> bool:
     try:
-        con = _get_db()
-        row = con.execute(
-            "SELECT expires_at FROM macro_narratives WHERE source_key=?", [source_key]
-        ).fetchone()
-        con.close()
+        with SessionLocal() as s:
+            row = s.execute(
+                select(MacroNarrative.expires_at).where(
+                    MacroNarrative.source_key == source_key
+                )
+            ).first()
         if not row:
             return False
-        exp = datetime.fromisoformat(row["expires_at"].replace("Z", "+00:00"))
+        exp = datetime.fromisoformat(row[0].replace("Z", "+00:00"))
         return datetime.now(timezone.utc) < exp
     except Exception:
         return False
@@ -471,7 +453,6 @@ def scrape_source(source_key: str) -> bool:
 # ─────────────────────────────────────────────────────────────────────────────
 def refresh_all(force: bool = False) -> dict:
     """Refresh all sources. Skips fresh caches unless force=True."""
-    _init_db()
     results = {}
     for key in SOURCES:
         if not force and _is_fresh(key):
@@ -489,26 +470,26 @@ def refresh_all(force: bool = False) -> dict:
 # ─────────────────────────────────────────────────────────────────────────────
 def get_macro_snapshot() -> dict:
     """All cached macro indicators: { source_key: { metric_key: {...} } }"""
-    _init_db()
-    con  = _get_db()
-    rows = con.execute(
-        "SELECT * FROM macro_indicators ORDER BY source_key, metric"
-    ).fetchall()
-    con.close()
+    with SessionLocal() as s:
+        rows = s.execute(
+            select(MacroIndicator).order_by(
+                MacroIndicator.source_key, MacroIndicator.metric
+            )
+        ).scalars().all()
 
     out: dict = {}
     for r in rows:
-        sk = r["source_key"]
+        sk = r.source_key
         if sk not in out:
             out[sk] = {}
-        out[sk][r["metric"]] = {
-            "label":      r["label"],
-            "value":      r["value"],
-            "unit":       r["unit"],
-            "period":     r["period"],
-            "direction":  r["direction"],
-            "notes":      r["notes"],
-            "scraped_at": r["scraped_at"],
+        out[sk][r.metric] = {
+            "label":      r.label,
+            "value":      r.value,
+            "unit":       r.unit,
+            "period":     r.period,
+            "direction":  r.direction,
+            "notes":      r.notes,
+            "scraped_at": r.scraped_at,
         }
 
     # If DB is empty, return fallbacks directly
@@ -523,29 +504,27 @@ def get_macro_snapshot() -> dict:
 
 def get_macro_for_sector(sector: str) -> list[dict]:
     """Flat list of macro indicators relevant to this sector."""
-    _init_db()
     source_keys = SECTOR_MACRO_RELEVANCE.get(sector, SECTOR_MACRO_RELEVANCE["_default"])
-    con  = _get_db()
-    placeholders = ",".join("?" * len(source_keys))
-    rows = con.execute(
-        f"SELECT * FROM macro_indicators WHERE source_key IN ({placeholders}) ORDER BY source_key, metric",
-        source_keys,
-    ).fetchall()
-    con.close()
+    with SessionLocal() as s:
+        rows = s.execute(
+            select(MacroIndicator)
+            .where(MacroIndicator.source_key.in_(source_keys))
+            .order_by(MacroIndicator.source_key, MacroIndicator.metric)
+        ).scalars().all()
 
     result = [
         {
-            "source":    SOURCES.get(r["source_key"], {}).get("label", r["source_key"]),
-            "metric":    r["metric"],
-            "label":     r["label"] or r["metric"],
-            "value":     r["value"],
-            "unit":      r["unit"] or "",
-            "period":    r["period"] or "",
-            "direction": r["direction"],
-            "notes":     r["notes"] or "",
+            "source":    SOURCES.get(r.source_key, {}).get("label", r.source_key),
+            "metric":    r.metric,
+            "label":     r.label or r.metric,
+            "value":     r.value,
+            "unit":      r.unit or "",
+            "period":    r.period or "",
+            "direction": r.direction,
+            "notes":     r.notes or "",
         }
         for r in rows
-        if r["value"] is not None
+        if r.value is not None
     ]
 
     # Fallback if DB has nothing for this sector
@@ -568,13 +547,13 @@ def get_macro_for_sector(sector: str) -> list[dict]:
 def get_macro_narrative_text(source_key: str) -> str:
     """Return stored raw page text."""
     try:
-        _init_db()
-        con = _get_db()
-        row = con.execute(
-            "SELECT raw_text FROM macro_narratives WHERE source_key=?", [source_key]
-        ).fetchone()
-        con.close()
-        return row["raw_text"] if row and row["raw_text"] else ""
+        with SessionLocal() as s:
+            row = s.execute(
+                select(MacroNarrative.raw_text).where(
+                    MacroNarrative.source_key == source_key
+                )
+            ).first()
+        return row[0] if row and row[0] else ""
     except Exception:
         return ""
 
@@ -583,30 +562,36 @@ def get_macro_narrative_text(source_key: str) -> str:
 #  CLI
 # ─────────────────────────────────────────────────────────────────────────────
 def _show_status():
-    _init_db()
-    con  = _get_db()
-    rows = con.execute(
-        "SELECT source_key, COUNT(*) as n, MAX(scraped_at) as last FROM macro_indicators GROUP BY source_key"
-    ).fetchall()
-    narr = con.execute("SELECT source_key, expires_at FROM macro_narratives").fetchall()
-    con.close()
+    from sqlalchemy import func
+    with SessionLocal() as s:
+        rows = s.execute(
+            select(
+                MacroIndicator.source_key,
+                func.count().label("n"),
+                func.max(MacroIndicator.scraped_at).label("last"),
+            ).group_by(MacroIndicator.source_key)
+        ).all()
+        narr = s.execute(
+            select(MacroNarrative.source_key, MacroNarrative.expires_at)
+        ).all()
+        inds = s.execute(
+            select(MacroIndicator).order_by(
+                MacroIndicator.source_key, MacroIndicator.metric
+            )
+        ).scalars().all()
 
-    expiry_map = {r["source_key"]: r["expires_at"] for r in narr}
+    expiry_map = {sk: exp for sk, exp in narr}
     print(f"\n{'='*65}")
     print(f"Macro Web DB: {get_db_path()}")
     print(f"{'='*65}")
-    for r in rows:
-        sk    = r["source_key"]
-        exp   = expiry_map.get(sk, "?")
-        fresh = "✅ fresh" if _is_fresh(sk) else "⚠️  stale"
-        print(f"  {sk:25s} {r['n']:3d} indicators  {fresh}  expires: {exp[:19] if exp else 'N/A'}")
+    for source_key, n, _last in rows:
+        exp   = expiry_map.get(source_key, "?")
+        fresh = "✅ fresh" if _is_fresh(source_key) else "⚠️  stale"
+        print(f"  {source_key:25s} {n:3d} indicators  {fresh}  expires: {exp[:19] if exp else 'N/A'}")
 
-    con2 = _get_db()
-    inds = con2.execute("SELECT * FROM macro_indicators ORDER BY source_key, metric").fetchall()
-    con2.close()
     print(f"\nAll indicators:")
     for r in inds:
-        print(f"  [{r['source_key'][:15]}] {r['metric']:30s} = {r['value']} {r['unit'] or ''} ({r['period'] or ''})")
+        print(f"  [{r.source_key[:15]}] {r.metric:30s} = {r.value} {r.unit or ''} ({r.period or ''})")
     print(f"{'='*65}\n")
 
 
@@ -623,7 +608,6 @@ if __name__ == "__main__":
         sys.exit(0)
 
     if args.source:
-        _init_db()
         ok = scrape_source(args.source)
         print(f"[macro-web] {args.source}: {'ok' if ok else 'failed'}", flush=True)
     else:

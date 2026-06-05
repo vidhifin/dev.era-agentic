@@ -1,9 +1,10 @@
 """
 ERA Broker Auth — persistence + encryption layer.
 
-SQLite DB: era-server/era_broker.db
+Storage: Postgres (SQLAlchemy 2.0; schema owned by Alembic).
   broker_connections  — per-user encrypted access tokens (keyed by user_email + broker)
   oauth_states        — short-lived CSRF state tokens for OAuth callbacks
+  broker_app_config   — per-user encrypted api_key/api_secret
 
 Encryption: Fernet (AES-128-CBC + HMAC-SHA256).
 Key derived from BROKER_ENC_KEY env var, falling back to ERA_ADMIN_KEY.
@@ -19,12 +20,16 @@ import hashlib
 import json
 import os
 import secrets
-import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
 from dotenv import load_dotenv
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from db.engine import SessionLocal
+from db.models import BrokerAppConfig, BrokerConnection, OAuthState
 
 _SERVER_DIR = Path(__file__).parent
 load_dotenv(_SERVER_DIR / ".env")
@@ -64,52 +69,6 @@ def decrypt_token(ciphertext: str) -> str:
     return _fernet().decrypt(ciphertext.encode()).decode()
 
 
-# ── Database ──────────────────────────────────────────────────────────────────
-
-_DB_PATH = _SERVER_DIR / "era_broker.db"
-
-
-def _conn() -> sqlite3.Connection:
-    c = sqlite3.connect(str(_DB_PATH))
-    c.row_factory = sqlite3.Row
-    return c
-
-
-def _init_db():
-    with _conn() as db:
-        db.executescript("""
-            CREATE TABLE IF NOT EXISTS broker_connections (
-                user_email     TEXT    NOT NULL,
-                broker         TEXT    NOT NULL,
-                access_token   TEXT    NOT NULL,   -- Fernet-encrypted
-                token_expiry   TEXT,               -- ISO-8601 or NULL
-                meta           TEXT    DEFAULT '{}',  -- JSON: user_name, user_id, etc.
-                connected_at   TEXT    NOT NULL,
-                updated_at     TEXT    NOT NULL,
-                PRIMARY KEY (user_email, broker)
-            );
-
-            CREATE TABLE IF NOT EXISTS oauth_states (
-                state          TEXT    PRIMARY KEY,
-                broker         TEXT    NOT NULL,
-                user_email     TEXT    NOT NULL,
-                created_at     TEXT    NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS broker_app_config (
-                user_email     TEXT    NOT NULL,
-                broker         TEXT    NOT NULL,
-                api_key        TEXT    NOT NULL,   -- Fernet-encrypted
-                api_secret     TEXT    NOT NULL,   -- Fernet-encrypted
-                created_at     TEXT    NOT NULL,
-                PRIMARY KEY (user_email, broker)
-            );
-        """)
-
-
-_init_db()
-
-
 # ── broker_connections CRUD ───────────────────────────────────────────────────
 
 SUPPORTED_BROKERS = {"zerodha", "icicibreeze", "hdfcsky", "angelone"}
@@ -132,17 +91,20 @@ def save_connection(
     meta_str = json.dumps(meta or {})
     now = datetime.utcnow().isoformat()
 
-    with _conn() as db:
-        db.execute("""
-            INSERT INTO broker_connections
-              (user_email, broker, access_token, token_expiry, meta, connected_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(user_email, broker) DO UPDATE SET
-              access_token = excluded.access_token,
-              token_expiry = excluded.token_expiry,
-              meta         = excluded.meta,
-              updated_at   = excluded.updated_at
-        """, (user_email, broker, enc, expiry_str, meta_str, now, now))
+    with SessionLocal() as db:
+        stmt = pg_insert(BrokerConnection).values(
+            user_email=user_email, broker=broker, access_token=enc,
+            token_expiry=expiry_str, meta=meta_str, connected_at=now, updated_at=now,
+        ).on_conflict_do_update(
+            index_elements=["user_email", "broker"],
+            set_={
+                "access_token": enc,
+                "token_expiry": expiry_str,
+                "meta":         meta_str,
+                "updated_at":   now,
+            },
+        )
+        db.execute(stmt)
         db.commit()
 
 
@@ -152,42 +114,46 @@ def get_connection(user_email: str, broker: str) -> Optional[dict]:
     Dict keys: broker, access_token (plain), token_expiry (datetime|None), meta (dict), connected_at
     """
     broker = broker.lower()
-    with _conn() as db:
-        row = db.execute(
-            "SELECT * FROM broker_connections WHERE user_email=? AND broker=?",
-            (user_email, broker)
-        ).fetchone()
+    with SessionLocal() as db:
+        row = db.scalar(
+            select(BrokerConnection).where(
+                BrokerConnection.user_email == user_email,
+                BrokerConnection.broker == broker,
+            )
+        )
     if not row:
         return None
 
     expiry = None
-    if row["token_expiry"]:
+    if row.token_expiry:
         try:
-            expiry = datetime.fromisoformat(row["token_expiry"])
+            expiry = datetime.fromisoformat(row.token_expiry)
         except ValueError:
             pass
 
     try:
-        token = decrypt_token(row["access_token"])
+        token = decrypt_token(row.access_token)
     except Exception:
         return None   # corrupt/mis-keyed — treat as disconnected
 
     return {
-        "broker":        row["broker"],
+        "broker":        row.broker,
         "access_token":  token,
         "token_expiry":  expiry,
-        "meta":          json.loads(row["meta"] or "{}"),
-        "connected_at":  row["connected_at"],
+        "meta":          json.loads(row.meta or "{}"),
+        "connected_at":  row.connected_at,
     }
 
 
 def delete_connection(user_email: str, broker: str) -> bool:
     """Remove a broker connection. Returns True if a row was deleted."""
     broker = broker.lower()
-    with _conn() as db:
+    with SessionLocal() as db:
         cur = db.execute(
-            "DELETE FROM broker_connections WHERE user_email=? AND broker=?",
-            (user_email, broker)
+            delete(BrokerConnection).where(
+                BrokerConnection.user_email == user_email,
+                BrokerConnection.broker == broker,
+            )
         )
         db.commit()
     return cur.rowcount > 0
@@ -195,27 +161,27 @@ def delete_connection(user_email: str, broker: str) -> bool:
 
 def list_connections(user_email: str) -> list[dict]:
     """Return summary (no token) for all connected brokers for a user."""
-    with _conn() as db:
-        rows = db.execute(
-            "SELECT broker, token_expiry, meta, connected_at FROM broker_connections "
-            "WHERE user_email=?",
-            (user_email,)
-        ).fetchall()
+    with SessionLocal() as db:
+        rows = db.scalars(
+            select(BrokerConnection).where(
+                BrokerConnection.user_email == user_email
+            )
+        ).all()
     result = []
     for row in rows:
         expiry = None
-        if row["token_expiry"]:
+        if row.token_expiry:
             try:
-                expiry = datetime.fromisoformat(row["token_expiry"])
+                expiry = datetime.fromisoformat(row.token_expiry)
             except ValueError:
                 pass
         is_expired = expiry is not None and expiry < datetime.utcnow()
         result.append({
-            "broker":       row["broker"],
-            "connected_at": row["connected_at"],
-            "expires_at":   row["token_expiry"],
+            "broker":       row.broker,
+            "connected_at": row.connected_at,
+            "expires_at":   row.token_expiry,
             "is_expired":   is_expired,
-            "meta":         json.loads(row["meta"] or "{}"),
+            "meta":         json.loads(row.meta or "{}"),
         })
     return result
 
@@ -243,14 +209,13 @@ def create_oauth_state(broker: str, user_email: str) -> str:
     """Generate a CSRF state token and persist it. Returns the state string."""
     state = secrets.token_urlsafe(24)
     now = datetime.utcnow().isoformat()
-    with _conn() as db:
+    with SessionLocal() as db:
         # Purge stale states older than TTL
         cutoff = (datetime.utcnow() - timedelta(minutes=_STATE_TTL_MINUTES)).isoformat()
-        db.execute("DELETE FROM oauth_states WHERE created_at < ?", (cutoff,))
-        db.execute(
-            "INSERT INTO oauth_states (state, broker, user_email, created_at) VALUES (?,?,?,?)",
-            (state, broker, user_email, now)
-        )
+        db.execute(delete(OAuthState).where(OAuthState.created_at < cutoff))
+        db.add(OAuthState(
+            state=state, broker=broker, user_email=user_email, created_at=now,
+        ))
         db.commit()
     return state
 
@@ -261,18 +226,20 @@ def consume_oauth_state(state: str) -> Optional[dict]:
     Returns {broker, user_email} or None if invalid/expired.
     """
     cutoff = (datetime.utcnow() - timedelta(minutes=_STATE_TTL_MINUTES)).isoformat()
-    with _conn() as db:
-        row = db.execute(
-            "SELECT broker, user_email, created_at FROM oauth_states WHERE state=?",
-            (state,)
-        ).fetchone()
+    with SessionLocal() as db:
+        row = db.scalar(
+            select(OAuthState).where(OAuthState.state == state)
+        )
         if not row:
             return None
-        db.execute("DELETE FROM oauth_states WHERE state=?", (state,))
+        created_at = row.created_at
+        broker = row.broker
+        user_email = row.user_email
+        db.execute(delete(OAuthState).where(OAuthState.state == state))
         db.commit()
-        if row["created_at"] < cutoff:
+        if created_at < cutoff:
             return None
-        return {"broker": row["broker"], "user_email": row["user_email"]}
+        return {"broker": broker, "user_email": user_email}
 
 
 # ── Current user helper ───────────────────────────────────────────────────────
@@ -298,14 +265,18 @@ def save_app_config(user_email: str, broker: str, api_key: str, api_secret: str)
     now = datetime.utcnow().isoformat()
     enc_key    = encrypt_token(api_key)
     enc_secret = encrypt_token(api_secret)
-    with _conn() as db:
-        db.execute("""
-            INSERT INTO broker_app_config (user_email, broker, api_key, api_secret, created_at)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(user_email, broker) DO UPDATE SET
-              api_key    = excluded.api_key,
-              api_secret = excluded.api_secret
-        """, (user_email, broker, enc_key, enc_secret, now))
+    with SessionLocal() as db:
+        stmt = pg_insert(BrokerAppConfig).values(
+            user_email=user_email, broker=broker,
+            api_key=enc_key, api_secret=enc_secret, created_at=now,
+        ).on_conflict_do_update(
+            index_elements=["user_email", "broker"],
+            set_={
+                "api_key":    enc_key,
+                "api_secret": enc_secret,
+            },
+        )
+        db.execute(stmt)
         db.commit()
 
 
@@ -316,17 +287,19 @@ def get_app_config(user_email: str, broker: str) -> Optional[dict]:
     Returns None if neither DB nor env has credentials.
     """
     broker = broker.lower()
-    with _conn() as db:
-        row = db.execute(
-            "SELECT api_key, api_secret FROM broker_app_config WHERE user_email=? AND broker=?",
-            (user_email, broker)
-        ).fetchone()
+    with SessionLocal() as db:
+        row = db.scalar(
+            select(BrokerAppConfig).where(
+                BrokerAppConfig.user_email == user_email,
+                BrokerAppConfig.broker == broker,
+            )
+        )
 
     if row:
         try:
             return {
-                "api_key":    decrypt_token(row["api_key"]),
-                "api_secret": decrypt_token(row["api_secret"]),
+                "api_key":    decrypt_token(row.api_key),
+                "api_secret": decrypt_token(row.api_secret),
             }
         except Exception:
             pass  # corrupt — fall through to env
@@ -365,11 +338,13 @@ def migrate_kite_env_token(admin_email: str = "era-local-user") -> None:
     if not token:
         return
     # Already migrated?
-    with _conn() as db:
-        existing = db.execute(
-            "SELECT 1 FROM broker_connections WHERE user_email=? AND broker='zerodha'",
-            (admin_email,)
-        ).fetchone()
+    with SessionLocal() as db:
+        existing = db.scalar(
+            select(BrokerConnection.user_email).where(
+                BrokerConnection.user_email == admin_email,
+                BrokerConnection.broker == "zerodha",
+            )
+        )
     if existing:
         return  # Already in DB
 

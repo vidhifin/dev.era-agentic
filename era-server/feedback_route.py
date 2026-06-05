@@ -9,16 +9,12 @@ Routes (all under /api/feedback):
   GET    /api/feedback/{id}         — get single feedback record
   GET    /api/feedback/export/csv   — admin exports all as CSV
 
-Storage: SQLite (era_feedback.db alongside india_market.duckdb).
-Separate from DuckDB so writes never block the read-only market DB.
+Storage: Postgres (SQLAlchemy 2.0). Schema is owned by Alembic.
 """
 
 import csv
 import io
 import json
-import os
-import sqlite3
-import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Optional, Literal
@@ -26,61 +22,24 @@ from typing import Optional, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+from sqlalchemy import select, update, func
 
 from auth import require_analyst, require_admin, get_role
+from db.engine import SessionLocal
+from db.models import Feedback
 
 router = APIRouter()
 
-# ── DB location ───────────────────────────────────────────────────────────────
+# ── Paths (admin.html lives in project root) ───────────────────────────────────
 _ERA_SERVER_DIR = Path(__file__).parent
 _PROJECT_DIR    = _ERA_SERVER_DIR.parent
 
-def _find_feedback_db() -> Path:
-    """Place era_feedback.db next to india_market.duckdb."""
-    candidates = [
-        _PROJECT_DIR / "era_feedback.db",
-        _PROJECT_DIR.parent / "era_feedback.db",
-        Path.home() / "Desktop" / "ERA" / "era_feedback.db",
-    ]
-    # Use the first that exists OR the first whose parent directory exists
-    for c in candidates:
-        if c.exists():
-            return c
-    for c in candidates:
-        if c.parent.exists():
-            return c
-    return candidates[0]
-
-_FEEDBACK_DB = _find_feedback_db()
-_db_lock = threading.Lock()
-
-
-# ── Schema ────────────────────────────────────────────────────────────────────
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS feedback (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    ticker          TEXT    NOT NULL,
-    company_name    TEXT,
-    model_name      TEXT,
-    field_name      TEXT,
-    current_value   TEXT,
-    suggested_value TEXT,
-    note            TEXT    NOT NULL,
-    valuation_json  TEXT,
-    status          TEXT    NOT NULL DEFAULT 'pending',
-    reviewer_note   TEXT,
-    submitted_at    TEXT    NOT NULL,
-    reviewed_at     TEXT
-);
-"""
-
-def _get_conn() -> sqlite3.Connection:
-    conn = sqlite3.connect(str(_FEEDBACK_DB))
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute(_SCHEMA)
-    conn.commit()
-    return conn
+# Columns returned by the list/CSV endpoints (matches the old SELECT order).
+_LIST_COLUMNS = [
+    "id", "ticker", "company_name", "model_name", "field_name",
+    "current_value", "suggested_value", "note",
+    "status", "reviewer_note", "submitted_at", "reviewed_at",
+]
 
 
 # ── Pydantic models ───────────────────────────────────────────────────────────
@@ -100,8 +59,19 @@ class FeedbackReview(BaseModel):
     reviewer_note: Optional[str] = None
 
 
-def _row_to_dict(row) -> dict:
-    d = dict(row)
+_FULL_COLUMNS = [
+    "id", "ticker", "company_name", "model_name", "field_name",
+    "current_value", "suggested_value", "note", "valuation_json",
+    "status", "reviewer_note", "submitted_at", "reviewed_at",
+]
+
+
+def _obj_to_dict(obj: Feedback, columns) -> dict:
+    return {c: getattr(obj, c) for c in columns}
+
+
+def _row_to_dict(obj: Feedback) -> dict:
+    d = _obj_to_dict(obj, _FULL_COLUMNS)
     # Parse valuation_json back to object for API response
     if d.get("valuation_json"):
         try:
@@ -130,20 +100,23 @@ def submit_feedback(body: FeedbackSubmit, role: str = Depends(require_analyst)):
             vj = json.dumps(body.valuation_json)
 
     now = datetime.utcnow().isoformat()
-    with _db_lock:
-        conn = _get_conn()
-        cur = conn.execute("""
-            INSERT INTO feedback
-              (ticker, company_name, model_name, field_name,
-               current_value, suggested_value, note,
-               valuation_json, status, submitted_at)
-            VALUES (?,?,?,?,?,?,?,?,'pending',?)
-        """, (ticker, body.company_name, body.model_name, body.field_name,
-              body.current_value, body.suggested_value, body.note,
-              vj, now))
-        new_id = cur.lastrowid
-        conn.commit()
-        conn.close()
+    with SessionLocal() as s:
+        obj = Feedback(
+            ticker=ticker,
+            company_name=body.company_name,
+            model_name=body.model_name,
+            field_name=body.field_name,
+            current_value=body.current_value,
+            suggested_value=body.suggested_value,
+            note=body.note,
+            valuation_json=vj,
+            status="pending",
+            submitted_at=now,
+        )
+        s.add(obj)
+        s.flush()
+        new_id = obj.id
+        s.commit()
 
     return {"id": new_id, "status": "pending", "message": "Feedback submitted. Thank you!"}
 
@@ -160,36 +133,29 @@ def list_feedback(
     _role:   str           = Depends(require_admin),
 ):
     """Admin: list all feedback, optionally filtered by status or ticker."""
-    conditions, params = [], []
+    conditions = []
     if status:
-        conditions.append("status = ?"); params.append(status)
+        conditions.append(Feedback.status == status)
     if ticker:
-        conditions.append("ticker = ?"); params.append(ticker.upper())
+        conditions.append(Feedback.ticker == ticker.upper())
 
-    where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
-    params += [limit, offset]
+    with SessionLocal() as s:
+        stmt = select(Feedback)
+        if conditions:
+            stmt = stmt.where(*conditions)
+        stmt = stmt.order_by(Feedback.submitted_at.desc()).limit(limit).offset(offset)
+        rows = s.scalars(stmt).all()
 
-    with _db_lock:
-        conn = _get_conn()
-        rows = conn.execute(f"""
-            SELECT id, ticker, company_name, model_name, field_name,
-                   current_value, suggested_value, note,
-                   status, reviewer_note, submitted_at, reviewed_at
-            FROM feedback
-            {where}
-            ORDER BY submitted_at DESC
-            LIMIT ? OFFSET ?
-        """, params).fetchall()
-        total = conn.execute(
-            f"SELECT COUNT(*) FROM feedback {where}", params[:-2]
-        ).fetchone()[0]
-        conn.close()
+        count_stmt = select(func.count()).select_from(Feedback)
+        if conditions:
+            count_stmt = count_stmt.where(*conditions)
+        total = s.scalar(count_stmt)
 
     return {
         "total":  total,
         "limit":  limit,
         "offset": offset,
-        "items":  [dict(r) for r in rows],
+        "items":  [_obj_to_dict(r, _LIST_COLUMNS) for r in rows],
     }
 
 
@@ -198,10 +164,8 @@ def list_feedback(
 # ══════════════════════════════════════════════════════════════════════════════
 @router.get("/api/feedback/{fid}")
 def get_feedback(fid: int, _role: str = Depends(require_admin)):
-    with _db_lock:
-        conn = _get_conn()
-        row = conn.execute("SELECT * FROM feedback WHERE id = ?", [fid]).fetchone()
-        conn.close()
+    with SessionLocal() as s:
+        row = s.scalar(select(Feedback).where(Feedback.id == fid))
     if not row:
         raise HTTPException(status_code=404, detail=f"Feedback #{fid} not found")
     return _row_to_dict(row)
@@ -214,21 +178,16 @@ def get_feedback(fid: int, _role: str = Depends(require_admin)):
 def review_feedback(fid: int, body: FeedbackReview, _role: str = Depends(require_admin)):
     """Admin: approve or reject a feedback item."""
     now = datetime.utcnow().isoformat()
-    with _db_lock:
-        conn = _get_conn()
-        result = conn.execute(
-            "SELECT id FROM feedback WHERE id = ?", [fid]
-        ).fetchone()
-        if not result:
-            conn.close()
+    with SessionLocal() as s:
+        exists = s.scalar(select(Feedback.id).where(Feedback.id == fid))
+        if not exists:
             raise HTTPException(status_code=404, detail=f"Feedback #{fid} not found")
-        conn.execute("""
-            UPDATE feedback
-            SET status = ?, reviewer_note = ?, reviewed_at = ?
-            WHERE id = ?
-        """, (body.status, body.reviewer_note, now, fid))
-        conn.commit()
-        conn.close()
+        s.execute(
+            update(Feedback)
+            .where(Feedback.id == fid)
+            .values(status=body.status, reviewer_note=body.reviewer_note, reviewed_at=now)
+        )
+        s.commit()
 
     return {"id": fid, "status": body.status, "reviewed_at": now}
 
@@ -239,15 +198,10 @@ def review_feedback(fid: int, body: FeedbackReview, _role: str = Depends(require
 @router.get("/api/feedback/export/csv")
 def export_feedback_csv(_role: str = Depends(require_admin)):
     """Admin: download all feedback as CSV."""
-    with _db_lock:
-        conn = _get_conn()
-        rows = conn.execute("""
-            SELECT id, ticker, company_name, model_name, field_name,
-                   current_value, suggested_value, note,
-                   status, reviewer_note, submitted_at, reviewed_at
-            FROM feedback ORDER BY submitted_at DESC
-        """).fetchall()
-        conn.close()
+    with SessionLocal() as s:
+        rows = s.scalars(
+            select(Feedback).order_by(Feedback.submitted_at.desc())
+        ).all()
 
     buf = io.StringIO()
     writer = csv.writer(buf)
@@ -255,7 +209,7 @@ def export_feedback_csv(_role: str = Depends(require_admin)):
                      "Current Value", "Suggested Value", "Note",
                      "Status", "Reviewer Note", "Submitted At", "Reviewed At"])
     for r in rows:
-        writer.writerow(list(r))
+        writer.writerow([getattr(r, c) for c in _LIST_COLUMNS])
 
     buf.seek(0)
     fname = f"era_feedback_{datetime.utcnow().strftime('%Y%m%d')}.csv"

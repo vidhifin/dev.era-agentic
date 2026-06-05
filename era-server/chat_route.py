@@ -2656,14 +2656,13 @@ async def debug_sessions(anon_id: str = "", request: Request = None):
     Diagnostic endpoint — returns session DB state for the requesting user.
     Hit this after sending a chat message to verify history is saving.
     """
-    import sqlite3 as _sqlite3
     user_id = ((request.cookies.get("era_user_email") if request else None) or anon_id or "default")
     cookie_email = (request.cookies.get("era_user_email") if request else None)
 
     out = {
         "session_enabled": _SESSION_ENABLED,
-        "db_path":         DB_PATH if _SESSION_ENABLED else "n/a",
-        "db_exists":       os.path.exists(DB_PATH) if _SESSION_ENABLED else False,
+        "db_path":         "postgres" if _SESSION_ENABLED else "n/a",
+        "db_exists":       _SESSION_ENABLED,
         "resolved_user_id": user_id,
         "cookie_email":    cookie_email,
         "anon_id_param":   anon_id,
@@ -2677,43 +2676,12 @@ async def debug_sessions(anon_id: str = "", request: Request = None):
         return out
 
     try:
-        # Import the DB_PATH from chat_sessions module
-        from chat_sessions import DB_PATH as _db_path
-        out["db_path"]   = _db_path
-        out["db_exists"] = os.path.exists(_db_path)
-
-        con = _sqlite3.connect(_db_path, check_same_thread=False, timeout=5)
-        con.row_factory = _sqlite3.Row
-
-        out["total_sessions"] = con.execute("SELECT COUNT(*) FROM chat_sessions").fetchone()[0]
-        out["total_messages"] = con.execute("SELECT COUNT(*) FROM chat_messages").fetchone()[0]
-
-        rows = con.execute("""
-            SELECT session_id, user_id, ticker, status, message_count, last_active, chat_name
-            FROM chat_sessions
-            WHERE user_id=?
-            ORDER BY last_active DESC LIMIT 10
-        """, (user_id,)).fetchall()
-        out["sessions"] = [dict(r) for r in rows]
-
-        # Also show ALL distinct user_ids so we can detect mismatch
-        uid_rows = con.execute(
-            "SELECT DISTINCT user_id, COUNT(*) as n FROM chat_sessions GROUP BY user_id"
-        ).fetchall()
-        out["all_user_ids"] = [{"user_id": r["user_id"][:30], "sessions": r["n"]} for r in uid_rows]
-
-        con.close()
+        from chat_sessions import debug_session_stats
+        out.update(debug_session_stats(user_id))
     except Exception as e:
         out["error"] = str(e)
 
     return out
-
-
-# reuse DB_PATH from chat_sessions
-try:
-    from chat_sessions import DB_PATH
-except Exception:
-    DB_PATH = "n/a"
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -2725,16 +2693,17 @@ def dna_profile(request: Request, anon_id: str = ""):
         return {"enabled": False}
     user_id = request.cookies.get("era_user_email") or anon_id or "default"
     try:
+        from sqlalchemy import text as _sqltext
         p       = get_profile(user_id)
         profile = p.get_profile()
-        con     = p._conn()
-        total_q = con.execute("SELECT COUNT(*) FROM era_conversations WHERE user_id=?", [user_id]).fetchone()[0]
-        total_v = con.execute("SELECT COUNT(DISTINCT ticker) FROM era_stock_views WHERE user_id=?", [user_id]).fetchone()[0]
-        snaps   = con.execute("SELECT COUNT(*) FROM era_portfolio_snapshots WHERE user_id=?", [user_id]).fetchone()[0]
-        top_asked = con.execute("""
-            SELECT ticker, COUNT(*) as n FROM era_conversations
-            WHERE ticker != '' AND user_id=? GROUP BY ticker ORDER BY n DESC LIMIT 5
-        """, [user_id]).fetchall()
+        con     = p._conn()   # SQLAlchemy Session (Postgres)
+        total_q = con.execute(_sqltext("SELECT COUNT(*) FROM era_conversations WHERE user_id=:uid"), {"uid": user_id}).scalar()
+        total_v = con.execute(_sqltext("SELECT COUNT(DISTINCT ticker) FROM era_stock_views WHERE user_id=:uid"), {"uid": user_id}).scalar()
+        snaps   = con.execute(_sqltext("SELECT COUNT(*) FROM era_portfolio_snapshots WHERE user_id=:uid"), {"uid": user_id}).scalar()
+        top_asked = con.execute(_sqltext(
+            "SELECT ticker, COUNT(*) as n FROM era_conversations "
+            "WHERE ticker != '' AND user_id=:uid GROUP BY ticker ORDER BY n DESC LIMIT 5"
+        ), {"uid": user_id}).fetchall()
         con.close()
         return {
             "enabled": True, "profile": profile,

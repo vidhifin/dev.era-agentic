@@ -14,199 +14,37 @@ Injects into system_prompt:
 """
 
 import os
+import sys
 import json
-import sqlite3
 import time
 import re
 from typing import Optional, Dict, List
 
-# Database is in era-server directory (shared with chat_sessions.py)
-_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-_SERVER_DIR = os.path.join(_SCRIPT_DIR, "era-server")
-DB_PATH = os.path.join(_SERVER_DIR, "era_user.db")
+# This module lives at the repo root; the `db` package lives in era-server/.
+# Make the import resolve regardless of the current working directory.
+_ERA_SERVER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "era-server")
+if os.path.isdir(_ERA_SERVER) and _ERA_SERVER not in sys.path:
+    sys.path.insert(0, _ERA_SERVER)
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.inspection import inspect as sa_inspect
+
+from db.engine import SessionLocal
+from db.models import (
+    EraInvestorProfile,
+    EraBehavioralTraits,
+    EraStockView,
+    EraConversation,
+    EraPortfolioSnapshot,  # noqa: F401  (re-exported for downstream importers)
+)
 
 
-# ── DB Init ────────────────────────────────────────────────────────────────────
-
-def _conn() -> sqlite3.Connection:
-    c = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=15)
-    c.row_factory = sqlite3.Row
-    c.execute("PRAGMA journal_mode=WAL")
-    c.execute("PRAGMA foreign_keys=ON")
-    return c
-
-
-def _init_tables():
-    """Create investor profile tables if they don't exist."""
-    with _conn() as c:
-        c.execute("""
-        CREATE TABLE IF NOT EXISTS era_investor_profiles (
-            user_id                 TEXT PRIMARY KEY,
-            age                     INTEGER,
-            net_worth_cr            REAL,
-            monthly_surplus_k       REAL,
-            risk_appetite           TEXT,
-            holding_period_years    INTEGER,
-            objective               TEXT,
-            created_at              REAL NOT NULL,
-            updated_at              REAL NOT NULL
-        )
-        """)
-        c.execute("""
-        CREATE TABLE IF NOT EXISTS era_behavioral_traits (
-            user_id                     TEXT PRIMARY KEY,
-
-            -- Risk
-            risk_tolerance              TEXT,
-
-            -- Behavior scores (0.0 - 1.0)
-            panic_sell_score            REAL,
-            fomo_score                  REAL,
-            conviction_score            REAL,
-            patience_score              REAL,
-            averaging_down_score        REAL,
-            profit_booking_score        REAL,
-            concentration_preference    REAL,
-
-            -- Investment style scores (0.0 - 1.0)
-            value_investor              REAL,
-            growth_investor             REAL,
-            quality_investor            REAL,
-            dividend_investor           REAL,
-            momentum_investor           REAL,
-            turnaround_investor         REAL,
-
-            -- Sector preferences (0.0 - 1.0)
-            sector_banking              REAL,
-            sector_it                   REAL,
-            sector_pharma               REAL,
-            sector_defence              REAL,
-            sector_psu                  REAL,
-
-            -- Research style (0.0 - 1.0)
-            research_annual_reports     REAL,
-            research_earnings_calls     REAL,
-            research_youtube            REAL,
-            research_broker_reports     REAL,
-            research_macro              REAL,
-
-            -- Decision making (0.0 - 1.0)
-            decision_valuation          REAL,
-            decision_story              REAL,
-            decision_technical          REAL,
-            decision_fundamentals       REAL,
-
-            -- Portfolio behavior
-            avg_holding_period_years    REAL,
-            portfolio_turnover          TEXT,
-            cash_preference             TEXT,
-            diversification_preference  TEXT,
-
-            updated_at                  REAL NOT NULL
-        )
-        """)
-        c.execute("""
-        CREATE TABLE IF NOT EXISTS era_stock_views (
-            user_id                 TEXT NOT NULL,
-            ticker                  TEXT NOT NULL,
-            viewed_at               REAL,
-            held                    INT DEFAULT 0,
-            entry_price             REAL,
-            reason                  TEXT,
-            PRIMARY KEY (user_id, ticker)
-        )
-        """)
-        c.execute("""
-        CREATE TABLE IF NOT EXISTS era_conversations (
-            user_id                 TEXT NOT NULL,
-            ticker                  TEXT DEFAULT '',
-            message_type            TEXT,
-            content                 TEXT,
-            ts                      REAL NOT NULL
-        )
-        """)
-        c.execute("""
-        CREATE TABLE IF NOT EXISTS era_portfolio_snapshots (
-            user_id                 TEXT NOT NULL,
-            snapshot_date           TEXT,
-            holdings_json           TEXT,
-            ts                      REAL NOT NULL
-        )
-        """)
-        c.commit()
-
-        # Add indexes safely
-        try:
-            c.execute("CREATE INDEX IF NOT EXISTS idx_views_user ON era_stock_views(user_id, viewed_at)")
-            c.execute("CREATE INDEX IF NOT EXISTS idx_conv_user ON era_conversations(user_id, ts)")
-            c.commit()
-        except Exception:
-            pass
-
-
-def _migrate_tables():
-    """Handle schema migrations for existing databases."""
-    try:
-        with _conn() as c:
-            # Add missing columns to era_stock_views
-            for col_def in [
-                "viewed_at REAL",
-                "entry_price REAL",
-                "reason TEXT"
-            ]:
-                try:
-                    c.execute(f"ALTER TABLE era_stock_views ADD COLUMN {col_def}")
-                except sqlite3.OperationalError:
-                    pass
-
-            # Migrate era_behavioral_traits to new rich schema
-            # Add new columns if they don't exist (old rows are preserved)
-            new_cols = [
-                "risk_tolerance TEXT",
-                "panic_sell_score REAL",
-                "fomo_score REAL",
-                "conviction_score REAL",
-                "patience_score REAL",
-                "averaging_down_score REAL",
-                "profit_booking_score REAL",
-                "concentration_preference REAL",
-                "value_investor REAL",
-                "growth_investor REAL",
-                "quality_investor REAL",
-                "dividend_investor REAL",
-                "momentum_investor REAL",
-                "turnaround_investor REAL",
-                "sector_banking REAL",
-                "sector_it REAL",
-                "sector_pharma REAL",
-                "sector_defence REAL",
-                "sector_psu REAL",
-                "research_annual_reports REAL",
-                "research_earnings_calls REAL",
-                "research_youtube REAL",
-                "research_broker_reports REAL",
-                "research_macro REAL",
-                "decision_valuation REAL",
-                "decision_story REAL",
-                "decision_technical REAL",
-                "decision_fundamentals REAL",
-                "avg_holding_period_years REAL",
-                "portfolio_turnover TEXT",
-                "cash_preference TEXT",
-                "diversification_preference TEXT",
-            ]
-            for col_def in new_cols:
-                try:
-                    c.execute(f"ALTER TABLE era_behavioral_traits ADD COLUMN {col_def}")
-                except sqlite3.OperationalError:
-                    pass  # already exists
-            c.commit()
-    except Exception:
-        pass
-
-
-_init_tables()
-_migrate_tables()
+def _row_to_dict(obj) -> dict:
+    """Map a SQLAlchemy ORM row to a plain column->value dict."""
+    if obj is None:
+        return {}
+    return {c.key: getattr(obj, c.key) for c in sa_inspect(obj).mapper.column_attrs}
 
 
 # ── Behavioral Detection ──────────────────────────────────────────────────────
@@ -280,55 +118,57 @@ class InvestorProfile:
         self._load()
 
     def _conn(self):
-        """Public accessor for database connection (used by chat_route)."""
-        return _conn()
+        """Public accessor for a DB session (used by chat_route)."""
+        return SessionLocal()
 
     def _load(self):
         """Load profile and traits from DB."""
-        with _conn() as c:
-            row = c.execute(
-                "SELECT * FROM era_investor_profiles WHERE user_id=?",
-                [self.user_id]
-            ).fetchone()
-            self._profile = dict(row) if row else {}
+        with SessionLocal() as s:
+            prof = s.get(EraInvestorProfile, self.user_id)
+            self._profile = _row_to_dict(prof)
 
-            row = c.execute(
-                "SELECT * FROM era_behavioral_traits WHERE user_id=?",
-                [self.user_id]
-            ).fetchone()
-            self._traits = dict(row) if row else {}
+            traits = s.get(EraBehavioralTraits, self.user_id)
+            self._traits = _row_to_dict(traits)
 
     def _save_profile(self):
         """Save profile to DB."""
         if not self._profile:
             return
-        with _conn() as c:
-            keys = list(self._profile.keys())
-            if "user_id" in keys:
-                keys.remove("user_id")
-            values = [self._profile[k] for k in keys]
-            c.execute(
-                f"INSERT OR REPLACE INTO era_investor_profiles (user_id, {','.join(keys)}, created_at, updated_at) "
-                f"VALUES (?, {','.join('?' * len(keys))}, ?, ?)",
-                [self.user_id] + values + [time.time(), time.time()]
+        valid = {c.key for c in sa_inspect(EraInvestorProfile).mapper.column_attrs}
+        cols = {
+            k: v for k, v in self._profile.items()
+            if k in valid and k not in ("user_id", "created_at", "updated_at")
+        }
+        now = time.time()
+        values = {"user_id": self.user_id, "created_at": now, "updated_at": now, **cols}
+        update_cols = {**cols, "updated_at": now}
+        with SessionLocal() as s:
+            stmt = pg_insert(EraInvestorProfile).values(**values)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["user_id"], set_=update_cols
             )
-            c.commit()
+            s.execute(stmt)
+            s.commit()
 
     def _save_traits(self):
         """Save traits to DB."""
         if not self._traits:
             return
-        with _conn() as c:
-            keys = list(self._traits.keys())
-            if "user_id" in keys:
-                keys.remove("user_id")
-            values = [self._traits[k] for k in keys]
-            c.execute(
-                f"INSERT OR REPLACE INTO era_behavioral_traits (user_id, {','.join(keys)}, updated_at) "
-                f"VALUES (?, {','.join('?' * len(keys))}, ?)",
-                [self.user_id] + values + [time.time()]
+        valid = {c.key for c in sa_inspect(EraBehavioralTraits).mapper.column_attrs}
+        cols = {
+            k: v for k, v in self._traits.items()
+            if k in valid and k not in ("user_id", "updated_at")
+        }
+        now = time.time()
+        values = {"user_id": self.user_id, "updated_at": now, **cols}
+        update_cols = {**cols, "updated_at": now}
+        with SessionLocal() as s:
+            stmt = pg_insert(EraBehavioralTraits).values(**values)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["user_id"], set_=update_cols
             )
-            c.commit()
+            s.execute(stmt)
+            s.commit()
 
     def set_profile(self, age=None, net_worth_cr=None, monthly_surplus_k=None,
                     risk_appetite=None, holding_period_years=None, objective=None):
@@ -515,24 +355,37 @@ class InvestorProfile:
 
     def log_stock_view(self, ticker: str, held: bool = False, price: Optional[float] = None):
         """Log a stock view for behavioral tracking."""
-        with _conn() as c:
-            c.execute(
-                "INSERT OR REPLACE INTO era_stock_views (user_id, ticker, viewed_at, held, entry_price) "
-                "VALUES (?, ?, ?, ?, ?)",
-                [self.user_id, ticker, time.time(), 1 if held else 0, price]
+        with SessionLocal() as s:
+            stmt = pg_insert(EraStockView).values(
+                user_id=self.user_id,
+                ticker=ticker,
+                viewed_at=time.time(),
+                held=1 if held else 0,
+                entry_price=price,
             )
-            c.commit()
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["user_id", "ticker"],
+                set_={
+                    "viewed_at": stmt.excluded.viewed_at,
+                    "held": stmt.excluded.held,
+                    "entry_price": stmt.excluded.entry_price,
+                },
+            )
+            s.execute(stmt)
+            s.commit()
 
     def rebuild_profile(self) -> dict:
         """
         Scan conversation history and update behavioral traits.
         Returns: dict of updated traits.
         """
-        with _conn() as c:
-            rows = c.execute(
-                "SELECT content, message_type FROM era_conversations WHERE user_id=? ORDER BY ts DESC LIMIT 50",
-                [self.user_id]
-            ).fetchall()
+        with SessionLocal() as s:
+            rows = s.execute(
+                select(EraConversation.content, EraConversation.message_type)
+                .where(EraConversation.user_id == self.user_id)
+                .order_by(EraConversation.ts.desc())
+                .limit(50)
+            ).all()
 
         panic_scores = []
         turnaround_scores = []
@@ -540,7 +393,7 @@ class InvestorProfile:
         report_reads = 0
 
         for row in rows:
-            msg = row["content"] or ""
+            msg = row.content or ""
             panic_scores.append(_detect_panic_selling(msg))
             turnaround_scores.append(_detect_turnaround_bias(msg))
             psu_opinions.append(_detect_psu_opinion(msg))

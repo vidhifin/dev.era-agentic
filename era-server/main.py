@@ -555,25 +555,23 @@ def _fetch_market_rss(query: str, max_items: int = 5) -> list:
 _USER_DB_PATH = _ERA_SERVER_DIR / "era_user.db"
 
 def _get_top_viewed_tickers(n: int = 5, user_id: str = "") -> list[dict]:
-    """Return top-N tickers by most recent click from era_stock_views, optionally filtered by user."""
-    import sqlite3 as _sq
-    if not _USER_DB_PATH.exists():
-        return []
+    """Return top-N tickers by most recent click from era_stock_views (Postgres), optionally filtered by user."""
     try:
-        con = _sq.connect(str(_USER_DB_PATH))
+        from db.engine import SessionLocal
+        from db.models import EraStockView
+        from sqlalchemy import select, func
+        conds = [EraStockView.ticker.isnot(None), EraStockView.ticker != ""]
         if user_id:
-            rows = con.execute(
-                "SELECT ticker, COUNT(*) as cnt FROM era_stock_views "
-                "WHERE ticker IS NOT NULL AND ticker != '' AND user_id=? "
-                "GROUP BY ticker ORDER BY MAX(ts) DESC LIMIT ?", (user_id, n)
-            ).fetchall()
-        else:
-            rows = con.execute(
-                "SELECT ticker, COUNT(*) as cnt FROM era_stock_views "
-                "WHERE ticker IS NOT NULL AND ticker != '' "
-                "GROUP BY ticker ORDER BY MAX(ts) DESC LIMIT ?", (n,)
-            ).fetchall()
-        con.close()
+            conds.append(EraStockView.user_id == user_id)
+        stmt = (
+            select(EraStockView.ticker, func.count().label("cnt"))
+            .where(*conds)
+            .group_by(EraStockView.ticker)
+            .order_by(func.max(EraStockView.viewed_at).desc())
+            .limit(n)
+        )
+        with SessionLocal() as s:
+            rows = s.execute(stmt).all()
         return [{"ticker": r[0], "views": r[1]} for r in rows]
     except Exception as e:
         print(f"[my-stock-news] DB read error: {e}", flush=True)

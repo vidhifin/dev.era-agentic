@@ -99,31 +99,22 @@ def load_cfg() -> dict:
 
 def _get_user_name(cfg: dict, user_id: str = "default") -> str:
     """
-    Try to read user's name from era_user.duckdb (Google sign-in sets this).
+    Try to read user's name from Postgres user_profiles (Google sign-in sets this).
     Falls back to config.yaml user.name.
     """
     try:
-        import duckdb
-        db_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
-            "era_user.duckdb"
-        )
-        if os.path.exists(db_path):
-            con = duckdb.connect(db_path, read_only=True)
-            # Check if user_profiles table exists
-            tables = [r[0] for r in con.execute(
-                "SELECT table_name FROM information_schema.tables "
-                "WHERE table_schema='main'"
-            ).fetchall()]
-            if "user_profiles" in tables:
-                row = con.execute(
-                    "SELECT name FROM user_profiles WHERE user_id=? LIMIT 1",
-                    [user_id]
-                ).fetchone()
-                con.close()
-                if row and row[0]:
-                    return row[0].split()[0]  # first name only
-            con.close()
+        from sqlalchemy import select
+        from db.engine import SessionLocal
+        from db.models import UserProfile
+
+        with SessionLocal() as s:
+            row = s.execute(
+                select(UserProfile.name)
+                .where(UserProfile.user_id == user_id)
+                .limit(1)
+            ).first()
+        if row and row[0]:
+            return row[0].split()[0]  # first name only
     except Exception as e:
         print(f"[brief] user name DB lookup failed: {e}")
 

@@ -15,10 +15,11 @@ lxml>=5.0.0
 duckduckgo-search>=6.0.0
 resend>=2.0.0
 plivo>=4.50.0
-# Auth (user_auth_route.py): JWT tokens + bcrypt password hashing
+# Auth (user_auth_route.py): JWT tokens + bcrypt password hashing + WebAuthn passkeys
 PyJWT>=2.13.0
 passlib[bcrypt]>=1.7.4
 bcrypt>=4.0.0
+webauthn>=2.0.0
 # Imported at module load — required for the app to boot
 httpx>=0.27.0
 openai>=2.0.0

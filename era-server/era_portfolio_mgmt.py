@@ -15,11 +15,17 @@ Public API:
 """
 
 import json
-import sqlite3
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.inspection import inspect as sa_inspect
+
+from db.engine import SessionLocal
+from db.models import EraPortfolioHealthSnapshot
 
 _USER_DB = Path(__file__).parent / "era_user.db"
 
@@ -30,33 +36,6 @@ _SECTOR_HIGH  = 50.0   # single sector > 50% → high concentration
 _SECTOR_MEDIUM= 35.0   # single sector 35-50% → medium concentration
 _MIN_STOCKS   = 8      # fewer than this → under-diversified
 _IDEAL_STOCKS = 12     # target holding count
-
-
-# ── DB helpers ────────────────────────────────────────────────────────────────
-
-def _conn() -> sqlite3.Connection:
-    c = sqlite3.connect(str(_USER_DB), check_same_thread=False, timeout=15)
-    c.row_factory = sqlite3.Row
-    c.execute("PRAGMA journal_mode=WAL")
-    return c
-
-
-def _init_tables():
-    with _conn() as db:
-        db.executescript("""
-            CREATE TABLE IF NOT EXISTS era_portfolio_snapshots (
-                id           INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id      TEXT NOT NULL,
-                snapshot_date TEXT NOT NULL,
-                portfolio_json TEXT NOT NULL,
-                total_value  REAL,
-                total_pnl_pct REAL,
-                health_score  INTEGER,
-                saved_at     TEXT NOT NULL,
-                UNIQUE(user_id, snapshot_date)
-            );
-            CREATE INDEX IF NOT EXISTS idx_snap_user ON era_portfolio_snapshots(user_id);
-        """)
 
 
 # ── Core analysis ─────────────────────────────────────────────────────────────
@@ -214,43 +193,53 @@ def get_portfolio_health(portfolio: list) -> dict:
 
 def save_portfolio_snapshot(user_id: str, portfolio: list):
     """Save today's portfolio state for drift tracking."""
-    _init_tables()
     health = get_portfolio_health(portfolio)
     today  = datetime.utcnow().date().isoformat()
     now    = datetime.utcnow().isoformat()
     try:
-        with _conn() as db:
-            db.execute(
-                "INSERT OR REPLACE INTO era_portfolio_snapshots "
-                "(user_id, snapshot_date, portfolio_json, total_value, "
-                " total_pnl_pct, health_score, saved_at) "
-                "VALUES (?,?,?,?,?,?,?)",
-                (
-                    user_id, today,
-                    json.dumps(portfolio),
-                    health["total_value"],
-                    health["total_pnl_pct"],
-                    health["score"],
-                    now,
-                ),
+        with SessionLocal() as db:
+            stmt = pg_insert(EraPortfolioHealthSnapshot).values(
+                user_id=user_id,
+                snapshot_date=today,
+                portfolio_json=json.dumps(portfolio),
+                total_value=health["total_value"],
+                total_pnl_pct=health["total_pnl_pct"],
+                health_score=health["score"],
+                saved_at=now,
             )
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["user_id", "snapshot_date"],
+                set_={
+                    "portfolio_json": stmt.excluded.portfolio_json,
+                    "total_value":    stmt.excluded.total_value,
+                    "total_pnl_pct":  stmt.excluded.total_pnl_pct,
+                    "health_score":   stmt.excluded.health_score,
+                    "saved_at":       stmt.excluded.saved_at,
+                },
+            )
+            db.execute(stmt)
+            db.commit()
     except Exception:
         pass
 
 
 def get_last_snapshot(user_id: str) -> Optional[dict]:
     """Returns the most recent saved snapshot (excluding today)."""
-    _init_tables()
     today = datetime.utcnow().date().isoformat()
     try:
-        with _conn() as db:
+        with SessionLocal() as db:
             row = db.execute(
-                "SELECT * FROM era_portfolio_snapshots "
-                "WHERE user_id = ? AND snapshot_date < ? "
-                "ORDER BY snapshot_date DESC LIMIT 1",
-                (user_id, today),
-            ).fetchone()
-        return dict(row) if row else None
+                select(EraPortfolioHealthSnapshot)
+                .where(
+                    EraPortfolioHealthSnapshot.user_id == user_id,
+                    EraPortfolioHealthSnapshot.snapshot_date < today,
+                )
+                .order_by(EraPortfolioHealthSnapshot.snapshot_date.desc())
+                .limit(1)
+            ).scalars().first()
+        if not row:
+            return None
+        return {c.key: getattr(row, c.key) for c in sa_inspect(row).mapper.column_attrs}
     except Exception:
         return None
 

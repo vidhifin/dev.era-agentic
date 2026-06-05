@@ -1,6 +1,6 @@
 """
 ERA Waitlist Backend — FastAPI router
-SQLite-based waitlist with:
+Postgres-based waitlist (SQLAlchemy 2.0; schema owned by Alembic) with:
   - Registration (name, email, phone, reason, heard_from, referral)
   - Position tracking (order + bonus points)
   - Action claiming: WhatsApp / email / LinkedIn share → +5 each (once per platform)
@@ -9,56 +9,21 @@ SQLite-based waitlist with:
 """
 
 import os
-import sqlite3
 import string
 import random
 from datetime import datetime
-from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
+
+from db.engine import SessionLocal
+from db.models import Waitlist, WaitlistAction
 
 router = APIRouter()
-
-# ── DB location ───────────────────────────────────────────────────────────────
-_DB_PATH = Path(__file__).parent / "waitlist.db"
-
-
-def _conn():
-    c = sqlite3.connect(str(_DB_PATH))
-    c.row_factory = sqlite3.Row
-    return c
-
-
-def _init_db():
-    with _conn() as db:
-        db.executescript("""
-            CREATE TABLE IF NOT EXISTS waitlist (
-                id             INTEGER PRIMARY KEY AUTOINCREMENT,
-                name           TEXT    NOT NULL,
-                email          TEXT    NOT NULL UNIQUE,
-                phone          TEXT,
-                reason         TEXT,
-                heard_from     TEXT,
-                referral_code  TEXT    UNIQUE,
-                referred_by    TEXT,
-                bonus          INTEGER DEFAULT 0,
-                registered_at  TEXT    NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS waitlist_actions (
-                id           INTEGER PRIMARY KEY AUTOINCREMENT,
-                email        TEXT    NOT NULL,
-                action_type  TEXT    NOT NULL,
-                claimed_at   TEXT    NOT NULL,
-                UNIQUE(email, action_type)
-            );
-        """)
-
-
-_init_db()
 
 
 # ── Internal helpers ──────────────────────────────────────────────────────────
@@ -66,49 +31,54 @@ _init_db()
 def _gen_code() -> str:
     """Generate unique 6-char referral code like ERA-X4F2KQ."""
     chars = string.ascii_uppercase + string.digits
-    with _conn() as db:
+    with SessionLocal() as db:
         while True:
             code = "ERA-" + "".join(random.choices(chars, k=6))
-            row = db.execute(
-                "SELECT 1 FROM waitlist WHERE referral_code=?", (code,)
-            ).fetchone()
+            row = db.scalar(
+                select(Waitlist.id).where(Waitlist.referral_code == code)
+            )
             if not row:
                 return code
 
 
 def _position_info(email: str) -> dict:
     """Return position data for a registered email."""
-    with _conn() as db:
+    with SessionLocal() as db:
         row = db.execute(
-            "SELECT id, name, bonus, referral_code, registered_at FROM waitlist WHERE email=?",
-            (email,)
-        ).fetchone()
+            select(
+                Waitlist.id, Waitlist.name, Waitlist.bonus,
+                Waitlist.referral_code, Waitlist.registered_at,
+            ).where(Waitlist.email == email)
+        ).first()
         if not row:
             return {}
 
         # Rank: sorted by (bonus DESC, registered_at ASC) — more bonus = higher up
-        pos_row = db.execute("""
-            SELECT COUNT(*) AS pos FROM waitlist
-            WHERE bonus > ?
-               OR (bonus = ? AND registered_at < ?)
-        """, (row["bonus"], row["bonus"], row["registered_at"])).fetchone()
-        position = (pos_row["pos"] if pos_row else 0) + 1
+        pos = db.scalar(
+            select(func.count()).select_from(Waitlist).where(
+                or_(
+                    Waitlist.bonus > row.bonus,
+                    (Waitlist.bonus == row.bonus) & (Waitlist.registered_at < row.registered_at),
+                )
+            )
+        )
+        position = (pos or 0) + 1
 
-        total = db.execute("SELECT COUNT(*) AS cnt FROM waitlist").fetchone()["cnt"]
+        total = db.scalar(select(func.count()).select_from(Waitlist))
 
-        actions = db.execute(
-            "SELECT action_type FROM waitlist_actions WHERE email=?", (email,)
-        ).fetchall()
-        claimed = [a["action_type"] for a in actions]
+        actions = db.scalars(
+            select(WaitlistAction.action_type).where(WaitlistAction.email == email)
+        ).all()
+        claimed = list(actions)
 
         return {
-            "name":            row["name"],
+            "name":            row.name,
             "email":           email,
             "position":        position,
             "total":           total,
-            "bonus":           row["bonus"],
+            "bonus":           row.bonus,
             "claimed_actions": claimed,
-            "referral_code":   row["referral_code"],
+            "referral_code":   row.referral_code,
         }
 
 
@@ -252,32 +222,30 @@ def register(req: RegisterRequest):
     if not email or "@" not in email:
         raise HTTPException(status_code=400, detail="Invalid email address")
 
-    with _conn() as db:
+    with SessionLocal() as db:
         # Duplicate check
-        if db.execute("SELECT 1 FROM waitlist WHERE email=?", (email,)).fetchone():
+        if db.scalar(select(Waitlist.id).where(Waitlist.email == email)):
             raise HTTPException(status_code=409, detail="Email already on waitlist")
 
         # Validate referral code
         referrer = None
         if req.ref:
-            ref_row = db.execute(
-                "SELECT email FROM waitlist WHERE referral_code=?", (req.ref.strip(),)
-            ).fetchone()
-            if ref_row:
-                referrer = ref_row["email"]
+            referrer = db.scalar(
+                select(Waitlist.email).where(Waitlist.referral_code == req.ref.strip())
+            )
 
         code = _gen_code()
         now  = datetime.utcnow().isoformat()
 
-        db.execute("""
-            INSERT INTO waitlist
-              (name, email, phone, reason, heard_from, referral_code, referred_by, registered_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            req.name.strip(), email,
-            req.phone or None, req.reason or None,
-            req.heard_from or None, code,
-            referrer, now,
+        db.add(Waitlist(
+            name=req.name.strip(),
+            email=email,
+            phone=req.phone or None,
+            reason=req.reason or None,
+            heard_from=req.heard_from or None,
+            referral_code=code,
+            referred_by=referrer,
+            registered_at=now,
         ))
         db.commit()
 
@@ -309,8 +277,8 @@ def register(req: RegisterRequest):
 def status_data(email: str):
     """JSON status for the live tracker page — called client-side via fetch."""
     email = email.lower().strip()
-    with _conn() as db:
-        if not db.execute("SELECT 1 FROM waitlist WHERE email=?", (email,)).fetchone():
+    with SessionLocal() as db:
+        if not db.scalar(select(Waitlist.id).where(Waitlist.email == email)):
             raise HTTPException(status_code=404, detail="Email not found on waitlist")
     return _position_info(email)
 
@@ -324,21 +292,25 @@ def claim_action(req: ActionRequest):
     if action_type not in VALID:
         raise HTTPException(status_code=400, detail=f"action_type must be one of {VALID}")
 
-    with _conn() as db:
-        if not db.execute("SELECT 1 FROM waitlist WHERE email=?", (email,)).fetchone():
+    with SessionLocal() as db:
+        if not db.scalar(select(Waitlist.id).where(Waitlist.email == email)):
             raise HTTPException(status_code=404, detail="Email not found on waitlist")
 
         try:
-            db.execute("""
-                INSERT INTO waitlist_actions (email, action_type, claimed_at)
-                VALUES (?, ?, ?)
-            """, (email, action_type, datetime.utcnow().isoformat()))
+            db.add(WaitlistAction(
+                email=email,
+                action_type=action_type,
+                claimed_at=datetime.utcnow().isoformat(),
+            ))
             db.execute(
-                "UPDATE waitlist SET bonus = bonus + 5 WHERE email=?", (email,)
+                update(Waitlist)
+                .where(Waitlist.email == email)
+                .values(bonus=Waitlist.bonus + 5)
             )
             db.commit()
             new_claim = True
-        except sqlite3.IntegrityError:
+        except IntegrityError:
+            db.rollback()
             new_claim = False
 
     info = _position_info(email)
@@ -354,8 +326,8 @@ def claim_action(req: ActionRequest):
 @router.get("/waitlist/count")
 def waitlist_count():
     """Public count — used on landing page to show "X people on waitlist"."""
-    with _conn() as db:
-        total = db.execute("SELECT COUNT(*) AS cnt FROM waitlist").fetchone()["cnt"]
+    with SessionLocal() as db:
+        total = db.scalar(select(func.count()).select_from(Waitlist))
     return {"total": total}
 
 

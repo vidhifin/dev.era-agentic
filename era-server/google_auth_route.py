@@ -85,36 +85,25 @@ async def verify_google_credential(req: CredentialPayload, response: Response):
 
     print(f"[GoogleAuth] Signed in: {email} ({name})", flush=True)
 
-    # ── Persist user profile to era-server/era_user.db (SQLite) ──────────────
+    # ── Persist user profile to Postgres (user_profiles) ─────────────────────
     # (e.g. morning brief uses this to personalise with the user's real name)
     try:
-        import sqlite3 as _sqlite3
-        _ERA_SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
-        _db_path = os.path.join(_ERA_SERVER_DIR, "era_user.db")
-        con = _sqlite3.connect(_db_path)
-        con.execute("PRAGMA journal_mode=WAL")
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS user_profiles (
-                user_id    TEXT PRIMARY KEY,
-                email      TEXT,
-                name       TEXT,
-                google_sub TEXT,
-                created_at TEXT,
-                updated_at TEXT
-            )
-        """)
-        _now = __import__('datetime').datetime.now().isoformat()
-        con.execute("""
-            INSERT INTO user_profiles (user_id, email, name, google_sub, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT (user_id) DO UPDATE SET
-                email      = excluded.email,
-                name       = excluded.name,
-                google_sub = excluded.google_sub,
-                updated_at = excluded.updated_at
-        """, [email, email, name, sub, _now, _now])
-        con.commit()
-        con.close()
+        from datetime import datetime as _datetime
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+        from db.engine import SessionLocal
+        from db.models import UserProfile
+
+        _now = _datetime.now().isoformat()
+        stmt = pg_insert(UserProfile).values(
+            user_id=email, email=email, name=name, google_sub=sub,
+            created_at=_now, updated_at=_now,
+        ).on_conflict_do_update(
+            index_elements=["user_id"],
+            set_={"email": email, "name": name, "google_sub": sub, "updated_at": _now},
+        )
+        with SessionLocal() as s:
+            s.execute(stmt)
+            s.commit()
         print(f"[GoogleAuth] Profile saved to DB for {email}", flush=True)
     except Exception as e:
         print(f"[GoogleAuth] Profile DB save failed (non-fatal): {e}", flush=True)

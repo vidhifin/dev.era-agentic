@@ -5,9 +5,7 @@ Routes:
   POST /api/analytics/event     — log a frontend event (fire-and-forget)
   GET  /api/analytics/summary   — admin dashboard stats (key=Admin123)
 
-Events stored in era_analytics.db (SQLite) alongside era_user.db.
-SQLite chosen over DuckDB because it handles high-frequency concurrent
-writes from multiple frontend tabs without locking issues.
+Events stored in Postgres (SQLAlchemy 2.0). Schema is owned by Alembic.
 
 Event schema
 ────────────
@@ -25,60 +23,22 @@ Event schema
 from __future__ import annotations
 
 import hashlib
-import json
 import os
-import sqlite3
-import time
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy import func, select, text
+
+from db.engine import SessionLocal
+from db.models import AnalyticsEvent
 
 router = APIRouter()
 
-# ── DB ────────────────────────────────────────────────────────────────────────
-_DB_PATH = Path(__file__).parent.parent / "era_analytics.db"
+# ── Config ────────────────────────────────────────────────────────────────────
 _ADMIN_KEY = os.getenv("ADMIN_KEY", "Admin123")
-
-
-def _get_con() -> sqlite3.Connection:
-    con = sqlite3.connect(str(_DB_PATH), check_same_thread=False)
-    con.execute("PRAGMA journal_mode=WAL")
-    con.execute("PRAGMA synchronous=NORMAL")
-    return con
-
-
-def _init_db() -> None:
-    con = _get_con()
-    con.executescript("""
-        CREATE TABLE IF NOT EXISTS events (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            event_type  TEXT    NOT NULL,
-            symbol      TEXT,
-            page        TEXT,
-            session_id  TEXT,
-            properties  TEXT,
-            ip_hash     TEXT,
-            created_at  TEXT    DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
-        );
-        CREATE INDEX IF NOT EXISTS idx_events_type    ON events(event_type);
-        CREATE INDEX IF NOT EXISTS idx_events_symbol  ON events(symbol);
-        CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at);
-        CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id);
-    """)
-    con.commit()
-    con.close()
-    print(f"[Analytics] DB ready → {_DB_PATH}", flush=True)
-
-
-# Initialise on import
-try:
-    _init_db()
-except Exception as _e:
-    print(f"[Analytics] DB init warning: {_e}", flush=True)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -115,17 +75,19 @@ async def log_event(payload: EventPayload, request: Request):
     """
     try:
         ip_hash = _hash_ip(_client_ip(request))
-        props   = json.dumps(payload.properties) if payload.properties else None
+        props   = payload.properties or None   # JSONB column — store the dict directly
         sym     = (payload.symbol or "").upper().strip() or None
 
-        con = _get_con()
-        con.execute(
-            """INSERT INTO events (event_type, symbol, page, session_id, properties, ip_hash)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            [payload.event_type, sym, payload.page, payload.session_id, props, ip_hash],
-        )
-        con.commit()
-        con.close()
+        with SessionLocal() as s:
+            s.add(AnalyticsEvent(
+                event_type=payload.event_type,
+                symbol=sym,
+                page=payload.page,
+                session_id=payload.session_id,
+                properties=props,
+                ip_hash=ip_hash,
+            ))
+            s.commit()
     except Exception as e:
         print(f"[Analytics] log_event error: {e}", flush=True)
 
@@ -142,74 +104,75 @@ def analytics_summary(key: str = "", days: int = 30):
         return JSONResponse({"error": "Unauthorized"}, status_code=403)
 
     try:
-        con = _get_con()
+        # created_at is stored as text → cast to timestamptz for time math.
+        # Cutoff computed in Postgres relative to now().
+        since = "created_at::timestamptz >= now() - make_interval(days => :days)"
+        p = {"days": days}
 
-        since = f"datetime('now', '-{days} days')"
+        with SessionLocal() as s:
+            # Total events
+            total = s.execute(
+                text(f"SELECT COUNT(*) FROM events WHERE {since}"), p
+            ).scalar()
 
-        # Total events
-        total = con.execute(
-            f"SELECT COUNT(*) FROM events WHERE created_at >= {since}"
-        ).fetchone()[0]
+            # Events by type
+            by_type = s.execute(
+                text(f"""SELECT event_type, COUNT(*) AS n
+                         FROM events WHERE {since}
+                         GROUP BY event_type ORDER BY n DESC"""), p
+            ).fetchall()
 
-        # Events by type
-        by_type = con.execute(
-            f"""SELECT event_type, COUNT(*) as n
-                FROM events WHERE created_at >= {since}
-                GROUP BY event_type ORDER BY n DESC""",
-        ).fetchall()
+            # Top stocks viewed
+            top_stocks = s.execute(
+                text(f"""SELECT symbol, COUNT(*) AS views
+                         FROM events
+                         WHERE event_type = 'stock_view'
+                           AND symbol IS NOT NULL
+                           AND {since}
+                         GROUP BY symbol ORDER BY views DESC LIMIT 20"""), p
+            ).fetchall()
 
-        # Top stocks viewed
-        top_stocks = con.execute(
-            f"""SELECT symbol, COUNT(*) as views
-                FROM events
-                WHERE event_type = 'stock_view'
-                  AND symbol IS NOT NULL
-                  AND created_at >= {since}
-                GROUP BY symbol ORDER BY views DESC LIMIT 20""",
-        ).fetchall()
+            # Top searches
+            top_searches = s.execute(
+                text(f"""SELECT symbol, COUNT(*) AS n
+                         FROM events
+                         WHERE event_type = 'stock_search'
+                           AND symbol IS NOT NULL
+                           AND {since}
+                         GROUP BY symbol ORDER BY n DESC LIMIT 20"""), p
+            ).fetchall()
 
-        # Top searches
-        top_searches = con.execute(
-            f"""SELECT symbol, COUNT(*) as n
-                FROM events
-                WHERE event_type = 'stock_search'
-                  AND symbol IS NOT NULL
-                  AND created_at >= {since}
-                GROUP BY symbol ORDER BY n DESC LIMIT 20""",
-        ).fetchall()
+            # Daily active sessions (unique session_ids per day)
+            daily_sessions = s.execute(
+                text(f"""SELECT to_char(date_trunc('day', created_at::timestamptz), 'YYYY-MM-DD') AS day,
+                                COUNT(DISTINCT session_id) AS sessions
+                         FROM events
+                         WHERE {since}
+                           AND session_id IS NOT NULL
+                         GROUP BY day ORDER BY day DESC LIMIT 30"""), p
+            ).fetchall()
 
-        # Daily active sessions (unique session_ids per day)
-        daily_sessions = con.execute(
-            f"""SELECT DATE(created_at) as day, COUNT(DISTINCT session_id) as sessions
-                FROM events
-                WHERE created_at >= {since}
-                  AND session_id IS NOT NULL
-                GROUP BY day ORDER BY day DESC LIMIT 30""",
-        ).fetchall()
+            # Tab distribution
+            tab_dist = s.execute(
+                text(f"""SELECT properties ->> 'tab' AS tab, COUNT(*) AS n
+                         FROM events
+                         WHERE event_type IN ('tab_switch', 'val_tab_switch')
+                           AND {since}
+                         GROUP BY tab ORDER BY n DESC"""), p
+            ).fetchall()
 
-        # Tab distribution
-        tab_dist = con.execute(
-            f"""SELECT json_extract(properties, '$.tab') as tab, COUNT(*) as n
-                FROM events
-                WHERE event_type IN ('tab_switch', 'val_tab_switch')
-                  AND created_at >= {since}
-                GROUP BY tab ORDER BY n DESC""",
-        ).fetchall()
+            # Page distribution
+            page_dist = s.execute(
+                text(f"""SELECT page, COUNT(*) AS n
+                         FROM events WHERE {since} AND page IS NOT NULL
+                         GROUP BY page ORDER BY n DESC"""), p
+            ).fetchall()
 
-        # Page distribution
-        page_dist = con.execute(
-            f"""SELECT page, COUNT(*) as n
-                FROM events WHERE created_at >= {since} AND page IS NOT NULL
-                GROUP BY page ORDER BY n DESC""",
-        ).fetchall()
-
-        # Unique sessions total
-        unique_sessions = con.execute(
-            f"""SELECT COUNT(DISTINCT session_id) FROM events
-                WHERE created_at >= {since} AND session_id IS NOT NULL""",
-        ).fetchone()[0]
-
-        con.close()
+            # Unique sessions total
+            unique_sessions = s.execute(
+                text(f"""SELECT COUNT(DISTINCT session_id) FROM events
+                         WHERE {since} AND session_id IS NOT NULL"""), p
+            ).scalar()
 
         return {
             "period_days":      days,

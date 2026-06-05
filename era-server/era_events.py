@@ -1,8 +1,8 @@
 """
 ERA Event Alerts — Level 7: Upcoming Corporate Events + Portfolio Impact
 
-Reads from era_nse_calendar.db (nse_events) — populated by nse_calendar_scraper.py
-Stores per-user impact alerts in era_user.db (era_event_alerts)
+Reads upcoming events from Postgres (nse_events) — populated by nse_calendar_scraper.py
+Stores per-user impact alerts in Postgres (era_event_alerts). Schema owned by Alembic.
 
 Public API:
   compute_event_alerts(user_id, portfolio)                -> list[dict]
@@ -10,14 +10,16 @@ Public API:
   get_active_alerts(user_id)                              -> list[dict]
 """
 
-import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Optional
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from db.engine import SessionLocal
+from db.models import EraEventAlert, NseEvent
 
 _HERE        = Path(__file__).parent
-_NSE_CAL_DB  = _HERE / "era_nse_calendar.db"
-_USER_DB     = _HERE / "era_user.db"
 
 DAYS_AHEAD   = 14     # look-ahead window for alert computation
 HIGH_PCT     = 15.0   # portfolio weight (%) threshold for HIGH severity
@@ -29,67 +31,29 @@ _RISK_EVENTS     = {"results", "board_meeting"}
 _CATALYST_EVENTS = {"dividend", "split", "bonus", "rights"}
 
 
-# ── DB helpers ────────────────────────────────────────────────────────────────
-
-def _user_conn() -> sqlite3.Connection:
-    c = sqlite3.connect(str(_USER_DB), check_same_thread=False, timeout=15)
-    c.row_factory = sqlite3.Row
-    c.execute("PRAGMA journal_mode=WAL")
-    return c
-
-
-def _nse_conn() -> Optional[sqlite3.Connection]:
-    if not _NSE_CAL_DB.exists():
-        return None
-    c = sqlite3.connect(str(_NSE_CAL_DB), check_same_thread=False, timeout=10)
-    c.row_factory = sqlite3.Row
-    c.execute("PRAGMA query_only=ON")
-    return c
-
-
-def _init_tables():
-    with _user_conn() as db:
-        db.executescript("""
-            CREATE TABLE IF NOT EXISTS era_event_alerts (
-                id           INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id      TEXT NOT NULL,
-                symbol       TEXT NOT NULL,
-                event_type   TEXT NOT NULL,
-                event_date   TEXT NOT NULL,
-                purpose      TEXT,
-                severity     TEXT NOT NULL,
-                exposure_pct REAL NOT NULL,
-                days_away    INTEGER NOT NULL,
-                computed_at  TEXT NOT NULL,
-                UNIQUE(user_id, symbol, event_date, event_type)
-            );
-            CREATE INDEX IF NOT EXISTS idx_era_alerts_user ON era_event_alerts(user_id);
-            CREATE INDEX IF NOT EXISTS idx_era_alerts_date ON era_event_alerts(event_date);
-        """)
-
-
 # ── Core helpers ──────────────────────────────────────────────────────────────
 
 def _upcoming_events(symbols: list, days: int = DAYS_AHEAD) -> list:
-    db = _nse_conn()
-    if not db or not symbols:
+    if not symbols:
         return []
     today = datetime.utcnow().date()
     end   = today + timedelta(days=days)
-    ph    = ",".join("?" * len(symbols))
     try:
-        rows = db.execute(
-            f"SELECT symbol, event_type, event_date, purpose "
-            f"FROM nse_events "
-            f"WHERE symbol IN ({ph}) AND event_date BETWEEN ? AND ? "
-            f"ORDER BY event_date ASC",
-            symbols + [today.isoformat(), end.isoformat()],
-        ).fetchall()
-        return [dict(r) for r in rows]
+        with SessionLocal() as db:
+            rows = db.execute(
+                select(
+                    NseEvent.symbol, NseEvent.event_type,
+                    NseEvent.event_date, NseEvent.purpose,
+                )
+                .where(
+                    NseEvent.symbol.in_(symbols),
+                    NseEvent.event_date.between(today.isoformat(), end.isoformat()),
+                )
+                .order_by(NseEvent.event_date.asc())
+            ).all()
+        return [dict(r._mapping) for r in rows]
     except Exception:
         return []
-    finally:
-        db.close()
 
 
 def _severity(event_type: str, exposure_pct: float, days_away: int) -> str:
@@ -113,7 +77,6 @@ def compute_event_alerts(user_id: str, portfolio: list) -> list:
     Check all portfolio holdings for upcoming events, compute per-user impact,
     persist results to era_event_alerts, return HIGH+MEDIUM alerts.
     """
-    _init_tables()
     if not portfolio:
         return []
 
@@ -128,7 +91,7 @@ def compute_event_alerts(user_id: str, portfolio: list) -> list:
     now_iso  = datetime.utcnow().isoformat()
     results  = []
 
-    with _user_conn() as db:
+    with SessionLocal() as db:
         for ev in events:
             sym      = ev.get("symbol", "")
             exposure = symbol_to_pct.get(sym, 0.0)
@@ -146,14 +109,22 @@ def compute_event_alerts(user_id: str, portfolio: list) -> list:
             ev_type  = ev.get("event_type", "other")
             sev      = _severity(ev_type, exposure, days_away)
 
-            db.execute(
-                "INSERT OR REPLACE INTO era_event_alerts "
-                "(user_id, symbol, event_type, event_date, purpose, "
-                " severity, exposure_pct, days_away, computed_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?)",
-                (user_id, sym, ev_type, ev_date, ev.get("purpose", ""),
-                 sev, round(exposure, 1), days_away, now_iso),
+            stmt = pg_insert(EraEventAlert).values(
+                user_id=user_id, symbol=sym, event_type=ev_type, event_date=ev_date,
+                purpose=ev.get("purpose", ""), severity=sev,
+                exposure_pct=round(exposure, 1), days_away=days_away,
+                computed_at=now_iso,
+            ).on_conflict_do_update(
+                index_elements=["user_id", "symbol", "event_date", "event_type"],
+                set_={
+                    "purpose":      ev.get("purpose", ""),
+                    "severity":     sev,
+                    "exposure_pct": round(exposure, 1),
+                    "days_away":    days_away,
+                    "computed_at":  now_iso,
+                },
             )
+            db.execute(stmt)
 
             if sev in ("HIGH", "MEDIUM"):
                 results.append({
@@ -174,22 +145,25 @@ def compute_event_alerts(user_id: str, portfolio: list) -> list:
 
 def get_active_alerts(user_id: str) -> list:
     """Return cached HIGH/MEDIUM alerts from DB without recomputing."""
-    _init_tables()
     today = datetime.utcnow().date().isoformat()
     end   = (datetime.utcnow().date() + timedelta(days=DAYS_AHEAD)).isoformat()
     try:
-        with _user_conn() as db:
+        with SessionLocal() as db:
             rows = db.execute(
-                "SELECT symbol, event_type, event_date, purpose, "
-                "       severity, exposure_pct, days_away "
-                "FROM era_event_alerts "
-                "WHERE user_id = ? "
-                "  AND severity IN ('HIGH','MEDIUM') "
-                "  AND event_date BETWEEN ? AND ? "
-                "ORDER BY days_away ASC, exposure_pct DESC",
-                (user_id, today, end),
-            ).fetchall()
-        return [dict(r) for r in rows]
+                select(
+                    EraEventAlert.symbol, EraEventAlert.event_type,
+                    EraEventAlert.event_date, EraEventAlert.purpose,
+                    EraEventAlert.severity, EraEventAlert.exposure_pct,
+                    EraEventAlert.days_away,
+                )
+                .where(
+                    EraEventAlert.user_id == user_id,
+                    EraEventAlert.severity.in_(("HIGH", "MEDIUM")),
+                    EraEventAlert.event_date.between(today, end),
+                )
+                .order_by(EraEventAlert.days_away.asc(), EraEventAlert.exposure_pct.desc())
+            ).all()
+        return [dict(r._mapping) for r in rows]
     except Exception:
         return []
 

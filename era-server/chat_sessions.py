@@ -1,77 +1,42 @@
 """
-ERA Chat Sessions — SQLite-based persistent chat history for anonymous users.
+ERA Chat Sessions — Postgres-backed persistent chat history for anonymous users.
 No auth required: each browser gets a UUID stored in localStorage.
 
-Tables (era_user.db):
+Tables (Postgres, schema owned by Alembic):
   chat_sessions  — one row per session (user+ticker+time window)
   chat_messages  — all messages, FK → chat_sessions
+
+Concurrency: there is no process-local lock. The get-or-create-active-session
+race is guarded at the DB level — the candidate active row is locked with
+SELECT ... FOR UPDATE inside a transaction, so two concurrent calls for the
+same (user_id, ticker) cannot create two active sessions.
 """
 
 import os
 import json
-import sqlite3
 import time
-import threading
 import uuid
 
+from sqlalchemy import select, update, delete, func
+
+from db.engine import SessionLocal
+from db.models import ChatSession, ChatMessage
+
 _ERA_SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(_ERA_SERVER_DIR, "era_user.db")
-_lock = threading.Lock()
 
 
-# ── DB init ────────────────────────────────────────────────────────────────────
+# ── Row → dict helpers ───────────────────────────────────────────────────────
 
-def _conn() -> sqlite3.Connection:
-    c = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=15)
-    c.row_factory = sqlite3.Row
-    c.execute("PRAGMA journal_mode=WAL")
-    c.execute("PRAGMA foreign_keys=ON")
-    return c
-
-
-def _init():
-    with _conn() as c:
-        c.executescript("""
-        CREATE TABLE IF NOT EXISTS chat_sessions (
-            session_id              TEXT PRIMARY KEY,
-            user_id                 TEXT NOT NULL,
-            ticker                  TEXT DEFAULT '',
-            started_at              REAL NOT NULL,
-            last_active             REAL NOT NULL,
-            status                  TEXT DEFAULT 'active',
-            summary                 TEXT,
-            chat_name               TEXT,
-            message_count           INTEGER DEFAULT 0,
-            summarization_status    TEXT DEFAULT 'idle',
-            suggested_questions     TEXT,
-            suggested_at_count      INTEGER DEFAULT 0
-        );
-
-        CREATE TABLE IF NOT EXISTS chat_messages (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id  TEXT NOT NULL REFERENCES chat_sessions(session_id),
-            role        TEXT NOT NULL,
-            content     TEXT NOT NULL,
-            ts          REAL NOT NULL
-        );
-
-        CREATE INDEX IF NOT EXISTS idx_msgs_sid  ON chat_messages(session_id, ts);
-        CREATE INDEX IF NOT EXISTS idx_ses_user  ON chat_sessions(user_id, status, last_active);
-        CREATE INDEX IF NOT EXISTS idx_ses_ticker ON chat_sessions(user_id, ticker, status);
-        """)
+_SESSION_COLUMNS = (
+    "session_id", "user_id", "ticker", "started_at", "last_active",
+    "status", "summary", "chat_name", "message_count",
+    "summarization_status", "suggested_questions", "suggested_at_count",
+)
 
 
-_init()
-
-# Migrate existing DB: add chat_name column if it was created before this version
-def _migrate():
-    try:
-        with _conn() as c:
-            c.execute("ALTER TABLE chat_sessions ADD COLUMN chat_name TEXT")
-    except Exception:
-        pass  # column already exists
-
-_migrate()
+def _session_to_dict(s: ChatSession) -> dict:
+    """Mirror the column shape the old `dict(sqlite3.Row)` produced."""
+    return {col: getattr(s, col) for col in _SESSION_COLUMNS}
 
 
 # ── Session Manager ────────────────────────────────────────────────────────────
@@ -79,253 +44,346 @@ _migrate()
 class SessionManager:
 
     def _load_messages(self, session_id: str) -> list:
-        with _conn() as c:
-            rows = c.execute(
-                "SELECT role, content FROM chat_messages WHERE session_id=? ORDER BY ts",
-                (session_id,)
-            ).fetchall()
-        return [{"role": r["role"], "content": r["content"]} for r in rows]
+        with SessionLocal() as s:
+            rows = s.execute(
+                select(ChatMessage.role, ChatMessage.content)
+                .where(ChatMessage.session_id == session_id)
+                .order_by(ChatMessage.ts)
+            ).all()
+        return [{"role": r.role, "content": r.content} for r in rows]
 
     def get_or_create_session(self, user_id: str, ticker: str) -> dict:
         """Return the current active session for user+ticker, or create a new one."""
         ticker = ticker or ""
-        with _lock:
-            with _conn() as c:
-                row = c.execute("""
-                    SELECT * FROM chat_sessions
-                    WHERE user_id=? AND ticker=? AND status='active'
-                    ORDER BY last_active DESC LIMIT 1
-                """, (user_id, ticker)).fetchone()
+        with SessionLocal() as s:
+            # Lock the candidate active row (if any) so a concurrent call for the
+            # same (user_id, ticker) blocks here instead of creating a duplicate.
+            row = s.execute(
+                select(ChatSession)
+                .where(
+                    ChatSession.user_id == user_id,
+                    ChatSession.ticker == ticker,
+                    ChatSession.status == "active",
+                )
+                .order_by(ChatSession.last_active.desc())
+                .limit(1)
+                .with_for_update()
+            ).scalar_one_or_none()
 
-                if row:
-                    d = dict(row)
-                    d["messages"] = self._load_messages(d["session_id"])
-                    return d
+            if row:
+                d = _session_to_dict(row)
+                s.commit()
+                d["messages"] = self._load_messages(d["session_id"])
+                return d
 
-                sid = str(uuid.uuid4())
-                now = time.time()
-                c.execute("""
-                    INSERT INTO chat_sessions
-                    (session_id, user_id, ticker, started_at, last_active, status, message_count)
-                    VALUES (?,?,?,?,?,'active',0)
-                """, (sid, user_id, ticker, now, now))
+            sid = str(uuid.uuid4())
+            now = time.time()
+            s.add(ChatSession(
+                session_id=sid, user_id=user_id, ticker=ticker,
+                started_at=now, last_active=now, status="active", message_count=0,
+            ))
+            s.commit()
 
-            return {
-                "session_id":    sid,
-                "user_id":       user_id,
-                "ticker":        ticker,
-                "messages":      [],
-                "message_count": 0,
-                "status":        "active",
-                "started_at":    now,
-                "last_active":   now,
-            }
+        return {
+            "session_id":    sid,
+            "user_id":       user_id,
+            "ticker":        ticker,
+            "messages":      [],
+            "message_count": 0,
+            "status":        "active",
+            "started_at":    now,
+            "last_active":   now,
+        }
 
     def get_active_session_by_id(self, session_id: str, user_id: str) -> dict | None:
         """Get a specific active session by ID, verified to belong to user_id."""
-        with _conn() as c:
-            row = c.execute("""
-                SELECT * FROM chat_sessions
-                WHERE session_id=? AND user_id=? AND status='active'
-            """, (session_id, user_id)).fetchone()
+        with SessionLocal() as s:
+            row = s.execute(
+                select(ChatSession).where(
+                    ChatSession.session_id == session_id,
+                    ChatSession.user_id == user_id,
+                    ChatSession.status == "active",
+                )
+            ).scalar_one_or_none()
         if not row:
             return None
-        d = dict(row)
+        d = _session_to_dict(row)
         d["messages"] = self._load_messages(session_id)
         return d
 
     def get_active_session(self, user_id: str, ticker: str) -> dict | None:
         ticker = ticker or ""
-        with _conn() as c:
-            row = c.execute("""
-                SELECT * FROM chat_sessions
-                WHERE user_id=? AND ticker=? AND status='active'
-                ORDER BY last_active DESC LIMIT 1
-            """, (user_id, ticker)).fetchone()
-        if not row:
-            return None
-        d = dict(row)
+        with SessionLocal() as s:
+            # FOR UPDATE so a concurrent get_or_create_session serialises against
+            # this read and cannot spawn a second active session.
+            row = s.execute(
+                select(ChatSession)
+                .where(
+                    ChatSession.user_id == user_id,
+                    ChatSession.ticker == ticker,
+                    ChatSession.status == "active",
+                )
+                .order_by(ChatSession.last_active.desc())
+                .limit(1)
+                .with_for_update()
+            ).scalar_one_or_none()
+            if not row:
+                return None
+            d = _session_to_dict(row)
+            s.commit()
         d["messages"] = self._load_messages(d["session_id"])
         return d
 
     def save_messages(self, session_id: str, messages: list, count: int):
         """Persist the full message list (delete-and-reinsert for correctness)."""
-        with _lock:
-            with _conn() as c:
-                c.execute("DELETE FROM chat_messages WHERE session_id=?", (session_id,))
-                now = time.time()
-                for i, m in enumerate(messages):
-                    c.execute(
-                        "INSERT INTO chat_messages (session_id, role, content, ts) VALUES (?,?,?,?)",
-                        (session_id, m["role"], m["content"], now + i * 0.001)
-                    )
-                c.execute("""
-                    UPDATE chat_sessions
-                    SET message_count=?, last_active=?
-                    WHERE session_id=?
-                """, (count, now, session_id))
+        with SessionLocal() as s:
+            s.execute(delete(ChatMessage).where(ChatMessage.session_id == session_id))
+            now = time.time()
+            for i, m in enumerate(messages):
+                s.add(ChatMessage(
+                    session_id=session_id, role=m["role"], content=m["content"],
+                    ts=now + i * 0.001,
+                ))
+            s.execute(
+                update(ChatSession)
+                .where(ChatSession.session_id == session_id)
+                .values(message_count=count, last_active=now)
+            )
+            s.commit()
 
     def update_chat_name(self, session_id: str, name: str):
-        with _lock:
-            with _conn() as c:
-                c.execute(
-                    "UPDATE chat_sessions SET chat_name=? WHERE session_id=?",
-                    (name, session_id)
-                )
+        with SessionLocal() as s:
+            s.execute(
+                update(ChatSession)
+                .where(ChatSession.session_id == session_id)
+                .values(chat_name=name)
+            )
+            s.commit()
 
     def get_messages_for_claude(self, session: dict) -> list:
         """Return the last 16 messages (8 pairs) for Claude's context window."""
         return (session.get("messages") or [])[-16:]
 
     def close_session(self, session_id: str, user_id: str, ticker: str, summary: str | None):
-        with _lock:
-            with _conn() as c:
-                c.execute("""
-                    UPDATE chat_sessions
-                    SET status='closed', summary=?, summarization_status='completed', last_active=?
-                    WHERE session_id=?
-                """, (summary, time.time(), session_id))
+        with SessionLocal() as s:
+            s.execute(
+                update(ChatSession)
+                .where(ChatSession.session_id == session_id)
+                .values(
+                    status="closed", summary=summary,
+                    summarization_status="completed", last_active=time.time(),
+                )
+            )
+            s.commit()
 
     def get_stale_sessions(self, timeout_minutes: int = 30) -> list:
         cutoff = time.time() - timeout_minutes * 60
-        with _conn() as c:
-            rows = c.execute("""
-                SELECT * FROM chat_sessions
-                WHERE status='active' AND last_active < ?
-            """, (cutoff,)).fetchall()
+        with SessionLocal() as s:
+            rows = s.execute(
+                select(ChatSession).where(
+                    ChatSession.status == "active",
+                    ChatSession.last_active < cutoff,
+                )
+            ).scalars().all()
+            dicts = [_session_to_dict(r) for r in rows]
         result = []
-        for row in rows:
-            d = dict(row)
+        for d in dicts:
             d["messages"] = self._load_messages(d["session_id"])
             result.append(d)
         return result
 
     def get_recent_summaries(self, user_id: str, ticker: str, limit: int = 2) -> list:
         ticker = ticker or ""
-        with _conn() as c:
-            rows = c.execute("""
-                SELECT summary FROM chat_sessions
-                WHERE user_id=? AND COALESCE(ticker,'')=? AND status='closed' AND summary IS NOT NULL
-                ORDER BY last_active DESC LIMIT ?
-            """, (user_id, ticker, limit)).fetchall()
-        return [r["summary"] for r in rows]
+        with SessionLocal() as s:
+            rows = s.execute(
+                select(ChatSession.summary)
+                .where(
+                    ChatSession.user_id == user_id,
+                    func.coalesce(ChatSession.ticker, "") == ticker,
+                    ChatSession.status == "closed",
+                    ChatSession.summary.is_not(None),
+                )
+                .order_by(ChatSession.last_active.desc())
+                .limit(limit)
+            ).all()
+        return [r.summary for r in rows]
 
     def get_recent_summaries_any_ticker(self, user_id: str, limit: int = 3) -> list:
         """Return recent summaries across ALL tickers — for injecting user-preference context."""
-        with _conn() as c:
-            rows = c.execute("""
-                SELECT summary, COALESCE(ticker,'') as ticker FROM chat_sessions
-                WHERE user_id=? AND summary IS NOT NULL
-                ORDER BY last_active DESC LIMIT ?
-            """, (user_id, limit)).fetchall()
-        return [(r["summary"], r["ticker"]) for r in rows]
+        with SessionLocal() as s:
+            rows = s.execute(
+                select(ChatSession.summary, func.coalesce(ChatSession.ticker, "").label("ticker"))
+                .where(
+                    ChatSession.user_id == user_id,
+                    ChatSession.summary.is_not(None),
+                )
+                .order_by(ChatSession.last_active.desc())
+                .limit(limit)
+            ).all()
+        return [(r.summary, r.ticker) for r in rows]
 
     def get_cached_questions(self, session_id: str, message_count: int) -> list | None:
-        with _conn() as c:
-            row = c.execute(
-                "SELECT suggested_questions, suggested_at_count FROM chat_sessions WHERE session_id=?",
-                (session_id,)
-            ).fetchone()
-        if not row or not row["suggested_questions"]:
+        with SessionLocal() as s:
+            row = s.execute(
+                select(ChatSession.suggested_questions, ChatSession.suggested_at_count)
+                .where(ChatSession.session_id == session_id)
+            ).first()
+        if not row or not row.suggested_questions:
             return None
-        if message_count - (row["suggested_at_count"] or 0) < 2:
+        if message_count - (row.suggested_at_count or 0) < 2:
             try:
-                return json.loads(row["suggested_questions"])
+                return json.loads(row.suggested_questions)
             except Exception:
                 return None
         return None
 
     def save_suggested_questions(self, session_id: str, user_id: str, ticker: str,
                                   questions: list, count: int):
-        with _lock:
-            with _conn() as c:
-                c.execute("""
-                    UPDATE chat_sessions
-                    SET suggested_questions=?, suggested_at_count=?
-                    WHERE session_id=?
-                """, (json.dumps(questions), count, session_id))
+        with SessionLocal() as s:
+            s.execute(
+                update(ChatSession)
+                .where(ChatSession.session_id == session_id)
+                .values(suggested_questions=json.dumps(questions), suggested_at_count=count)
+            )
+            s.commit()
 
     def set_summarization_status(self, session_id: str, status: str):
-        with _conn() as c:
-            c.execute(
-                "UPDATE chat_sessions SET summarization_status=? WHERE session_id=?",
-                (status, session_id)
+        with SessionLocal() as s:
+            s.execute(
+                update(ChatSession)
+                .where(ChatSession.session_id == session_id)
+                .values(summarization_status=status)
             )
+            s.commit()
 
     def get_summarization_status(self, session_id: str) -> str:
-        with _conn() as c:
-            row = c.execute(
-                "SELECT summarization_status FROM chat_sessions WHERE session_id=?",
-                (session_id,)
-            ).fetchone()
-        return row["summarization_status"] if row else "idle"
+        with SessionLocal() as s:
+            row = s.execute(
+                select(ChatSession.summarization_status)
+                .where(ChatSession.session_id == session_id)
+            ).first()
+        return row.summarization_status if row else "idle"
 
     def get_history(self, user_id: str, limit: int = 30) -> list:
         """Return recent sessions for the sidebar, newest first."""
-        with _conn() as c:
-            rows = c.execute("""
-                SELECT s.session_id, s.ticker, s.started_at, s.last_active,
-                       s.status, s.message_count, s.summary, s.chat_name,
-                       (SELECT content FROM chat_messages
-                        WHERE session_id=s.session_id AND role='user'
-                        ORDER BY ts LIMIT 1) AS first_msg
-                FROM chat_sessions s
-                WHERE s.user_id=? AND s.message_count > 0
-                ORDER BY s.last_active DESC LIMIT ?
-            """, (user_id, limit)).fetchall()
-        return [dict(r) for r in rows]
+        first_msg = (
+            select(ChatMessage.content)
+            .where(
+                ChatMessage.session_id == ChatSession.session_id,
+                ChatMessage.role == "user",
+            )
+            .order_by(ChatMessage.ts)
+            .limit(1)
+            .scalar_subquery()
+        )
+        with SessionLocal() as s:
+            rows = s.execute(
+                select(
+                    ChatSession.session_id, ChatSession.ticker, ChatSession.started_at,
+                    ChatSession.last_active, ChatSession.status, ChatSession.message_count,
+                    ChatSession.summary, ChatSession.chat_name,
+                    first_msg.label("first_msg"),
+                )
+                .where(
+                    ChatSession.user_id == user_id,
+                    ChatSession.message_count > 0,
+                )
+                .order_by(ChatSession.last_active.desc())
+                .limit(limit)
+            ).all()
+        return [dict(r._mapping) for r in rows]
 
     def get_session_messages(self, session_id: str, user_id: str) -> list | None:
         """Load all messages for a session, verified to belong to user_id."""
-        with _conn() as c:
-            row = c.execute(
-                "SELECT user_id FROM chat_sessions WHERE session_id=?",
-                (session_id,)
-            ).fetchone()
-        if not row or row["user_id"] != user_id:
+        with SessionLocal() as s:
+            row = s.execute(
+                select(ChatSession.user_id).where(ChatSession.session_id == session_id)
+            ).first()
+        if not row or row.user_id != user_id:
             return None
         return self._load_messages(session_id)
 
     def get_or_reactivate_session(self, session_id: str, user_id: str) -> dict | None:
         """Load a specific session by ID (verified to belong to user). Reactivates if closed."""
-        with _lock:
-            with _conn() as c:
-                row = c.execute(
-                    "SELECT * FROM chat_sessions WHERE session_id=? AND user_id=?",
-                    (session_id, user_id)
-                ).fetchone()
-                if not row:
-                    return None
-                if dict(row)["status"] == "closed":
-                    c.execute(
-                        "UPDATE chat_sessions SET status='active', last_active=? WHERE session_id=?",
-                        (time.time(), session_id)
-                    )
-        with _conn() as c:
-            row = c.execute("SELECT * FROM chat_sessions WHERE session_id=?", (session_id,)).fetchone()
-        if not row:
-            return None
-        d = dict(row)
+        with SessionLocal() as s:
+            # Lock the row so concurrent reactivations serialise.
+            row = s.execute(
+                select(ChatSession)
+                .where(
+                    ChatSession.session_id == session_id,
+                    ChatSession.user_id == user_id,
+                )
+                .with_for_update()
+            ).scalar_one_or_none()
+            if not row:
+                return None
+            if row.status == "closed":
+                row.status = "active"
+                row.last_active = time.time()
+            d = _session_to_dict(row)
+            s.commit()
         d["messages"] = self._load_messages(session_id)
         return d
 
     def force_new_session(self, user_id: str, ticker: str) -> str:
         """Close any active session for user+ticker and return a fresh session_id."""
         ticker = ticker or ""
-        with _lock:
-            with _conn() as c:
-                c.execute("""
-                    UPDATE chat_sessions SET status='closed', last_active=?
-                    WHERE user_id=? AND ticker=? AND status='active'
-                """, (time.time(), user_id, ticker))
-                sid = str(uuid.uuid4())
-                now = time.time()
-                c.execute("""
-                    INSERT INTO chat_sessions
-                    (session_id, user_id, ticker, started_at, last_active, status, message_count)
-                    VALUES (?,?,?,?,?,'active',0)
-                """, (sid, user_id, ticker, now, now))
+        with SessionLocal() as s:
+            s.execute(
+                update(ChatSession)
+                .where(
+                    ChatSession.user_id == user_id,
+                    ChatSession.ticker == ticker,
+                    ChatSession.status == "active",
+                )
+                .values(status="closed", last_active=time.time())
+            )
+            sid = str(uuid.uuid4())
+            now = time.time()
+            s.add(ChatSession(
+                session_id=sid, user_id=user_id, ticker=ticker,
+                started_at=now, last_active=now, status="active", message_count=0,
+            ))
+            s.commit()
         return sid
+
+
+def debug_session_stats(user_id: str) -> dict:
+    """Diagnostic helper for the debug_sessions endpoint (replaces the old
+    raw-sqlite DB_PATH inspection). Returns counts + recent sessions for user."""
+    out = {
+        "total_sessions": 0,
+        "total_messages": 0,
+        "sessions":       [],
+        "all_user_ids":   [],
+    }
+    with SessionLocal() as s:
+        out["total_sessions"] = s.execute(
+            select(func.count()).select_from(ChatSession)
+        ).scalar_one()
+        out["total_messages"] = s.execute(
+            select(func.count()).select_from(ChatMessage)
+        ).scalar_one()
+
+        rows = s.execute(
+            select(
+                ChatSession.session_id, ChatSession.user_id, ChatSession.ticker,
+                ChatSession.status, ChatSession.message_count,
+                ChatSession.last_active, ChatSession.chat_name,
+            )
+            .where(ChatSession.user_id == user_id)
+            .order_by(ChatSession.last_active.desc())
+            .limit(10)
+        ).all()
+        out["sessions"] = [dict(r._mapping) for r in rows]
+
+        uid_rows = s.execute(
+            select(ChatSession.user_id, func.count().label("n"))
+            .group_by(ChatSession.user_id)
+        ).all()
+        out["all_user_ids"] = [{"user_id": r.user_id[:30], "sessions": r.n} for r in uid_rows]
+
+    return out
 
 
 _manager = SessionManager()

@@ -25,7 +25,6 @@ Public functions (imported by sector_hub_route.py):
 
 import argparse
 import os
-import sqlite3
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -33,6 +32,11 @@ from pathlib import Path
 from typing import Optional
 
 import requests
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from db.engine import SessionLocal
+from db.models import NseEvent, ScrapeMeta
 
 # ─────────────────────────────────────────────────────────────────────────────
 #  CONFIG
@@ -64,53 +68,21 @@ NSE_HEADERS = {
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
-#  SQLITE DB
+#  POSTGRES DB  (schema owned by Alembic; engine selected via DB_TARGET)
 # ─────────────────────────────────────────────────────────────────────────────
 _HERE = Path(__file__).parent
 
 def get_db_path() -> str:
-    # Try era-server dir first, then parent
-    for candidate in [
-        _HERE / "era_nse_calendar.db",
-        _HERE.parent / "era_nse_calendar.db",
-    ]:
-        if candidate.parent.exists():
-            return str(candidate)
-    return str(_HERE / "era_nse_calendar.db")
+    """Public API (imported elsewhere): identifier of the active DB backend.
 
-
-def _get_db() -> sqlite3.Connection:
-    con = sqlite3.connect(get_db_path())
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA journal_mode=WAL")
-    return con
-
-
-def _init_db():
-    con = _get_db()
-    con.executescript("""
-        CREATE TABLE IF NOT EXISTS nse_events (
-            id           INTEGER PRIMARY KEY AUTOINCREMENT,
-            event_type   TEXT NOT NULL,   -- 'board_meeting' | 'results' | 'agm' | 'dividend' | 'split' | 'bonus' | 'rights' | 'other'
-            symbol       TEXT,
-            company_name TEXT,
-            event_date   TEXT NOT NULL,   -- YYYY-MM-DD
-            purpose      TEXT,            -- e.g. "Quarterly Results", "Interim Dividend"
-            value        REAL,            -- for dividends/splits
-            remarks      TEXT,
-            scraped_at   TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS idx_nse_events_symbol    ON nse_events(symbol);
-        CREATE INDEX IF NOT EXISTS idx_nse_events_date      ON nse_events(event_date);
-        CREATE INDEX IF NOT EXISTS idx_nse_events_type      ON nse_events(event_type);
-
-        CREATE TABLE IF NOT EXISTS scrape_meta (
-            key   TEXT PRIMARY KEY,
-            value TEXT
-        );
-    """)
-    con.commit()
-    con.close()
+    Data now lives in Postgres (schema owned by Alembic). Returns the resolved
+    connection URL for display/status purposes rather than a SQLite file path.
+    """
+    try:
+        from db.engine import resolve_url
+        return resolve_url()
+    except Exception:
+        return "postgres"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -341,6 +313,14 @@ def _normalise_board_meeting_row(row: dict, scraped_at: str) -> Optional[dict]:
 #  STORE TO SQLITE
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _set_meta(s, key: str, value: str):
+    """Upsert a scrape_meta key (PK = key)."""
+    stmt = pg_insert(ScrapeMeta).values(key=key, value=value).on_conflict_do_update(
+        index_elements=["key"], set_={"value": value}
+    )
+    s.execute(stmt)
+
+
 def _store_events(events: list[dict], window_from: str, window_to: str):
     """
     Replace events in the scraped date window with fresh data.
@@ -348,33 +328,19 @@ def _store_events(events: list[dict], window_from: str, window_to: str):
     """
     if not events:
         return
-    con = _get_db()
-    # Remove stale rows for this date window
-    con.execute(
-        "DELETE FROM nse_events WHERE event_date >= ? AND event_date <= ?",
-        (window_from, window_to)
-    )
-    con.executemany(
-        """INSERT INTO nse_events
-           (event_type, symbol, company_name, event_date, purpose, value, remarks, scraped_at)
-           VALUES (:event_type, :symbol, :company_name, :event_date,
-                   :purpose, :value, :remarks, :scraped_at)""",
-        events,
-    )
-    con.execute(
-        "INSERT OR REPLACE INTO scrape_meta (key, value) VALUES ('last_refresh', ?)",
-        (datetime.now(timezone.utc).isoformat(),)
-    )
-    con.execute(
-        "INSERT OR REPLACE INTO scrape_meta (key, value) VALUES ('window_from', ?)",
-        (window_from,)
-    )
-    con.execute(
-        "INSERT OR REPLACE INTO scrape_meta (key, value) VALUES ('window_to', ?)",
-        (window_to,)
-    )
-    con.commit()
-    con.close()
+    with SessionLocal() as s:
+        # Remove stale rows for this date window
+        s.execute(
+            delete(NseEvent).where(
+                NseEvent.event_date >= window_from,
+                NseEvent.event_date <= window_to,
+            )
+        )
+        s.execute(pg_insert(NseEvent), events)
+        _set_meta(s, "last_refresh", datetime.now(timezone.utc).isoformat())
+        _set_meta(s, "window_from", window_from)
+        _set_meta(s, "window_to", window_to)
+        s.commit()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -384,9 +350,8 @@ def _store_events(events: list[dict], window_from: str, window_to: str):
 def refresh_calendar(days_ahead: int = 60, days_back: int = 30) -> dict:
     """
     Fetch NSE events for [today - days_back, today + days_ahead].
-    Stores results in SQLite. Returns summary dict.
+    Stores results in Postgres. Returns summary dict.
     """
-    _init_db()
     now      = datetime.now()
     from_dt  = now - timedelta(days=days_back)
     to_dt    = now + timedelta(days=days_ahead)
@@ -459,34 +424,41 @@ def get_upcoming_events(
     event_types: Optional[list[str]] = None,
 ) -> list[dict]:
     """
-    Return upcoming events from SQLite cache.
+    Return upcoming events from the Postgres cache.
     - symbols:     filter to specific NSE symbols (None = all)
     - days_ahead:  window from today
     - event_types: filter to event types e.g. ['results','board_meeting','dividend']
     """
-    _init_db()
     today    = datetime.now().strftime("%Y-%m-%d")
     end_date = (datetime.now() + timedelta(days=days_ahead)).strftime("%Y-%m-%d")
 
-    con = _get_db()
-    params: list = [today, end_date]
-    sql = "SELECT * FROM nse_events WHERE event_date >= ? AND event_date <= ?"
-
+    stmt = select(NseEvent).where(
+        NseEvent.event_date >= today,
+        NseEvent.event_date <= end_date,
+    )
     if symbols:
-        placeholders = ",".join("?" * len(symbols))
-        sql   += f" AND symbol IN ({placeholders})"
-        params += [s.upper() for s in symbols]
-
+        stmt = stmt.where(NseEvent.symbol.in_([s.upper() for s in symbols]))
     if event_types:
-        placeholders = ",".join("?" * len(event_types))
-        sql   += f" AND event_type IN ({placeholders})"
-        params += event_types
+        stmt = stmt.where(NseEvent.event_type.in_(event_types))
+    stmt = stmt.order_by(NseEvent.event_date.asc())
 
-    sql += " ORDER BY event_date ASC"
+    with SessionLocal() as s:
+        rows = s.execute(stmt).scalars().all()
 
-    rows = con.execute(sql, params).fetchall()
-    con.close()
-    return [dict(r) for r in rows]
+    return [
+        {
+            "id":           r.id,
+            "event_type":   r.event_type,
+            "symbol":       r.symbol,
+            "company_name": r.company_name,
+            "event_date":   r.event_date,
+            "purpose":      r.purpose,
+            "value":        r.value,
+            "remarks":      r.remarks,
+            "scraped_at":   r.scraped_at,
+        }
+        for r in rows
+    ]
 
 
 def get_sector_events(sector_symbols: list[str], days_ahead: int = 60) -> list[dict]:
@@ -499,11 +471,11 @@ def get_sector_events(sector_symbols: list[str], days_ahead: int = 60) -> list[d
 def get_last_refresh() -> Optional[str]:
     """Return ISO timestamp of last successful refresh, or None."""
     try:
-        _init_db()
-        con  = _get_db()
-        row  = con.execute("SELECT value FROM scrape_meta WHERE key='last_refresh'").fetchone()
-        con.close()
-        return row["value"] if row else None
+        with SessionLocal() as s:
+            row = s.execute(
+                select(ScrapeMeta.value).where(ScrapeMeta.key == "last_refresh")
+            ).first()
+        return row[0] if row else None
     except Exception:
         return None
 
@@ -526,18 +498,19 @@ def is_stale(max_age_hours: int = 7) -> bool:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _show_status():
-    _init_db()
-    con = _get_db()
-    total = con.execute("SELECT COUNT(*) FROM nse_events").fetchone()[0]
-    upcoming = con.execute(
-        "SELECT COUNT(*) FROM nse_events WHERE event_date >= ?",
-        (datetime.now().strftime("%Y-%m-%d"),)
-    ).fetchone()[0]
-    by_type = con.execute(
-        "SELECT event_type, COUNT(*) as n FROM nse_events GROUP BY event_type ORDER BY n DESC"
-    ).fetchall()
-    meta = {r["key"]: r["value"] for r in con.execute("SELECT * FROM scrape_meta").fetchall()}
-    con.close()
+    from sqlalchemy import func
+    today = datetime.now().strftime("%Y-%m-%d")
+    with SessionLocal() as s:
+        total = s.execute(select(func.count()).select_from(NseEvent)).scalar() or 0
+        upcoming = s.execute(
+            select(func.count()).select_from(NseEvent).where(NseEvent.event_date >= today)
+        ).scalar() or 0
+        by_type = s.execute(
+            select(NseEvent.event_type, func.count().label("n"))
+            .group_by(NseEvent.event_type)
+            .order_by(func.count().desc())
+        ).all()
+        meta = {k: v for k, v in s.execute(select(ScrapeMeta.key, ScrapeMeta.value)).all()}
 
     print(f"\n{'='*50}")
     print(f"NSE Calendar DB: {get_db_path()}")
@@ -546,8 +519,8 @@ def _show_status():
     print(f"Last refresh:    {meta.get('last_refresh', 'never')}")
     print(f"Window:          {meta.get('window_from','?')} → {meta.get('window_to','?')}")
     print(f"\nBy type:")
-    for r in by_type:
-        print(f"  {r['event_type']:20s} {r['n']}")
+    for event_type, n in by_type:
+        print(f"  {event_type:20s} {n}")
     print(f"{'='*50}\n")
 
 
