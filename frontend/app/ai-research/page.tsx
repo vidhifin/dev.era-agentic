@@ -45,10 +45,10 @@ export default function AIResearchPage() {
               Live
             </Badge>
             <Badge variant="outline" className="border-border text-muted-foreground text-xs">
-              FinBERT NLP
+              Sentiment NLP
             </Badge>
             <Badge variant="outline" className="border-border text-muted-foreground text-xs">
-              Claude Opus
+              Deep Reasoning
             </Badge>
           </div>
         </div>

@@ -65,11 +65,13 @@ export function ScreenerView() {
       const data = await api.post<ScreenResponse>("/api/screen", { query: trimmed });
       setResult(data);
     } catch (err) {
-      setError(
-        err instanceof ApiError
+      // Never surface raw backend/LLM errors (e.g. provider 401s) to the user.
+      console.error("screen failed:", err);
+      const msg =
+        err instanceof ApiError && err.status === 400 && !/error code|api-key|translation failed/i.test(err.message)
           ? err.message
-          : "Could not run the screen. Please try again."
-      );
+          : "Couldn't run that screen right now — try rephrasing, or check back in a moment.";
+      setError(msg);
       setResult(null);
     } finally {
       setIsLoading(false);

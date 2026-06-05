@@ -88,6 +88,23 @@ export function useStockData(ticker: string = "RELIANCE") {
             }
         }
 
+        // Quarterly financials live at a separate endpoint (/api/stock has only annual).
+        let quarterlyRows: any[] = [];
+        try {
+          const qres = await fetch(`/api/quarterly/${ticker}`);
+          const qjson = await qres.json();
+          if (qjson?.success && Array.isArray(qjson.quarterly)) {
+            quarterlyRows = qjson.quarterly.map((d: any) => ({
+              quarter: d.label || `Q${d.quarter} FY${d.year}`,
+              revenue: d.revenue || 0,
+              ebitda: d.ebitda || 0,
+              netProfit: d.net_profit || 0,
+              cashFlow: 0,
+              debt: 0,
+            })).slice(-8);
+          }
+        } catch { /* quarterly stays empty on failure */ }
+
         // Financial Data
         const newFinData = {
           annual: annualData.map((d: any) => ({
@@ -98,7 +115,7 @@ export function useStockData(ticker: string = "RELIANCE") {
             cashFlow: 0,
             debt: 0
           })).slice(-5),
-          quarterly: []
+          quarterly: quarterlyRows
         };
 
         if (isMounted) {

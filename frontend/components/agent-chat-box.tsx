@@ -87,10 +87,10 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
         { role: "assistant", message: data.response },
       ]);
     } catch (err) {
+      // Don't surface raw backend/LLM errors (e.g. provider auth failures) to users.
+      console.error("era chat failed:", err);
       const msg =
-        err instanceof ApiError
-          ? `ERA error: ${err.message}`
-          : "Could not reach ERA. Please try again.";
+        "I couldn't generate a response just now. Please try again in a moment.";
       setMessages((prev) => [
         ...prev,
         { role: "assistant", message: msg, error: true },
