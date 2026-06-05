@@ -1091,8 +1091,8 @@ async def valuation_stream(
             if gap_reasons:
                 yield _evt({'type': 'gap_analysis', 'reasons': gap_reasons})
 
-            # ── "Why the gap?" narrative (RAG, grounded, cached) ─────────────
-            gap_story = None
+            # ── "Why the gap?" numbers (cheap; story generated AFTER 'done') ──
+            numbers = {}
             try:
                 import statistics as _stats2
                 price = km.get('current_price')
@@ -1119,18 +1119,11 @@ async def valuation_stream(
                     "fcf_median":       round(_stats2.median(_fser)) if _fser else None,
                     "debt":             round(_debt) if isinstance(_debt, (int, float)) else None,
                 }
-                from gap_story import build_gap_story
-                gap_story = await loop.run_in_executor(
-                    None, lambda: build_gap_story(
-                        ticker, name, raw['company_info'].get('sector', ''), numbers)
-                )
-            except Exception as _se:
-                print(f"[valuation_stream] gap_story error: {_se}", flush=True)
-                gap_story = None
-            if gap_story:
-                yield _evt({'type': 'gap_story', 'story': gap_story})
+            except Exception as _ne:
+                print(f"[valuation_stream] story numbers error: {_ne}", flush=True)
+                numbers = {}
 
-            # ── Step 8: Build final result ────────────────────────────────
+            # ── Step 8: Build final result (story filled by trailing event) ──
             full_result = {
                 'ticker':          ticker,
                 'company_name':    name,
@@ -1181,11 +1174,27 @@ async def valuation_stream(
                 },
                 'reverse_dcf':  rdcf or {},
                 'gap_analysis': gap_reasons,
-                'gap_story':    gap_story or {},
+                'gap_story':    {},   # filled by the trailing 'gap_story' event
             }
 
             elapsed = round(_time.time() - t0, 1)
             yield _evt({'type': 'done', 'elapsed': elapsed, 'result': full_result})
+
+            # ── Step 9: Generate the "Why the gap?" story AFTER 'done', so the
+            #            page renders immediately and the story streams in when
+            #            ready (instant on a cache hit, ~15s on a cache miss). ──
+            gap_story = None
+            if numbers:
+                try:
+                    from gap_story import build_gap_story
+                    gap_story = await loop.run_in_executor(
+                        None, lambda: build_gap_story(
+                            ticker, name, raw['company_info'].get('sector', ''), numbers)
+                    )
+                except Exception as _se:
+                    print(f"[valuation_stream] gap_story error: {_se}", flush=True)
+                    gap_story = None
+            yield _evt({'type': 'gap_story', 'story': gap_story or None})
 
         except Exception as e:
             traceback.print_exc()

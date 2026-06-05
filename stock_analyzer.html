@@ -1473,6 +1473,8 @@
     .gs-risk-h  { font-weight:700; margin-bottom:4px; color:#9a3412; }
     .gs-bottom  { margin-top:13px; font-size:.86rem; font-weight:600; color:#1a1f36; padding-top:11px; border-top:1px dashed #d9e2ff; }
     .gs-foot    { margin-top:12px; font-size:.68rem; color:#8a93a6; font-style:italic; }
+    .gs-spin    { width:13px; height:13px; border:2px solid #c7d2fe; border-top-color:#4f46e5; border-radius:50%; display:inline-block; animation:gsSpin .8s linear infinite; }
+    @keyframes gsSpin { to { transform:rotate(360deg); } }
     .gap-cards-intro { font-size:.78rem; color:#6e7891; margin:18px 0 12px; font-weight:600; }
 
     /* Shareholding bars in overview */
@@ -6758,6 +6760,20 @@ function _gapStoryHtml(story) {
   </div>`;
 }
 
+// Placeholder shown while the (non-blocking) story is still being written
+function _gapStoryPending() {
+  return '<div class="gs-hero"><div class="gs-badge">📖 THE STORY — why the gap?</div>' +
+    '<div class="gs-thesis" style="font-weight:500;color:#6e7891;display:flex;align-items:center;gap:9px;">' +
+    '<span class="gs-spin"></span>Writing the deeper story from the documents… this takes a few seconds.</div></div>';
+}
+// Apply the trailing gap-story (arrives after the page has rendered)
+function _applyPendingGapStory() {
+  var s = window._pendingGapStory;
+  if (s == null || !window._curVal) return;
+  window._curVal.gap_story = s;
+  if (typeof _renderValGapAnalysis === 'function') _renderValGapAnalysis(window._curVal);
+}
+
 // ── Gap analysis tab ────────────────────────────────────────────────────────
 function _renderValGapAnalysis(d) {
   const reasons = d.gap_analysis || [];
@@ -6782,7 +6798,7 @@ function _renderValGapAnalysis(d) {
     (dir === 'iv_below_cmp' || dir === 'discount') ? '📉' : '↔';
 
   el.innerHTML = `
-    ${_gapStoryHtml(story)}
+    ${(story && story.thesis) ? _gapStoryHtml(story) : _gapStoryPending()}
     <div class="gap-cards-intro">The receipts — data-grounded reasons, each citing the actual number from the financials:</div>
     ${sorted.map((r, i) => `
     <div class="gap-card">
@@ -11383,6 +11399,7 @@ var _sseMap = {};
 
 function _sseStart(sym) {
   _sseMap = {}; _sseQ = []; _sseQRunning = false;
+  window._pendingGapStory = null; window._curVal = null;
   var panel = document.getElementById('sse-thinking');
   if (!panel) {
     panel = document.createElement('div');
@@ -11505,11 +11522,15 @@ function _sseHandleEvent(data, sym, es, results) {
       panel.querySelector('.sse-steps').appendChild(div);
     }
   } else if (type === 'done') {
-    es.close(); _sseEnd();
+    _sseEnd();   // keep the SSE open for the trailing 'gap_story' event
     if (data.result) {
       // Wait for thinking panel fade-out before populating sub-tabs
       setTimeout(function() { _renderFullValuation(data.result, sym, results); }, 2400);
     }
+  } else if (type === 'gap_story') {
+    try { es.close(); } catch(e) {}
+    window._pendingGapStory = data.story || {};
+    _applyPendingGapStory();
   } else if (type === 'error') {
     es.close(); _sseEnd();
     var eb = document.getElementById('val-error');
@@ -11519,6 +11540,11 @@ function _sseHandleEvent(data, sym, es, results) {
 
 // ── Full valuation renderer ───────────────────────────────────────────────
 function _renderFullValuation(d, sym, results) {
+  window._curVal = d;
+  // If the trailing story already arrived during the render delay, merge it in
+  if (window._pendingGapStory != null && (!d.gap_story || !d.gap_story.thesis)) {
+    d.gap_story = window._pendingGapStory;
+  }
   if (typeof _renderValMoS === 'function') _renderValMoS(d);
   var models = d.models || [];
   var blend = d.blend || {};
