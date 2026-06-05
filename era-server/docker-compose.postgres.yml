@@ -1,0 +1,47 @@
+# Local Postgres for ERA-agentic app/transactional data.
+# Two separate instances mirror the eventual RDS dev/prod split.
+#   dev  → localhost:5433  db era_dev
+#   prod → localhost:5434  db era_prod
+# Ports are off 5432 so they never collide with a system Postgres.
+#
+#   docker compose -f era-server/docker-compose.postgres.yml up -d
+#   docker compose -f era-server/docker-compose.postgres.yml down      # keep data
+#   docker compose -f era-server/docker-compose.postgres.yml down -v   # wipe data
+services:
+  era-postgres-dev:
+    image: postgres:16
+    container_name: era-postgres-dev
+    environment:
+      POSTGRES_USER: era
+      POSTGRES_PASSWORD: era
+      POSTGRES_DB: era_dev
+    ports:
+      - "5433:5432"
+    volumes:
+      - era_pg_dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U era -d era_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  era-postgres-prod:
+    image: postgres:16
+    container_name: era-postgres-prod
+    environment:
+      POSTGRES_USER: era
+      POSTGRES_PASSWORD: era
+      POSTGRES_DB: era_prod
+    ports:
+      - "5434:5432"
+    volumes:
+      - era_pg_prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U era -d era_prod"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  era_pg_dev:
+  era_pg_prod:

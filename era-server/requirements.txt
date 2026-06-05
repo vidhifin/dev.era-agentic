@@ -28,6 +28,10 @@ PyYAML>=6.0.0
 # Used by routes (pandas: db_routes; cryptography: broker token encryption)
 pandas>=2.0.0
 cryptography>=42.0.0
+# Postgres app/transactional data layer (SQLAlchemy 2.0 + Alembic + psycopg3)
+SQLAlchemy>=2.0.30
+alembic>=1.13.0
+psycopg[binary]>=3.1.0
 # Optional feature deps (lazy-imported — only needed for the named feature):
 #   boto3                  — S3 upload in batch_promise_score
 #   pdfplumber / pypdf     — PDF parsing (nse ingest / doc chat)

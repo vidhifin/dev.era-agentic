@@ -1,0 +1,366 @@
+"""SQLAlchemy 2.0 models for ERA-agentic app/transactional data (Postgres).
+
+Schemas mirror the existing SQLite/DuckDB tables 1:1 so live data round-trips.
+Timestamp columns keep their original storage type: epoch floats stay Float,
+ISO-string timestamps stay String. Encrypted broker fields are stored as Text
+(Fernet ciphertext is ASCII) and copied verbatim — never re-encrypted.
+"""
+from __future__ import annotations
+
+from typing import Optional
+
+from sqlalchemy import (
+    BigInteger, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from db.base import Base
+
+
+# ── Auth (extracted out of india_market.duckdb) ─────────────────────────────
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    name: Mapped[Optional[str]] = mapped_column(String)
+    email: Mapped[Optional[str]] = mapped_column(String, unique=True, index=True)
+    phone: Mapped[Optional[str]] = mapped_column(String, unique=True, index=True)
+    password_hash: Mapped[Optional[str]] = mapped_column(String)
+    created_at: Mapped[Optional[float]] = mapped_column(Float)
+
+
+class OtpCode(Base):
+    __tablename__ = "otp_codes"
+    phone: Mapped[str] = mapped_column(String, primary_key=True)
+    otp: Mapped[Optional[str]] = mapped_column(String)
+    expires_at: Mapped[Optional[float]] = mapped_column(Float)
+
+
+# ── Chat ────────────────────────────────────────────────────────────────────
+class ChatSession(Base):
+    __tablename__ = "chat_sessions"
+    session_id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    ticker: Mapped[str] = mapped_column(String, default="", server_default="")
+    started_at: Mapped[float] = mapped_column(Float, nullable=False)
+    last_active: Mapped[float] = mapped_column(Float, nullable=False)
+    status: Mapped[str] = mapped_column(String, default="active", server_default="active")
+    summary: Mapped[Optional[str]] = mapped_column(Text)
+    chat_name: Mapped[Optional[str]] = mapped_column(String)
+    message_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    summarization_status: Mapped[str] = mapped_column(String, default="idle", server_default="idle")
+    suggested_questions: Mapped[Optional[str]] = mapped_column(Text)
+    suggested_at_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    session_id: Mapped[str] = mapped_column(ForeignKey("chat_sessions.session_id"), nullable=False, index=True)
+    role: Mapped[str] = mapped_column(String, nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    ts: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+# ── Investor DNA / behaviour ────────────────────────────────────────────────
+class EraInvestorProfile(Base):
+    __tablename__ = "era_investor_profiles"
+    user_id: Mapped[str] = mapped_column(String, primary_key=True)
+    age: Mapped[Optional[int]] = mapped_column(Integer)
+    net_worth_cr: Mapped[Optional[float]] = mapped_column(Float)
+    monthly_surplus_k: Mapped[Optional[float]] = mapped_column(Float)
+    risk_appetite: Mapped[Optional[str]] = mapped_column(String)
+    holding_period_years: Mapped[Optional[int]] = mapped_column(Integer)
+    objective: Mapped[Optional[str]] = mapped_column(Text)
+    created_at: Mapped[float] = mapped_column(Float, nullable=False)
+    updated_at: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class EraBehavioralTraits(Base):
+    __tablename__ = "era_behavioral_traits"
+    user_id: Mapped[str] = mapped_column(String, primary_key=True)
+    risk_tolerance: Mapped[Optional[str]] = mapped_column(String)
+    # behaviour scores (0..1)
+    panic_sell_score: Mapped[Optional[float]] = mapped_column(Float)
+    fomo_score: Mapped[Optional[float]] = mapped_column(Float)
+    conviction_score: Mapped[Optional[float]] = mapped_column(Float)
+    patience_score: Mapped[Optional[float]] = mapped_column(Float)
+    averaging_down_score: Mapped[Optional[float]] = mapped_column(Float)
+    profit_booking_score: Mapped[Optional[float]] = mapped_column(Float)
+    concentration_preference: Mapped[Optional[float]] = mapped_column(Float)
+    # style
+    value_investor: Mapped[Optional[float]] = mapped_column(Float)
+    growth_investor: Mapped[Optional[float]] = mapped_column(Float)
+    quality_investor: Mapped[Optional[float]] = mapped_column(Float)
+    dividend_investor: Mapped[Optional[float]] = mapped_column(Float)
+    momentum_investor: Mapped[Optional[float]] = mapped_column(Float)
+    turnaround_investor: Mapped[Optional[float]] = mapped_column(Float)
+    # sectors
+    sector_banking: Mapped[Optional[float]] = mapped_column(Float)
+    sector_it: Mapped[Optional[float]] = mapped_column(Float)
+    sector_pharma: Mapped[Optional[float]] = mapped_column(Float)
+    sector_defence: Mapped[Optional[float]] = mapped_column(Float)
+    sector_psu: Mapped[Optional[float]] = mapped_column(Float)
+    # research style
+    research_annual_reports: Mapped[Optional[float]] = mapped_column(Float)
+    research_earnings_calls: Mapped[Optional[float]] = mapped_column(Float)
+    research_youtube: Mapped[Optional[float]] = mapped_column(Float)
+    research_broker_reports: Mapped[Optional[float]] = mapped_column(Float)
+    research_macro: Mapped[Optional[float]] = mapped_column(Float)
+    # decision making
+    decision_valuation: Mapped[Optional[float]] = mapped_column(Float)
+    decision_story: Mapped[Optional[float]] = mapped_column(Float)
+    decision_technical: Mapped[Optional[float]] = mapped_column(Float)
+    decision_fundamentals: Mapped[Optional[float]] = mapped_column(Float)
+    # portfolio behaviour
+    avg_holding_period_years: Mapped[Optional[float]] = mapped_column(Float)
+    portfolio_turnover: Mapped[Optional[str]] = mapped_column(String)
+    cash_preference: Mapped[Optional[str]] = mapped_column(String)
+    diversification_preference: Mapped[Optional[str]] = mapped_column(String)
+    updated_at: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class EraConversation(Base):
+    __tablename__ = "era_conversations"
+    # original SQLite table has no explicit PK (rowid); add a surrogate.
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    ticker: Mapped[str] = mapped_column(String, default="", server_default="")
+    message_type: Mapped[Optional[str]] = mapped_column(String)
+    content: Mapped[Optional[str]] = mapped_column(Text)
+    ts: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class EraStockView(Base):
+    __tablename__ = "era_stock_views"
+    user_id: Mapped[str] = mapped_column(String, primary_key=True)
+    ticker: Mapped[str] = mapped_column(String, primary_key=True)
+    viewed_at: Mapped[Optional[float]] = mapped_column(Float)
+    held: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    entry_price: Mapped[Optional[float]] = mapped_column(Float)
+    reason: Mapped[Optional[str]] = mapped_column(Text)
+
+
+# ── Portfolio snapshots (collision split into two tables) ────────────────────
+class EraPortfolioSnapshot(Base):
+    """era_profile.py shape (the table that actually persists today)."""
+    __tablename__ = "era_portfolio_snapshots"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    snapshot_date: Mapped[Optional[str]] = mapped_column(String)
+    holdings_json: Mapped[Optional[str]] = mapped_column(Text)
+    ts: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class EraPortfolioHealthSnapshot(Base):
+    """era_portfolio_mgmt.py shape (was silently failing under the name clash)."""
+    __tablename__ = "era_portfolio_health_snapshots"
+    __table_args__ = (UniqueConstraint("user_id", "snapshot_date", name="uq_health_user_date"),)
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    snapshot_date: Mapped[str] = mapped_column(String, nullable=False)
+    portfolio_json: Mapped[str] = mapped_column(Text, nullable=False)
+    total_value: Mapped[Optional[float]] = mapped_column(Float)
+    total_pnl_pct: Mapped[Optional[float]] = mapped_column(Float)
+    health_score: Mapped[Optional[int]] = mapped_column(Integer)
+    saved_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+# ── Event alerts ────────────────────────────────────────────────────────────
+class EraEventAlert(Base):
+    __tablename__ = "era_event_alerts"
+    __table_args__ = (
+        UniqueConstraint("user_id", "symbol", "event_date", "event_type", name="uq_alert"),
+    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    symbol: Mapped[str] = mapped_column(String, nullable=False)
+    event_type: Mapped[str] = mapped_column(String, nullable=False)
+    event_date: Mapped[str] = mapped_column(String, nullable=False)
+    purpose: Mapped[Optional[str]] = mapped_column(String)
+    severity: Mapped[str] = mapped_column(String, nullable=False)
+    exposure_pct: Mapped[float] = mapped_column(Float, nullable=False)
+    days_away: Mapped[int] = mapped_column(Integer, nullable=False)
+    computed_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+# ── User stock context / search history ─────────────────────────────────────
+class UserStockContext(Base):
+    __tablename__ = "user_stock_context"
+    user_id: Mapped[str] = mapped_column(String, primary_key=True, default="default")
+    ticker: Mapped[str] = mapped_column(String, primary_key=True)
+    buy_price: Mapped[Optional[float]] = mapped_column(Float)
+    quantity: Mapped[Optional[int]] = mapped_column(Integer)
+    buy_date: Mapped[Optional[str]] = mapped_column(String)
+    thesis: Mapped[Optional[str]] = mapped_column(Text)
+    time_horizon: Mapped[Optional[str]] = mapped_column(String)
+    vs_peers_reason: Mapped[Optional[str]] = mapped_column(Text)
+    holding_status: Mapped[str] = mapped_column(String, default="unknown", server_default="unknown")
+    notes: Mapped[Optional[str]] = mapped_column(Text)
+    updated_at: Mapped[Optional[str]] = mapped_column(String)
+
+
+class UserSearchHistory(Base):
+    __tablename__ = "user_search_history"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String, nullable=False, default="default")
+    ticker: Mapped[Optional[str]] = mapped_column(String)
+    viewed_at: Mapped[Optional[str]] = mapped_column(String)
+    hour_of_day: Mapped[Optional[int]] = mapped_column(Integer)
+    session_date: Mapped[Optional[str]] = mapped_column(String)
+
+
+# ── Google profiles ─────────────────────────────────────────────────────────
+class UserProfile(Base):
+    __tablename__ = "user_profiles"
+    user_id: Mapped[str] = mapped_column(String, primary_key=True)
+    email: Mapped[Optional[str]] = mapped_column(String)
+    name: Mapped[Optional[str]] = mapped_column(String)
+    google_sub: Mapped[Optional[str]] = mapped_column(String)
+    created_at: Mapped[Optional[str]] = mapped_column(String)
+    updated_at: Mapped[Optional[str]] = mapped_column(String)
+
+
+# ── Waitlist ────────────────────────────────────────────────────────────────
+class Waitlist(Base):
+    __tablename__ = "waitlist"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    email: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    phone: Mapped[Optional[str]] = mapped_column(String)
+    reason: Mapped[Optional[str]] = mapped_column(Text)
+    heard_from: Mapped[Optional[str]] = mapped_column(String)
+    referral_code: Mapped[Optional[str]] = mapped_column(String, unique=True)
+    referred_by: Mapped[Optional[str]] = mapped_column(String)
+    bonus: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    registered_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class WaitlistAction(Base):
+    __tablename__ = "waitlist_actions"
+    __table_args__ = (UniqueConstraint("email", "action_type", name="uq_waitlist_action"),)
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    email: Mapped[str] = mapped_column(String, nullable=False)
+    action_type: Mapped[str] = mapped_column(String, nullable=False)
+    claimed_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+# ── Broker (Fernet ciphertext stored verbatim as Text) ──────────────────────
+class BrokerConnection(Base):
+    __tablename__ = "broker_connections"
+    user_email: Mapped[str] = mapped_column(String, primary_key=True)
+    broker: Mapped[str] = mapped_column(String, primary_key=True)
+    access_token: Mapped[str] = mapped_column(Text, nullable=False)  # encrypted
+    token_expiry: Mapped[Optional[str]] = mapped_column(String)
+    meta: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
+    connected_at: Mapped[str] = mapped_column(String, nullable=False)
+    updated_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class BrokerAppConfig(Base):
+    __tablename__ = "broker_app_config"
+    user_email: Mapped[str] = mapped_column(String, primary_key=True)
+    broker: Mapped[str] = mapped_column(String, primary_key=True)
+    api_key: Mapped[str] = mapped_column(Text, nullable=False)     # encrypted
+    api_secret: Mapped[str] = mapped_column(Text, nullable=False)  # encrypted
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class OAuthState(Base):
+    __tablename__ = "oauth_states"
+    state: Mapped[str] = mapped_column(String, primary_key=True)
+    broker: Mapped[str] = mapped_column(String, nullable=False)
+    user_email: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+# ── Recommendations ─────────────────────────────────────────────────────────
+class Recommendation(Base):
+    __tablename__ = "recommendations"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    ticker: Mapped[str] = mapped_column(String, nullable=False)
+    company_name: Mapped[Optional[str]] = mapped_column(String)
+    sector: Mapped[Optional[str]] = mapped_column(String)
+    reason: Mapped[Optional[str]] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String, default="manual", server_default="manual")
+    recommended_at_price: Mapped[Optional[float]] = mapped_column(Float)
+    iv_estimate: Mapped[Optional[float]] = mapped_column(Float)
+    iv_low: Mapped[Optional[float]] = mapped_column(Float)
+    iv_high: Mapped[Optional[float]] = mapped_column(Float)
+    recommended_date: Mapped[Optional[str]] = mapped_column(String)
+    analyst_note: Mapped[Optional[str]] = mapped_column(Text)
+    created_at: Mapped[Optional[str]] = mapped_column(String, server_default=func.now())
+
+
+# ── Feedback ────────────────────────────────────────────────────────────────
+class Feedback(Base):
+    __tablename__ = "feedback"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    ticker: Mapped[str] = mapped_column(String, nullable=False)
+    company_name: Mapped[Optional[str]] = mapped_column(String)
+    model_name: Mapped[Optional[str]] = mapped_column(String)
+    field_name: Mapped[Optional[str]] = mapped_column(String)
+    current_value: Mapped[Optional[str]] = mapped_column(String)
+    suggested_value: Mapped[Optional[str]] = mapped_column(String)
+    note: Mapped[str] = mapped_column(Text, nullable=False)
+    valuation_json: Mapped[Optional[str]] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String, default="pending", server_default="pending")
+    reviewer_note: Mapped[Optional[str]] = mapped_column(Text)
+    submitted_at: Mapped[str] = mapped_column(String, nullable=False)
+    reviewed_at: Mapped[Optional[str]] = mapped_column(String)
+
+
+# ── Analytics (properties as JSONB) ─────────────────────────────────────────
+class AnalyticsEvent(Base):
+    __tablename__ = "events"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    event_type: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    symbol: Mapped[Optional[str]] = mapped_column(String, index=True)
+    page: Mapped[Optional[str]] = mapped_column(String)
+    session_id: Mapped[Optional[str]] = mapped_column(String, index=True)
+    properties: Mapped[Optional[dict]] = mapped_column(JSONB)
+    ip_hash: Mapped[Optional[str]] = mapped_column(String)
+    created_at: Mapped[Optional[str]] = mapped_column(String, server_default=func.now(), index=True)
+
+
+# ── NSE calendar ────────────────────────────────────────────────────────────
+class NseEvent(Base):
+    __tablename__ = "nse_events"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    event_type: Mapped[str] = mapped_column(String, nullable=False)
+    symbol: Mapped[Optional[str]] = mapped_column(String, index=True)
+    company_name: Mapped[Optional[str]] = mapped_column(String)
+    event_date: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    purpose: Mapped[Optional[str]] = mapped_column(String)
+    value: Mapped[Optional[float]] = mapped_column(Float)
+    remarks: Mapped[Optional[str]] = mapped_column(Text)
+    scraped_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class ScrapeMeta(Base):
+    __tablename__ = "scrape_meta"
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    value: Mapped[Optional[str]] = mapped_column(Text)
+
+
+# ── Macro ───────────────────────────────────────────────────────────────────
+class MacroIndicator(Base):
+    __tablename__ = "macro_indicators"
+    source_key: Mapped[str] = mapped_column(String, primary_key=True)
+    metric: Mapped[str] = mapped_column(String, primary_key=True)
+    label: Mapped[Optional[str]] = mapped_column(String)
+    value: Mapped[Optional[float]] = mapped_column(Float)
+    unit: Mapped[Optional[str]] = mapped_column(String)
+    period: Mapped[Optional[str]] = mapped_column(String)
+    direction: Mapped[Optional[str]] = mapped_column(String)
+    notes: Mapped[Optional[str]] = mapped_column(Text)
+    scraped_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class MacroNarrative(Base):
+    __tablename__ = "macro_narratives"
+    source_key: Mapped[str] = mapped_column(String, primary_key=True)
+    raw_text: Mapped[Optional[str]] = mapped_column(Text)
+    summary: Mapped[Optional[str]] = mapped_column(Text)
+    scraped_at: Mapped[str] = mapped_column(String, nullable=False)
+    expires_at: Mapped[str] = mapped_column(String, nullable=False)
