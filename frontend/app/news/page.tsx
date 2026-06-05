@@ -1,13 +1,17 @@
-import { AppSidebar } from "@/components/app-sidebar";
+"use client";
+
+import { DashboardLayout } from "@/components/dashboard-layout";
 import { NewsView } from "@/components/news-view";
+import { Newspaper } from "lucide-react";
 
 export default function NewsPage() {
   return (
-    <div className="min-h-screen bg-background">
-      <AppSidebar />
-      <main className="pl-16 lg:pl-64 p-4 lg:p-6">
-        <NewsView />
-      </main>
-    </div>
+    <DashboardLayout
+      pageIcon={<Newspaper className="h-4 w-4" />}
+      pageTitle="Live Market News"
+      showTicker={false}
+    >
+      <NewsView />
+    </DashboardLayout>
   );
 }

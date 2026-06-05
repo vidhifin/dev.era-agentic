@@ -365,7 +365,7 @@ function LiveCandlestickChart() {
         
         {/* Grid lines */}
         {[30, 60, 90, 120].map((y) => (
-          <line key={y} x1="0" y1={y} x2="400" y2={y} stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
+          <line key={y} x1="0" y1={y} x2="400" y2={y} stroke="currentColor" strokeOpacity={0.08} strokeWidth="1" />
         ))}
         
         {/* Candlesticks */}

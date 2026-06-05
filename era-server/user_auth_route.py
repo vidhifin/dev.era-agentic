@@ -7,14 +7,15 @@ import datetime
 import base64
 import json
 import httpx
-from fastapi import APIRouter, HTTPException, status, BackgroundTasks, Depends
+from fastapi import APIRouter, HTTPException, status, BackgroundTasks, Depends, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, EmailStr
 from passlib.context import CryptContext
 
 from authentication_database import (
-    init_auth_db, get_user_by_email, get_user_by_phone, get_user_by_id, 
-    create_user, set_otp, get_otp, clear_otp, update_user_password
+    init_auth_db, get_user_by_email, get_user_by_phone, get_user_by_id,
+    create_user, set_otp, get_otp, clear_otp, update_user_password,
+    update_user_name, delete_user,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["User Authentication"])
@@ -103,47 +104,68 @@ def get_plivo_client():
         log_auth("[Auth] Plivo package not installed.", is_error=True)
         return None
 
-def send_plivo_whatsapp(phone: str, otp: str):
-    plivo_client = get_plivo_client()
-    if not plivo_client:
-        log_auth(f"[Auth] Plivo credentials not configured, skipping WhatsApp send", is_error=True)
-        # --- ADDED FOR DEV MODE ---
-        print("\n" + "="*50)
-        print(f"📞 MOCK WHATSAPP SENT TO: {phone}")
-        print(f"🔐 YOUR OTP CODE IS: \033[92m{otp}\033[0m")
-        print("="*50 + "\n")
+def send_plivo_sms(phone: str, otp: str):
+    """Send OTP via Plivo WhatsApp Business API using the Plivo Python SDK."""
+    auth_id       = os.getenv("PLIVO_AUTH_ID", "").strip()
+    auth_token    = os.getenv("PLIVO_AUTH_TOKEN", "").strip()
+    src_raw       = os.getenv("PLIVO_WHATSAPP_FROM", "+919981421683").strip()
+    template_name = os.getenv("PLIVO_WA_TEMPLATE_NAME", "").strip()
+
+    if not auth_id or not auth_token:
+        log_auth("[Auth] Plivo credentials not configured — dev-mode console OTP", is_error=True)
+        print("\n" + "=" * 50)
+        print(f"📱 MOCK WHATSAPP OTP TO: {phone}")
+        print(f"🔐 OTP: \033[92m{otp}\033[0m")
+        print("=" * 50 + "\n")
         return
-        
-    src_raw = os.getenv("PLIVO_WHATSAPP_FROM", "+919981421683").replace(" ", "")
+
     if not src_raw.startswith("+"):
         src_raw = "+" + src_raw
-        
-    src_number = f"whatsapp:{src_raw}"
-    dst_number = f"whatsapp:{phone}"
-    
-    message = f"Your ERA AI verification code is {otp}. Do not share this code with anyone."
-    
-    import requests
-    from requests.auth import HTTPBasicAuth
-    
-    auth_id = os.getenv("PLIVO_AUTH_ID")
-    auth_token = os.getenv("PLIVO_AUTH_TOKEN")
-    
+    dst_number = phone if phone.startswith("+") else "+91" + phone.lstrip("0")
+
     try:
-        log_auth(f"[Auth] Background task: Sending WhatsApp OTP to {dst_number} via Plivo REST API (Source: {src_number})...")
-        response = requests.post(
-            f"https://api.plivo.com/v1/Account/{auth_id}/Message/",
-            auth=HTTPBasicAuth(auth_id, auth_token),
-            json={
-                "src": src_number,
-                "dst": dst_number,
-                "text": message,
-                "type": "whatsapp"
-            }
-        )
-        log_auth(f"[Auth] Plivo response: {response.status_code} - {response.text}")
-    except Exception as e:
-        log_auth(f"[Auth] Background Plivo WhatsApp error: {e}", is_error=True)
+        import plivo
+        client = plivo.RestClient(auth_id, auth_token)
+
+        if template_name:
+            from plivo.utils.template import Template
+            template_lang = os.getenv("PLIVO_WA_TEMPLATE_LANG", "en_US").strip()
+            # Build a Template, then override .components with plain dicts.
+            # Workaround for plivo SDK v4.x: messages.create only does a shallow
+            # template.__dict__, leaving nested Component/Parameter objects
+            # unserialisable ("Object of type Component is not JSON serializable").
+            tmpl = Template(name=template_name, language=template_lang)
+            tmpl.components = [
+                {
+                    "type": "body",
+                    "parameters": [{"type": "text", "text": otp}],
+                }
+            ]
+            log_auth(f"[Auth] Sending WhatsApp template OTP ({template_name}, {template_lang}) to {dst_number}...")
+            response = client.messages.create(
+                src=src_raw,
+                dst=dst_number,
+                type_="whatsapp",
+                template=tmpl,
+            )
+        else:
+            log_auth(f"[Auth] Sending WhatsApp free-form OTP to {dst_number}...")
+            response = client.messages.create(
+                src=src_raw,
+                dst=dst_number,
+                type_="whatsapp",
+                text=(
+                    f"Your ERA AI verification code is {otp}. "
+                    f"It expires in 5 minutes. Do not share it with anyone."
+                ),
+            )
+
+        log_auth(f"[Auth] Plivo SDK response: {response}")
+
+    except ImportError:
+        log_auth("[Auth] Plivo SDK not installed — run: pip install plivo", is_error=True)
+    except Exception as exc:
+        log_auth(f"[Auth] Plivo error: {exc}", is_error=True)
 
 async def send_resend_email(email: str, otp: str):
     resend_key = os.getenv("RESEND_API_KEY")
@@ -171,7 +193,7 @@ async def send_resend_email(email: str, otp: str):
                 "https://api.resend.com/emails",
                 headers={"Authorization": f"Bearer {resend_key}"},
                 json={
-                    "from": "ERA Agentic <onboarding@resend.dev>",
+                    "from": os.getenv("RESEND_FROM_EMAIL", "ERA Agentic <onboarding@resend.dev>"),
                     "to": [email],
                     "subject": "Your ERA Verification Code",
                     "html": html_content
@@ -400,7 +422,7 @@ def send_otp(req: PhoneRequest, background_tasks: BackgroundTasks):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
         
-    background_tasks.add_task(send_plivo_whatsapp, phone, otp)
+    background_tasks.add_task(send_plivo_sms, phone, otp)
     return {"message": "OTP sent successfully"}
 
 @router.post("/verify-otp")
@@ -466,7 +488,7 @@ def forgot_password(req: ForgotPasswordRequest, background_tasks: BackgroundTask
         raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
 
     if req.type == "phone":
-        background_tasks.add_task(send_plivo_whatsapp, contact, otp)
+        background_tasks.add_task(send_plivo_sms, contact, otp)
     else:
         background_tasks.add_task(send_resend_email, contact, otp)
 
@@ -512,13 +534,316 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
         user_id = payload.get("sub")
         if not user_id:
             raise HTTPException(status_code=401, detail="Invalid token")
-            
         user = get_user_by_id(user_id)
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
-            
-        return {"id": user["id"], "name": user["name"], "email": user["email"], "phone": user["phone"]}
+        
+        from authentication_database import get_webauthn_credentials_by_user
+        existing_creds = get_webauthn_credentials_by_user(user_id)
+        has_passkey = len(existing_creds) > 0
+        
+        return {"id": user["id"], "name": user["name"], "email": user["email"], "phone": user["phone"], "has_passkey": has_passkey, "created_at": None}
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid token")
+
+
+class UpdateProfileRequest(BaseModel):
+    name: str = None
+    phone: str = None
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+def _require_auth(credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
+    token = credentials.credentials
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        user_id = payload.get("sub")
+        if not user_id:
+            raise HTTPException(status_code=401, detail="Invalid token")
+        user = get_user_by_id(user_id)
+        if not user:
+            raise HTTPException(status_code=401, detail="User not found")
+        return user
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+
+@router.put("/profile")
+def update_profile(req: UpdateProfileRequest, user: dict = Depends(_require_auth)):
+    if not req.name and not req.phone:
+        raise HTTPException(status_code=400, detail="Nothing to update")
+        
+    try:
+        from authentication_database import update_user_name, update_user_phone
+        
+        if req.name is not None:
+            name = req.name.strip()
+            if not name:
+                raise HTTPException(status_code=400, detail="Name cannot be empty")
+            if len(name) > 100:
+                raise HTTPException(status_code=400, detail="Name too long")
+            update_user_name(user["id"], name)
+            user["name"] = name
+            
+        if req.phone is not None:
+            if user.get("phone"):
+                raise HTTPException(status_code=400, detail="Phone number is already set and cannot be changed here")
+            phone = req.phone.strip()
+            if not phone:
+                raise HTTPException(status_code=400, detail="Phone cannot be empty")
+            # Should ideally verify format, simple check here
+            if len(phone) < 8 or not phone.startswith('+'):
+                raise HTTPException(status_code=400, detail="Invalid phone format (must include country code e.g. +91...)")
+                
+            # Check if phone is already taken
+            existing = get_user_by_phone(phone)
+            if existing and existing["id"] != user["id"]:
+                raise HTTPException(status_code=400, detail="Phone number is already registered to another account")
+                
+            update_user_phone(user["id"], phone)
+            user["phone"] = phone
+            
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
+        
+    return {"message": "Profile updated", "user": {"id": user["id"], "name": user["name"], "phone": user["phone"]}}
+
+
+@router.put("/change-password")
+def change_password(req: ChangePasswordRequest, user: dict = Depends(_require_auth)):
+    if not user.get("password_hash"):
+        raise HTTPException(status_code=400, detail="Account uses social login — password change not applicable")
+    if not pwd_context.verify(req.current_password, user["password_hash"]):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    if len(req.new_password) < 8:
+        raise HTTPException(status_code=400, detail="New password must be at least 8 characters")
+    hashed = pwd_context.hash(req.new_password)
+    contact = user["email"] if user.get("email") else user["phone"]
+    is_email = bool(user.get("email"))
+    try:
+        update_user_password(contact, hashed, is_email=is_email)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
+    return {"message": "Password changed successfully"}
+
+
+@router.delete("/account")
+def delete_account(user: dict = Depends(_require_auth)):
+    try:
+        delete_user(user["id"])
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
+    return {"message": "Account deleted"}
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  WEBAUTHN (BIOMETRICS / PASSKEY)
+# ══════════════════════════════════════════════════════════════════════════════
+
+from webauthn import (
+    generate_registration_options,
+    verify_registration_response,
+    options_to_json,
+    base64url_to_bytes,
+    generate_authentication_options,
+    verify_authentication_response
+)
+from webauthn.helpers import (
+    parse_registration_credential_json,
+    parse_authentication_credential_json,
+    bytes_to_base64url,
+    base64url_to_bytes
+)
+from webauthn.helpers.structs import (
+    RegistrationCredential,
+    AuthenticationCredential,
+    AuthenticatorSelectionCriteria,
+    UserVerificationRequirement,
+    AuthenticatorAttachment,
+    PublicKeyCredentialDescriptor
+)
+from authentication_database import (
+    save_webauthn_credential,
+    get_webauthn_credentials_by_user,
+    get_webauthn_credential,
+    update_webauthn_sign_count
+)
+import json
+
+RP_ID = os.getenv("RP_ID", "localhost")
+RP_NAME = "ERA Agentic"
+ORIGIN = os.getenv("ORIGIN", "http://localhost:3000")
+
+# In-memory storage for challenges (in production, use Redis or DB with TTL)
+_webauthn_challenges = {}
+
+@router.get("/webauthn/register/options")
+def get_webauthn_register_options(user: dict = Depends(_require_auth)):
+    try:
+        user_id = user["id"]
+        
+        # Exclude existing credentials
+        existing_creds = get_webauthn_credentials_by_user(user_id)
+        exclude_credentials = [
+            PublicKeyCredentialDescriptor(id=base64url_to_bytes(c["credential_id"]))
+            for c in existing_creds
+        ]
+        
+        options = generate_registration_options(
+            rp_id=RP_ID,
+            rp_name=RP_NAME,
+            user_id=user_id.encode("utf-8"),
+            user_name=user.get("email") or user.get("phone") or user_id,
+            user_display_name=user.get("name") or "User",
+            exclude_credentials=exclude_credentials,
+            authenticator_selection=AuthenticatorSelectionCriteria(
+                authenticator_attachment=AuthenticatorAttachment.PLATFORM, # Force FaceID/TouchID/Windows Hello
+                user_verification=UserVerificationRequirement.REQUIRED
+            )
+        )
+        
+        # Store raw challenge bytes
+        _webauthn_challenges[user_id] = options.challenge
+        
+        options_json = options_to_json(options)
+        return json.loads(options_json)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/webauthn/register/verify")
+async def verify_webauthn_register(request: Request, user: dict = Depends(_require_auth)):
+    try:
+        body = await request.json()
+        user_id = user["id"]
+        
+        expected_challenge = _webauthn_challenges.get(user_id)
+        if not expected_challenge:
+            raise HTTPException(status_code=400, detail="Challenge not found or expired")
+            
+        verification = verify_registration_response(
+            credential=body,
+            expected_challenge=expected_challenge,
+            expected_origin=ORIGIN,
+            expected_rp_id=RP_ID,
+            require_user_verification=True
+        )
+        
+        # Clean up challenge
+        del _webauthn_challenges[user_id]
+        
+        save_webauthn_credential(
+            credential_id=bytes_to_base64url(verification.credential_id),
+            user_id=user_id,
+            public_key=bytes_to_base64url(verification.credential_public_key),
+            sign_count=verification.sign_count
+        )
+        
+        return {"message": "Biometric device registered successfully"}
+        
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Verification failed: {str(e)}")
+
+
+class WebAuthnLoginRequest(BaseModel):
+    contact: str  # email or phone
+
+@router.post("/webauthn/login/options")
+def get_webauthn_login_options(req: WebAuthnLoginRequest):
+    contact = req.contact.strip().lower()
+    
+    user = get_user_by_email(contact)
+    if not user:
+        user = get_user_by_phone(contact)
+        
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+        
+    existing_creds = get_webauthn_credentials_by_user(user["id"])
+    if not existing_creds:
+        raise HTTPException(status_code=400, detail="No biometric credentials registered for this account")
+        
+    allow_credentials = [
+        PublicKeyCredentialDescriptor(id=base64url_to_bytes(c["credential_id"]))
+        for c in existing_creds
+    ]
+    
+    try:
+        options = generate_authentication_options(
+            rp_id=RP_ID,
+            allow_credentials=allow_credentials,
+            user_verification=UserVerificationRequirement.REQUIRED
+        )
+        
+        # Store raw challenge bytes
+        _webauthn_challenges[contact] = options.challenge
+        
+        options_json = options_to_json(options)
+        return json.loads(options_json)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/webauthn/login/verify")
+async def verify_webauthn_login(request: Request):
+    try:
+        data = await request.json()
+        contact = data.get("contact", "").strip().lower()
+        credential_body = data.get("credential")
+        
+        if not contact or not credential_body:
+            raise HTTPException(status_code=400, detail="Missing contact or credential")
+            
+        expected_challenge = _webauthn_challenges.get(contact)
+        if not expected_challenge:
+            raise HTTPException(status_code=400, detail="Challenge not found or expired")
+            
+        user = get_user_by_email(contact)
+        if not user:
+            user = get_user_by_phone(contact)
+            
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+            
+        credential_id = credential_body.get("id")
+        
+        stored_cred = get_webauthn_credential(credential_id)
+        if not stored_cred or stored_cred["user_id"] != user["id"]:
+            raise HTTPException(status_code=400, detail="Invalid credential")
+            
+        verification = verify_authentication_response(
+            credential=credential_body,
+            expected_challenge=expected_challenge,
+            expected_origin=ORIGIN,
+            expected_rp_id=RP_ID,
+            credential_public_key=base64url_to_bytes(stored_cred["public_key"]),
+            credential_current_sign_count=stored_cred["sign_count"],
+            require_user_verification=True
+        )
+        
+        # Clean up challenge
+        del _webauthn_challenges[contact]
+        
+        update_webauthn_sign_count(credential_id, verification.new_sign_count)
+        
+        # Issue standard JWT (from user_auth_route)
+        import time
+        import jwt
+        now = time.time()
+        JWT_SECRET = os.getenv("JWT_SECRET", "super-secret-jwt-key-era-agentic-2026")
+        JWT_ALGORITHM = "HS256"
+        token = jwt.encode({"sub": user["id"], "email": user.get("email"), "phone": user.get("phone"), "exp": now + 86400 * 2}, JWT_SECRET, algorithm=JWT_ALGORITHM)
+        
+        return {"token": token, "user": {"id": user["id"], "name": user["name"], "email": user.get("email"), "phone": user.get("phone")}}
+        
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Biometric verification failed: {str(e)}")

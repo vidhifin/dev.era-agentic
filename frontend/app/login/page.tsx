@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Script from "next/script";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { startAuthentication } from "@simplewebauthn/browser";
 
 /* ─────────────────────────────────────────────
    ANIMATED CANVAS — Institutional Chart Grid
@@ -52,8 +53,8 @@ function MarketCanvas() {
       const isDark = document.documentElement.classList.contains("dark");
       const edge = (a: number) => (isDark ? `rgba(9,10,14,${a})` : `rgba(255,255,255,${a})`);
 
-      // ── subtle grid ──
-      ctx.strokeStyle = "rgba(180,160,100,0.035)";
+      // ── subtle grid (warm gold glow in dark, faint graph-paper ink in light) ──
+      ctx.strokeStyle = isDark ? "rgba(180,160,100,0.035)" : "rgba(9,16,14,0.04)";
       ctx.lineWidth = 1;
       for (let y = 0; y < h; y += 40) {
         ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
@@ -108,8 +109,14 @@ function MarketCanvas() {
         ctx.restore();
       };
 
-      drawLine(series1, "oklch(0.72 0.19 160 / 0.0)", "oklch(0.72 0.19 160 / 0.6)", "oklch(0.72 0.19 160 / 0.04)", 0);
-      drawLine(series2, "rgba(150,180,220,0.0)", "rgba(150,180,220,0.5)", "rgba(150,180,220,0.03)", 120);
+      // Neon glow in dark mode; delicate ink/graphite strokes on paper in light mode.
+      if (isDark) {
+        drawLine(series1, "oklch(0.72 0.19 160 / 0.0)", "oklch(0.72 0.19 160 / 0.6)", "oklch(0.72 0.19 160 / 0.04)", 0);
+        drawLine(series2, "rgba(150,180,220,0.0)", "rgba(150,180,220,0.5)", "rgba(150,180,220,0.03)", 120);
+      } else {
+        drawLine(series1, "rgba(20,83,60,0)", "rgba(20,83,60,0.40)", "rgba(20,83,60,0.05)", 0);
+        drawLine(series2, "rgba(55,65,81,0)", "rgba(55,65,81,0.32)", "rgba(55,65,81,0.04)", 120);
+      }
 
       // fade edges
       const lGrad = ctx.createLinearGradient(0, 0, w * 0.25, 0);
@@ -259,11 +266,41 @@ export default function LoginPage() {
   const [remember, setRemember] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
 
   useEffect(() => { setTimeout(() => setMounted(true), 80); }, []);
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = setTimeout(() => setResendCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendCooldown]);
+
+  const handleResend = async () => {
+    if (resendCooldown > 0) return;
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/send-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || data.message || "Failed to resend OTP");
+      setOtp("");
+      setResendCooldown(60);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
     setLoading(true);
     try {
       if (step === 1) {
@@ -271,11 +308,10 @@ export default function LoginPage() {
           const res = await fetch("/api/auth/login", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email, password })
+            body: JSON.stringify({ email, password }),
           });
           const data = await res.json();
-          if (!res.ok) throw new Error(data.detail || data.message || "Login failed");
-          
+          if (!res.ok) throw new Error(data.detail || data.message || "Invalid email or password");
           localStorage.setItem("era_token", data.token);
           localStorage.setItem("user", JSON.stringify(data.user));
           router.push("/dashboard");
@@ -283,29 +319,76 @@ export default function LoginPage() {
           const res = await fetch("/api/auth/send-otp", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ phone })
+            body: JSON.stringify({ phone }),
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.detail || data.message || "Failed to send OTP");
-          
+          setResendCooldown(60);
           setStep(2);
         }
       } else if (step === 2) {
         const res = await fetch("/api/auth/verify-otp", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ phone, token: otp })
+          body: JSON.stringify({ phone, token: otp }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || data.message || "Invalid OTP");
-        
         localStorage.setItem("era_token", data.token);
         localStorage.setItem("user", JSON.stringify(data.user));
         router.push("/dashboard");
       }
     } catch (err: any) {
-      alert(err.message);
-    } finally { setLoading(false); }
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBiometricLogin = async () => {
+    setError(null);
+    const contact = authType === "email" ? email : phone;
+    if (!contact) {
+      setError("Please enter your email or phone number first");
+      return;
+    }
+    setLoading(true);
+    try {
+      const resp = await fetch("/api/auth/webauthn/login/options", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contact }),
+      });
+      if (!resp.ok) {
+        const d = await resp.json();
+        throw new Error(d.detail || "Failed to start biometric login (are you registered?)");
+      }
+      const options = await resp.json();
+
+      let asseResp;
+      try {
+        asseResp = await startAuthentication({ optionsJSON: options });
+      } catch (error: any) {
+        throw new Error(error.name === "NotAllowedError" ? "Biometric login cancelled." : "Authentication failed.");
+      }
+
+      const verifyResp = await fetch("/api/auth/webauthn/login/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contact, credential: asseResp }),
+      });
+      
+      const data = await verifyResp.json();
+      if (!verifyResp.ok) throw new Error(data.detail || "Invalid biometric signature");
+
+      localStorage.setItem("era_token", data.token);
+      localStorage.setItem("user", JSON.stringify(data.user));
+      router.push("/dashboard");
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleGoogleLogin = () => {
@@ -352,7 +435,7 @@ export default function LoginPage() {
           router.push("/dashboard");
         })
         .catch(err => {
-          alert(err.message);
+          setError(err.message);
           setLoading(false);
         });
       }
@@ -446,6 +529,15 @@ export default function LoginPage() {
                 </div>
                 <span style={{ fontFamily: "'Playfair Display', serif", fontWeight: 700, fontSize: "18px", color: "var(--foreground)" }}>ERA AI</span>
               </div>
+
+              {/* Error banner */}
+              {error && (
+                <div style={{ marginBottom: "16px", padding: "11px 14px", borderRadius: "8px", border: "1px solid rgba(185,78,78,0.35)", background: "rgba(185,78,78,0.08)", display: "flex", alignItems: "flex-start", gap: "10px" }}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#b86b6b" strokeWidth="2" style={{ flexShrink: 0, marginTop: "1px" }}><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                  <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "#b86b6b", lineHeight: 1.5 }}>{error}</span>
+                  <button type="button" onClick={() => setError(null)} style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", color: "#b86b6b", padding: "0" }}>✕</button>
+                </div>
+              )}
 
               {/* Form header */}
               <div style={{ marginBottom: "36px" }}>
@@ -596,9 +688,22 @@ export default function LoginPage() {
                     }
                   </button>
                 </div>
-                <div style={{ textAlign: "center", marginTop: "12px" }}>
-                  <button type="button" onClick={() => setStep(1)} style={{ background: "none", border: "none", color: "var(--muted-foreground)", fontSize: "12px", cursor: "pointer", textDecoration: "underline", fontFamily: "'DM Sans', sans-serif" }}>
-                    Change phone number
+                <div style={{ textAlign: "center", marginTop: "14px" }}>
+                  <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "#71717a" }}>
+                    Didn't receive it?{" "}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleResend}
+                    disabled={resendCooldown > 0 || loading}
+                    style={{ background: "none", border: "none", cursor: resendCooldown > 0 ? "not-allowed" : "pointer", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", fontWeight: 600, color: resendCooldown > 0 ? "#52525b" : "oklch(0.72 0.19 160)", padding: 0 }}
+                  >
+                    {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : "Resend code"}
+                  </button>
+                </div>
+                <div style={{ textAlign: "center", marginTop: "8px" }}>
+                  <button type="button" onClick={() => { setStep(1); setError(null); setOtp(""); }} style={{ background: "none", border: "none", color: "#52525b", fontSize: "12px", cursor: "pointer", fontFamily: "'DM Sans', sans-serif" }}>
+                    ← Change phone number
                   </button>
                 </div>
               </form>
@@ -607,9 +712,15 @@ export default function LoginPage() {
               {/* Divider */}
               <div style={{ display: "flex", alignItems: "center", gap: "12px", margin: "24px 0" }}>
                 <div className="divider" style={{ flex: 1 }} />
-                <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.1em" }}>or</span>
+                <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.1em" }}>or continue with</span>
                 <div className="divider" style={{ flex: 1 }} />
               </div>
+
+              {/* Passkey / Biometrics */}
+              <button type="button" className="social-btn" onClick={handleBiometricLogin} style={{ marginBottom: "10px", background: "var(--card)", border: "1px solid oklch(0.72 0.19 160 / 0.3)" }}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                Sign in with Passkey (Face ID / Touch ID)
+              </button>
 
               {/* Social */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>

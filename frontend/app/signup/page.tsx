@@ -62,7 +62,7 @@ function MarketCanvas() {
       const isDark = document.documentElement.classList.contains("dark");
       const edge = (a: number) => (isDark ? `rgba(9,10,14,${a})` : `rgba(255,255,255,${a})`);
 
-      ctx.strokeStyle = "rgba(180,160,100,0.035)";
+      ctx.strokeStyle = isDark ? "rgba(180,160,100,0.035)" : "rgba(9,16,14,0.04)";
       ctx.lineWidth = 1;
       for (let y = 0; y < h; y += 40) {
         ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
@@ -108,8 +108,14 @@ function MarketCanvas() {
         ctx.restore();
       };
 
-      drawLine(series1, "oklch(0.72 0.19 160 / 0.0)", "oklch(0.72 0.19 160 / 0.6)", "oklch(0.72 0.19 160 / 0.04)", 0);
-      drawLine(series2, "rgba(150,180,220,0.0)", "rgba(150,180,220,0.5)", "rgba(150,180,220,0.03)", 120);
+      // Neon glow in dark mode; delicate ink/graphite strokes on paper in light mode.
+      if (isDark) {
+        drawLine(series1, "oklch(0.72 0.19 160 / 0.0)", "oklch(0.72 0.19 160 / 0.6)", "oklch(0.72 0.19 160 / 0.04)", 0);
+        drawLine(series2, "rgba(150,180,220,0.0)", "rgba(150,180,220,0.5)", "rgba(150,180,220,0.03)", 120);
+      } else {
+        drawLine(series1, "rgba(20,83,60,0)", "rgba(20,83,60,0.40)", "rgba(20,83,60,0.05)", 0);
+        drawLine(series2, "rgba(55,65,81,0)", "rgba(55,65,81,0.32)", "rgba(55,65,81,0.04)", 120);
+      }
 
       const lGrad = ctx.createLinearGradient(0, 0, w * 0.25, 0);
       lGrad.addColorStop(0, edge(1));
@@ -223,15 +229,59 @@ export default function SignupPage() {
   const [focused, setFocused] = useState<string | null>(null);
   const [otp, setOtp] = useState("");
   const [mounted, setMounted] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
 
   useEffect(() => { setTimeout(() => setMounted(true), 80); }, []);
 
+  // Countdown timer for resend
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = setTimeout(() => setResendCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendCooldown]);
+
   const strength = pwStrength(form.password);
+
+  const sendPhoneOtp = async () => {
+    const res = await fetch("/api/auth/send-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: form.phone }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || data.message || "Failed to send OTP");
+  };
+
+  const handleResend = async () => {
+    if (resendCooldown > 0) return;
+    setError(null);
+    setLoading(true);
+    try {
+      if (authType === "phone") await sendPhoneOtp();
+      else {
+        const res = await fetch("/api/auth/send-email-otp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: form.name, email: form.email, password: form.password }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || data.message || "Failed to resend OTP");
+      }
+      setOtp("");
+      setResendCooldown(60);
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
     if (step === 1) { setStep(2); return; }
-    
+
     setLoading(true);
     try {
       if (step === 2) {
@@ -239,53 +289,45 @@ export default function SignupPage() {
           const res = await fetch("/api/auth/send-email-otp", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: form.name, email: form.email, password: form.password })
+            body: JSON.stringify({ name: form.name, email: form.email, password: form.password }),
           });
           const data = await res.json();
-          if (!res.ok) throw new Error(data.detail || data.message || "Failed to send email OTP");
-          
-          setStep(3);
+          if (!res.ok) throw new Error(data.detail || data.message || "Failed to send verification code");
         } else {
-          // Phone OTP
-          const res = await fetch("/api/auth/send-otp", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ phone: form.phone })
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.detail || data.message || "Failed to send OTP");
-          
-          setStep(3);
+          await sendPhoneOtp();
         }
+        setResendCooldown(60);
+        setStep(3);
       } else if (step === 3) {
         if (authType === "email") {
           const res = await fetch("/api/auth/verify-email-otp", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: form.name, email: form.email, password: form.password, token: otp })
+            body: JSON.stringify({ name: form.name, email: form.email, password: form.password, token: otp }),
           });
           const data = await res.json();
-          if (!res.ok) throw new Error(data.detail || data.message || "Invalid OTP");
-          
+          if (!res.ok) throw new Error(data.detail || data.message || "Invalid code");
           localStorage.setItem("era_token", data.token);
           localStorage.setItem("user", JSON.stringify(data.user));
           router.push("/dashboard");
-        } else if (authType === "phone") {
+        } else {
           const res = await fetch("/api/auth/verify-otp", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ phone: form.phone, token: otp })
+            body: JSON.stringify({ phone: form.phone, token: otp }),
           });
           const data = await res.json();
-          if (!res.ok) throw new Error(data.detail || data.message || "Invalid OTP");
-          
+          if (!res.ok) throw new Error(data.detail || data.message || "Invalid code");
           localStorage.setItem("era_token", data.token);
           localStorage.setItem("user", JSON.stringify(data.user));
           router.push("/dashboard");
         }
       }
-    } catch (err: any) { alert(err.message); }
-    finally { setLoading(false); }
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleGoogleLogin = () => {
@@ -326,7 +368,7 @@ export default function SignupPage() {
           router.push("/dashboard");
         })
         .catch(err => {
-          alert(err.message);
+          setError(err.message);
           setLoading(false);
         });
       }
@@ -432,6 +474,15 @@ export default function SignupPage() {
               <div style={{ height: "2px", background: "oklch(0.72 0.19 160 / 0.08)", borderRadius: "99px", marginBottom: "36px", overflow: "hidden" }}>
                 <div style={{ height: "100%", width: step === 1 ? "33%" : step === 2 ? "66%" : "100%", background: "linear-gradient(90deg, oklch(0.72 0.19 160), #8a9870)", borderRadius: "99px", transition: "width 0.5s cubic-bezier(0.4,0,0.2,1)" }} />
               </div>
+
+              {/* Error banner */}
+              {error && (
+                <div style={{ marginBottom: "16px", padding: "11px 14px", borderRadius: "8px", border: "1px solid rgba(185,78,78,0.35)", background: "rgba(185,78,78,0.08)", display: "flex", alignItems: "flex-start", gap: "10px" }}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#b86b6b" strokeWidth="2" style={{ flexShrink: 0, marginTop: "1px" }}><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                  <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "#b86b6b", lineHeight: 1.5 }}>{error}</span>
+                  <button type="button" onClick={() => setError(null)} style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", color: "#b86b6b", padding: "0" }}>✕</button>
+                </div>
+              )}
 
               {/* Step content */}
               <div key={step} className="step-content">
@@ -641,10 +692,25 @@ export default function SignupPage() {
                     </div>
                     <button type="submit" className="submit-btn" disabled={loading || otp.length < 6} style={{ marginTop: "6px" }}>
                       <span style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}>
-                        {loading ? "Verifying..." : "Verify & Access Dashboard"}
+                        {loading ? "Verifying…" : "Verify & Access Dashboard"}
                         {!loading && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>}
                       </span>
                     </button>
+
+                    {/* Resend OTP */}
+                    <div style={{ textAlign: "center", marginTop: "14px" }}>
+                      <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "#71717a" }}>
+                        Didn't receive it?{" "}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleResend}
+                        disabled={resendCooldown > 0 || loading}
+                        style={{ background: "none", border: "none", cursor: resendCooldown > 0 ? "not-allowed" : "pointer", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", fontWeight: 600, color: resendCooldown > 0 ? "#52525b" : "oklch(0.72 0.19 160)", padding: 0, transition: "opacity 0.2s" }}
+                      >
+                        {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : "Resend code"}
+                      </button>
+                    </div>
                   </form>
                 )}
               </div>

@@ -4,92 +4,105 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  /* Light mode (default) - clean premium fintech aesthetic */
-  --background: oklch(0.99 0.003 285);
-  --foreground: oklch(0.20 0.012 285);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.20 0.012 285);
+  /* ── Light mode — luxury institutional aesthetic (Apple × Bloomberg) ──
+     Warm off-white paper, deep charcoal ink, signature ERA green accent,
+     whisper-thin translucent borders, depth carried by soft shadows. */
+  --background: oklch(0.985 0.006 106);     /* warm off-white ~#f9faf5 */
+  --foreground: oklch(0.17 0.012 165);      /* rich deep charcoal ~#09100e */
+  --card: oklch(1 0 0);                       /* pure-white cards float above paper */
+  --card-foreground: oklch(0.17 0.012 165);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.20 0.012 285);
-  --primary: oklch(0.60 0.16 160);
+  --popover-foreground: oklch(0.17 0.012 165);
+  --primary: oklch(0.62 0.17 160);          /* signature ERA green, AA-readable */
   --primary-foreground: oklch(0.99 0.01 160);
-  --secondary: oklch(0.965 0.004 285);
-  --secondary-foreground: oklch(0.25 0.012 285);
-  --muted: oklch(0.965 0.004 285);
-  --muted-foreground: oklch(0.50 0.012 285);
+  --secondary: oklch(0.965 0.007 106);      /* warm light surface */
+  --secondary-foreground: oklch(0.26 0.012 165);
+  --muted: oklch(0.965 0.007 106);
+  --muted-foreground: oklch(0.45 0.012 240); /* slate secondary text — passes AA */
   --accent: oklch(0.55 0.22 250);
   --accent-foreground: oklch(0.99 0.01 250);
   --destructive: oklch(0.58 0.22 25);
   --destructive-foreground: oklch(0.99 0.01 25);
-  --border: oklch(0.91 0.005 285);
-  --input: oklch(0.93 0.005 285);
-  --ring: oklch(0.55 0.22 250);
+  --border: oklch(0 0 0 / 0.06);            /* subtle translucent — depth, not clutter */
+  --input: oklch(0 0 0 / 0.10);
+  --ring: oklch(0.62 0.17 160 / 0.45);
 
   /* Fintech specific colors */
-  --profit: oklch(0.60 0.16 160);
+  --profit: oklch(0.58 0.16 160);
   --loss: oklch(0.58 0.22 25);
   --ai-accent: oklch(0.55 0.22 250);
-  --chart-glow: oklch(0.60 0.16 160 / 0.2);
+  --chart-glow: oklch(0.62 0.17 160 / 0.18);
 
-  --chart-1: oklch(0.60 0.16 160);
+  --chart-1: oklch(0.58 0.16 160);
   --chart-2: oklch(0.55 0.22 250);
   --chart-3: oklch(0.62 0.22 15);
   --chart-4: oklch(0.70 0.15 80);
   --chart-5: oklch(0.55 0.18 300);
   --radius: 0.75rem;
 
-  --sidebar: oklch(0.975 0.004 285);
-  --sidebar-foreground: oklch(0.25 0.012 285);
-  --sidebar-primary: oklch(0.60 0.16 160);
+  --sidebar: oklch(1 0 0);                   /* white sidebar floats on warm paper */
+  --sidebar-foreground: oklch(0.26 0.012 165);
+  --sidebar-primary: oklch(0.62 0.17 160);
   --sidebar-primary-foreground: oklch(0.99 0.01 160);
-  --sidebar-accent: oklch(0.95 0.005 285);
-  --sidebar-accent-foreground: oklch(0.20 0.012 285);
-  --sidebar-border: oklch(0.91 0.005 285);
-  --sidebar-ring: oklch(0.55 0.22 250);
+  --sidebar-accent: oklch(0.965 0.007 106);
+  --sidebar-accent-foreground: oklch(0.17 0.012 165);
+  --sidebar-border: oklch(0 0 0 / 0.06);
+  --sidebar-ring: oklch(0.62 0.17 160 / 0.45);
 
   /* Theme-aware surface helpers (used by .glass / inline auth pages) */
-  --glass-bg: oklch(1 0 0 / 0.7);
-  --glass-border: oklch(0.20 0.01 285 / 0.08);
-  --overlay-subtle: oklch(0.20 0.01 285 / 0.03);
-  --overlay-hover: oklch(0.20 0.01 285 / 0.06);
+  --glass-bg: oklch(1 0 0 / 0.72);
+  --glass-border: oklch(0 0 0 / 0.06);
+  --overlay-subtle: oklch(0 0 0 / 0.03);
+  --overlay-hover: oklch(0 0 0 / 0.06);
+
+  /* ── Premium soft-shadow system (light mode) ── */
+  --shadow-premium: 0 10px 40px -10px rgba(0, 0, 0, 0.08);
+  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 20px -6px rgba(0, 0, 0, 0.06);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.05), 0 8px 30px -12px rgba(0, 0, 0, 0.08);
+  --shadow-float: 0 16px 50px -12px rgba(0, 0, 0, 0.12);
 }
 
 .dark {
-  --glass-bg: oklch(0.12 0.008 285 / 0.8);
-  --glass-border: oklch(0.30 0.01 285 / 0.2);
-  --overlay-subtle: oklch(1 1 1 / 0.02);
-  --overlay-hover: oklch(1 1 1 / 0.06);
-  --background: oklch(0.09 0.005 285);
-  --foreground: oklch(0.95 0.01 285);
-  --card: oklch(0.12 0.008 285);
-  --card-foreground: oklch(0.95 0.01 285);
-  --popover: oklch(0.11 0.008 285);
-  --popover-foreground: oklch(0.95 0.01 285);
+  --glass-bg: oklch(0.12 0.008 165 / 0.8);
+  --glass-border: oklch(0.30 0.01 165 / 0.2);
+  --overlay-subtle: oklch(1 0 0 / 0.02);
+  --overlay-hover: oklch(1 0 0 / 0.06);
+  /* In dark mode depth comes from glow, not drop-shadow — keep these deep & quiet */
+  --shadow-premium: 0 10px 40px -10px rgba(0, 0, 0, 0.55);
+  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 20px -6px rgba(0, 0, 0, 0.45);
+  --shadow-card: 0 8px 30px -12px rgba(0, 0, 0, 0.6);
+  --shadow-float: 0 16px 50px -12px rgba(0, 0, 0, 0.7);
+  --background: oklch(0.09 0.005 165);
+  --foreground: oklch(0.95 0.01 165);
+  --card: oklch(0.12 0.008 165);
+  --card-foreground: oklch(0.95 0.01 165);
+  --popover: oklch(0.11 0.008 165);
+  --popover-foreground: oklch(0.95 0.01 165);
   --primary: oklch(0.72 0.19 160);
   --primary-foreground: oklch(0.1 0.01 160);
-  --secondary: oklch(0.18 0.01 285);
-  --secondary-foreground: oklch(0.9 0.01 285);
-  --muted: oklch(0.16 0.008 285);
-  --muted-foreground: oklch(0.55 0.01 285);
+  --secondary: oklch(0.18 0.01 165);
+  --secondary-foreground: oklch(0.9 0.01 165);
+  --muted: oklch(0.16 0.008 165);
+  --muted-foreground: oklch(0.55 0.01 165);
   --accent: oklch(0.55 0.22 250);
   --accent-foreground: oklch(0.98 0.01 250);
   --destructive: oklch(0.6 0.2 25);
   --destructive-foreground: oklch(0.98 0.01 25);
-  --border: oklch(0.22 0.01 285);
-  --input: oklch(0.18 0.01 285);
+  --border: oklch(0.22 0.01 165);
+  --input: oklch(0.18 0.01 165);
   --ring: oklch(0.55 0.22 250);
   --chart-1: oklch(0.72 0.19 160);
   --chart-2: oklch(0.55 0.22 250);
   --chart-3: oklch(0.65 0.22 15);
   --chart-4: oklch(0.75 0.15 80);
   --chart-5: oklch(0.6 0.18 300);
-  --sidebar: oklch(0.08 0.005 285);
-  --sidebar-foreground: oklch(0.9 0.01 285);
+  --sidebar: oklch(0.08 0.005 165);
+  --sidebar-foreground: oklch(0.9 0.01 165);
   --sidebar-primary: oklch(0.72 0.19 160);
   --sidebar-primary-foreground: oklch(0.1 0.01 160);
-  --sidebar-accent: oklch(0.14 0.01 285);
-  --sidebar-accent-foreground: oklch(0.95 0.01 285);
-  --sidebar-border: oklch(0.18 0.01 285);
+  --sidebar-accent: oklch(0.14 0.01 165);
+  --sidebar-accent-foreground: oklch(0.95 0.01 165);
+  --sidebar-border: oklch(0.18 0.01 165);
   --sidebar-ring: oklch(0.55 0.22 250);
 }
 
@@ -157,6 +170,35 @@
   background: var(--glass-bg);
   backdrop-filter: blur(16px);
   border: 1px solid var(--glass-border);
+}
+
+/* Hide scrollbar while keeping scroll functionality */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* In light mode, lift glass cards off the paper with a soft diffused shadow
+   instead of relying on a hard border. Dark mode keeps its borderless depth. */
+:root:not(.dark) .glass-card {
+  box-shadow: var(--shadow-card);
+}
+
+/* ── Premium soft-shadow utilities (theme-aware via the CSS vars above) ── */
+.shadow-premium { box-shadow: var(--shadow-premium); }
+.shadow-soft { box-shadow: var(--shadow-soft); }
+.shadow-card { box-shadow: var(--shadow-card); }
+.shadow-float { box-shadow: var(--shadow-float); }
+
+/* In light mode, neon glows read as garish — degrade them to refined shadows. */
+:root:not(.dark) .glow-emerald,
+:root:not(.dark) .glow-purple,
+:root:not(.dark) .glow-blue,
+:root:not(.dark) .glow-profit,
+:root:not(.dark) .glow-loss,
+:root:not(.dark) .glow-ai {
+  box-shadow: var(--shadow-premium);
+}
+:root:not(.dark) .text-glow-emerald {
+  text-shadow: none;
 }
 
 /* Neon glow effects */
