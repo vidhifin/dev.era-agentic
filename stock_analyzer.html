@@ -561,43 +561,11 @@
     }
     .news-hdr-refresh:hover { color:var(--blue-l); border-color:var(--blue-l); }
 
-    /* tab panels */
-    .ntp { display:none; }
+    /* ── News Tab: tab panels ──────────────────────────────────── */
+    .ntp { display:none; padding:0; }
     .ntp.active { display:block; }
 
-    /* side-by-side grid inside each tab */
-    .news-grid { display:grid; grid-template-columns:1fr 1fr; }
-    .news-panel {
-      display:flex; flex-direction:column;
-      border-right:1px solid var(--border);
-      min-height:300px; max-height:640px; overflow:hidden;
-    }
-    .news-panel:last-child { border-right:none; }
-    .np-hdr {
-      display:flex; align-items:center; gap:8px; padding:9px 14px;
-      background:var(--card); border-bottom:1px solid var(--border); flex-shrink:0;
-    }
-    .np-title { font-size:.8rem; font-weight:700; color:var(--t1); flex:1; }
-    .np-refresh {
-      background:none; border:1px solid var(--border); border-radius:10px;
-      padding:2px 7px; font-size:.68rem; cursor:pointer; color:var(--t3);
-      font-family:inherit; transition:all .15s;
-    }
-    .np-refresh:hover { color:var(--blue-l); border-color:var(--blue-l); }
-    .np-filters {
-      padding:6px 12px; display:none; gap:5px; flex-wrap:wrap;
-      border-bottom:1px solid var(--border); background:var(--bg); flex-shrink:0;
-    }
-    .np-filters.has-chips { display:flex; }
-    .np-body { flex:1; overflow-y:auto; padding:4px 10px 10px; }
-
-    /* stacked full-width panels (Stocks & Sectors tab) */
-    .news-panel-stack { border-bottom:1px solid var(--border); }
-    .news-panel-stack .np-body { max-height:480px; overflow-y:auto; padding:4px 10px 10px; }
-    .news-panel-stack .np-filters { padding:6px 14px; display:none; gap:5px; flex-wrap:wrap; border-bottom:1px solid var(--border); background:var(--bg); }
-    .news-panel-stack .np-filters.has-chips { display:flex; }
-
-    /* shared old news-filter-row kept for compat — now hidden */
+    /* filter-row compat — hidden */
     .news-filter-row { display:none !important; }
     .nfc {
       background:none; border:1px solid var(--border); border-radius:14px;
@@ -607,8 +575,89 @@
     .nfc:hover { color:var(--t1); border-color:var(--t2); }
     .nfc.active { background:var(--t1); color:var(--bg); border-color:var(--t1); }
 
-    .ntp { padding:0 24px 32px; display:none; }
-    .ntp.active { display:block; }
+    /* ── News Tab v2: two-column card grid ─────────────────────── */
+    .news-two-col {
+      display:grid; grid-template-columns:1fr 1fr;
+      align-items:start;
+    }
+    .news-col { padding:0 0 32px; min-width:0; }
+    .news-col + .news-col { border-left:1px solid var(--border); }
+
+    .news-col-sticky {
+      position:sticky; top:0; z-index:3;
+      background:var(--bg);
+      border-bottom:1px solid var(--border);
+      padding:10px 18px 0;
+    }
+    .news-col-hdr {
+      display:flex; align-items:center; gap:7px;
+      font-size:.69rem; font-weight:700; color:var(--t2);
+      text-transform:uppercase; letter-spacing:.65px;
+      padding-bottom:8px;
+    }
+    .news-col-hdr-icon { font-size:.9rem; }
+
+    /* filter chips row inside sticky header */
+    .ncf-bar {
+      display:none; gap:5px; flex-wrap:wrap;
+      padding:0 0 9px;
+    }
+    .ncf-bar.has-chips { display:flex; }
+    .ncf-bar .nfc { font-size:.63rem; padding:2px 9px; border-radius:12px; }
+
+    /* cards body */
+    .news-col-body { padding:10px 16px 0; }
+
+    /* ── .nr card style (within news columns) ───────────────────── */
+    .news-col .nr {
+      flex-direction:column; align-items:stretch;
+      padding:12px 14px 10px;
+      margin:0 0 7px;
+      border-radius:10px;
+      border:1px solid var(--border);
+      border-left:3px solid var(--border);
+      background:var(--card);
+      box-shadow:0 1px 3px rgba(0,0,0,.04);
+      transition:box-shadow .14s, border-color .14s;
+    }
+    .news-col .nr:last-child { border-bottom:1px solid var(--border); }
+    .news-col .nr:hover {
+      border-color:#93c5fd; border-left-color:#93c5fd;
+      box-shadow:0 3px 12px rgba(59,130,246,.1);
+    }
+    /* impact accent */
+    .news-col .nr[data-impact="pos"] { border-left-color:#16a34a; }
+    .news-col .nr[data-impact="neg"] { border-left-color:#dc2626; }
+    .news-col .nr[data-impact="pos"]:hover { border-left-color:#16a34a; }
+    .news-col .nr[data-impact="neg"]:hover { border-left-color:#dc2626; }
+
+    /* reorder: meta first, headline second */
+    .news-col .nr-main { display:flex; flex-direction:column; }
+    .news-col .nr-meta {
+      order:-1; margin-top:0; margin-bottom:7px;
+      font-size:.67rem; gap:6px; flex-wrap:wrap;
+    }
+    .news-col .nr-hl {
+      order:0; font-size:.86rem; font-weight:600;
+      line-height:1.45; cursor:pointer; margin-bottom:0;
+      display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical;
+      overflow:hidden;
+    }
+    .news-col .nr-sum-box { order:1; }
+    .news-col .nr-cat {
+      background:var(--bg); border:1px solid var(--border);
+      border-radius:4px; padding:1px 6px;
+      font-size:.62rem; font-weight:700;
+      text-transform:uppercase; letter-spacing:.3px;
+    }
+    .news-col .nr-actions {
+      display:flex; align-items:center; gap:6px;
+      margin:9px 0 0; margin-left:0;
+    }
+    .news-col .nr-loading, .news-col .nr-empty {
+      padding:36px 4px; flex-direction:column; gap:8px;
+      align-items:flex-start;
+    }
 
     /* compact news rows */
     .nr {
@@ -2684,44 +2733,62 @@
   </div>
   <div id="news-filter-row" class="news-filter-row"></div>
 
-  <!-- Tab 1: Market Overview — Indian Market (top) + Global Markets (below) -->
+  <!-- Tab 1: Market Overview — side-by-side columns, single page scroll -->
   <div id="ntp-market" class="ntp active">
-    <div class="news-panel-stack">
-      <div class="np-hdr">
-        <span class="np-title">&#x1F30F; Indian Market</span>
-        <button class="np-refresh" onclick="loadMarketNews(true)">&#x21BB;</button>
+    <div class="news-two-col">
+
+      <!-- Left: Indian Markets -->
+      <div class="news-col">
+        <div class="news-col-sticky">
+          <div class="news-col-hdr">
+            <span class="news-col-hdr-icon">&#x1F1EE;&#x1F1F3;</span> Indian Markets
+          </div>
+          <div class="ncf-bar" id="npf-india"></div>
+        </div>
+        <div class="news-col-body" id="india-news-list"></div>
       </div>
-      <div class="np-filters" id="npf-india"></div>
-      <div class="np-body" id="india-news-list"></div>
-    </div>
-    <div class="news-panel-stack">
-      <div class="np-hdr">
-        <span class="np-title">&#x1F30D; Global Markets</span>
-        <button class="np-refresh" onclick="loadGlobalNews(true)">&#x21BB;</button>
+
+      <!-- Right: Global Markets -->
+      <div class="news-col">
+        <div class="news-col-sticky">
+          <div class="news-col-hdr">
+            <span class="news-col-hdr-icon">&#x1F30D;</span> Global Markets
+          </div>
+          <div class="ncf-bar" id="npf-global"></div>
+        </div>
+        <div class="news-col-body" id="global-news-list"></div>
       </div>
-      <div class="np-filters" id="npf-global"></div>
-      <div class="np-body" id="global-news-list"></div>
+
     </div>
   </div>
 
-  <!-- Tab 2: Stocks & Sectors — Your Stocks (top) + Sector Pulse (below) -->
+  <!-- Tab 2: Stocks & Sectors — side-by-side columns -->
   <div id="ntp-stock" class="ntp">
-    <div class="news-panel-stack">
-      <div class="np-hdr">
-        <span class="np-title">&#x1F4C8; Your Stocks</span>
-        <button class="np-refresh" onclick="loadMyStockNews(true)">&#x21BB;</button>
+    <div class="news-two-col">
+
+      <!-- Left: Your Stocks -->
+      <div class="news-col">
+        <div class="news-col-sticky">
+          <div class="news-col-hdr">
+            <span class="news-col-hdr-icon">&#x1F4C8;</span> Your Stocks
+          </div>
+          <div class="ncf-bar" id="npf-stocks"></div>
+        </div>
+        <div class="news-col-body" id="stocks-news-list"></div>
       </div>
-      <div class="np-filters" id="npf-stocks"></div>
-      <div class="np-body" id="stocks-news-list"></div>
-    </div>
-    <div class="news-panel-stack">
-      <div class="np-hdr">
-        <span class="np-title">&#x1F4CA; Sector Pulse</span>
-        <button class="np-refresh" onclick="loadSectorNews(true)">&#x21BB;</button>
+
+      <!-- Right: Sector Pulse -->
+      <div class="news-col">
+        <div class="news-col-sticky">
+          <div class="news-col-hdr">
+            <span class="news-col-hdr-icon">&#x1F4CA;</span> Sector Pulse
+          </div>
+        </div>
+        <div class="news-col-body" id="sectors-news-list">
+          <div id="sector-news-footer" style="display:none;font-size:.63rem;color:var(--t3);margin-top:6px;padding-bottom:10px;">Summarised by GPT-4o mini &middot; Cached 15 min</div>
+        </div>
       </div>
-      <div class="np-body" id="sectors-news-list">
-        <div id="sector-news-footer" style="display:none;font-size:.63rem;color:var(--t3);margin-top:6px;padding-bottom:10px;">Summarised by GPT-4o mini &middot; Cached 15 min</div>
-      </div>
+
     </div>
   </div>
 </div>
@@ -4155,7 +4222,7 @@ function _newsRow(item) {
   var ins  = item.insight || item.plain_insight || '';
   var tick = item.ticker || '';
   var sec  = item.sector || '';
-  return '<div class="nr" data-theme="'+_esc(th)+'" data-ticker="'+_esc(tick.toLowerCase())+'">'
+  return '<div class="nr" data-theme="'+_esc(th)+'" data-impact="'+cls+'" data-ticker="'+_esc(tick.toLowerCase())+'">'
     +'<div class="nr-main">'
       +'<div class="nr-hl" onclick="toggleSummary(this.closest(\'.nr\').querySelector(\'.nr-sum-btn\'))">'+_esc(item.headline||'')+'</div>'
       +'<div class="nr-meta">'
