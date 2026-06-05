@@ -310,6 +310,9 @@ class ValuationRequest(BaseModel):
     risk_free_rate:   float   = INDIA_RISK_FREE_RATE   if _EA_AVAILABLE else 0.07
     equity_risk_prem: float   = INDIA_MARKET_PREMIUM   if _EA_AVAILABLE else 0.065
     terminal_growth:  float   = INDIA_TERMINAL_GROWTH  if _EA_AVAILABLE else 0.05
+    include_story:    bool    = True            # generate the "Why the gap?" narrative
+    story_model:      Optional[str] = None      # 'haiku' | 'sonnet' (default from env)
+    story_force:      bool    = False           # bypass cache (for testing/regeneration)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -624,6 +627,47 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(require_anal
     except Exception:
         pass
 
+    # ── "Why the gap?" narrative (RAG, grounded, cached) ──────────────────────
+    gap_story = None
+    if getattr(req, "include_story", True):
+        try:
+            import statistics as _stats2
+            km0   = raw.get("key_metrics", {})
+            info0 = raw.get("company_info", {})
+            price = km0.get("current_price")
+            _ocf  = ext.get_series('cash_flow', 'Cash from Operations')
+            _cx   = ext.get_series('cash_flow', 'Capital Expenditure')
+            _pairs = [(c, o) for c, o in zip(_cx, _ocf) if c is not None and o and o > 0][-3:]
+            _rat   = [c / o for c, o in _pairs] if _pairs else []
+            _rev   = [v for v in ext.last_n('profit_loss', 'Sales', 6) if v and v > 0]
+            _rc    = ext.cagr(_rev) if len(_rev) >= 4 else None
+            _ig    = (rdcf or {}).get('implied_growth')
+            try:    _fser = ext.fcf_series(5)
+            except Exception: _fser = []
+            try:    _debt = ext.debt()
+            except Exception: _debt = None
+            numbers = {
+                "iv_avg":           iv_anchor or None,
+                "current_price":    price,
+                "gap_pct":          round((price - iv_anchor) / iv_anchor * 100) if (price and iv_anchor) else None,
+                "capex_pct_latest": round(_rat[-1] * 100) if _rat else None,
+                "capex_pct_avg":    round(sum(_rat) / len(_rat) * 100) if _rat else None,
+                "rev_cagr":         round(_rc * 100, 1) if _rc else None,
+                "implied_growth":   round(_ig * 100) if isinstance(_ig, (int, float)) else None,
+                "roe":              km0.get("roe"),
+                "fcf_median":       round(_stats2.median(_fser)) if _fser else None,
+                "debt":             round(_debt) if isinstance(_debt, (int, float)) else None,
+            }
+            from gap_story import build_gap_story
+            gap_story = build_gap_story(
+                ticker, info0.get("name", ticker), info0.get("sector", ""),
+                numbers, model=getattr(req, "story_model", None),
+                force=getattr(req, "story_force", False),
+            )
+        except Exception as _se:
+            print(f"[valuation] gap_story error: {_se}", flush=True)
+            gap_story = None
+
     # ── Build response ────────────────────────────────────────────────────────
     km   = raw.get("key_metrics", {})
     info = raw.get("company_info", {})
@@ -681,6 +725,7 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(require_anal
         },
         "reverse_dcf":  rdcf or {},
         "gap_analysis": gap_reasons,
+        "gap_story":    gap_story or {},
     }
 
 

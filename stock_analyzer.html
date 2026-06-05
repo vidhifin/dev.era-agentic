@@ -1438,6 +1438,20 @@
     .gap-quote { margin:9px 0 0; padding:9px 12px; border-left:3px solid #c7d2fe; background:#f5f7ff; border-radius:0 6px 6px 0; font-size:.78rem; line-height:1.65; color:#374151; font-style:italic; }
     .gap-quote cite { display:block; margin-top:5px; font-style:normal; font-weight:600; font-size:.71rem; color:#6e7891; }
     .gap-empty { color:#6e7891; font-size:.82rem; padding:24px; text-align:center; }
+    /* ── "The Story" hero block ── */
+    .gs-hero    { border:1px solid #d9e2ff; background:linear-gradient(180deg,#f7f9ff,#fdfdff); border-radius:12px; padding:18px 20px; margin-bottom:20px; }
+    .gs-badge   { display:inline-block; font-size:.68rem; font-weight:700; letter-spacing:.04em; color:#3b5bdb; background:#e7ecff; padding:3px 9px; border-radius:999px; margin-bottom:10px; }
+    .gs-thesis  { font-size:1.0rem; line-height:1.6; font-weight:600; color:#1a1f36; margin-bottom:8px; }
+    .gs-sec     { margin:12px 0; }
+    .gs-sec-h   { font-size:.85rem; font-weight:700; color:#27314a; margin-bottom:3px; }
+    .gs-sec-b   { font-size:.83rem; line-height:1.65; color:#3f4757; }
+    .gs-srcs    { margin-top:5px; display:flex; flex-wrap:wrap; gap:5px; }
+    .gs-src     { font-size:.66rem; font-weight:600; color:#5a6b8c; background:#eef2fa; border:1px solid #e0e6f2; border-radius:5px; padding:2px 7px; }
+    .gs-risk    { margin-top:14px; padding:11px 13px; background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; font-size:.82rem; line-height:1.6; color:#7c4a13; }
+    .gs-risk-h  { font-weight:700; margin-bottom:4px; color:#9a3412; }
+    .gs-bottom  { margin-top:13px; font-size:.86rem; font-weight:600; color:#1a1f36; padding-top:11px; border-top:1px dashed #d9e2ff; }
+    .gs-foot    { margin-top:12px; font-size:.68rem; color:#8a93a6; font-style:italic; }
+    .gap-cards-intro { font-size:.78rem; color:#6e7891; margin:18px 0 12px; font-weight:600; }
 
     /* Shareholding bars in overview */
     .sh-bar-row { display:flex; align-items:center; gap:10px; margin-bottom:7px; font-size:.78rem; }
@@ -6693,15 +6707,45 @@ function _renderValReverseDCF(d) {
 }
 
 
+// ── "The Story" hero block (grounded RAG narrative) ─────────────────────────
+function _gapStoryHtml(story) {
+  if (!story || !story.thesis) return '';
+  const secs = Array.isArray(story.sections) ? story.sections : [];
+  const chip = s => `<span class="gs-src">${s}</span>`;
+  const secHtml = secs.map(s => `
+    <div class="gs-sec">
+      <div class="gs-sec-h">${s.heading || ''}</div>
+      <div class="gs-sec-b">${s.body || ''}</div>
+      ${(Array.isArray(s.sources) && s.sources.length) ? `<div class="gs-srcs">${s.sources.map(chip).join('')}</div>` : ''}
+    </div>`).join('');
+  const ec = story.evidence_counts || {};
+  const prov = [];
+  if (ec.chunks)        prov.push(`${ec.chunks} document excerpts`);
+  if (ec.promises)      prov.push(`${ec.promises} management commitments`);
+  if (ec.has_guidance)  prov.push('concall guidance');
+  if (ec.has_order_book)prov.push('order book');
+  if (ec.has_macro)     prov.push('sector macro');
+  return `
+  <div class="gs-hero">
+    <div class="gs-badge">📖 THE STORY — why the gap?</div>
+    <div class="gs-thesis">${story.thesis}</div>
+    ${secHtml}
+    ${story.risks ? `<div class="gs-risk"><div class="gs-risk-h">⚠ What could break this thesis</div><div>${story.risks}</div></div>` : ''}
+    ${story.bottom_line ? `<div class="gs-bottom">${story.bottom_line}</div>` : ''}
+    <div class="gs-foot">Synthesised only from ERA's own documents & financials${prov.length ? ` — grounded in ${prov.join(', ')}` : ''}. Decision support, not investment advice.</div>
+  </div>`;
+}
+
 // ── Gap analysis tab ────────────────────────────────────────────────────────
 function _renderValGapAnalysis(d) {
   const reasons = d.gap_analysis || [];
+  const story   = d.gap_story || null;
   const el = $('val-tab-gap');
   if (!el) return;
 
   const vnav = document.getElementById('vnav-gap');
 
-  if (!reasons.length) {
+  if (!reasons.length && !(story && story.thesis)) {
     el.innerHTML = '<p class="gap-empty">Gap analysis not available — DCF model required.</p>';
     if (vnav) vnav.style.display = 'none';
     return;
@@ -6716,10 +6760,8 @@ function _renderValGapAnalysis(d) {
     (dir === 'iv_below_cmp' || dir === 'discount') ? '📉' : '↔';
 
   el.innerHTML = `
-    <div style="font-size:.78rem;color:#6e7891;margin-bottom:14px;">
-      Data-grounded reasons why ERA's intrinsic value differs from the current market price.
-      Each card cites the actual number from the financial statements — no hallucination.
-    </div>
+    ${_gapStoryHtml(story)}
+    <div class="gap-cards-intro">The receipts — data-grounded reasons, each citing the actual number from the financials:</div>
     ${sorted.map((r, i) => `
     <div class="gap-card">
       <div class="gap-card-hdr" onclick="_toggleGapCard(${i})">

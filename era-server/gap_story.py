@@ -1,0 +1,402 @@
+"""
+gap_story.py — the "Why the gap?" narrative engine
+===================================================
+Generates a grounded, cited STORY explaining WHY ERA's intrinsic value differs
+from the market price. Deterministic evidence-gathering + RAG synthesis.
+
+Sources (ALL internal — no external data, no hallucination):
+  • Hard numbers from the valuation/financials (capex %, revenue CAGR, IV/CMP gap)
+  • Semantically-retrieved chunks from era_docs.doc_chunks (annual reports,
+    concalls, corporate announcements) — reuses doc_chat_route's vector search
+  • Structured facts: promise_vs_delivery, forward_outlook, order_company_summary
+  • Sector market context: macro_sector_analysis (IMF / RBI / Economic Survey)
+
+The LLM only ever sees the assembled EVIDENCE block and is forbidden from adding
+any fact not present in it. Output is strict JSON; numbers are passed verbatim.
+A balanced "risks" section is mandatory (decision support, never buy/sell advice).
+
+Cached per symbol in gap_story_cache.duckdb (a SEPARATE file → no era_docs lock
+contention with the read-only openers used by the Forward/macro tabs).
+"""
+
+import os
+import json
+import hashlib
+import threading
+from pathlib import Path
+from datetime import datetime
+
+import duckdb
+
+# ── Reuse retrieval + LLM client from doc_chat_route ──────────────────────────
+try:
+    from doc_chat_route import (
+        _embed_question, _similarity_search, _get_anthropic, HAIKU_MODEL,
+    )
+    _RAG_OK = True
+except Exception as _e:  # pragma: no cover
+    _RAG_OK = False
+    print(f"[gap_story] doc_chat helpers unavailable: {_e}", flush=True)
+
+try:
+    from macro_analysis_route import _slug_to_name      # sector slug → macro name
+except Exception:
+    def _slug_to_name(slug: str) -> str:                # fallback
+        return (slug or "").replace("_", " ").title()
+
+_HERE     = Path(__file__).parent
+_DOCS_DB  = _HERE.parent / "era_docs.duckdb"
+_CACHE_DB = _HERE / "gap_story_cache.duckdb"
+
+SONNET_MODEL   = "claude-sonnet-4-6"
+STORY_MODEL    = os.getenv("GAP_STORY_MODEL", "haiku").lower()   # 'haiku' | 'sonnet'
+STORY_TTL_DAYS = 14
+MAX_TOKENS_OUT = 1500
+MIN_SIM        = 0.22     # drop weak semantic matches
+
+# Semantic retrieval facets — phrased as natural questions for the embedder.
+_RETRIEVAL_QUERIES = [
+    "diversification into a new business such as semiconductor or OSAT; new growth engine and future optionality",
+    "capacity expansion and capital expenditure into new plants, facilities and equipment",
+    "order book, order intake and backlog growth providing forward revenue visibility",
+    "debt-free balance sheet, return on capital employed, margins and financial strength",
+    "industry outlook, market opportunity, demand drivers and government policy support",
+]
+
+_cache_lock = threading.Lock()
+_cache_conn = None
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  Cache (separate duckdb file)
+# ══════════════════════════════════════════════════════════════════════════════
+def _cache():
+    global _cache_conn
+    if _cache_conn is None:
+        _cache_conn = duckdb.connect(str(_CACHE_DB))
+        _cache_conn.execute("""
+            CREATE TABLE IF NOT EXISTS gap_story (
+                symbol       VARCHAR PRIMARY KEY,
+                numbers_hash VARCHAR,
+                model        VARCHAR,
+                story_json   VARCHAR,
+                computed_at  TIMESTAMP DEFAULT current_timestamp
+            )
+        """)
+    return _cache_conn
+
+
+def _numbers_hash(numbers: dict) -> str:
+    keys = ("iv_avg", "current_price", "capex_pct_latest", "rev_cagr", "implied_growth")
+    blob = "|".join(f"{k}={numbers.get(k)}" for k in keys)
+    return hashlib.sha256(blob.encode()).hexdigest()[:16]
+
+
+def _get_cached(symbol: str, numbers_hash: str):
+    with _cache_lock:
+        c = _cache()
+        rows = c.execute(
+            "SELECT story_json, computed_at, numbers_hash FROM gap_story WHERE symbol=?",
+            [symbol]).fetchall()
+    if not rows:
+        return None
+    story_json, computed_at, nh = rows[0]
+    try:
+        age_days = (datetime.now() - computed_at).days if computed_at else 999
+    except Exception:
+        age_days = 999
+    if nh != numbers_hash or age_days > STORY_TTL_DAYS:
+        return None
+    try:
+        return json.loads(story_json)
+    except Exception:
+        return None
+
+
+def _save_cached(symbol: str, numbers_hash: str, model: str, story: dict):
+    try:
+        with _cache_lock:
+            _cache().execute(
+                "INSERT OR REPLACE INTO gap_story "
+                "(symbol, numbers_hash, model, story_json, computed_at) "
+                "VALUES (?, ?, ?, ?, current_timestamp)",
+                [symbol, numbers_hash, model, json.dumps(story)])
+    except Exception as e:
+        print(f"[gap_story] cache save error: {e}", flush=True)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  Evidence gathering
+# ══════════════════════════════════════════════════════════════════════════════
+def _loadj(s):
+    try:
+        return json.loads(s) if isinstance(s, str) else (s or [])
+    except Exception:
+        return []
+
+
+def _clip(t: str, n: int) -> str:
+    t = " ".join((t or "").split())
+    return t if len(t) <= n else t[:n] + " …"
+
+
+def _src_label(c: dict) -> str:
+    dt = (c.get("doc_type") or "").lower()
+    fy = c.get("fiscal_year")
+    if dt == "annual_report":
+        return f"Annual Report FY{fy}" if fy else "Annual Report"
+    if dt == "concall":
+        return "Concall"
+    if dt == "corp_ann":
+        return "Corporate Announcement"
+    return c.get("label") or dt or "Filing"
+
+
+def _retrieve_chunks(symbol: str, max_total: int = 14) -> list:
+    seen, out = set(), []
+    for q in _RETRIEVAL_QUERIES:
+        try:
+            emb, _ = _embed_question(q)
+            hits = _similarity_search(symbol, emb, top_k=4)
+        except Exception as e:
+            print(f"[gap_story] retrieval error ({symbol}): {e}", flush=True)
+            continue
+        for h in hits:
+            cid = h.get("chunk_id")
+            if cid in seen:
+                continue
+            if (h.get("score") or 0) < MIN_SIM:
+                continue
+            seen.add(cid)
+            out.append(h)
+    return out[:max_total]
+
+
+def _read_structured(symbol: str, sector: str) -> dict:
+    facts = {"promises": [], "guidance": None, "order_book": None, "macro": None}
+    try:
+        con = duckdb.connect(str(_DOCS_DB), read_only=True)
+    except Exception as e:
+        print(f"[gap_story] era_docs open error: {e}", flush=True)
+        return facts
+    try:
+        try:
+            pr = con.execute(
+                "SELECT metric, target, promise_text, status FROM promise_vs_delivery WHERE symbol=?",
+                [symbol]).fetchall()
+            facts["promises"] = [{"metric": r[0], "target": r[1], "text": r[2], "status": r[3]} for r in pr]
+        except Exception:
+            pass
+        try:
+            fo = con.execute(
+                "SELECT outlook, guidance, highlights, transcript_date FROM forward_outlook "
+                "WHERE symbol=? ORDER BY transcript_date DESC LIMIT 1", [symbol]).fetchall()
+            if fo:
+                facts["guidance"] = {
+                    "outlook":    fo[0][0],
+                    "highlights": _loadj(fo[0][2]),
+                    "date":       str(fo[0][3]) if fo[0][3] else None,
+                }
+        except Exception:
+            pass
+        try:
+            ob = con.execute(
+                "SELECT latest_order_book_cr, latest_book_date, inflow_2025_cr, inflow_2026_cr "
+                "FROM order_company_summary WHERE symbol=?", [symbol]).fetchall()
+            if ob and ob[0][0]:
+                facts["order_book"] = {
+                    "latest_cr":    ob[0][0],
+                    "date":         str(ob[0][1]) if ob[0][1] else None,
+                    "inflow_2025":  ob[0][2],
+                    "inflow_2026":  ob[0][3],
+                }
+        except Exception:
+            pass
+        try:
+            name = _slug_to_name(sector or "")
+            mr = con.execute(
+                "SELECT analysis, key_points FROM macro_sector_analysis WHERE lower(sector)=lower(?) LIMIT 1",
+                [name]).fetchall()
+            if not mr and name:
+                fw = name.split()[0] if name.split() else name
+                mr = con.execute(
+                    "SELECT analysis, key_points FROM macro_sector_analysis "
+                    "WHERE lower(sector) LIKE lower(?) LIMIT 1", [f"%{fw}%"]).fetchall()
+            if mr:
+                facts["macro"] = {"analysis": mr[0][0], "key_points": _loadj(mr[0][1])}
+        except Exception:
+            pass
+    finally:
+        con.close()
+    return facts
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  Prompt + synthesis
+# ══════════════════════════════════════════════════════════════════════════════
+_SYSTEM = """You are an equity-research writer for ERA, an Indian stock-analysis platform.
+Write a SHORT, honest, decision-useful narrative explaining WHY the market price of {company}
+differs from ERA's computed intrinsic value (IV). A user is staring at "IV well below price"
+and is confused — your job is to reconcile that gap in plain English so they can decide for themselves.
+
+ABSOLUTE RULES (a violation makes the output unusable):
+- Use ONLY facts present in the EVIDENCE block. Do NOT add any number, market-size figure,
+  client name, percentage, or claim that is not in the evidence. If you don't have it, omit it.
+- Never use outside knowledge or estimates. No invented TAM. If the evidence only supports a
+  qualitative point, keep it qualitative.
+- Keep every number EXACTLY as written in the evidence. Do not recompute or re-round.
+- Cite each section's basis in its "sources" array using the labels shown in the evidence
+  (e.g. "Annual Report FY2024", "Concall", "Order data", "Sector macro", "Financials").
+- This is DECISION SUPPORT, never a recommendation. Do NOT say buy/sell/hold. You MUST include
+  a balanced "risks" section describing what could make the thesis fail.
+- If evidence is thin, say so plainly instead of inventing.
+
+OUTPUT — strict JSON only, no markdown fences, this exact schema:
+{
+ "thesis": "2-4 sentence hook that reconciles the IV-vs-price gap in plain English",
+ "sections": [
+   {"heading": "short heading (<=6 words)", "body": "2-5 grounded sentences", "sources": ["Annual Report FY2024"]}
+ ],
+ "risks": "3-5 sentences: what could break this thesis (balanced, grounded)",
+ "bottom_line": "1-2 sentences framing the gap for the user, WITHOUT advising buy/sell"
+}
+Aim for 3-5 sections. Lead with the single most important driver of the gap."""
+
+
+def _evidence_block(company: str, numbers: dict, chunks: list, facts: dict) -> str:
+    L = ["<EVIDENCE>", "## HARD NUMBERS  [Financials]"]
+    num_labels = [
+        ("iv_avg",            "ERA intrinsic value (blended), ₹/share"),
+        ("current_price",     "Current market price, ₹/share"),
+        ("gap_pct",           "Market price vs IV gap, %"),
+        ("capex_pct_latest",  "Capex as % of operating cash flow (latest year)"),
+        ("capex_pct_avg",     "Capex as % of operating cash flow (3-yr avg)"),
+        ("rev_cagr",          "Revenue CAGR, % (5-yr)"),
+        ("implied_growth",    "Reverse-DCF: FCF growth the current price implies, %/yr"),
+        ("roe",               "Return on equity, %"),
+        ("fcf_median",        "Median free cash flow last 5 yrs, ₹ Cr"),
+        ("debt",              "Total debt, ₹ Cr"),
+    ]
+    for k, lbl in num_labels:
+        v = numbers.get(k)
+        if v is not None:
+            L.append(f"- {lbl}: {v}")
+
+    if facts.get("promises"):
+        L.append("\n## MANAGEMENT COMMITMENTS  [Annual Report]  (promise vs delivery)")
+        for p in facts["promises"][:8]:
+            L.append(f'- {p.get("metric")}: target={p.get("target")} | status={p.get("status")} '
+                     f'| "{_clip(p.get("text") or "", 220)}"')
+
+    g = facts.get("guidance")
+    if g and (g.get("outlook") or g.get("highlights")):
+        L.append("\n## MANAGEMENT GUIDANCE  [Concall]  (latest earnings call)")
+        if g.get("outlook"):
+            L.append(f"- Outlook: {g['outlook']}")
+        for h in (g.get("highlights") or [])[:6]:
+            L.append(f"- {h}")
+
+    ob = facts.get("order_book")
+    if ob and ob.get("latest_cr"):
+        L.append("\n## ORDER BOOK  [Order data]")
+        L.append(f"- Latest order book: ₹{ob['latest_cr']} Cr (as of {ob.get('date')})")
+        if ob.get("inflow_2026"):
+            L.append(f"- Recent annual inflow: ₹{ob['inflow_2026']} Cr")
+
+    m = facts.get("macro")
+    if m and m.get("analysis"):
+        L.append("\n## SECTOR / MARKET CONTEXT  [Sector macro: IMF / RBI / Economic Survey]")
+        L.append(_clip(m["analysis"], 1100))
+        for kp in (m.get("key_points") or [])[:6]:
+            L.append(f"- {kp}")
+
+    if chunks:
+        L.append("\n## DOCUMENT EXCERPTS (verbatim — quote/paraphrase only these)")
+        for c in chunks:
+            L.append(f"[{_src_label(c)}] {_clip(c.get('text') or '', 600)}")
+
+    L.append("</EVIDENCE>")
+    return "\n".join(L)
+
+
+def _parse_json(txt: str):
+    t = (txt or "").strip()
+    if t.startswith("```"):
+        t = t.lstrip("`")
+        if t[:4].lower() == "json":
+            t = t[4:]
+    i, j = t.find("{"), t.rfind("}")
+    if i >= 0 and j > i:
+        t = t[i:j + 1]
+    try:
+        return json.loads(t)
+    except Exception as e:
+        print(f"[gap_story] JSON parse failed: {e}", flush=True)
+        return None
+
+
+def _synthesize(company: str, evidence: str, model: str):
+    client = _get_anthropic()
+    system = _SYSTEM.replace("{company}", company)
+    primary = SONNET_MODEL if model == "sonnet" else HAIKU_MODEL
+    order = [primary] + ([HAIKU_MODEL] if primary != HAIKU_MODEL else [])
+    user_msg = f"{evidence}\n\nWrite the JSON story now."
+    last_err = None
+    for mdl in order:
+        try:
+            resp = client.messages.create(
+                model=mdl, max_tokens=MAX_TOKENS_OUT, system=system,
+                messages=[{"role": "user", "content": user_msg}],
+            )
+            story = _parse_json(resp.content[0].text)
+            if story and story.get("thesis"):
+                story["model"] = mdl
+                story["_usage"] = {"in": resp.usage.input_tokens, "out": resp.usage.output_tokens}
+                return story
+        except Exception as e:
+            last_err = e
+            continue
+    print(f"[gap_story] synthesis failed: {last_err}", flush=True)
+    return None
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  Public entry
+# ══════════════════════════════════════════════════════════════════════════════
+def build_gap_story(ticker: str, company_name: str, sector: str,
+                    numbers: dict, model: str = None, force: bool = False) -> dict | None:
+    """Return a structured, grounded gap-story dict (or None if no material/keys)."""
+    if not _RAG_OK:
+        return None
+    symbol = (ticker or "").upper()
+    if not symbol:
+        return None
+    model = (model or STORY_MODEL).lower()
+    nh = _numbers_hash(numbers)
+
+    if not force:
+        cached = _get_cached(symbol, nh)
+        if cached:
+            cached["cached"] = True
+            return cached
+
+    chunks = _retrieve_chunks(symbol)
+    facts  = _read_structured(symbol, sector)
+    if not chunks and not facts.get("promises") and not facts.get("macro"):
+        return None   # nothing grounded to build on
+
+    evidence = _evidence_block(company_name or symbol, numbers, chunks, facts)
+    story = _synthesize(company_name or symbol, evidence, model)
+    if not story:
+        return None
+
+    story["cached"] = False
+    story["evidence_counts"] = {
+        "chunks":         len(chunks),
+        "promises":       len(facts.get("promises") or []),
+        "has_guidance":   bool(facts.get("guidance")),
+        "has_order_book": bool(facts.get("order_book")),
+        "has_macro":      bool(facts.get("macro")),
+    }
+    _save_cached(symbol, nh, story.get("model", ""), story)
+    return story
