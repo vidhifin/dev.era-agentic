@@ -1,0 +1,144 @@
+name: tests
+
+on:
+  pull_request:
+    branches: [main]
+    # Backend test suite — run when backend code, the tests, or this workflow change.
+    # Frontend-only PRs are covered by frontend-ci.yml.
+    paths:
+      - 'era-server/**'
+      - 'india_market.py'
+      - 'scripts/**'
+      - 'tests/**'
+      - '.github/workflows/test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Python deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r era-server/requirements.txt
+          pip install -r tests/requirements-test.txt
+
+      - name: Install Playwright browsers
+        run: python -m playwright install --with-deps chromium
+
+      - name: Verify seed DB exists
+        run: |
+          if [ ! -f tests/fixtures/seed.duckdb ]; then
+            echo "ERROR: tests/fixtures/seed.duckdb is missing."
+            echo "Run 'python3 scripts/build_seed_db.py' locally and commit it."
+            exit 1
+          fi
+          ls -lh tests/fixtures/seed.duckdb
+
+      - name: Start era-server
+        env:
+          LOCAL_DB_PATH: ${{ github.workspace }}/tests/fixtures/seed.duckdb
+        run: |
+          cd era-server
+          python -m uvicorn main:app --host 0.0.0.0 --port 5050 --log-level warning > /tmp/server.log 2>&1 &
+          echo $! > /tmp/server.pid
+          cd ..
+          for i in $(seq 1 30); do
+            if curl -sf -m 5 http://localhost:5050/health > /dev/null; then
+              echo "server ready after ${i}s"
+              break
+            fi
+            sleep 1
+          done
+          curl -sf -m 5 http://localhost:5050/health || { echo "server failed to start"; tail -100 /tmp/server.log; exit 1; }
+
+      - name: Run pytest
+        id: pytest
+        continue-on-error: true
+        env:
+          LIVE_SERVER_URL: http://localhost:5050
+          TEST_SKIP_FRESHNESS: '1'   # seed DB is frozen; freshness check doesn't apply
+        run: python -m pytest -c tests/pytest.ini tests/
+
+      - name: Stop server
+        if: always()
+        run: |
+          if [ -f /tmp/server.pid ]; then
+            kill "$(cat /tmp/server.pid)" 2>/dev/null || true
+          fi
+
+      - name: Upload CSV artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-csv
+          path: test-results/*.csv
+          if-no-files-found: warn
+
+      - name: Comment on PR
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const dir = 'test-results';
+            if (!fs.existsSync(dir)) {
+              core.warning('no test-results/ directory produced');
+              return;
+            }
+            const files = fs.readdirSync(dir).filter(f => f.endsWith('.csv')).sort();
+            if (!files.length) { core.warning('no CSV files in test-results/'); return; }
+            const file = files[files.length - 1];
+            const content = fs.readFileSync(path.join(dir, file), 'utf8').trim();
+            const rows = content.split('\n').slice(1);
+            const parsed = rows.map(r => {
+              const cells = r.split(',');
+              return { suite: cells[1], test: cells[2], status: cells[3], err: cells.slice(5).join(',') };
+            });
+            const total = parsed.length;
+            const passed = parsed.filter(r => r.status === 'passed').length;
+            const failed = parsed.filter(r => r.status === 'failed');
+            const skipped = parsed.filter(r => r.status === 'skipped').length;
+            const lines = [
+              `### Test results — ${passed}/${total} passed (${failed.length} failed, ${skipped} skipped)`,
+              ''
+            ];
+            if (failed.length) {
+              lines.push('Failed tests:');
+              lines.push('```');
+              for (const f of failed.slice(0, 20)) {
+                lines.push(`${f.suite.padEnd(8)} | ${f.test}`);
+                if (f.err) lines.push(`  └─ ${f.err}`);
+              }
+              if (failed.length > 20) lines.push(`...and ${failed.length - 20} more`);
+              lines.push('```');
+            } else {
+              lines.push('All tests passed.');
+            }
+            lines.push('');
+            lines.push(`Full CSV available as workflow artifact \`test-results-csv\` (${file}).`);
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: lines.join('\n'),
+            });
+
+      - name: Fail if tests failed
+        if: steps.pytest.outcome == 'failure'
+        run: |
+          echo "pytest reported failures — see PR comment / CSV artifact"
+          exit 1

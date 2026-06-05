@@ -1,0 +1,67 @@
+name: frontend-ci
+
+on:
+  pull_request:
+    branches: [main]
+    # Only run when the Next.js app (or this workflow) changes.
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/frontend-ci.yml'
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: frontend
+
+jobs:
+  build:
+    name: type-check & build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      # Guard against the recurring win32 bug: platform-specific native binaries
+      # (e.g. @tailwindcss/oxide-win32-x64-msvc, @next/swc-*) must NEVER be direct
+      # deps — they're auto-installed per-platform via optionalDependencies.
+      # Pinning one breaks `npm install` on every other OS.
+      - name: Guard — no platform-locked direct deps
+        run: |
+          node -e "
+          const pkg = require('./package.json');
+          const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+          const bad = Object.keys(deps).filter(d => /-(win32|darwin|linux|android|freebsd|wasm32)(-|$)/.test(d));
+          if (bad.length) {
+            console.error('ERROR: platform-specific native binaries must not be direct dependencies:');
+            bad.forEach(d => console.error('  - ' + d));
+            console.error('Remove them from package.json — npm installs the right binary per-platform automatically.');
+            process.exit(1);
+          }
+          console.log('OK: no platform-locked direct dependencies');
+          "
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Informational only — does not fail the PR. There is a known outstanding
+      # error (landing-page components shared across ~13 routes from app/page.tsx)
+      # tracked for a future extraction refactor; ignoreBuildErrors is true until
+      # then. `next build` below is the real gate.
+      - name: Type-check (tsc --noEmit, non-blocking)
+        continue-on-error: true
+        run: npx tsc --noEmit
+
+      - name: Production build
+        # NEXT_PUBLIC_* vars are inlined at build time, so the build needs
+        # non-empty placeholders. These are NOT real secrets — they only let the
+        # static export complete (real values are set on the server).
+        env:
+          NEXT_PUBLIC_GOOGLE_CLIENT_ID: placeholder-google-client-id
+          NEXT_PUBLIC_GITHUB_CLIENT_ID: placeholder-github-client-id
+        run: npm run build

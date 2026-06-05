@@ -3,6 +3,15 @@ name: Deploy to EC2
 on:
   push:
     branches: [main]
+    # Trigger on backend OR frontend changes; the SSH script below diffs the
+    # pushed commits and only rebuilds the side(s) that actually changed.
+    paths:
+      - 'era-server/**'
+      - 'india_market.py'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'frontend/**'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
 
 concurrency:
@@ -11,9 +20,9 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy era-api
+    name: Deploy era-api + era-web
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: Deploy over SSH
@@ -25,7 +34,7 @@ jobs:
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
           port: 22
-          command_timeout: 15m
+          command_timeout: 20m
           script_stop: true
           envs: GITHUB_SHA
           script: |
@@ -45,17 +54,41 @@ jobs:
             NEW_SHA=$(git rev-parse HEAD)
             echo "    $OLD_SHA -> $NEW_SHA"
 
-            echo "==> Activating virtualenv"
-            # shellcheck source=/dev/null
-            source venv/bin/activate
+            # Decide which side(s) to rebuild from the pushed diff. A manual
+            # run or a no-op fast-forward (no diff) rebuilds both, to be safe.
+            CHANGED="$(git diff --name-only "$OLD_SHA" "$NEW_SHA" || true)"
+            if [ -z "$CHANGED" ]; then
+              echo "==> No file diff detected (manual/no-op) — deploying both"
+              DO_BACKEND=1; DO_FRONTEND=1
+            else
+              echo "$CHANGED" | grep -qE '^(era-server/|india_market\.py|scripts/|tests/|.github/workflows/deploy\.yml)' && DO_BACKEND=1 || DO_BACKEND=0
+              echo "$CHANGED" | grep -qE '^frontend/' && DO_FRONTEND=1 || DO_FRONTEND=0
+            fi
+            echo "==> DO_BACKEND=$DO_BACKEND  DO_FRONTEND=$DO_FRONTEND"
 
-            echo "==> Installing Python dependencies"
-            pip install --quiet --upgrade pip
-            pip install --quiet -r era-server/requirements.txt
+            if [ "$DO_BACKEND" = "1" ]; then
+              echo "==> [backend] Activating virtualenv"
+              # shellcheck source=/dev/null
+              source venv/bin/activate
 
-            echo "==> Reloading PM2 app: $PM2_APP"
-            pm2 reload "$PM2_APP" --update-env
-            pm2 save
+              echo "==> [backend] Installing Python dependencies"
+              pip install --quiet --upgrade pip
+              pip install --quiet -r era-server/requirements.txt
+
+              echo "==> [backend] Reloading PM2 app: $PM2_APP"
+              pm2 reload "$PM2_APP" --update-env
+              pm2 save
+            else
+              echo "==> [backend] no backend changes — skipping"
+            fi
+
+            if [ "$DO_FRONTEND" = "1" ]; then
+              echo "==> [frontend] Building and (re)starting era-web"
+              # NEXT_PUBLIC_* are read from frontend/.env.production on the box.
+              bash scripts/serve_frontend.sh
+            else
+              echo "==> [frontend] no frontend changes — skipping"
+            fi
 
             echo "==> Deploy script done — health check follows"
 

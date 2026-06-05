@@ -4,6 +4,12 @@
 *.db
 *.sqlite
 *.sqlite3
+# Whitelist the tiny CI test fixture (built by scripts/build_seed_db.py)
+!tests/fixtures/seed.duckdb
+
+# ── Test artefacts ───────────────────────────────────────────────
+test-results/
+.pytest_cache/
 
 # ── Generated outputs (reproducible from source) ────────────────
 *.xlsx

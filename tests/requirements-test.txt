@@ -1,0 +1,11 @@
+pytest>=8.0
+pytest-playwright>=0.5
+playwright>=1.45
+requests>=2.32
+
+# era-server transitive deps missing from era-server/requirements.txt.
+# Without these, `from doc_chat_route import router` (in main.py) raises
+# ModuleNotFoundError before the app can start. Pinned here so CI works;
+# consider folding them into era-server/requirements.txt long-term.
+tiktoken>=0.7
+openai>=1.0
