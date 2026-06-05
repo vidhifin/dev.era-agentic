@@ -1053,7 +1053,7 @@ async def valuation_stream(
             sanity = _sanity_check(results, km.get('current_price', 0))
             yield _evt({'type': 'sanity', **sanity})
 
-            # ── Step 6: Reverse DCF + gap analysis ───────────────────────────
+            # ── Step 6: Reverse DCF ──────────────────────────────────────────
             yield _evt({'type': 'step', 'step': 6,
                         'msg': 'Computing reverse DCF and gap analysis…'})
             dcf_r   = next((r for r in results if r.method == 'DCF'), None)
@@ -1067,11 +1067,23 @@ async def valuation_stream(
                 )
             except Exception:
                 pass
+
+            # ── Step 7: Explanation (needed for the blended IV anchor) ───────
+            expl = await loop.run_in_executor(
+                None, lambda: generate_explanation(
+                    name, ctype, results, km,
+                    nse_sector=raw['company_info'].get('sector'))
+            )
+
+            # Gap analysis anchored on the BLENDED IV (not the pure-DCF IV) and
+            # enriched with verbatim document evidence — mirrors the POST endpoint.
+            iv_anchor = round(expl.get('iv_avg', 0), 2) or dcf_iv
             try:
-                if dcf_iv:
+                if iv_anchor:
                     gap_reasons = await loop.run_in_executor(
-                        None, lambda: generate_gap_analysis(ext, dcf_iv)
+                        None, lambda: generate_gap_analysis(ext, iv_anchor)
                     )
+                    gap_reasons = _enrich_gap_with_docs(ticker, gap_reasons)
             except Exception:
                 pass
             if rdcf:
@@ -1079,13 +1091,46 @@ async def valuation_stream(
             if gap_reasons:
                 yield _evt({'type': 'gap_analysis', 'reasons': gap_reasons})
 
-            # ── Step 7: Build final result ────────────────────────────────
-            expl = await loop.run_in_executor(
-                None, lambda: generate_explanation(
-                    name, ctype, results, km,
-                    nse_sector=raw['company_info'].get('sector'))
-            )
+            # ── "Why the gap?" narrative (RAG, grounded, cached) ─────────────
+            gap_story = None
+            try:
+                import statistics as _stats2
+                price = km.get('current_price')
+                _ocf  = ext.get_series('cash_flow', 'Cash from Operations')
+                _cx   = ext.get_series('cash_flow', 'Capital Expenditure')
+                _pairs = [(c, o) for c, o in zip(_cx, _ocf) if c is not None and o and o > 0][-3:]
+                _rat   = [c / o for c, o in _pairs] if _pairs else []
+                _rev   = [v for v in ext.last_n('profit_loss', 'Sales', 6) if v and v > 0]
+                _rc    = ext.cagr(_rev) if len(_rev) >= 4 else None
+                _ig    = (rdcf or {}).get('implied_growth')
+                try:    _fser = ext.fcf_series(5)
+                except Exception: _fser = []
+                try:    _debt = ext.debt()
+                except Exception: _debt = None
+                numbers = {
+                    "iv_avg":           iv_anchor or None,
+                    "current_price":    price,
+                    "gap_pct":          round((price - iv_anchor) / iv_anchor * 100) if (price and iv_anchor) else None,
+                    "capex_pct_latest": round(_rat[-1] * 100) if _rat else None,
+                    "capex_pct_avg":    round(sum(_rat) / len(_rat) * 100) if _rat else None,
+                    "rev_cagr":         round(_rc * 100, 1) if _rc else None,
+                    "implied_growth":   round(_ig * 100) if isinstance(_ig, (int, float)) else None,
+                    "roe":              km.get("roe"),
+                    "fcf_median":       round(_stats2.median(_fser)) if _fser else None,
+                    "debt":             round(_debt) if isinstance(_debt, (int, float)) else None,
+                }
+                from gap_story import build_gap_story
+                gap_story = await loop.run_in_executor(
+                    None, lambda: build_gap_story(
+                        ticker, name, raw['company_info'].get('sector', ''), numbers)
+                )
+            except Exception as _se:
+                print(f"[valuation_stream] gap_story error: {_se}", flush=True)
+                gap_story = None
+            if gap_story:
+                yield _evt({'type': 'gap_story', 'story': gap_story})
 
+            # ── Step 8: Build final result ────────────────────────────────
             full_result = {
                 'ticker':          ticker,
                 'company_name':    name,
@@ -1136,6 +1181,7 @@ async def valuation_stream(
                 },
                 'reverse_dcf':  rdcf or {},
                 'gap_analysis': gap_reasons,
+                'gap_story':    gap_story or {},
             }
 
             elapsed = round(_time.time() - t0, 1)
