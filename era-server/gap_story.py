@@ -210,7 +210,12 @@ def _keyword_backfill(symbol: str, exclude_ids: set, limit: int = 5) -> list:
             "FROM doc_chunks dc JOIN doc_registry dr ON dc.doc_id = dr.doc_id "
             "WHERE dc.symbol = ? AND dr.status = 'ingested' "
             "  AND regexp_matches(dc.text, ?, 'i') "
-            "ORDER BY (dc.doc_type='annual_report') DESC, dc.chunk_idx LIMIT 25",
+            # Prioritise the chunks carrying concrete specifics (JV partners, location,
+            # subsidiary name, approval body) so the story can name them.
+            "ORDER BY regexp_matches(dc.text, "
+            "  'Renesas|Stars Microelectronics|CG Semi|MeitY|Sanand|foundation stone|"
+            "joint venture', 'i') DESC, "
+            "  (dc.doc_type='annual_report') DESC, dc.chunk_idx LIMIT 25",
             [symbol, _BACKFILL_RX]).fetchall()
     except Exception as e:
         print(f"[gap_story] backfill error: {e}", flush=True)
