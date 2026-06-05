@@ -20,6 +20,7 @@ contention with the read-only openers used by the Forward/macro tabs).
 """
 
 import os
+import re
 import json
 import hashlib
 import threading
@@ -27,6 +28,14 @@ from pathlib import Path
 from datetime import datetime
 
 import duckdb
+
+# Chunks describing a NEW business line / JV / vertical — the optionality the
+# DCF cannot capture and the user's top priority to surface in the story.
+_DIVERSIFY_RX = re.compile(
+    r"semiconductor|OSAT|ATMP|silicon|joint venture|\bJV\b|new subsidiar|foray|"
+    r"diversif|new vertical|incorporated .* (?:subsidiary|company)|entered into|Renesas|Sanand",
+    re.I,
+)
 
 # ── Reuse retrieval + LLM client from doc_chat_route ──────────────────────────
 try:
@@ -51,7 +60,7 @@ _CACHE_DB = _HERE / "gap_story_cache.duckdb"
 SONNET_MODEL   = "claude-sonnet-4-6"
 STORY_MODEL    = os.getenv("GAP_STORY_MODEL", "haiku").lower()   # 'haiku' | 'sonnet'
 STORY_TTL_DAYS = 14
-MAX_TOKENS_OUT = 1500
+MAX_TOKENS_OUT = 2000     # room for a comprehensive 4-7 section story
 MIN_SIM        = 0.22     # drop weak semantic matches
 
 # Semantic retrieval facets — phrased as natural questions for the embedder.
@@ -152,7 +161,7 @@ def _src_label(c: dict) -> str:
     return c.get("label") or dt or "Filing"
 
 
-def _retrieve_chunks(symbol: str, max_total: int = 14) -> list:
+def _retrieve_chunks(symbol: str, max_total: int = 16) -> list:
     seen, out = set(), []
     for q in _RETRIEVAL_QUERIES:
         try:
@@ -215,15 +224,16 @@ def _read_structured(symbol: str, sector: str) -> dict:
         try:
             name = _slug_to_name(sector or "")
             mr = con.execute(
-                "SELECT analysis, key_points FROM macro_sector_analysis WHERE lower(sector)=lower(?) LIMIT 1",
-                [name]).fetchall()
+                "SELECT analysis, key_points, sources_used FROM macro_sector_analysis "
+                "WHERE lower(sector)=lower(?) LIMIT 1", [name]).fetchall()
             if not mr and name:
                 fw = name.split()[0] if name.split() else name
                 mr = con.execute(
-                    "SELECT analysis, key_points FROM macro_sector_analysis "
+                    "SELECT analysis, key_points, sources_used FROM macro_sector_analysis "
                     "WHERE lower(sector) LIKE lower(?) LIMIT 1", [f"%{fw}%"]).fetchall()
             if mr:
-                facts["macro"] = {"analysis": mr[0][0], "key_points": _loadj(mr[0][1])}
+                facts["macro"] = {"analysis": mr[0][0], "key_points": _loadj(mr[0][1]),
+                                  "sources": _loadj(mr[0][2])}
         except Exception:
             pass
     finally:
@@ -250,6 +260,14 @@ ABSOLUTE RULES (a violation makes the output unusable):
 - This is DECISION SUPPORT, never a recommendation. Do NOT say buy/sell/hold. You MUST include
   a balanced "risks" section describing what could make the thesis fail.
 - If evidence is thin, say so plainly instead of inventing.
+- Be COMPREHENSIVE: identify and explain EVERY material reason the evidence supports for the gap
+  — strategic, operational, financial, and sector/market. Do NOT omit a significant, evidence-
+  backed driver just to keep the story short or to highlight one "main" reason. Each distinct
+  driver gets its own section. New business lines, joint ventures, new subsidiaries or new
+  verticals are reasons like any other — include them when the evidence shows them, neither
+  forced nor dropped.
+- Where the evidence allows, connect a number to its cause rather than stating it in isolation
+  (e.g. explain what a spike in capex is being spent on, if the documents say so).
 
 OUTPUT — strict JSON only, no markdown fences, this exact schema:
 {
@@ -260,7 +278,8 @@ OUTPUT — strict JSON only, no markdown fences, this exact schema:
  "risks": "3-5 sentences: what could break this thesis (balanced, grounded)",
  "bottom_line": "1-2 sentences framing the gap for the user, WITHOUT advising buy/sell"
 }
-Aim for 3-5 sections. Lead with the single most important driver of the gap."""
+Write one section per material driver — typically 4 to 7. Order them in whatever sequence tells
+the clearest story; do not artificially elevate or omit any evidence-backed reason."""
 
 
 def _evidence_block(company: str, numbers: dict, chunks: list, facts: dict) -> str:
@@ -305,7 +324,9 @@ def _evidence_block(company: str, numbers: dict, chunks: list, facts: dict) -> s
 
     m = facts.get("macro")
     if m and m.get("analysis"):
-        L.append("\n## SECTOR / MARKET CONTEXT  [Sector macro: IMF / RBI / Economic Survey]")
+        srcs = [str(s) for s in (m.get("sources") or []) if s]
+        lbl = ("Sector macro: " + ", ".join(srcs[:5])) if srcs else "Sector macro"
+        L.append(f"\n## SECTOR / MARKET CONTEXT  [{lbl}]")
         L.append(_clip(m["analysis"], 1100))
         for kp in (m.get("key_points") or [])[:6]:
             L.append(f"- {kp}")
@@ -313,7 +334,7 @@ def _evidence_block(company: str, numbers: dict, chunks: list, facts: dict) -> s
     if chunks:
         L.append("\n## DOCUMENT EXCERPTS (verbatim — quote/paraphrase only these)")
         for c in chunks:
-            L.append(f"[{_src_label(c)}] {_clip(c.get('text') or '', 600)}")
+            L.append(f"[{_src_label(c)}] {_clip(c.get('text') or '', 620)}")
 
     L.append("</EVIDENCE>")
     return "\n".join(L)
@@ -390,13 +411,16 @@ def build_gap_story(ticker: str, company_name: str, sector: str,
     if not story:
         return None
 
+    _div_hits = [c for c in chunks if _DIVERSIFY_RX.search(c.get("text") or "")]
     story["cached"] = False
     story["evidence_counts"] = {
-        "chunks":         len(chunks),
-        "promises":       len(facts.get("promises") or []),
-        "has_guidance":   bool(facts.get("guidance")),
-        "has_order_book": bool(facts.get("order_book")),
-        "has_macro":      bool(facts.get("macro")),
+        "chunks":              len(chunks),
+        "promises":            len(facts.get("promises") or []),
+        "has_guidance":        bool(facts.get("guidance")),
+        "has_order_book":      bool(facts.get("order_book")),
+        "has_macro":           bool(facts.get("macro")),
+        "diversification_chunks": len(_div_hits),
+        "sample_sources":      list(dict.fromkeys(_src_label(c) for c in chunks))[:8],
     }
     _save_cached(symbol, nh, story.get("model", ""), story)
     return story
