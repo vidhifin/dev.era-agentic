@@ -567,9 +567,17 @@ def _apply_multiples(segments: list[dict]) -> list[dict]:
         stype            = seg.get("segment_type", "default")
         multiple, source = _resolve_multiple(stype)
         ebit             = seg.get("ebit_cr")
+        # Fall back to revenue × margin when EBIT isn't stated directly — otherwise
+        # a missing ebit_cr silently zeroes the whole segment (and the SOTP IV).
+        if ebit is None:
+            rev = seg.get("revenue_cr")
+            mgn = seg.get("ebit_margin_pct")
+            if rev is not None and mgn is not None:
+                ebit = round(rev * mgn / 100.0, 2)
         ev_cr            = round(ebit * multiple, 2) if (ebit is not None and ebit > 0) else None
         enriched.append({
             **seg,
+            "ebit_cr":         ebit,      # expose the derived EBIT to the UI
             "ev_multiple":     multiple,
             "ev_cr":           ev_cr,
             "multiple_source": source,   # "peer_group" | "fallback" | "default"
@@ -619,7 +627,7 @@ def _compute_sotp_iv(segments: list[dict], mkt: dict) -> dict:
 # ── Main route ────────────────────────────────────────────────────────────────
 
 @router.get("/api/sotp-segments/{symbol}")
-async def sotp_segments(symbol: str, year: Optional[int] = None):
+async def sotp_segments(symbol: str, year: Optional[int] = None, refresh: bool = False):
     """
     Segment-based SOTP valuation using annual report RAG extraction.
 
@@ -667,8 +675,8 @@ async def sotp_segments(symbol: str, year: Optional[int] = None):
                 "fiscal_year": fiscal_year,
             }, status_code=404)
 
-        # 4. Check cache
-        cached = _load_cache(symbol, fiscal_year, docs_conn)
+        # 4. Check cache (unless a refresh was explicitly requested)
+        cached = None if refresh else _load_cache(symbol, fiscal_year, docs_conn)
         if cached:
             log.info("sotp_segments cache hit: %s FY%d", symbol, fiscal_year)
             return {**cached, "cached": True}
