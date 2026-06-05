@@ -12089,7 +12089,8 @@ function _renderSegmentSOTP(seg, stakesData) {
     var rev   = s.revenue_cr != null   ? '₹' + s.revenue_cr.toLocaleString('en-IN', {maximumFractionDigits:0}) + ' Cr' : '—';
     var ebit  = s.ebit_cr != null      ? '₹' + s.ebit_cr.toLocaleString('en-IN',    {maximumFractionDigits:0}) + ' Cr' : '—';
     var margin= s.ebit_margin_pct != null ? s.ebit_margin_pct.toFixed(1) + '%' : (s.ebit_cr && s.revenue_cr ? (s.ebit_cr/s.revenue_cr*100).toFixed(1)+'%' : '—');
-    var mult  = s.ev_multiple ? s.ev_multiple + 'x' : '—';
+    var basis = s.ev_basis || '';
+    var mult  = s.ev_multiple ? (s.ev_multiple + 'x' + (basis ? '<div style="font-size:.58rem;color:#9ca3af;font-weight:400;">'+basis+'</div>' : '')) : '—';
     var ev    = s.ev_cr != null ? '₹' + s.ev_cr.toLocaleString('en-IN', {maximumFractionDigits:0}) + ' Cr' : '—';
     var evPct = (totalEv > 0 && s.ev_cr != null) ? (s.ev_cr/totalEv*100).toFixed(1)+'%' : '—';
     return '<tr style="border-bottom:1px solid #f0f2f5;">' +
@@ -12113,7 +12114,7 @@ function _renderSegmentSOTP(seg, stakesData) {
         '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#6e7891;font-weight:600;">Revenue</th>' +
         '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#6e7891;font-weight:600;">EBIT</th>' +
         '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#6e7891;font-weight:600;">Margin</th>' +
-        '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#7c3aed;font-weight:600;">EV/EBIT ×</th>' +
+        '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#7c3aed;font-weight:600;">Multiple</th>' +
         '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#059669;font-weight:600;">Segment EV</th>' +
         '<th style="padding:7px 10px;text-align:right;font-size:.7rem;color:#6e7891;font-weight:600;">% of EV</th>' +
       '</tr></thead>' +
@@ -12156,9 +12157,18 @@ function _renderSegmentSOTP(seg, stakesData) {
       (seg.cached ? ' <em>(cached result)</em>' : '') +
     '</div>';
 
+  var basisBits = [];
+  if (v.valuation_basis && /Sales/.test(v.valuation_basis))
+    basisBits.push('some/all segments use EV/Sales because the report does not disclose segment-level margins');
+  if (v.coverage_pct != null && v.coverage_pct < 99.5)
+    basisBits.push('only ' + v.coverage_pct + '% of segment revenue could be valued');
+  var basisNote = basisBits.length
+    ? '<div style="font-size:.72rem;color:#92722a;background:#fffbeb;border:1px solid #fde68a;border-radius:7px;padding:8px 12px;margin-bottom:12px;">⚠ ' + basisBits.join('; ') + '.</div>'
+    : '';
+
   return '<div style="font-weight:700;font-size:.88rem;margin-bottom:4px;">📐 Segment-Based SOTP (FY' + (seg.fiscal_year||'') + ' Annual Report)</div>' +
-    '<div style="font-size:.7rem;color:#9ca3af;margin-bottom:12px;">Each business unit valued at its industry EV/EBIT multiple · Extracted from annual report via AI</div>' +
-    verdictHtml + tableHtml + bridgeHtml + notesHtml + footerHtml;
+    '<div style="font-size:.7rem;color:#9ca3af;margin-bottom:12px;">Each segment valued at its sector-median multiple — EV/EBIT where margins are disclosed, else EV/Sales · Extracted from the annual report via AI</div>' +
+    verdictHtml + basisNote + tableHtml + bridgeHtml + notesHtml + footerHtml;
 }
 
 // ══════════════════════════════════════════════════════════════════════════

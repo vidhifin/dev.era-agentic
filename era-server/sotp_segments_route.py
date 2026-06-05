@@ -257,6 +257,156 @@ def _resolve_multiple(seg_type: str) -> tuple[float, str]:
     source   = "fallback" if seg_type in SEGMENT_MULTIPLES else "default"
     return fallback, source
 
+
+# ── Sector-universe multiples (median over the FULL classified sector) ─────────
+# Replaces hand-picked peer lists: for each companies.sector, the median EV/EBIT
+# AND EV/Sales across ALL its constituents with valid data. Driven by the
+# (corrected) companies.sector classification, refreshed every 24h.
+_SEGMENT_TYPE_TO_SECTOR: dict[str, str] = {
+    "financial_services":   "Finance",
+    "banking":              "Banks",
+    "retail_banking":       "Banks",
+    "wholesale_banking":    "Banks",
+    "treasury":             "Banks",
+    "life_insurance":       "Insurance",
+    "general_insurance":    "Insurance",
+    "insurance":            "Insurance",
+    "it_services":          "Information Technology",
+    "pharma":               "Healthcare",
+    "capital_goods":        "Capital Goods",
+    "industrial_machinery": "Capital Goods",
+    "defence":              "Capital Goods",
+    "semiconductors":       "Capital Goods",
+    "electronics_mfg":      "Capital Goods",
+    "fmcg":                 "Fast Moving Consumer Goods",
+    "fmcg_cigarettes":      "Fast Moving Consumer Goods",
+    "consumer_durables":    "Consumer Durables",
+    "retail":               "Consumer Services",
+    "hospitality":          "Consumer Services",
+    "telecom":              "Telecommunication",
+    "power_generation":     "Power",
+    "renewables":           "Power",
+    "oil_gas":              "Oil, Gas & Consumable Fuels",
+    "petrochemicals":       "Chemicals",
+    "cement":               "Construction Materials",
+    "steel":                "Metals & Mining",
+    "agribusiness":         "Chemicals",
+    "real_estate":          "Realty",
+    "media":                "Media, Entertainment & Publication",
+    "logistics":            "Services",
+    "ports":                "Services",
+    "paper":                "Forest Materials",
+}
+
+_MIN_CONSTITUENTS  = 5      # need at least this many to trust a sector median
+_sector_mult_cache: dict[str, dict] = {}
+_sector_mult_ts:    Optional[datetime] = None
+
+
+def _compute_sector_multiples() -> dict[str, dict]:
+    """Median EV/EBIT and EV/Sales for every companies.sector, from the full
+    classified universe in india_market.duckdb. No hand-picked peers."""
+    try:
+        from db_connection import get_db
+        con = get_db()
+        rows = con.execute("""
+            WITH latest_price AS (
+                SELECT p.symbol, p.close
+                FROM   prices p
+                INNER JOIN (SELECT symbol, MAX(date) md FROM prices GROUP BY symbol) lp
+                       ON p.symbol = lp.symbol AND p.date = lp.md
+            ),
+            latest_fin AS (
+                SELECT f.*
+                FROM   financials f
+                INNER JOIN (
+                    SELECT symbol, MAX(year) my FROM financials
+                    WHERE quarter = 0 AND year >= 2023 GROUP BY symbol
+                ) lf ON f.symbol = lf.symbol AND f.year = lf.my
+                WHERE f.quarter = 0
+            )
+            SELECT c.sector,
+                   ((p.close * f.shares_outstanding / 1e7) + f.debt
+                       - COALESCE(f.cash_equivalents, 0))           AS ev_cr,
+                   (f.ebitda - f.depreciation_amortisation)         AS ebit_cr,
+                   f.revenue                                        AS revenue_cr
+            FROM   companies c
+            JOIN   latest_fin f   ON f.symbol = c.symbol
+            JOIN   latest_price p ON p.symbol = c.symbol
+            WHERE  c.sector IS NOT NULL
+              AND  f.ebitda IS NOT NULL
+              AND  f.shares_outstanding IS NOT NULL AND f.shares_outstanding > 0
+              AND  f.debt IS NOT NULL
+        """).fetchall()
+    except Exception as e:
+        log.warning("_compute_sector_multiples failed: %s", e)
+        return {}
+
+    from collections import defaultdict
+    ee: dict[str, list] = defaultdict(list)
+    es: dict[str, list] = defaultdict(list)
+    for sector, ev, ebit, rev in rows:
+        if ev is None or ev < 500:            # drop micro-caps / junk (₹500 Cr min EV)
+            continue
+        if ebit and ebit > 0:
+            r = ev / ebit
+            if 5.0 <= r <= 200.0:
+                ee[sector].append(r)
+        if rev and rev > 0:
+            r = ev / rev
+            if 0.2 <= r <= 50.0:
+                es[sector].append(r)
+
+    def _median(v: list):
+        v = sorted(v); n = len(v)
+        if n == 0:
+            return None
+        return round((v[n // 2 - 1] + v[n // 2]) / 2 if n % 2 == 0 else v[n // 2], 2)
+
+    out: dict[str, dict] = {}
+    for sector in set(list(ee) + list(es)):
+        out[sector] = {
+            "ev_ebit":  _median(ee[sector]),
+            "ev_sales": _median(es[sector]),
+            "n_ebit":   len(ee[sector]),
+            "n_sales":  len(es[sector]),
+        }
+    log.info("sector multiples computed for %d sectors", len(out))
+    return out
+
+
+def _get_sector_multiples() -> dict[str, dict]:
+    global _sector_mult_cache, _sector_mult_ts
+    now = datetime.now()
+    if (_sector_mult_ts is None or not _sector_mult_cache
+            or (now - _sector_mult_ts).total_seconds() > 24 * 3600):
+        computed = _compute_sector_multiples()
+        if computed:
+            _sector_mult_cache = computed
+            _sector_mult_ts    = now
+    return _sector_mult_cache
+
+
+def _resolve_segment_multiple(seg_type: str) -> dict:
+    """Return both EV/EBIT and EV/Sales for a segment, sourced from the full
+    sector universe; hardcoded EV/EBIT only as a last-resort fallback."""
+    sector = _SEGMENT_TYPE_TO_SECTOR.get(seg_type)
+    sm = _get_sector_multiples().get(sector, {}) if sector else {}
+    ev_ebit  = sm.get("ev_ebit")  if (sm.get("n_ebit",  0) >= _MIN_CONSTITUENTS) else None
+    ev_sales = sm.get("ev_sales") if (sm.get("n_sales", 0) >= _MIN_CONSTITUENTS) else None
+    src = "sector_universe"
+    if ev_ebit is None:
+        ev_ebit = SEGMENT_MULTIPLES.get(seg_type, SEGMENT_MULTIPLES["default"])
+        src = "fallback"
+    return {
+        "ev_ebit":  ev_ebit,
+        "ev_sales": ev_sales,
+        "sector":   sector,
+        "n_ebit":   sm.get("n_ebit", 0),
+        "n_sales":  sm.get("n_sales", 0),
+        "source":   src,
+    }
+
 # ── Schema ───────────────────────────────────────────────────────────────────
 
 _CACHE_SCHEMA = """
@@ -502,7 +652,9 @@ it_services | financial_services | real_estate | hospitality | agribusiness | \
 media | pharma | cement | steel | logistics | others>",
       "revenue_cr": <number or null>,
       "ebit_cr": <number or null>,
-      "ebit_margin_pct": <number or null>
+      "ebit_margin_pct": <number or null>,
+      "ebit_reported": <true ONLY if the report explicitly states this segment's EBIT/result \
+or margin; false if it does not>
     }}
   ],
   "total_revenue_cr": <sum of segment revenues or null>,
@@ -513,7 +665,12 @@ Rules:
 - Include ONLY reportable business segments (not geographic segments).
 - Skip "Eliminations", "Unallocable", "Discontinued operations" — do not list them \
   as segments but note them in "notes".
-- If EBIT is not directly stated but segment revenue and margin are given, compute it.
+- DO NOT estimate, infer, or back-calculate margins. Fill ebit_cr / ebit_margin_pct \
+  ONLY when the report EXPLICITLY discloses that segment's profit or margin, and set \
+  "ebit_reported": true. If the report gives the segment's revenue but NOT its profit/ \
+  margin (common — e.g. companies that report a single operating segment with revenue \
+  split by vertical/geography), leave ebit_cr and ebit_margin_pct null and set \
+  "ebit_reported": false. Never invent a margin.
 - If a value is genuinely absent, use null (not 0).
 - segment_type must be one of the listed options — pick the closest match.
 - Use "fmcg_cigarettes" ONLY for tobacco/cigarette segments. Use "fmcg" for all other \
@@ -561,55 +718,79 @@ def _extract_segments(symbol: str, chunks: list[str], year: int) -> Optional[dic
 # ── Valuation math ────────────────────────────────────────────────────────────
 
 def _apply_multiples(segments: list[dict]) -> list[dict]:
-    """Add ev_cr, ev_multiple, and multiple_source to each segment dict."""
+    """Value each segment. Prefer EV/EBIT ONLY when segment profitability is
+    genuinely disclosed; otherwise value on EV/Sales (segment revenue IS
+    disclosed) so the result never depends on an invented margin. Multiples come
+    from the full sector universe (median EV/EBIT and EV/Sales)."""
     enriched = []
     for seg in segments:
-        stype            = seg.get("segment_type", "default")
-        multiple, source = _resolve_multiple(stype)
-        ebit             = seg.get("ebit_cr")
-        # Fall back to revenue × margin when EBIT isn't stated directly — otherwise
-        # a missing ebit_cr silently zeroes the whole segment (and the SOTP IV).
-        if ebit is None:
-            rev = seg.get("revenue_cr")
-            mgn = seg.get("ebit_margin_pct")
-            if rev is not None and mgn is not None:
-                ebit = round(rev * mgn / 100.0, 2)
-        ev_cr            = round(ebit * multiple, 2) if (ebit is not None and ebit > 0) else None
+        stype     = seg.get("segment_type", "default")
+        m         = _resolve_segment_multiple(stype)
+        rev       = seg.get("revenue_cr")
+        ebit      = seg.get("ebit_cr")
+        margin    = seg.get("ebit_margin_pct")
+        disclosed = bool(seg.get("ebit_reported"))
+
+        basis = None; mult = None; ev_cr = None
+        # 1) EV/EBIT — only when EBIT/margin is actually disclosed in the report
+        if disclosed and m.get("ev_ebit"):
+            if ebit is None and rev is not None and margin is not None:
+                ebit = round(rev * margin / 100.0, 2)
+            if ebit is not None and ebit > 0:
+                mult, basis = m["ev_ebit"], "EV/EBIT"
+                ev_cr = round(ebit * mult, 2)
+        # 2) EV/Sales — disclosed revenue × sector EV/Sales (no margin needed)
+        if ev_cr is None and rev is not None and rev > 0 and m.get("ev_sales"):
+            mult, basis = m["ev_sales"], "EV/Sales"
+            ev_cr = round(rev * mult, 2)
+            if not disclosed:
+                ebit = None          # margin not disclosed → don't surface a fake EBIT
+
         enriched.append({
             **seg,
-            "ebit_cr":         ebit,      # expose the derived EBIT to the UI
-            "ev_multiple":     multiple,
-            "ev_cr":           ev_cr,
-            "multiple_source": source,   # "peer_group" | "fallback" | "default"
+            "ebit_cr":          ebit,
+            "ev_multiple":      mult,
+            "ev_basis":         basis,            # 'EV/EBIT' | 'EV/Sales' | None
+            "ev_cr":            ev_cr,
+            "multiple_sector":  m.get("sector"),
+            "multiple_source":  m.get("source"),  # 'sector_universe' | 'fallback'
+            "peers_n":          (m.get("n_ebit") if basis == "EV/EBIT" else m.get("n_sales")),
         })
     return enriched
 
 
 def _compute_sotp_iv(segments: list[dict], mkt: dict) -> dict:
-    """Sum segment EVs, deduct net debt, divide by shares → IV per share."""
+    """Sum segment EVs, deduct net debt, divide by shares → IV per share.
+    Flags low coverage when segments couldn't be valued (so we never present a
+    confident verdict built on a partial sum)."""
     total_ev    = sum(s["ev_cr"] for s in segments if s.get("ev_cr") is not None)
     net_debt    = mkt["net_debt_cr"]
     equity_val  = total_ev - net_debt
     shares_cr   = mkt["shares_cr"]
+
+    # Coverage = share of total segment revenue that we were actually able to value
+    val_rev = sum((s.get("revenue_cr") or 0) for s in segments if s.get("ev_cr") is not None)
+    tot_rev = sum((s.get("revenue_cr") or 0) for s in segments)
+    coverage = (val_rev / tot_rev) if tot_rev else 0.0
+    bases   = sorted({s.get("ev_basis") for s in segments if s.get("ev_basis")})
 
     iv_per_share  = round(equity_val / shares_cr, 2) if shares_cr > 0 else None
     current_price = mkt["current_price"]
     upside_pct    = round((iv_per_share - current_price) / current_price * 100, 1) \
                     if (iv_per_share and current_price > 0) else None
 
-    if upside_pct is not None:
-        if upside_pct > 20:
-            verdict = "Undervalued"
-        elif upside_pct > 5:
-            verdict = "Moderately Undervalued"
-        elif upside_pct >= -5:
-            verdict = "Fairly Valued"
-        elif upside_pct >= -20:
-            verdict = "Moderately Overvalued"
-        else:
-            verdict = "Overvalued"
+    if upside_pct is None or coverage < 0.80:
+        verdict = "Insufficient Data"     # don't render a verdict on a partial sum
+    elif upside_pct > 20:
+        verdict = "Undervalued"
+    elif upside_pct > 5:
+        verdict = "Moderately Undervalued"
+    elif upside_pct >= -5:
+        verdict = "Fairly Valued"
+    elif upside_pct >= -20:
+        verdict = "Moderately Overvalued"
     else:
-        verdict = "Insufficient Data"
+        verdict = "Overvalued"
 
     return {
         "total_segment_ev_cr": round(total_ev, 2),
@@ -620,6 +801,8 @@ def _compute_sotp_iv(segments: list[dict], mkt: dict) -> dict:
         "current_price":       current_price,
         "upside_pct":          upside_pct,
         "verdict":             verdict,
+        "coverage_pct":        round(coverage * 100, 1),
+        "valuation_basis":     "+".join(bases) if bases else None,
         "market_cap_cr":       mkt["market_cap_cr"],
     }
 
@@ -753,12 +936,13 @@ async def sotp_segments(symbol: str, year: Optional[int] = None, refresh: bool =
             "market_data":  mkt,
             "cached":       False,
             "methodology":  (
-                "Segment EV = Segment EBIT × EV/EBIT multiple. "
-                "Equity Value = Σ Segment EVs − Net Debt. "
-                "IV/share = Equity Value ÷ Shares Outstanding. "
-                "Multiples computed live from NSE pure-play peer medians "
-                "(india_market.duckdb, refreshed every 24h). "
-                "Fallback to sector estimates where peer data is unavailable."
+                "Each segment is valued on EV/EBIT when the report DISCLOSES that "
+                "segment's profit/margin; otherwise on EV/Sales using disclosed segment "
+                "revenue (so no margin is ever invented). Multiples are the MEDIAN across "
+                "the full sector universe (companies.sector in india_market.duckdb, "
+                "refreshed every 24h), not a hand-picked peer list. "
+                "Equity Value = Σ Segment EVs − Net Debt;  IV/share = Equity ÷ Shares. "
+                "Verdict is withheld if <80% of segment revenue could be valued."
             ),
         }
 
