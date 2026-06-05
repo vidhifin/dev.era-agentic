@@ -2690,6 +2690,7 @@
     <button id="nav-learn"     class="hdr-nav-btn"        onclick="switchMainTab('learn')">&#x1F4DA; Learning</button>
     <button id="nav-screener"  class="hdr-nav-btn"        onclick="switchMainTab('screener')">&#x1F50D; Screener</button>
     <button id="nav-recs"      class="hdr-nav-btn"        onclick="switchMainTab('recs')">&#x1F526; Spotlight</button>
+    <button id="nav-watchlist" class="hdr-nav-btn"        onclick="switchMainTab('watchlist')">&#x2605; Watchlist</button>
   </nav>
   <div class="hdr-right">
     <button id="finding-btn" onclick="openFindingModal()" style="display:none">&#x1F4DD; Feedback</button>
@@ -3881,6 +3882,574 @@
   </div><!-- /#sec-panes -->
 </div><!-- /#main-tab-sectors -->
 
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<!--  WATCHLIST TAB                                                          -->
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<div id="main-tab-watchlist" class="main-tab-pane" style="display:none;height:calc(100vh - 56px);overflow:hidden;display:none;">
+
+  <!-- Top bar: watchlist tabs + actions -->
+  <div id="wl-topbar" style="padding:12px 20px;background:#fff;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;flex-wrap:wrap;position:sticky;top:0;z-index:10;">
+    <!-- Watchlist sub-tabs -->
+    <div id="wl-tabs" style="display:flex;align-items:center;gap:4px;flex:1;overflow-x:auto;min-width:0;"></div>
+    <!-- New watchlist button -->
+    <button id="wl-new-btn" onclick="wlOpenNewModal()"
+      style="flex-shrink:0;padding:5px 14px;border-radius:7px;border:1.5px dashed var(--border);background:transparent;font-size:.76rem;font-weight:500;color:var(--t2);cursor:pointer;white-space:nowrap;font-family:inherit;display:flex;align-items:center;gap:5px;">
+      + New
+    </button>
+    <!-- Add stock search -->
+    <div style="position:relative;flex-shrink:0;" id="wl-add-wrap">
+      <input id="wl-add-q" placeholder="Add stock…" maxlength="30" autocomplete="off"
+        style="padding:5px 12px;border:1px solid var(--border);border-radius:7px;font-size:.76rem;width:190px;outline:none;background:var(--bg);font-family:inherit;"
+        oninput="wlOnAddInput(this.value)" onkeydown="wlOnAddKey(event)"
+        onfocus="this.style.borderColor='#93c5fd';this.style.background='#fff'"
+        onblur="this.style.borderColor='';this.style.background=''"/>
+      <div id="wl-add-ac" style="position:absolute;top:calc(100% + 4px);left:0;width:280px;background:#fff;border:1px solid var(--border);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.1);max-height:220px;overflow-y:auto;z-index:300;display:none;"></div>
+    </div>
+    <!-- Filter / Export -->
+    <div style="position:relative;flex-shrink:0;" id="wl-filter-wrap">
+      <button id="wl-filter-btn" onclick="wlToggleFilter()"
+        style="padding:5px 12px;border-radius:7px;border:1px solid var(--border);background:var(--bg);font-size:.76rem;font-weight:500;cursor:pointer;display:flex;align-items:center;gap:5px;font-family:inherit;">
+        &#9664; Filter
+      </button>
+      <div id="wl-filter-pop" style="display:none;position:absolute;top:calc(100% + 6px);right:0;background:#fff;border:1px solid var(--border);border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,.12);padding:0;width:300px;z-index:300;">
+        <div style="padding:12px 16px 10px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
+          <span style="font-size:.72rem;font-weight:700;color:var(--t2);text-transform:uppercase;letter-spacing:.04em;">Filter Stocks</span>
+          <button onclick="wlClearFilter()" style="font-size:.7rem;color:var(--blue);background:none;border:none;cursor:pointer;font-family:inherit;padding:0;">Clear all</button>
+        </div>
+        <div style="padding:12px 16px;max-height:360px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;">
+          <div>
+            <label style="font-size:.7rem;color:var(--t2);font-weight:600;display:block;margin-bottom:4px;text-transform:uppercase;letter-spacing:.03em;">CMP Rs.</label>
+            <div style="display:flex;gap:6px;"><input type="number" id="wlf-cmp-min" placeholder="Min" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/><input type="number" id="wlf-cmp-max" placeholder="Max" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/></div>
+          </div>
+          <div>
+            <label style="font-size:.7rem;color:var(--t2);font-weight:600;display:block;margin-bottom:4px;text-transform:uppercase;letter-spacing:.03em;">P/E Ratio</label>
+            <div style="display:flex;gap:6px;"><input type="number" id="wlf-pe-min" placeholder="Min" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/><input type="number" id="wlf-pe-max" placeholder="Max" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/></div>
+          </div>
+          <div>
+            <label style="font-size:.7rem;color:var(--t2);font-weight:600;display:block;margin-bottom:4px;text-transform:uppercase;letter-spacing:.03em;">Market Cap (Rs.Cr.)</label>
+            <div style="display:flex;gap:6px;"><input type="number" id="wlf-mc-min" placeholder="Min" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/><input type="number" id="wlf-mc-max" placeholder="Max" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/></div>
+          </div>
+          <div>
+            <label style="font-size:.7rem;color:var(--t2);font-weight:600;display:block;margin-bottom:4px;text-transform:uppercase;letter-spacing:.03em;">Div Yield %</label>
+            <div style="display:flex;gap:6px;"><input type="number" id="wlf-div-min" placeholder="Min" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/><input type="number" id="wlf-div-max" placeholder="Max" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/></div>
+          </div>
+          <div>
+            <label style="font-size:.7rem;color:var(--t2);font-weight:600;display:block;margin-bottom:4px;text-transform:uppercase;letter-spacing:.03em;">NP Qtr (Rs.Cr.)</label>
+            <div style="display:flex;gap:6px;"><input type="number" id="wlf-np-min" placeholder="Min" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/><input type="number" id="wlf-np-max" placeholder="Max" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/></div>
+          </div>
+          <div>
+            <label style="font-size:.7rem;color:var(--t2);font-weight:600;display:block;margin-bottom:4px;text-transform:uppercase;letter-spacing:.03em;">Qtr Profit Var %</label>
+            <div style="display:flex;gap:6px;"><input type="number" id="wlf-pv-min" placeholder="Min" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/><input type="number" id="wlf-pv-max" placeholder="Max" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/></div>
+          </div>
+          <div>
+            <label style="font-size:.7rem;color:var(--t2);font-weight:600;display:block;margin-bottom:4px;text-transform:uppercase;letter-spacing:.03em;">Sales Qtr (Rs.Cr.)</label>
+            <div style="display:flex;gap:6px;"><input type="number" id="wlf-sq-min" placeholder="Min" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/><input type="number" id="wlf-sq-max" placeholder="Max" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/></div>
+          </div>
+          <div>
+            <label style="font-size:.7rem;color:var(--t2);font-weight:600;display:block;margin-bottom:4px;text-transform:uppercase;letter-spacing:.03em;">Qtr Sales Var %</label>
+            <div style="display:flex;gap:6px;"><input type="number" id="wlf-sv-min" placeholder="Min" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/><input type="number" id="wlf-sv-max" placeholder="Max" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/></div>
+          </div>
+          <div>
+            <label style="font-size:.7rem;color:var(--t2);font-weight:600;display:block;margin-bottom:4px;text-transform:uppercase;letter-spacing:.03em;">ROCE %</label>
+            <div style="display:flex;gap:6px;"><input type="number" id="wlf-roce-min" placeholder="Min" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/><input type="number" id="wlf-roce-max" placeholder="Max" style="width:50%;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:.74rem;outline:none;font-family:inherit;"/></div>
+          </div>
+        </div>
+        <div style="padding:10px 16px;border-top:1px solid var(--border);">
+          <button onclick="wlApplyFilter()" style="width:100%;padding:7px;border-radius:7px;border:none;background:var(--blue-l);color:#fff;font-size:.78rem;font-weight:600;cursor:pointer;font-family:inherit;">Apply Filters</button>
+        </div>
+      </div>
+    </div>
+    <button onclick="wlExportCSV()"
+      style="flex-shrink:0;padding:5px 12px;border-radius:7px;border:1px solid var(--border);background:var(--bg);font-size:.76rem;font-weight:500;cursor:pointer;font-family:inherit;">
+      &#8595; Export
+    </button>
+  </div>
+
+  <!-- Table area -->
+  <div style="overflow:auto;height:calc(100vh - 56px - 57px);">
+    <div id="wl-empty-state" style="display:none;padding:60px 24px;text-align:center;color:var(--t2);">
+      <div style="font-size:2.4rem;margin-bottom:12px;">📋</div>
+      <div style="font-size:.9rem;font-weight:600;color:var(--t1);margin-bottom:8px;">No watchlists yet</div>
+      <div style="font-size:.8rem;margin-bottom:20px;">Click <strong>+ New</strong> to create your first watchlist.</div>
+      <button onclick="wlOpenNewModal()" style="padding:9px 24px;background:var(--blue-l);color:#fff;border:none;border-radius:8px;font-size:.84rem;font-weight:700;cursor:pointer;font-family:inherit;">+ New Watchlist</button>
+    </div>
+    <div id="wl-no-select" style="padding:60px 24px;text-align:center;color:var(--t2);">
+      <div style="font-size:2rem;margin-bottom:10px;">☰</div>
+      <div style="font-size:.84rem;">Select a watchlist above to view stocks</div>
+    </div>
+    <table id="wl-table" style="display:none;width:100%;border-collapse:collapse;font-size:.78rem;">
+      <thead>
+        <tr style="background:#f8f9fb;position:sticky;top:0;z-index:1;">
+          <th style="padding:10px 14px;text-align:left;font-weight:600;color:var(--t2);border-bottom:1px solid var(--border);white-space:nowrap;width:40px;">S.No.</th>
+          <th onclick="wlSortBy('name')" id="wlth-name" style="padding:10px 14px;text-align:left;font-weight:600;color:var(--t2);border-bottom:1px solid var(--border);white-space:nowrap;min-width:160px;cursor:pointer;user-select:none;">Name <span id="wlsi-name"></span></th>
+          <th onclick="wlSortBy('cmp')" id="wlth-cmp" style="padding:10px 14px;text-align:right;font-weight:600;color:var(--t2);border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;">CMP Rs. <span id="wlsi-cmp"></span></th>
+          <th onclick="wlSortBy('pe')" id="wlth-pe" style="padding:10px 14px;text-align:right;font-weight:600;color:var(--t2);border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;">P/E <span id="wlsi-pe"></span></th>
+          <th onclick="wlSortBy('market_cap_cr')" id="wlth-market_cap_cr" style="padding:10px 14px;text-align:right;font-weight:600;color:var(--t2);border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;">Mar Cap Rs.Cr. <span id="wlsi-market_cap_cr"></span></th>
+          <th onclick="wlSortBy('div_yld')" id="wlth-div_yld" style="padding:10px 14px;text-align:right;font-weight:600;color:var(--t2);border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;">Div Yld % <span id="wlsi-div_yld"></span></th>
+          <th onclick="wlSortBy('np_qtr')" id="wlth-np_qtr" style="padding:10px 14px;text-align:right;font-weight:600;color:var(--t2);border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;">NP Qtr Rs.Cr. <span id="wlsi-np_qtr"></span></th>
+          <th onclick="wlSortBy('qtr_profit_var')" id="wlth-qtr_profit_var" style="padding:10px 14px;text-align:right;font-weight:600;color:var(--t2);border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;">Qtr Profit Var % <span id="wlsi-qtr_profit_var"></span></th>
+          <th onclick="wlSortBy('sales_qtr')" id="wlth-sales_qtr" style="padding:10px 14px;text-align:right;font-weight:600;color:var(--t2);border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;">Sales Qtr Rs.Cr. <span id="wlsi-sales_qtr"></span></th>
+          <th onclick="wlSortBy('qtr_sales_var')" id="wlth-qtr_sales_var" style="padding:10px 14px;text-align:right;font-weight:600;color:var(--t2);border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;">Qtr Sales Var % <span id="wlsi-qtr_sales_var"></span></th>
+          <th onclick="wlSortBy('roce')" id="wlth-roce" style="padding:10px 14px;text-align:right;font-weight:600;color:var(--t2);border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none;">ROCE % <span id="wlsi-roce"></span></th>
+          <th style="padding:10px 14px;border-bottom:1px solid var(--border);width:32px;"></th>
+        </tr>
+      </thead>
+      <tbody id="wl-tbody"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Watchlist toast -->
+<div id="wl-toast" style="display:none;position:fixed;bottom:28px;left:50%;transform:translateX(-50%);padding:9px 22px;border-radius:30px;font-size:.8rem;font-weight:500;color:#fff;background:#1f2937;white-space:nowrap;z-index:600;pointer-events:none;transition:opacity .2s;box-shadow:0 4px 16px rgba(0,0,0,.2);"></div>
+
+<!-- Watchlist delete confirmation modal -->
+<div id="wl-confirm-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:501;align-items:center;justify-content:center;">
+  <div style="background:#fff;border-radius:14px;padding:28px 28px 22px;width:360px;box-shadow:0 24px 64px rgba(0,0,0,.22);">
+    <div style="width:44px;height:44px;border-radius:50%;background:#fee2e2;display:flex;align-items:center;justify-content:center;margin-bottom:16px;">
+      <svg viewBox="0 0 20 20" width="20" fill="none" stroke="#dc2626" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="3 6 5 6 17 6"/><path d="M8 6V4h4v2"/><path d="M14 6l-1 10H7L6 6"/>
+      </svg>
+    </div>
+    <div style="font-size:.98rem;font-weight:700;color:#111827;margin-bottom:6px;" id="wl-confirm-title">Delete Watchlist?</div>
+    <div style="font-size:.82rem;color:#6b7280;line-height:1.55;margin-bottom:22px;" id="wl-confirm-body">This will permanently delete the watchlist and all its stocks. This cannot be undone.</div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;">
+      <button onclick="wlCloseConfirm()" style="padding:7px 20px;border-radius:8px;border:1px solid var(--border);background:var(--bg);font-size:.82rem;font-weight:500;cursor:pointer;font-family:inherit;color:var(--t1);">Cancel</button>
+      <button id="wl-confirm-ok" style="padding:7px 20px;border-radius:8px;border:none;background:#dc2626;color:#fff;font-size:.82rem;font-weight:600;cursor:pointer;font-family:inherit;">Delete</button>
+    </div>
+  </div>
+</div>
+
+<!-- Watchlist rename/new modal -->
+<div id="wl-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:500;align-items:center;justify-content:center;">
+  <div style="background:#fff;border-radius:12px;padding:24px;width:340px;box-shadow:0 20px 60px rgba(0,0,0,.2);">
+    <div id="wl-modal-title" style="font-size:1rem;font-weight:600;margin-bottom:16px;">New Watchlist</div>
+    <input id="wl-modal-input" type="text" maxlength="60" placeholder="Watchlist name"
+      style="width:100%;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:.86rem;outline:none;margin-bottom:16px;font-family:inherit;"
+      onkeydown="if(event.key==='Enter')wlModalConfirm()"/>
+    <div style="display:flex;gap:10px;justify-content:flex-end;">
+      <button onclick="wlCloseModal()" style="padding:6px 16px;border-radius:7px;border:1px solid var(--border);background:var(--bg);font-size:.8rem;cursor:pointer;font-family:inherit;">Cancel</button>
+      <button onclick="wlModalConfirm()" style="padding:6px 16px;border-radius:7px;border:none;background:var(--blue-l);color:#fff;font-size:.8rem;font-weight:600;cursor:pointer;font-family:inherit;">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ════════════════════════════════════════════════════════════════
+//  WATCHLIST TAB — standalone JS module
+// ════════════════════════════════════════════════════════════════
+(function() {
+  var WL = window._wl = {};
+  WL.lists       = [];
+  WL.activeId    = null;
+  WL.stocks      = [];
+  WL.addAcItems  = [];
+  WL.addAcIdx    = -1;
+  WL.modalMode   = null;
+  WL.filterState = {};
+  WL._toastTimer = null;
+  WL.sortCol     = null;   // column key being sorted
+  WL.sortDir     = 'asc';  // 'asc' | 'desc'
+
+  function uid() {
+    var u = localStorage.getItem('era_uid');
+    if (!u) { u = 'u_' + Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('era_uid', u); }
+    return u;
+  }
+
+  // ── API helpers ──────────────────────────────────────────────
+  function api(path, opts) { return fetch(path, opts).then(function(r){return r.json().then(function(d){return{ok:r.ok,data:d};});}); }
+  function qs(p) { return (p.indexOf('?')>=0?'&':'?')+'user_id='+encodeURIComponent(uid()); }
+  function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function sfmt(v,d) { d=d||2; if(v==null||v===undefined)return'<span style="color:var(--t3)">—</span>'; return Number(v).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d}); }
+  function svar(v) { if(v==null)return'<span style="color:var(--t3)">—</span>'; var c=v>=0?'#15803d':'#dc2626'; return '<span style="color:'+c+';font-weight:500">'+(v>=0?'+':'')+sfmt(v)+'</span>'; }
+
+  // ── Toast ────────────────────────────────────────────────────
+  WL.toast = function(msg, isError) {
+    var el = document.getElementById('wl-toast');
+    if (!el) return;
+    clearTimeout(WL._toastTimer);
+    el.textContent = msg;
+    el.style.background = isError ? '#dc2626' : '#1f2937';
+    el.style.display = 'block';
+    el.style.opacity = '1';
+    WL._toastTimer = setTimeout(function() { el.style.opacity='0'; setTimeout(function(){el.style.display='none';},200); }, 3000);
+  };
+
+  // ── Init (called every time tab opens) ──────────────────────
+  WL.init = function() {
+    WL.loadLists();
+  };
+
+  WL.loadLists = function() {
+    api('/api/watchlists'+qs('/api/watchlists')).then(function(r) {
+      if (!r.ok) return;
+      WL.lists = r.data || [];
+      WL.renderTabs();
+      if (WL.lists.length) WL.select(WL.lists[0].id);
+      else { document.getElementById('wl-empty-state').style.display='block'; document.getElementById('wl-no-select').style.display='none'; }
+    });
+  };
+
+  WL.renderTabs = function() {
+    var tabs = document.getElementById('wl-tabs');
+    if (!tabs) return;
+    tabs.innerHTML = WL.lists.map(function(w) {
+      var active = w.id === WL.activeId;
+      return '<div style="display:inline-flex;align-items:center;gap:2px;border-radius:7px;border:1px solid '+(active?'var(--blue)':'var(--border)')+';background:'+(active?'var(--blue-xl)':'transparent')+';padding:2px 4px 2px 10px;">' +
+        '<button onclick="_wl.select(\''+w.id+'\')" style="padding:3px 4px 3px 0;font-size:.76rem;font-weight:'+(active?'600':'500')+';color:'+(active?'var(--blue)':'var(--t2)')+';background:transparent;border:none;cursor:pointer;font-family:inherit;white-space:nowrap;">'+esc(w.name)+'</button>' +
+        '<button onclick="event.stopPropagation();_wl.confirmDelete(\''+w.id+'\',\''+w.name.replace(/'/g,'\\\'')+'\')" title="Delete watchlist" style="width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:none;border-radius:50%;cursor:pointer;color:var(--t3);margin-left:2px;margin-right:4px;flex-shrink:0;transition:background .15s,color .15s;" onmouseenter="this.style.background=\'#fee2e2\';this.style.color=\'#dc2626\';" onmouseleave="this.style.background=\'transparent\';this.style.color=\'var(--t3)\';"><svg viewBox=\'0 0 10 10\' width=\'9\' height=\'9\' fill=\'none\' stroke=\'currentColor\' stroke-width=\'1.8\' stroke-linecap=\'round\'><line x1=\'2\' y1=\'2\' x2=\'8\' y2=\'8\'/><line x1=\'8\' y1=\'2\' x2=\'2\' y2=\'8\'/></svg></button>' +
+        '</div>';
+    }).join('');
+    var btn = document.getElementById('wl-new-btn');
+    if (btn) { btn.disabled = WL.lists.length >= 5; btn.style.opacity = WL.lists.length >= 5 ? '.4' : '1'; }
+  };
+
+  WL.select = function(id) {
+    WL.activeId = id;
+    document.getElementById('wl-empty-state').style.display = 'none';
+    document.getElementById('wl-no-select').style.display   = 'none';
+    WL.renderTabs();
+    WL.loadStocks(id);
+  };
+
+  // ── Stock cache (stale-while-revalidate, 5 min TTL) ──────────
+  WL._cache   = {};   // { [wlId]: { stocks, ts } }
+  WL._CACHE_TTL = 5 * 60 * 1000;
+
+  WL._cacheSet = function(id, stocks) {
+    WL._cache[id] = { stocks: stocks, ts: Date.now() };
+  };
+  WL._cacheGet = function(id) {
+    var e = WL._cache[id];
+    return e ? e.stocks : null;
+  };
+  WL._cacheInvalidate = function(id) {
+    delete WL._cache[id];
+  };
+  WL._cacheFresh = function(id) {
+    var e = WL._cache[id];
+    return e && (Date.now() - e.ts) < WL._CACHE_TTL;
+  };
+
+  // ── Stocks ───────────────────────────────────────────────────
+  WL.loadStocks = function(id, forceRefresh) {
+    var tbody  = document.getElementById('wl-tbody');
+    var tbl    = document.getElementById('wl-table');
+    var cached = WL._cacheGet(id);
+
+    if (cached && !forceRefresh) {
+      // Show cached data immediately — no loading flicker
+      WL.stocks = cached;
+      if (tbl) tbl.style.display = 'table';
+      WL.renderStocks(WL.stocks);
+
+      // If cache is stale, silently refresh in background
+      if (!WL._cacheFresh(id)) {
+        api('/api/watchlists/'+id+'/stocks'+qs('')).then(function(r) {
+          if (!r.ok || id !== WL.activeId) return;
+          var fresh = r.data.stocks || [];
+          WL._cacheSet(id, fresh);
+          WL.stocks = fresh;
+          WL.renderStocks(WL.stocks);
+        });
+      }
+      return;
+    }
+
+    // No cache — show loading spinner
+    if (tbl) tbl.style.display = 'table';
+    if (tbody) tbody.innerHTML = '<tr><td colspan="12" style="padding:40px;text-align:center;color:var(--t3);"><div style="display:inline-flex;align-items:center;gap:8px;"><div style="width:14px;height:14px;border:2px solid #e5e7eb;border-top-color:var(--blue);border-radius:50%;animation:spin .7s linear infinite;"></div> Loading…</div></td></tr>';
+
+    api('/api/watchlists/'+id+'/stocks'+qs('')).then(function(r) {
+      if (id !== WL.activeId) return;  // user switched away while loading
+      if (!r.ok) { WL.toast('Failed to load stocks', true); if(tbody) tbody.innerHTML='<tr><td colspan="12" style="padding:40px;text-align:center;color:var(--t3);">Failed to load stocks.</td></tr>'; return; }
+      var stocks = r.data.stocks || [];
+      WL._cacheSet(id, stocks);
+      WL.stocks = stocks;
+      WL._currentVisible = stocks;
+      WL.filterState = {};
+      WL.renderStocks(WL.stocks);
+    });
+  };
+
+  // ── Sort ─────────────────────────────────────────────────────
+  window.wlSortBy = function(col) {
+    if (WL.sortCol === col) {
+      WL.sortDir = WL.sortDir === 'asc' ? 'desc' : 'asc';
+    } else {
+      WL.sortCol = col;
+      WL.sortDir = col === 'name' ? 'asc' : 'desc'; // default desc for numbers
+    }
+    // Update header indicators
+    var cols = ['name','cmp','pe','market_cap_cr','div_yld','np_qtr','qtr_profit_var','sales_qtr','qtr_sales_var','roce'];
+    cols.forEach(function(c) {
+      var si = document.getElementById('wlsi-'+c);
+      var th = document.getElementById('wlth-'+c);
+      if (!si || !th) return;
+      if (c === WL.sortCol) {
+        si.textContent = WL.sortDir === 'asc' ? ' ▲' : ' ▼';
+        th.style.color = 'var(--blue)';
+      } else {
+        si.textContent = '';
+        th.style.color = '';
+      }
+    });
+    // Re-render current visible stocks (apply sort on top of any active filter)
+    var visible = WL._currentVisible || WL.stocks;
+    WL.renderStocks(visible);
+  };
+
+  WL._sortStocks = function(arr) {
+    if (!WL.sortCol) return arr;
+    var col = WL.sortCol, dir = WL.sortDir;
+    return arr.slice().sort(function(a, b) {
+      var av = a[col], bv = b[col];
+      // Nulls always last
+      if (av == null && bv == null) return 0;
+      if (av == null) return 1;
+      if (bv == null) return -1;
+      if (typeof av === 'string') {
+        return dir === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
+      }
+      return dir === 'asc' ? av - bv : bv - av;
+    });
+  };
+
+  WL.renderStocks = function(stocks) {
+    WL._currentVisible = stocks;
+    stocks = WL._sortStocks(stocks);
+    var tbody = document.getElementById('wl-tbody');
+    var tbl   = document.getElementById('wl-table');
+    if (!tbody) return;
+    if (!stocks.length) {
+      if (tbl) tbl.style.display = 'none';
+      document.getElementById('wl-no-select').style.display = 'none';
+      tbody.innerHTML = '';
+      // show inline empty
+      tbody.innerHTML = '';
+      if (tbl) { tbl.style.display = 'table'; tbody.innerHTML = '<tr><td colspan="12" style="padding:56px;text-align:center;color:var(--t2);"><div style="font-size:2rem;margin-bottom:10px;">📭</div><div style="font-weight:600;margin-bottom:6px;">No stocks yet</div><div style="font-size:.78rem;">Use the search bar above to add stocks to this watchlist.</div></td></tr>'; }
+      return;
+    }
+    if (tbl) tbl.style.display = 'table';
+    tbody.innerHTML = stocks.map(function(s, i) {
+      return '<tr style="border-bottom:1px solid var(--border);" onmouseenter="this.style.background=\'#f8f9fb\'" onmouseleave="this.style.background=\'\'">' +
+        '<td style="padding:10px 14px;color:var(--t3);font-size:.72rem;">'+(i+1)+'.</td>' +
+        '<td style="padding:10px 14px;"><a href="/?key='+encodeURIComponent(s.symbol)+'" style="color:var(--blue);text-decoration:none;font-weight:500;" target="_blank">'+esc(s.name)+'</a><span style="display:block;font-size:.68rem;font-weight:600;color:var(--t3);margin-top:1px;">'+esc(s.symbol)+'</span></td>' +
+        '<td style="padding:10px 14px;text-align:right;">'+sfmt(s.cmp)+'</td>' +
+        '<td style="padding:10px 14px;text-align:right;">'+sfmt(s.pe)+'</td>' +
+        '<td style="padding:10px 14px;text-align:right;">'+sfmt(s.market_cap_cr)+'</td>' +
+        '<td style="padding:10px 14px;text-align:right;">'+sfmt(s.div_yld)+'</td>' +
+        '<td style="padding:10px 14px;text-align:right;">'+sfmt(s.np_qtr)+'</td>' +
+        '<td style="padding:10px 14px;text-align:right;">'+svar(s.qtr_profit_var)+'</td>' +
+        '<td style="padding:10px 14px;text-align:right;">'+sfmt(s.sales_qtr)+'</td>' +
+        '<td style="padding:10px 14px;text-align:right;">'+svar(s.qtr_sales_var)+'</td>' +
+        '<td style="padding:10px 14px;text-align:right;">'+sfmt(s.roce)+'</td>' +
+        '<td style="padding:10px 14px;"><button onclick="_wl.removeStock(\''+esc(s.symbol)+'\')" style="background:none;border:none;cursor:pointer;color:var(--t3);font-size:.78rem;padding:2px 6px;border-radius:4px;opacity:.5;" onmouseenter="this.style.opacity=1;this.style.color=\'var(--red)\'" onmouseleave="this.style.opacity=.5;this.style.color=\'var(--t3)\'">✕</button></td>' +
+        '</tr>';
+    }).join('');
+  };
+
+  // ── Add stock ─────────────────────────────────────────────────
+  WL.addStock = function(symbol) {
+    if (!WL.activeId) { WL.toast('Please select or create a watchlist first', true); return; }
+    api('/api/watchlists/'+WL.activeId+'/stocks'+qs(''), {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({symbol:symbol})
+    }).then(function(r) {
+      document.getElementById('wl-add-q').value = '';
+      document.getElementById('wl-add-ac').style.display = 'none';
+      if (!r.ok) { WL.toast(r.data.error || 'Failed to add stock', true); return; }
+      WL._cacheInvalidate(WL.activeId);
+      WL.loadStocks(WL.activeId);
+    });
+  };
+
+  WL.removeStock = function(symbol) {
+    if (!WL.activeId) return;
+    api('/api/watchlists/'+WL.activeId+'/stocks/'+encodeURIComponent(symbol)+qs(''), {method:'DELETE'}).then(function(r) {
+      if (!r.ok) { WL.toast('Failed to remove stock', true); return; }
+      WL._cacheInvalidate(WL.activeId);
+      WL.loadStocks(WL.activeId);
+    });
+  };
+
+  // ── Add stock autocomplete ────────────────────────────────────
+  window.wlOnAddInput = function(val) {
+    var ac = document.getElementById('wl-add-ac');
+    if (!val.trim()) { ac.style.display='none'; return; }
+    var q = val.toUpperCase();
+    var syms = (typeof allSymbols !== 'undefined' ? allSymbols : (window._symbolList || []));
+    WL.addAcItems = syms.filter(function(s){ return s.symbol.toUpperCase().indexOf(q)>=0 || (s.name||'').toUpperCase().indexOf(q)>=0; }).slice(0,20);
+    WL.addAcIdx = -1;
+    if (!WL.addAcItems.length) { ac.style.display='none'; return; }
+    ac.innerHTML = WL.addAcItems.map(function(s,i){
+      return '<div onmousedown="_wl.addStock(\''+s.symbol+'\')" style="padding:8px 12px;cursor:pointer;font-size:.78rem;display:flex;justify-content:space-between;gap:8px;" onmouseenter="this.style.background=\'var(--blue-xl)\'" onmouseleave="this.style.background=\'\'">' +
+        '<span style="font-weight:600;color:var(--blue);font-size:.74rem;min-width:72px;">'+esc(s.symbol)+'</span>' +
+        '<span style="color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+esc(s.name||'')+'</span>' +
+        '</div>';
+    }).join('');
+    ac.style.display = 'block';
+  };
+
+  window.wlOnAddKey = function(e) {
+    var ac = document.getElementById('wl-add-ac');
+    var items = ac.querySelectorAll('div');
+    if (e.key==='ArrowDown') { e.preventDefault(); WL.addAcIdx=Math.min(WL.addAcIdx+1,items.length-1); items.forEach(function(el,i){el.style.background=i===WL.addAcIdx?'var(--blue-xl)':'';}); }
+    else if (e.key==='ArrowUp') { e.preventDefault(); WL.addAcIdx=Math.max(WL.addAcIdx-1,0); items.forEach(function(el,i){el.style.background=i===WL.addAcIdx?'var(--blue-xl)':'';}); }
+    else if (e.key==='Enter') { e.preventDefault(); if(WL.addAcIdx>=0&&WL.addAcItems[WL.addAcIdx])WL.addStock(WL.addAcItems[WL.addAcIdx].symbol); else if(WL.addAcItems.length===1)WL.addStock(WL.addAcItems[0].symbol); else { var v=document.getElementById('wl-add-q').value.trim().toUpperCase(); if(v)WL.addStock(v); } }
+    else if (e.key==='Escape') { ac.style.display='none'; }
+  };
+
+  // ── Watchlist CRUD ────────────────────────────────────────────
+  window.wlOpenNewModal = function() {
+    if (WL.lists.length>=5) { WL.toast('Maximum 5 watchlists reached', true); return; }
+    WL.modalMode = 'new';
+    document.getElementById('wl-modal-title').textContent = 'New Watchlist';
+    document.getElementById('wl-modal-input').value = 'Watchlist '+(WL.lists.length+1);
+    document.getElementById('wl-modal').style.display = 'flex';
+    setTimeout(function(){ document.getElementById('wl-modal-input').select(); }, 50);
+  };
+
+  window.wlCloseModal = function() {
+    document.getElementById('wl-modal').style.display = 'none';
+    WL.modalMode = null;
+  };
+
+  window.wlModalConfirm = function() {
+    var name = document.getElementById('wl-modal-input').value.trim();
+    if (!name) return;
+    var mode = WL.modalMode;
+    wlCloseModal();
+    if (mode === 'new') {
+      api('/api/watchlists', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:uid(),name:name})}).then(function(r){
+        if (!r.ok) { WL.toast(r.data.error||'Failed to create watchlist', true); return; }
+        WL.lists.push({id:r.data.id,name:r.data.name});
+        document.getElementById('wl-empty-state').style.display='none';
+        WL.renderTabs();
+        WL.select(r.data.id);
+      });
+    } else if (mode === 'rename' && WL.activeId) {
+      api('/api/watchlists/'+WL.activeId+qs(''),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name})}).then(function(r){
+        if(!r.ok){WL.toast(r.data.error||'Failed to rename',true);return;}
+        var w=WL.lists.find(function(x){return x.id===WL.activeId;});
+        if(w)w.name=name;
+        WL.renderTabs();
+      });
+    }
+  };
+
+  WL.confirmDelete = function(id, name) {
+    var modal = document.getElementById('wl-confirm-modal');
+    document.getElementById('wl-confirm-title').textContent = 'Delete "' + name + '"?';
+    document.getElementById('wl-confirm-body').textContent = 'This will permanently delete the watchlist and all its stocks. This cannot be undone.';
+    document.getElementById('wl-confirm-ok').onclick = function() {
+      wlCloseConfirm();
+      api('/api/watchlists/'+id+qs(''),{method:'DELETE'}).then(function(r){
+        if(!r.ok){WL.toast('Failed to delete watchlist',true);return;}
+        WL.lists = WL.lists.filter(function(w){return w.id!==id;});
+        if(WL.activeId===id){
+          WL.activeId=null;
+          document.getElementById('wl-table').style.display='none';
+          document.getElementById('wl-tbody').innerHTML='';
+          if(WL.lists.length===0) document.getElementById('wl-empty-state').style.display='block';
+          else document.getElementById('wl-no-select').style.display='block';
+        }
+        WL.renderTabs();
+        WL.toast('"'+name+'" deleted');
+        if(WL.lists.length&&WL.activeId===null) WL.select(WL.lists[0].id);
+      });
+    };
+    modal.style.display = 'flex';
+  };
+
+  window.wlCloseConfirm = function() {
+    document.getElementById('wl-confirm-modal').style.display = 'none';
+  };
+
+  // ── Filter ───────────────────────────────────────────────────
+  window.wlToggleFilter = function() {
+    var pop = document.getElementById('wl-filter-pop');
+    pop.style.display = pop.style.display==='block' ? 'none' : 'block';
+    if (pop.style.display==='block') pop.style.top = 'calc(100% + 6px)';
+  };
+
+  var _wlFilterIds = ['wlf-cmp-min','wlf-cmp-max','wlf-pe-min','wlf-pe-max',
+    'wlf-mc-min','wlf-mc-max','wlf-div-min','wlf-div-max','wlf-np-min','wlf-np-max',
+    'wlf-pv-min','wlf-pv-max','wlf-sq-min','wlf-sq-max','wlf-sv-min','wlf-sv-max',
+    'wlf-roce-min','wlf-roce-max'];
+
+  function _wlNum(id) { var el=document.getElementById(id); return el&&el.value!==''?parseFloat(el.value):null; }
+  function _wlChk(v, mn, mx) { if(mn!=null&&(v==null||v<mn))return false; if(mx!=null&&(v==null||v>mx))return false; return true; }
+
+  window.wlApplyFilter = function() {
+    WL.filterState = {
+      cmp_min:_wlNum('wlf-cmp-min'), cmp_max:_wlNum('wlf-cmp-max'),
+      pe_min: _wlNum('wlf-pe-min'),  pe_max: _wlNum('wlf-pe-max'),
+      mc_min: _wlNum('wlf-mc-min'),  mc_max: _wlNum('wlf-mc-max'),
+      div_min:_wlNum('wlf-div-min'), div_max:_wlNum('wlf-div-max'),
+      np_min: _wlNum('wlf-np-min'),  np_max: _wlNum('wlf-np-max'),
+      pv_min: _wlNum('wlf-pv-min'),  pv_max: _wlNum('wlf-pv-max'),
+      sq_min: _wlNum('wlf-sq-min'),  sq_max: _wlNum('wlf-sq-max'),
+      sv_min: _wlNum('wlf-sv-min'),  sv_max: _wlNum('wlf-sv-max'),
+      roce_min:_wlNum('wlf-roce-min'),roce_max:_wlNum('wlf-roce-max'),
+    };
+    var fs = WL.filterState;
+    document.getElementById('wl-filter-pop').style.display='none';
+    var filtered = WL.stocks.filter(function(s){
+      return _wlChk(s.cmp,fs.cmp_min,fs.cmp_max) &&
+             _wlChk(s.pe,fs.pe_min,fs.pe_max) &&
+             _wlChk(s.market_cap_cr,fs.mc_min,fs.mc_max) &&
+             _wlChk(s.div_yld,fs.div_min,fs.div_max) &&
+             _wlChk(s.np_qtr,fs.np_min,fs.np_max) &&
+             _wlChk(s.qtr_profit_var,fs.pv_min,fs.pv_max) &&
+             _wlChk(s.sales_qtr,fs.sq_min,fs.sq_max) &&
+             _wlChk(s.qtr_sales_var,fs.sv_min,fs.sv_max) &&
+             _wlChk(s.roce,fs.roce_min,fs.roce_max);
+    });
+    var active = _wlFilterIds.some(function(id){var el=document.getElementById(id);return el&&el.value!=='';});
+    document.getElementById('wl-filter-btn').style.borderColor = active ? 'var(--blue)' : '';
+    document.getElementById('wl-filter-btn').style.color = active ? 'var(--blue)' : '';
+    WL.renderStocks(filtered);
+  };
+
+  window.wlClearFilter = function() {
+    WL.filterState = {};
+    _wlFilterIds.forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
+    document.getElementById('wl-filter-pop').style.display='none';
+    document.getElementById('wl-filter-btn').style.borderColor = '';
+    document.getElementById('wl-filter-btn').style.color = '';
+    WL.renderStocks(WL.stocks);
+  };
+
+  // ── Export CSV ───────────────────────────────────────────────
+  window.wlExportCSV = function() {
+    if(!WL.stocks.length){WL.toast('No stocks to export',true);return;}
+    var cols=['Symbol','Name','CMP','P/E','Market Cap (Cr)','Div Yld %','NP Qtr (Cr)','Qtr Profit Var %','Sales Qtr (Cr)','Qtr Sales Var %','ROCE %'];
+    var rows=WL.stocks.map(function(s){return[s.symbol,s.name,s.cmp,s.pe,s.market_cap_cr,s.div_yld,s.np_qtr,s.qtr_profit_var,s.sales_qtr,s.qtr_sales_var,s.roce].map(function(v){return v==null?'':v;}).join(',');});
+    var csv=[cols.join(',')].concat(rows).join('\n');
+    var blob=new Blob([csv],{type:'text/csv'});
+    var a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    var w=WL.lists.find(function(x){return x.id===WL.activeId;});
+    a.download=((w?w.name:'watchlist').replace(/\s+/g,'_'))+'.csv';
+    a.click();
+  };
+
+  // ── Close confirm modal on backdrop click ───────────────────
+  document.getElementById('wl-confirm-modal').addEventListener('click', function(e){ if(e.target===this) wlCloseConfirm(); });
+
+  // ── Close dropdowns on outside click ────────────────────────
+  document.addEventListener('click', function(e){
+    if (!e.target.closest('#wl-add-wrap')) document.getElementById('wl-add-ac').style.display='none';
+    if (!e.target.closest('#wl-filter-wrap')) { var p=document.getElementById('wl-filter-pop'); if(p)p.style.display='none'; }
+    if (!e.target.closest('#wl-modal') && e.target===document.getElementById('wl-modal')) wlCloseModal();
+  });
+
+  // ── Expose for modal backdrop click ─────────────────────────
+  document.getElementById('wl-modal').addEventListener('click', function(e){ if(e.target===this)wlCloseModal(); });
+
+})();
+</script>
 
 <script>
 const API = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
@@ -11065,7 +11634,7 @@ let _activeMainTab = 'valuation';
 
 function switchMainTab(tab) {
   _activeMainTab = tab;
-  const tabs = ['news','valuation','ve','reports','macro','signals','learn','screener','recs','sectors'];
+  const tabs = ['news','valuation','ve','reports','macro','signals','learn','screener','recs','sectors','watchlist'];
   tabs.forEach(t => {
     const btn  = document.getElementById('nav-' + t);
     const pane = document.getElementById('main-tab-' + t);
@@ -11144,6 +11713,9 @@ function switchMainTab(tab) {
   // News: load the active tab's panels on first visit
   if (tab === 'news') {
     switchNewsTab(_currentNewsTab);
+  }
+  if (tab === 'watchlist' && window._wl) {
+    window._wl.init();
   }
 }
 

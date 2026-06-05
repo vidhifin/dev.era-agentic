@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>ERA — Watchlists</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --bg:      #f0f2f5;
+      --card:    #ffffff;
+      --border:  #e2e5eb;
+      --t1:      #111827;
+      --t2:      #6b7280;
+      --t3:      #9ca3af;
+      --blue:    #1d4ed8;
+      --blue-l:  #2563eb;
+      --blue-xl: #eff6ff;
+      --green:   #15803d;
+      --green-l: #16a34a;
+      --orange:  #c2410c;
+      --red:     #dc2626;
+      --shadow-sm: 0 1px 2px rgba(0,0,0,.06);
+      --shadow:    0 1px 3px rgba(0,0,0,.08), 0 4px 12px rgba(0,0,0,.05);
+      --radius:  10px;
+    }
+    *, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
+    body {
+      background:var(--bg); color:var(--t1);
+      font-family:'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+      font-feature-settings:'cv11','ss01';
+      min-height:100vh;
+      -webkit-font-smoothing:antialiased;
+    }
+
+    /* ── HEADER ─────────────────────────────────────────────────────────────── */
+    header {
+      background:var(--card); border-bottom:1px solid var(--border);
+      padding:0 28px; display:flex; align-items:center; gap:16px; height:56px;
+      box-shadow:var(--shadow-sm); position:sticky; top:0; z-index:200;
+    }
+    .hdr-logo { display:flex; align-items:center; gap:10px; text-decoration:none; }
+    .hdr-logo svg { width:32px; height:32px; flex-shrink:0; }
+    .hdr-logo span { font-size:.92rem; font-weight:700; color:var(--t1); letter-spacing:-.02em; }
+    .hdr-nav { display:flex; align-items:center; gap:4px; margin-left:16px; }
+    .hdr-nav a {
+      padding:5px 12px; border-radius:6px; font-size:.78rem; font-weight:500;
+      color:var(--t2); text-decoration:none; transition:background .15s, color .15s;
+    }
+    .hdr-nav a:hover { background:var(--bg); color:var(--t1); }
+    .hdr-nav a.active { background:var(--blue-xl); color:var(--blue); }
+    .hdr-search-wrap {
+      margin-left:auto; position:relative; width:260px;
+    }
+    .hdr-search-wrap input {
+      width:100%; padding:6px 12px; border:1px solid var(--border); border-radius:8px;
+      font-size:.78rem; background:var(--bg); color:var(--t1); outline:none;
+      transition:border-color .15s;
+    }
+    .hdr-search-wrap input:focus { border-color:#93c5fd; background:#fff; }
+    .ac-dropdown {
+      position:absolute; top:calc(100% + 4px); left:0; right:0; background:#fff;
+      border:1px solid var(--border); border-radius:8px; box-shadow:var(--shadow);
+      max-height:260px; overflow-y:auto; z-index:300; display:none;
+    }
+    .ac-dropdown.open { display:block; }
+    .ac-item {
+      padding:8px 12px; cursor:pointer; font-size:.78rem; display:flex;
+      justify-content:space-between; align-items:center; gap:8px;
+    }
+    .ac-item:hover, .ac-item.focused { background:var(--blue-xl); }
+    .ac-item .sym { font-weight:600; color:var(--blue); font-size:.75rem; min-width:72px; }
+    .ac-item .nm  { color:var(--t2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+    /* ── LAYOUT ──────────────────────────────────────────────────────────────── */
+    .layout { display:flex; height:calc(100vh - 56px); }
+
+    /* ── SIDEBAR ─────────────────────────────────────────────────────────────── */
+    .sidebar {
+      width:220px; flex-shrink:0; background:var(--card); border-right:1px solid var(--border);
+      display:flex; flex-direction:column; overflow:hidden;
+    }
+    .sidebar-head {
+      padding:16px; border-bottom:1px solid var(--border);
+    }
+    .sidebar-head h3 { font-size:.82rem; font-weight:600; color:var(--t2); text-transform:uppercase; letter-spacing:.05em; }
+    .wl-list { flex:1; overflow-y:auto; padding:8px 0; }
+    .wl-item {
+      display:flex; align-items:center; gap:8px; padding:9px 16px;
+      cursor:pointer; border-radius:0; font-size:.82rem; font-weight:500;
+      color:var(--t2); transition:background .12s, color .12s; position:relative;
+    }
+    .wl-item:hover { background:var(--bg); color:var(--t1); }
+    .wl-item.active { background:var(--blue-xl); color:var(--blue); }
+    .wl-item .wl-icon { font-size:.88rem; flex-shrink:0; }
+    .wl-item .wl-name { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .wl-item .wl-del {
+      display:none; background:none; border:none; cursor:pointer; color:var(--t3);
+      padding:2px 4px; border-radius:4px; font-size:.78rem;
+    }
+    .wl-item:hover .wl-del { display:block; }
+    .wl-item .wl-del:hover { color:var(--red); background:#fee2e2; }
+    .sidebar-footer { padding:12px 16px; border-top:1px solid var(--border); }
+    .btn-new-wl {
+      width:100%; padding:7px 12px; border-radius:8px; border:1.5px dashed var(--border);
+      background:transparent; font-size:.78rem; font-weight:500; color:var(--t2);
+      cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px;
+      transition:border-color .15s, color .15s;
+    }
+    .btn-new-wl:hover { border-color:var(--blue-l); color:var(--blue); }
+    .wl-count { font-size:.68rem; color:var(--t3); }
+
+    /* ── MAIN CONTENT ────────────────────────────────────────────────────────── */
+    .main { flex:1; display:flex; flex-direction:column; overflow:hidden; }
+    .main-head {
+      padding:20px 28px 0; background:var(--bg);
+    }
+    .breadcrumb {
+      font-size:.72rem; color:var(--t2); margin-bottom:8px; display:flex; align-items:center; gap:6px;
+    }
+    .breadcrumb a { color:var(--blue); text-decoration:none; }
+    .breadcrumb a:hover { text-decoration:underline; }
+    .breadcrumb span { color:var(--t3); }
+    .wl-title-row {
+      display:flex; align-items:center; gap:12px; margin-bottom:16px;
+    }
+    .wl-title-row h1 {
+      font-size:1.4rem; font-weight:700; color:var(--t1); display:flex; align-items:center; gap:8px;
+    }
+    .wl-title-row h1 .icon { font-size:1.1rem; }
+    .wl-edit-name {
+      background:none; border:none; cursor:pointer; color:var(--t3); font-size:.82rem; padding:2px 6px;
+      border-radius:4px;
+    }
+    .wl-edit-name:hover { background:var(--bg); color:var(--t2); }
+
+    /* ── TABLE AREA ──────────────────────────────────────────────────────────── */
+    .table-wrap {
+      flex:1; overflow:auto; padding:0 28px 28px;
+    }
+    .table-card {
+      background:var(--card); border-radius:var(--radius);
+      border:1px solid var(--border); overflow:hidden;
+      box-shadow:var(--shadow-sm);
+    }
+    .table-toolbar {
+      padding:14px 20px; display:flex; align-items:center; gap:10px;
+      border-bottom:1px solid var(--border);
+    }
+    .table-toolbar .toolbar-left { flex:1; display:flex; align-items:center; gap:10px; }
+    .toolbar-add-wrap { position:relative; }
+    .toolbar-add-wrap input {
+      padding:6px 12px; border:1px solid var(--border); border-radius:7px;
+      font-size:.78rem; width:220px; outline:none; background:var(--bg);
+      transition:border-color .15s;
+    }
+    .toolbar-add-wrap input:focus { border-color:#93c5fd; background:#fff; }
+    .toolbar-ac {
+      position:absolute; top:calc(100% + 4px); left:0; width:280px; background:#fff;
+      border:1px solid var(--border); border-radius:8px; box-shadow:var(--shadow);
+      max-height:220px; overflow-y:auto; z-index:300; display:none;
+    }
+    .toolbar-ac.open { display:block; }
+    .btn {
+      padding:6px 14px; border-radius:7px; border:1px solid var(--border); background:var(--bg);
+      font-size:.76rem; font-weight:500; cursor:pointer; display:flex; align-items:center; gap:6px;
+      color:var(--t1); transition:background .12s, border-color .12s;
+    }
+    .btn:hover { background:#e9ebef; }
+    .btn.primary { background:var(--blue); color:#fff; border-color:var(--blue); }
+    .btn.primary:hover { background:#1e40af; }
+    .btn svg { width:13px; height:13px; flex-shrink:0; }
+
+    /* stock table */
+    .stock-table { width:100%; border-collapse:collapse; font-size:.78rem; }
+    .stock-table th {
+      padding:10px 14px; text-align:right; font-weight:600; color:var(--t2);
+      background:#f8f9fb; border-bottom:1px solid var(--border); white-space:nowrap;
+      position:sticky; top:0; z-index:1;
+    }
+    .stock-table th:first-child,
+    .stock-table th:nth-child(2) { text-align:left; }
+    .stock-table td {
+      padding:10px 14px; text-align:right; border-bottom:1px solid var(--border);
+      white-space:nowrap; color:var(--t1);
+    }
+    .stock-table td:first-child { text-align:left; color:var(--t3); font-size:.72rem; }
+    .stock-table td:nth-child(2) { text-align:left; }
+    .stock-table tbody tr:last-child td { border-bottom:none; }
+    .stock-table tbody tr:hover td { background:#f8f9fb; }
+    .stock-name-link {
+      color:var(--blue); text-decoration:none; font-weight:500;
+    }
+    .stock-name-link:hover { text-decoration:underline; }
+    .sym-badge {
+      font-size:.68rem; font-weight:600; color:var(--t3); display:block; margin-top:1px;
+    }
+    .val-pos { color:var(--green); font-weight:500; }
+    .val-neg { color:var(--red); font-weight:500; }
+    .val-na  { color:var(--t3); }
+    .btn-remove {
+      background:none; border:none; cursor:pointer; color:var(--t3); font-size:.8rem;
+      padding:2px 6px; border-radius:4px; opacity:0; transition:opacity .15s;
+    }
+    .stock-table tbody tr:hover .btn-remove { opacity:1; }
+    .btn-remove:hover { color:var(--red); background:#fee2e2; }
+
+    /* Empty + loading states */
+    .empty-state {
+      padding:60px 20px; text-align:center; color:var(--t3);
+    }
+    .empty-state .empty-icon { font-size:2.4rem; margin-bottom:12px; }
+    .empty-state p { font-size:.86rem; margin-bottom:16px; }
+    .loading-row td { text-align:center !important; padding:40px !important; color:var(--t3); }
+
+    /* Filter popover */
+    .filter-pop {
+      position:absolute; top:calc(100% + 6px); right:0; background:#fff;
+      border:1px solid var(--border); border-radius:10px; box-shadow:var(--shadow);
+      padding:16px; width:260px; z-index:300; display:none;
+    }
+    .filter-pop.open { display:block; }
+    .filter-pop h4 { font-size:.78rem; font-weight:600; color:var(--t2); margin-bottom:12px; text-transform:uppercase; letter-spacing:.04em; }
+    .filter-group { margin-bottom:12px; }
+    .filter-group label { display:block; font-size:.74rem; color:var(--t2); margin-bottom:4px; font-weight:500; }
+    .filter-group input[type=number] {
+      width:100%; padding:5px 8px; border:1px solid var(--border); border-radius:6px;
+      font-size:.76rem; outline:none;
+    }
+    .filter-group input:focus { border-color:#93c5fd; }
+    .filter-row { display:flex; gap:6px; }
+    .filter-row input { width:50% !important; }
+    .filter-actions { display:flex; gap:8px; margin-top:12px; }
+    .filter-actions .btn { flex:1; justify-content:center; }
+
+    /* Rename modal */
+    .modal-overlay {
+      display:none; position:fixed; inset:0; background:rgba(0,0,0,.35); z-index:400;
+      align-items:center; justify-content:center;
+    }
+    .modal-overlay.open { display:flex; }
+    .modal {
+      background:#fff; border-radius:12px; padding:24px; width:340px;
+      box-shadow:0 20px 60px rgba(0,0,0,.2);
+    }
+    .modal h3 { font-size:1rem; font-weight:600; margin-bottom:16px; }
+    .modal input {
+      width:100%; padding:8px 12px; border:1px solid var(--border); border-radius:8px;
+      font-size:.86rem; outline:none; margin-bottom:16px;
+    }
+    .modal input:focus { border-color:#93c5fd; }
+    .modal-actions { display:flex; gap:10px; justify-content:flex-end; }
+
+    /* Toast */
+    #toast {
+      position:fixed; bottom:24px; left:50%; transform:translateX(-50%) translateY(8px);
+      background:#1f2937; color:#fff; padding:9px 20px; border-radius:30px;
+      font-size:.8rem; font-weight:500; opacity:0; transition:opacity .2s, transform .2s;
+      pointer-events:none; z-index:500; white-space:nowrap;
+    }
+    #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+    #toast.error { background:var(--red); }
+
+    /* no watchlist selected */
+    .no-wl-state {
+      flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
+      color:var(--t3); gap:12px;
+    }
+    .no-wl-state .big-icon { font-size:3rem; }
+    .no-wl-state p { font-size:.88rem; }
+
+    .filter-btn-wrap { position:relative; }
+  </style>
+</head>
+<body>
+
+<!-- ── HEADER ───────────────────────────────────────────────────────────────── -->
+<header>
+  <a href="/" class="hdr-logo">
+    <svg viewBox="0 0 36 36" fill="none">
+      <rect width="36" height="36" rx="8" fill="#1d4ed8"/>
+      <path d="M9 27V14l9-5 9 5v13" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M15 27v-7h6v7" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span>ERA</span>
+  </a>
+  <nav class="hdr-nav">
+    <a href="/">Dashboard</a>
+    <a href="/watchlist" class="active">Watchlists</a>
+  </nav>
+  <div class="hdr-search-wrap">
+    <input id="hdr-q" placeholder="Search symbol or company…" maxlength="30" autocomplete="off"
+           oninput="onHdrInput(this.value)" onkeydown="onHdrKey(event)"/>
+    <div id="hdr-ac" class="ac-dropdown"></div>
+  </div>
+</header>
+
+<!-- ── LAYOUT ────────────────────────────────────────────────────────────────── -->
+<div class="layout">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <h3>My Watchlists</h3>
+    </div>
+    <div class="wl-list" id="wl-list">
+      <!-- injected by JS -->
+    </div>
+    <div class="sidebar-footer">
+      <button class="btn-new-wl" id="btn-new-wl" onclick="openNewWlModal()">
+        <svg viewBox="0 0 16 16" width="14" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="8" y1="2" x2="8" y2="14"/><line x1="2" y1="8" x2="14" y2="8"/>
+        </svg>
+        New Watchlist
+        <span class="wl-count" id="wl-count"></span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main" id="main-area">
+    <div class="no-wl-state" id="no-wl-state">
+      <div class="big-icon">📋</div>
+      <p>Select a watchlist from the sidebar, or create one to get started.</p>
+      <button class="btn primary" onclick="openNewWlModal()">+ New Watchlist</button>
+    </div>
+  </main>
+</div>
+
+<!-- ── RENAME MODAL ──────────────────────────────────────────────────────────── -->
+<div class="modal-overlay" id="rename-modal">
+  <div class="modal">
+    <h3 id="modal-title">Rename Watchlist</h3>
+    <input id="modal-input" type="text" maxlength="60" placeholder="Watchlist name"
+           onkeydown="if(event.key==='Enter') modalConfirm()"/>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn primary" onclick="modalConfirm()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── TOAST ─────────────────────────────────────────────────────────────────── -->
+<div id="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════════════════════════════
+const API = '';  // same origin
+
+let userId = localStorage.getItem('era_uid');
+if (!userId) {
+  userId = 'u_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  localStorage.setItem('era_uid', userId);
+}
+
+let watchlists  = [];    // [{id, name}]
+let activeWlId  = null;
+let activeStocks = [];   // [{symbol, name, cmp, pe, ...}]
+let allSymbols  = [];    // [{symbol, name}]
+let filterState = {};    // {pe_min, pe_max, ...}
+let modalMode   = null;  // 'new' | 'rename'
+let acItems     = [];
+let acIdx       = -1;
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════════════════════════════
+async function init() {
+  await Promise.all([loadSymbols(), loadWatchlists()]);
+}
+
+async function loadSymbols() {
+  try {
+    const res = await fetch(`${API}/api/symbols`);
+    if (res.ok) allSymbols = await res.json();
+  } catch(e) {}
+}
+
+async function loadWatchlists() {
+  try {
+    const res = await fetch(`${API}/api/watchlists?user_id=${encodeURIComponent(userId)}`);
+    if (res.ok) {
+      watchlists = await res.json();
+      renderSidebar();
+      if (watchlists.length > 0) selectWatchlist(watchlists[0].id);
+    }
+  } catch(e) { showToast('Failed to load watchlists', true); }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  SIDEBAR
+// ═══════════════════════════════════════════════════════════════════════════════
+function renderSidebar() {
+  const list = document.getElementById('wl-list');
+  list.innerHTML = watchlists.map(wl => `
+    <div class="wl-item ${wl.id === activeWlId ? 'active' : ''}" id="wl-item-${wl.id}"
+         onclick="selectWatchlist('${wl.id}')">
+      <span class="wl-icon">📊</span>
+      <span class="wl-name" title="${esc(wl.name)}">${esc(wl.name)}</span>
+      <button class="wl-del" title="Delete watchlist"
+              onclick="event.stopPropagation(); deleteWatchlist('${wl.id}', '${esc(wl.name).replace(/'/g,'&#39;')}')">✕</button>
+    </div>
+  `).join('');
+
+  const count = document.getElementById('wl-count');
+  count.textContent = `${watchlists.length}/${5}`;
+
+  const btn = document.getElementById('btn-new-wl');
+  btn.disabled = watchlists.length >= 5;
+  btn.style.opacity = watchlists.length >= 5 ? '.5' : '1';
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  SELECT WATCHLIST
+// ═══════════════════════════════════════════════════════════════════════════════
+async function selectWatchlist(wlId) {
+  activeWlId = wlId;
+
+  // Update sidebar highlight
+  document.querySelectorAll('.wl-item').forEach(el => el.classList.remove('active'));
+  const item = document.getElementById(`wl-item-${wlId}`);
+  if (item) item.classList.add('active');
+
+  // Replace main area
+  const main = document.getElementById('main-area');
+  const wl = watchlists.find(w => w.id === wlId);
+  main.innerHTML = buildMainShell(wl ? wl.name : '');
+  document.getElementById('no-wl-state') && document.getElementById('no-wl-state').remove();
+
+  await loadStocks(wlId);
+}
+
+function buildMainShell(wlName) {
+  return `
+    <div class="main-head">
+      <div class="breadcrumb">
+        <a href="/watchlist">Watchlists</a>
+        <span>/</span>
+        <span>Table View</span>
+      </div>
+      <div class="wl-title-row">
+        <h1>
+          <span class="icon">☰</span>
+          <span id="wl-display-name">${esc(wlName)}</span>
+          <span id="wl-dropdown-arrow" style="font-size:.9rem;color:var(--t3)">▾</span>
+        </h1>
+        <button class="wl-edit-name" title="Rename" onclick="openRenameModal()">✎</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <div class="table-card">
+        <div class="table-toolbar">
+          <div class="toolbar-left">
+            <div class="toolbar-add-wrap">
+              <input id="add-q" placeholder="+ Add stock to watchlist…" maxlength="30"
+                     autocomplete="off" oninput="onAddInput(this.value)" onkeydown="onAddKey(event)"/>
+              <div id="add-ac" class="toolbar-ac ac-dropdown"></div>
+            </div>
+          </div>
+          <div class="filter-btn-wrap">
+            <button class="btn" id="filter-btn" onclick="toggleFilter()">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M2 4h12M5 8h6M8 12h0" stroke-linecap="round"/>
+              </svg>
+              Filter
+            </button>
+            <div class="filter-pop" id="filter-pop">
+              <h4>Filter Stocks</h4>
+              <div class="filter-group">
+                <label>P/E Ratio</label>
+                <div class="filter-row">
+                  <input type="number" id="f-pe-min" placeholder="Min" min="0"/>
+                  <input type="number" id="f-pe-max" placeholder="Max" min="0"/>
+                </div>
+              </div>
+              <div class="filter-group">
+                <label>Market Cap (Rs.Cr.)</label>
+                <div class="filter-row">
+                  <input type="number" id="f-mc-min" placeholder="Min" min="0"/>
+                  <input type="number" id="f-mc-max" placeholder="Max" min="0"/>
+                </div>
+              </div>
+              <div class="filter-group">
+                <label>ROCE %</label>
+                <div class="filter-row">
+                  <input type="number" id="f-roce-min" placeholder="Min"/>
+                  <input type="number" id="f-roce-max" placeholder="Max"/>
+                </div>
+              </div>
+              <div class="filter-actions">
+                <button class="btn" onclick="clearFilter()">Clear</button>
+                <button class="btn primary" onclick="applyFilter()">Apply</button>
+              </div>
+            </div>
+          </div>
+          <button class="btn" onclick="exportCSV()">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M8 2v8M5 7l3 3 3-3M3 12h10" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            Export
+          </button>
+          <button class="btn" style="margin-left:4px">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+              <rect x="2" y="2" width="12" height="12" rx="2"/>
+              <path d="M5 8h6M5 5h6M5 11h4" stroke-linecap="round"/>
+            </svg>
+            Companies
+          </button>
+        </div>
+        <div id="stock-table-area">
+          <table class="stock-table">
+            <thead>
+              <tr>
+                <th style="text-align:left;width:40px">S.No.</th>
+                <th style="text-align:left;min-width:160px">Name</th>
+                <th>CMP Rs.</th>
+                <th>P/E</th>
+                <th>Mar Cap Rs.Cr.</th>
+                <th>Div Yld %</th>
+                <th>NP Qtr Rs.Cr.</th>
+                <th>Qtr Profit Var %</th>
+                <th>Sales Qtr Rs.Cr.</th>
+                <th>Qtr Sales Var %</th>
+                <th>ROCE %</th>
+                <th style="width:36px"></th>
+              </tr>
+            </thead>
+            <tbody id="stock-tbody">
+              <tr class="loading-row"><td colspan="12">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  LOAD & RENDER STOCKS
+// ═══════════════════════════════════════════════════════════════════════════════
+async function loadStocks(wlId) {
+  try {
+    const res = await fetch(`${API}/api/watchlists/${wlId}/stocks?user_id=${encodeURIComponent(userId)}`);
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+    activeStocks = data.stocks || [];
+    renderStocks(activeStocks);
+  } catch(e) {
+    setTbody('<tr class="loading-row"><td colspan="12">Failed to load stocks.</td></tr>');
+  }
+}
+
+function renderStocks(stocks) {
+  if (!stocks.length) {
+    setTbody(`
+      <tr><td colspan="12">
+        <div class="empty-state">
+          <div class="empty-icon">📭</div>
+          <p>No stocks in this watchlist yet.</p>
+          <p style="font-size:.74rem">Use the search bar above to add stocks.</p>
+        </div>
+      </td></tr>
+    `);
+    return;
+  }
+
+  const rows = stocks.map((s, i) => {
+    const varCls = v => v == null ? 'val-na' : v >= 0 ? 'val-pos' : 'val-neg';
+    const fmt    = (v, dec=2) => v == null ? '<span class="val-na">—</span>' : Number(v).toLocaleString('en-IN', {minimumFractionDigits:dec, maximumFractionDigits:dec});
+    const fmtVar = v => v == null ? '<span class="val-na">—</span>' : `<span class="${varCls(v)}">${v >= 0 ? '+' : ''}${fmt(v)}</span>`;
+
+    return `
+      <tr>
+        <td>${i+1}.</td>
+        <td>
+          <a class="stock-name-link" href="/?key=${encodeURIComponent(s.symbol)}" target="_blank">${esc(s.name)}</a>
+          <span class="sym-badge">${esc(s.symbol)}</span>
+        </td>
+        <td>${fmt(s.cmp)}</td>
+        <td>${fmt(s.pe)}</td>
+        <td>${fmt(s.market_cap_cr)}</td>
+        <td>${fmt(s.div_yld)}</td>
+        <td>${fmt(s.np_qtr)}</td>
+        <td>${fmtVar(s.qtr_profit_var)}</td>
+        <td>${fmt(s.sales_qtr)}</td>
+        <td>${fmtVar(s.qtr_sales_var)}</td>
+        <td>${fmt(s.roce)}</td>
+        <td>
+          <button class="btn-remove" title="Remove from watchlist"
+                  onclick="removeStock('${esc(s.symbol)}')">✕</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+  setTbody(rows);
+}
+
+function setTbody(html) {
+  const tb = document.getElementById('stock-tbody');
+  if (tb) tb.innerHTML = html;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  ADD STOCK AUTOCOMPLETE
+// ═══════════════════════════════════════════════════════════════════════════════
+let addAcItems = [], addAcIdx = -1;
+
+function onAddInput(val) {
+  const ac = document.getElementById('add-ac');
+  if (!val.trim()) { ac.innerHTML = ''; ac.classList.remove('open'); return; }
+  const q = val.toUpperCase();
+  addAcItems = allSymbols.filter(s =>
+    s.symbol.toUpperCase().includes(q) ||
+    (s.name || '').toUpperCase().includes(q)
+  ).slice(0, 20);
+  addAcIdx = -1;
+
+  if (!addAcItems.length) { ac.innerHTML = ''; ac.classList.remove('open'); return; }
+  ac.innerHTML = addAcItems.map((s, i) => `
+    <div class="ac-item" data-i="${i}" onmousedown="addStockFromAc(${i})">
+      <span class="sym">${esc(s.symbol)}</span>
+      <span class="nm">${esc(s.name || '')}</span>
+    </div>
+  `).join('');
+  ac.classList.add('open');
+}
+
+function onAddKey(e) {
+  const ac = document.getElementById('add-ac');
+  const items = ac.querySelectorAll('.ac-item');
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    addAcIdx = Math.min(addAcIdx + 1, items.length - 1);
+    items.forEach((el, i) => el.classList.toggle('focused', i === addAcIdx));
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    addAcIdx = Math.max(addAcIdx - 1, 0);
+    items.forEach((el, i) => el.classList.toggle('focused', i === addAcIdx));
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (addAcIdx >= 0 && addAcIdx < addAcItems.length) {
+      addStockFromAc(addAcIdx);
+    } else if (addAcItems.length === 1) {
+      addStockFromAc(0);
+    } else {
+      const inp = document.getElementById('add-q');
+      if (inp && inp.value.trim()) addStock(inp.value.trim().toUpperCase());
+    }
+  } else if (e.key === 'Escape') {
+    ac.classList.remove('open');
+  }
+}
+
+function addStockFromAc(idx) {
+  const sym = addAcItems[idx]?.symbol;
+  if (sym) {
+    document.getElementById('add-q').value = '';
+    document.getElementById('add-ac').classList.remove('open');
+    addStock(sym);
+  }
+}
+
+async function addStock(symbol) {
+  if (!activeWlId) return;
+  try {
+    const res = await fetch(`${API}/api/watchlists/${activeWlId}/stocks?user_id=${encodeURIComponent(userId)}`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({symbol})
+    });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.error || 'Failed to add stock', true); return; }
+    showToast(`${symbol} added to watchlist`);
+    await loadStocks(activeWlId);
+  } catch(e) { showToast('Network error', true); }
+}
+
+async function removeStock(symbol) {
+  if (!activeWlId) return;
+  try {
+    const res = await fetch(`${API}/api/watchlists/${activeWlId}/stocks/${encodeURIComponent(symbol)}?user_id=${encodeURIComponent(userId)}`, {
+      method: 'DELETE'
+    });
+    if (!res.ok) { showToast('Failed to remove stock', true); return; }
+    showToast(`${symbol} removed`);
+    await loadStocks(activeWlId);
+  } catch(e) { showToast('Network error', true); }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  WATCHLIST CRUD
+// ═══════════════════════════════════════════════════════════════════════════════
+async function createWatchlist(name) {
+  try {
+    const res = await fetch(`${API}/api/watchlists`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({user_id: userId, name})
+    });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.error || 'Failed to create watchlist', true); return null; }
+    watchlists.push({id: data.id, name: data.name});
+    renderSidebar();
+    return data.id;
+  } catch(e) { showToast('Network error', true); return null; }
+}
+
+async function deleteWatchlist(wlId, wlName) {
+  if (!confirm(`Delete watchlist "${wlName}"? This cannot be undone.`)) return;
+  try {
+    const res = await fetch(`${API}/api/watchlists/${wlId}?user_id=${encodeURIComponent(userId)}`, {
+      method: 'DELETE'
+    });
+    if (!res.ok) { showToast('Failed to delete watchlist', true); return; }
+    watchlists = watchlists.filter(w => w.id !== wlId);
+    if (activeWlId === wlId) {
+      activeWlId = null;
+      const main = document.getElementById('main-area');
+      main.innerHTML = `
+        <div class="no-wl-state" id="no-wl-state">
+          <div class="big-icon">📋</div>
+          <p>Select a watchlist from the sidebar, or create one to get started.</p>
+          <button class="btn primary" onclick="openNewWlModal()">+ New Watchlist</button>
+        </div>
+      `;
+    }
+    renderSidebar();
+    showToast('Watchlist deleted');
+  } catch(e) { showToast('Network error', true); }
+}
+
+async function renameWatchlist(wlId, name) {
+  try {
+    const res = await fetch(`${API}/api/watchlists/${wlId}?user_id=${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({name})
+    });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.error || 'Failed to rename', true); return; }
+    const wl = watchlists.find(w => w.id === wlId);
+    if (wl) wl.name = name;
+    renderSidebar();
+    const el = document.getElementById('wl-display-name');
+    if (el) el.textContent = name;
+    showToast('Renamed successfully');
+  } catch(e) { showToast('Network error', true); }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  MODAL
+// ═══════════════════════════════════════════════════════════════════════════════
+function openNewWlModal() {
+  if (watchlists.length >= 5) { showToast('Maximum 5 watchlists reached', true); return; }
+  modalMode = 'new';
+  document.getElementById('modal-title').textContent = 'New Watchlist';
+  const n = watchlists.length + 1;
+  document.getElementById('modal-input').value = `Watchlist ${n}`;
+  document.getElementById('rename-modal').classList.add('open');
+  document.getElementById('modal-input').select();
+}
+
+function openRenameModal() {
+  modalMode = 'rename';
+  const wl = watchlists.find(w => w.id === activeWlId);
+  document.getElementById('modal-title').textContent = 'Rename Watchlist';
+  document.getElementById('modal-input').value = wl ? wl.name : '';
+  document.getElementById('rename-modal').classList.add('open');
+  document.getElementById('modal-input').select();
+}
+
+function closeModal() {
+  document.getElementById('rename-modal').classList.remove('open');
+  modalMode = null;
+}
+
+async function modalConfirm() {
+  const name = document.getElementById('modal-input').value.trim();
+  if (!name) { showToast('Please enter a name', true); return; }
+  closeModal();
+  if (modalMode === 'new') {
+    const newId = await createWatchlist(name);
+    if (newId) selectWatchlist(newId);
+  } else if (modalMode === 'rename' && activeWlId) {
+    await renameWatchlist(activeWlId, name);
+  }
+}
+
+document.getElementById('rename-modal').addEventListener('click', function(e) {
+  if (e.target === this) closeModal();
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  HEADER SEARCH (navigate to stock page)
+// ═══════════════════════════════════════════════════════════════════════════════
+let hdrAcItems = [], hdrAcIdx = -1;
+
+function onHdrInput(val) {
+  const ac = document.getElementById('hdr-ac');
+  if (!val.trim()) { ac.innerHTML = ''; ac.classList.remove('open'); return; }
+  const q = val.toUpperCase();
+  hdrAcItems = allSymbols.filter(s =>
+    s.symbol.toUpperCase().includes(q) ||
+    (s.name || '').toUpperCase().includes(q)
+  ).slice(0, 20);
+  hdrAcIdx = -1;
+
+  if (!hdrAcItems.length) { ac.innerHTML = ''; ac.classList.remove('open'); return; }
+  ac.innerHTML = hdrAcItems.map((s, i) => `
+    <div class="ac-item" data-i="${i}" onmousedown="hdrGo(${i})">
+      <span class="sym">${esc(s.symbol)}</span>
+      <span class="nm">${esc(s.name || '')}</span>
+    </div>
+  `).join('');
+  ac.classList.add('open');
+}
+
+function onHdrKey(e) {
+  const ac = document.getElementById('hdr-ac');
+  const items = ac.querySelectorAll('.ac-item');
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    hdrAcIdx = Math.min(hdrAcIdx + 1, items.length - 1);
+    items.forEach((el, i) => el.classList.toggle('focused', i === hdrAcIdx));
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    hdrAcIdx = Math.max(hdrAcIdx - 1, 0);
+    items.forEach((el, i) => el.classList.toggle('focused', i === hdrAcIdx));
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (hdrAcIdx >= 0) hdrGo(hdrAcIdx);
+    else if (hdrAcItems.length) hdrGo(0);
+  } else if (e.key === 'Escape') {
+    ac.classList.remove('open');
+    document.getElementById('hdr-q').blur();
+  }
+}
+
+function hdrGo(idx) {
+  const sym = hdrAcItems[idx]?.symbol;
+  if (sym) window.location.href = `/?key=${encodeURIComponent(sym)}`;
+}
+
+document.addEventListener('click', function(e) {
+  if (!e.target.closest('.hdr-search-wrap')) {
+    document.getElementById('hdr-ac').classList.remove('open');
+  }
+  if (!e.target.closest('.filter-btn-wrap')) {
+    document.getElementById('filter-pop') && document.getElementById('filter-pop').classList.remove('open');
+  }
+  if (!e.target.closest('.toolbar-add-wrap')) {
+    document.getElementById('add-ac') && document.getElementById('add-ac').classList.remove('open');
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  FILTER
+// ═══════════════════════════════════════════════════════════════════════════════
+function toggleFilter() {
+  const pop = document.getElementById('filter-pop');
+  if (pop) pop.classList.toggle('open');
+}
+
+function applyFilter() {
+  filterState = {
+    pe_min:   parseFloat(document.getElementById('f-pe-min').value) || null,
+    pe_max:   parseFloat(document.getElementById('f-pe-max').value) || null,
+    mc_min:   parseFloat(document.getElementById('f-mc-min').value) || null,
+    mc_max:   parseFloat(document.getElementById('f-mc-max').value) || null,
+    roce_min: parseFloat(document.getElementById('f-roce-min').value) || null,
+    roce_max: parseFloat(document.getElementById('f-roce-max').value) || null,
+  };
+  document.getElementById('filter-pop').classList.remove('open');
+
+  const filtered = activeStocks.filter(s => {
+    if (filterState.pe_min   != null && (s.pe   == null || s.pe   < filterState.pe_min))   return false;
+    if (filterState.pe_max   != null && (s.pe   == null || s.pe   > filterState.pe_max))   return false;
+    if (filterState.mc_min   != null && (s.market_cap_cr == null || s.market_cap_cr < filterState.mc_min)) return false;
+    if (filterState.mc_max   != null && (s.market_cap_cr == null || s.market_cap_cr > filterState.mc_max)) return false;
+    if (filterState.roce_min != null && (s.roce == null || s.roce < filterState.roce_min)) return false;
+    if (filterState.roce_max != null && (s.roce == null || s.roce > filterState.roce_max)) return false;
+    return true;
+  });
+  renderStocks(filtered);
+  const removed = activeStocks.length - filtered.length;
+  if (removed > 0) showToast(`Showing ${filtered.length} of ${activeStocks.length} stocks`);
+}
+
+function clearFilter() {
+  filterState = {};
+  ['f-pe-min','f-pe-max','f-mc-min','f-mc-max','f-roce-min','f-roce-max'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  renderStocks(activeStocks);
+  document.getElementById('filter-pop').classList.remove('open');
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  EXPORT CSV
+// ═══════════════════════════════════════════════════════════════════════════════
+function exportCSV() {
+  if (!activeStocks.length) { showToast('No stocks to export', true); return; }
+  const cols = ['Symbol','Name','CMP','P/E','Market Cap (Cr)','Div Yld %','NP Qtr (Cr)','Qtr Profit Var %','Sales Qtr (Cr)','Qtr Sales Var %','ROCE %'];
+  const rows = activeStocks.map(s => [
+    s.symbol, s.name, s.cmp, s.pe, s.market_cap_cr, s.div_yld, s.np_qtr, s.qtr_profit_var, s.sales_qtr, s.qtr_sales_var, s.roce
+  ].map(v => v == null ? '' : v).join(','));
+  const csv = [cols.join(','), ...rows].join('\n');
+  const blob = new Blob([csv], {type:'text/csv'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  const wl = watchlists.find(w => w.id === activeWlId);
+  a.download = `${(wl?.name || 'watchlist').replace(/\s+/g,'_')}.csv`;
+  a.click();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  TOAST
+// ═══════════════════════════════════════════════════════════════════════════════
+let _toastTimer;
+function showToast(msg, isError) {
+  const el = document.getElementById('toast');
+  clearTimeout(_toastTimer);
+  el.textContent = msg;
+  el.className = 'show' + (isError ? ' error' : '');
+  _toastTimer = setTimeout(() => { el.className = ''; }, 2800);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  UTILS
+// ═══════════════════════════════════════════════════════════════════════════════
+function esc(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  BOOT
+// ═══════════════════════════════════════════════════════════════════════════════
+init();
+</script>
+</body>
+</html>
