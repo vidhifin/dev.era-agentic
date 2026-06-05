@@ -733,43 +733,62 @@ def _extract_segments(symbol: str, chunks: list[str], year: int) -> Optional[dic
 
 # ── Valuation math ────────────────────────────────────────────────────────────
 
-def _apply_multiples(segments: list[dict]) -> list[dict]:
-    """Value each segment. Prefer EV/EBIT ONLY when segment profitability is
-    genuinely disclosed; otherwise value on EV/Sales (segment revenue IS
-    disclosed) so the result never depends on an invented margin. Multiples come
-    from the full sector universe (median EV/EBIT and EV/Sales)."""
+def _consolidated_ebit(symbol: str):
+    """Latest consolidated EBIT (= EBITDA − Depreciation) from india_market.duckdb,
+    used to reconcile whether the LLM's segment EBITs are genuinely disclosed."""
+    try:
+        from db_connection import get_db
+        row = get_db().execute(
+            "SELECT ebitda, depreciation_amortisation FROM financials "
+            "WHERE symbol = ? AND quarter = 0 ORDER BY year DESC LIMIT 1", [symbol]
+        ).fetchone()
+        if row and row[0] is not None and row[1] is not None:
+            return row[0] - row[1]
+    except Exception:
+        pass
+    return None
+
+
+def _apply_multiples(segments: list[dict], consolidated_ebit: float = None) -> list[dict]:
+    """Value each segment. Use EV/EBIT when the segment EBITs are GENUINELY
+    disclosed — verified by reconciling their SUM against the company's
+    consolidated EBIT (a reliable signal, unlike the LLM's self-report). If they
+    don't reconcile (or aren't given), fall back to EV/Sales on disclosed
+    revenue so we never depend on a fabricated margin. Multiples are sector-
+    universe medians."""
+    seg_ebits = [s.get("ebit_cr") for s in segments if s.get("ebit_cr") is not None]
+    use_ebit  = False
+    if seg_ebits and consolidated_ebit and consolidated_ebit > 0:
+        recon = sum(seg_ebits) / consolidated_ebit
+        # disclosed segment EBITs should sum to roughly the consolidated EBIT,
+        # and most segments should carry one
+        use_ebit = (0.6 <= recon <= 1.5) and (len(seg_ebits) >= max(1, len(segments) - 1))
+
     enriched = []
     for seg in segments:
-        stype     = seg.get("segment_type", "default")
-        m         = _resolve_segment_multiple(stype)
-        rev       = seg.get("revenue_cr")
-        ebit      = seg.get("ebit_cr")
-        margin    = seg.get("ebit_margin_pct")
-        disclosed = bool(seg.get("ebit_reported"))
-
-        # Value on EV/Sales ONLY. Segment revenue is the one figure companies
-        # reliably disclose; segment margins are rarely disclosed and the LLM
-        # cannot be trusted to self-report whether it invented one (its
-        # 'ebit_reported' flag proved unreliable). The sector EV/Sales median
-        # already embeds that sector's typical margin profile, so we don't need
-        # — and never fabricate — a per-segment margin.
-        _ = (ebit, margin, disclosed)   # intentionally unused
-        ev_sales = m.get("ev_sales")
+        m    = _resolve_segment_multiple(seg.get("segment_type", "default"))
+        rev  = seg.get("revenue_cr")
+        ebit = seg.get("ebit_cr")
         basis = None; mult = None; ev_cr = None
-        if rev is not None and rev > 0 and ev_sales:
-            mult, basis = ev_sales, "EV/Sales"
+
+        if use_ebit and ebit is not None and ebit > 0 and m.get("ev_ebit"):
+            mult, basis = m["ev_ebit"], "EV/EBIT"
+            ev_cr = round(ebit * mult, 2)
+        elif rev is not None and rev > 0 and m.get("ev_sales"):
+            mult, basis = m["ev_sales"], "EV/Sales"
             ev_cr = round(rev * mult, 2)
+            ebit  = None                        # revenue-based → don't surface an EBIT
 
         enriched.append({
             **seg,
-            "ebit_cr":          None,             # not reliably disclosed → not shown
-            "ebit_margin_pct":  None,
+            "ebit_cr":          ebit,
+            "ebit_margin_pct":  (round(ebit / rev * 100, 1) if (basis == "EV/EBIT" and ebit and rev) else None),
             "ev_multiple":      mult,
-            "ev_basis":         basis,            # 'EV/Sales' | None
+            "ev_basis":         basis,            # 'EV/EBIT' | 'EV/Sales' | None
             "ev_cr":            ev_cr,
             "multiple_sector":  m.get("sector"),
             "multiple_source":  m.get("source"),  # 'sector_universe' | 'fallback'
-            "peers_n":          m.get("n_sales"),
+            "peers_n":          (m.get("n_ebit") if basis == "EV/EBIT" else m.get("n_sales")),
         })
     return enriched
 
@@ -948,8 +967,8 @@ async def sotp_segments(symbol: str, year: Optional[int] = None, refresh: bool =
                 "fiscal_year": fiscal_year,
             }, status_code=404)
 
-        # 6. Apply multiples
-        segments_valued = _apply_multiples(extraction["segments"])
+        # 6. Apply multiples (EV/EBIT if segment EBITs reconcile to consolidated, else EV/Sales)
+        segments_valued = _apply_multiples(extraction["segments"], _consolidated_ebit(symbol))
 
         # 7. Get market data + compute IV
         mkt    = _get_market_data(symbol)
