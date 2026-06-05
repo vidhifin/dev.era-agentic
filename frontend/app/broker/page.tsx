@@ -1,21 +1,16 @@
 "use client";
 
-import { AppSidebar } from "@/components/app-sidebar";
-import { MacroTicker } from "@/components/macro-ticker";
+import { DashboardLayout } from "@/components/dashboard-layout";
 import { BrokerView } from "@/components/broker-view";
+import { Briefcase } from "lucide-react";
 
 export default function BrokerPage() {
   return (
-    <div className="min-h-screen bg-background">
-      <AppSidebar />
-      
-      <main className="pl-16 lg:pl-64">
-        <MacroTicker />
-        
-        <div className="p-4 lg:p-6">
-          <BrokerView />
-        </div>
-      </main>
-    </div>
+    <DashboardLayout
+      pageIcon={<Briefcase className="h-4 w-4" />}
+      pageTitle="Broker Connect"
+    >
+      <BrokerView />
+    </DashboardLayout>
   );
 }

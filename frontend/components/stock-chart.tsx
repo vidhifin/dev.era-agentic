@@ -138,8 +138,8 @@ export function StockChart({ data }: { data?: any[] }) {
             <AreaChart data={chartData}>
               <defs>
                 <linearGradient id="priceGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="oklch(0.72 0.19 160)" stopOpacity={0.3} />
-                  <stop offset="100%" stopColor="oklch(0.72 0.19 160)" stopOpacity={0} />
+                  <stop offset="0%" stopColor="var(--chart-1)" stopOpacity={0.28} />
+                  <stop offset="100%" stopColor="var(--chart-1)" stopOpacity={0} />
                 </linearGradient>
               </defs>
               <CartesianGrid
@@ -166,16 +166,16 @@ export function StockChart({ data }: { data?: any[] }) {
                   backgroundColor: "var(--popover)",
                   border: "1px solid var(--border)",
                   borderRadius: "8px",
-                  boxShadow: "0 4px 20px oklch(0 0 0 / 0.3)",
+                  boxShadow: "var(--shadow-premium)",
                 }}
                 labelStyle={{ color: "var(--popover-foreground)" }}
-                itemStyle={{ color: "oklch(0.72 0.19 160)" }}
+                itemStyle={{ color: "var(--chart-1)" }}
                 formatter={(value: number) => [`₹${value.toLocaleString("en-IN")}`, "Price"]}
               />
               <Area
                 type="monotone"
                 dataKey="price"
-                stroke="oklch(0.72 0.19 160)"
+                stroke="var(--chart-1)"
                 strokeWidth={2}
                 fill="url(#priceGradient)"
               />
@@ -205,14 +205,14 @@ export function StockChart({ data }: { data?: any[] }) {
                   backgroundColor: "var(--popover)",
                   border: "1px solid var(--border)",
                   borderRadius: "8px",
-                  boxShadow: "0 4px 20px oklch(0 0 0 / 0.3)",
+                  boxShadow: "var(--shadow-premium)",
                 }}
                 labelStyle={{ color: "var(--popover-foreground)" }}
                 formatter={(value: number) => [`₹${value}`, "EPS"]}
               />
               <Bar
                 dataKey="eps"
-                fill="oklch(0.55 0.22 250)"
+                fill="var(--chart-2)"
                 radius={[4, 4, 0, 0]}
               />
             </BarChart>
@@ -242,7 +242,7 @@ export function StockChart({ data }: { data?: any[] }) {
                   backgroundColor: "var(--popover)",
                   border: "1px solid var(--border)",
                   borderRadius: "8px",
-                  boxShadow: "0 4px 20px oklch(0 0 0 / 0.3)",
+                  boxShadow: "var(--shadow-premium)",
                 }}
                 labelStyle={{ color: "var(--popover-foreground)" }}
                 formatter={(value: number) => [`${value}x`, "P/E Ratio"]}
@@ -250,9 +250,9 @@ export function StockChart({ data }: { data?: any[] }) {
               <Line
                 type="monotone"
                 dataKey="pe"
-                stroke="oklch(0.65 0.22 15)"
+                stroke="var(--chart-3)"
                 strokeWidth={2}
-                dot={{ fill: "oklch(0.65 0.22 15)", strokeWidth: 0 }}
+                dot={{ fill: "var(--chart-3)", strokeWidth: 0 }}
               />
             </LineChart>
           )}

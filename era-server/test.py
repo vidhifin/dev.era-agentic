@@ -1,0 +1,1 @@
+﻿from webauthn.helpers import parse_authentication_credential_json; res = parse_authentication_credential_json({"id": "foo", "rawId": "foo", "type": "public-key", "response": {"clientDataJSON": "foo", "authenticatorData": "foo", "signature": "foo", "userHandle": "foo"}}); print(type(res), getattr(res, "id", None))

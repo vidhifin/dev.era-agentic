@@ -1,21 +1,16 @@
 "use client";
 
-import { AppSidebar } from "@/components/app-sidebar";
-import { MacroTicker } from "@/components/macro-ticker";
+import { DashboardLayout } from "@/components/dashboard-layout";
 import { SectorHubView } from "@/components/sector-hub-view";
+import { Layers } from "lucide-react";
 
 export default function SectorsPage() {
   return (
-    <div className="min-h-screen bg-background">
-      <AppSidebar />
-      
-      <main className="pl-16 lg:pl-64">
-        <MacroTicker />
-        
-        <div className="p-4 lg:p-6">
-          <SectorHubView />
-        </div>
-      </main>
-    </div>
+    <DashboardLayout
+      pageIcon={<Layers className="h-4 w-4" />}
+      pageTitle="Sector Hub"
+    >
+      <SectorHubView />
+    </DashboardLayout>
   );
 }

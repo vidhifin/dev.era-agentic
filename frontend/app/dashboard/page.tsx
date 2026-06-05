@@ -8,7 +8,6 @@ import { StockChart } from "@/components/stock-chart";
 import { FinancialTable } from "@/components/financial-table";
 import { AgentChatBox } from "@/components/agent-chat-box";
 import { SectorBenchmarks } from "@/components/sector-benchmarks";
-import { FAQSection } from "@/components/faq-section";
 import { useStockData } from "@/hooks/useStockData";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -18,154 +17,549 @@ import {
   CircleDollarSign,
   Percent,
   Scale,
+  Search,
+  LayoutDashboard,
+  BarChart3,
+  Sparkles,
+  Layers,
+  Menu,
+  AlertTriangle,
+  RefreshCw,
+  BookmarkPlus,
+  Bell,
+  ArrowUpRight,
+  Filter,
+  Bot,
+  User,
+  MoreHorizontal,
 } from "lucide-react";
 
-import { Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { Suspense, useState, useEffect, useRef, useCallback } from "react";
+import type { FormEvent } from "react";
+import { useSearchParams, useRouter, usePathname } from "next/navigation";
 
-function DashboardContent() {
-  const searchParams = useSearchParams();
-  const ticker = searchParams.get("ticker") || "RELIANCE";
-  const { stockData, priceHistory, financialData, isLoading, error } = useStockData(ticker);
+// ---------------------------------------------------------------------------
+// Custom hook: reads sidebar collapse state from localStorage and keeps it
+// in sync with storage events fired when AppSidebar toggles.
+// ---------------------------------------------------------------------------
+function useSidebarWidth(): string {
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem("era_sidebar_collapsed") === "true";
+  });
 
-  if (isLoading) return <div className="min-h-screen bg-background flex items-center justify-center">Loading Dashboard...</div>;
-  if (error) return <div className="min-h-screen bg-background flex items-center justify-center text-destructive">Error loading data: {error}</div>;
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "era_sidebar_collapsed") {
+        setCollapsed(e.newValue === "true");
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
+  return collapsed ? "lg:pl-16" : "lg:pl-64";
+}
+
+// ---------------------------------------------------------------------------
+// Inline toast hook — auto-dismisses after 2 s
+// ---------------------------------------------------------------------------
+function useToast() {
+  const [message, setMessage] = useState<string | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const show = useCallback((msg: string) => {
+    setMessage(msg);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setMessage(null), 2000);
+  }, []);
+
+  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
+
+  return { message, show };
+}
+
+// ---------------------------------------------------------------------------
+// Skeleton components
+// ---------------------------------------------------------------------------
+function SkeletonPulse({ className }: { className?: string }) {
   return (
-    <div className="min-h-screen bg-background">
-      <AppSidebar />
-      
-      <main className="pl-16 lg:pl-64">
-        {/* Macro Ticker */}
-        <MacroTicker />
-        
-        <div className="p-4 lg:p-6 space-y-6">
-          {/* Stock Header */}
-          <StockHeader
-            ticker={stockData.ticker}
-            name={stockData.name}
-            sector={stockData.sector}
-            price={stockData.price}
-            change={stockData.change}
-            changePercent={stockData.changePercent}
-            volume={stockData.volume}
-            dayHigh={stockData.dayHigh}
-            dayLow={stockData.dayLow}
-          />
+    <div
+      className={`animate-pulse rounded-lg bg-muted/50 ${className ?? ""}`}
+      aria-hidden="true"
+    />
+  );
+}
 
-          {/* Key Metrics Grid */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-            <MetricsCard
-              title="Market Cap"
-              value={stockData.marketCap || "N/A"}
-              subtitle="Large Cap"
-              icon={<Wallet className="h-4 w-4" />}
-              tooltip="Total market value of outstanding shares"
-              delay={0}
-            />
-            <MetricsCard
-              title="P/E Ratio"
-              value={stockData.pe || "N/A"}
-              subtitle="TTM Basis"
-              trend={2.4}
-              icon={<TrendingUp className="h-4 w-4" />}
-              tooltip="Price to Earnings ratio (Trailing Twelve Months)"
-              delay={1}
-            />
-            <MetricsCard
-              title="ROE"
-              value={stockData.roe != null ? `${stockData.roe}%` : "N/A"}
-              subtitle="Return on Equity"
-              trend={-0.8}
-              icon={<Percent className="h-4 w-4" />}
-              tooltip="Net income divided by shareholders' equity"
-              delay={2}
-            />
-            <MetricsCard
-              title="Book Value"
-              value={stockData.bookValue != null ? `₹${stockData.bookValue.toLocaleString("en-IN")}` : "N/A"}
-              subtitle="Per Share"
-              icon={<PiggyBank className="h-4 w-4" />}
-              tooltip="Net asset value per share"
-              delay={3}
-            />
-            <MetricsCard
-              title="Debt/Equity"
-              value={stockData.debtToEquity || "N/A"}
-              subtitle="Leverage Ratio"
-              trend={-5.2}
-              icon={<Scale className="h-4 w-4" />}
-              tooltip="Total debt divided by total equity"
-              delay={4}
-            />
-            <MetricsCard
-              title="Cash"
-              value={stockData.cashEquivalents || "N/A"}
-              subtitle="Cash & Equivalents"
-              icon={<CircleDollarSign className="h-4 w-4" />}
-              tooltip="Liquid assets on balance sheet"
-              delay={4}
-            />
+function LoadingSkeleton() {
+  return (
+    <div className="p-4 lg:p-6 space-y-6">
+      {/* StockHeader skeleton */}
+      <div className="glass-card rounded-xl p-6 flex flex-col lg:flex-row lg:items-center gap-6">
+        <div className="flex items-center gap-4">
+          <SkeletonPulse className="h-14 w-14 rounded-xl" />
+          <div className="space-y-2">
+            <SkeletonPulse className="h-6 w-32" />
+            <SkeletonPulse className="h-4 w-48" />
           </div>
-
-          {/* Tabs for different views */}
-          <Tabs defaultValue="overview" className="w-full">
-            <TabsList className="glass-card h-auto p-1 flex-wrap">
-              <TabsTrigger 
-                value="overview" 
-                className="data-[state=active]:bg-primary/20 data-[state=active]:text-primary"
-              >
-                Overview
-              </TabsTrigger>
-              <TabsTrigger 
-                value="financials"
-                className="data-[state=active]:bg-primary/20 data-[state=active]:text-primary"
-              >
-                Financials
-              </TabsTrigger>
-              <TabsTrigger 
-                value="ai-research"
-                className="data-[state=active]:bg-accent/20 data-[state=active]:text-accent"
-              >
-                AI Research
-              </TabsTrigger>
-              <TabsTrigger 
-                value="sector"
-                className="data-[state=active]:bg-primary/20 data-[state=active]:text-primary"
-              >
-                Sector Analysis
-              </TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="overview" className="mt-6 space-y-6">
-              <StockChart data={priceHistory} />
-              <FinancialTable data={financialData} />
-            </TabsContent>
-
-            <TabsContent value="financials" className="mt-6">
-              <FinancialTable data={financialData} />
-            </TabsContent>
-
-            <TabsContent value="ai-research" className="mt-6">
-              <AgentChatBox />
-            </TabsContent>
-
-            <TabsContent value="sector" className="mt-6">
-              <SectorBenchmarks />
-            </TabsContent>
-          </Tabs>
-          
-          {/* FAQ Section */}
-          <FAQSection />
         </div>
-      </main>
+        <div className="flex items-baseline gap-4 lg:ml-auto">
+          <SkeletonPulse className="h-10 w-40" />
+          <SkeletonPulse className="h-8 w-28 rounded-lg" />
+        </div>
+        <div className="flex gap-6">
+          <SkeletonPulse className="h-10 w-20" />
+          <SkeletonPulse className="h-10 w-32" />
+          <SkeletonPulse className="h-10 w-20" />
+        </div>
+      </div>
+
+      {/* 52W range skeleton */}
+      <SkeletonPulse className="h-16 w-full rounded-xl" />
+
+      {/* Quick actions skeleton */}
+      <div className="flex gap-3">
+        <SkeletonPulse className="h-9 w-28 rounded-full" />
+        <SkeletonPulse className="h-9 w-28 rounded-full" />
+        <SkeletonPulse className="h-9 w-28 rounded-full" />
+      </div>
+
+      {/* Metrics grid skeleton */}
+      <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <SkeletonPulse key={i} className="h-28 rounded-xl" />
+        ))}
+      </div>
+
+      {/* Chart skeleton */}
+      <SkeletonPulse className="h-80 w-full rounded-xl" />
     </div>
   );
 }
 
+// ---------------------------------------------------------------------------
+// Error state
+// ---------------------------------------------------------------------------
+function ErrorState({ error }: { error: string }) {
+  return (
+    <div className="p-4 lg:p-6 flex items-center justify-center min-h-[60vh]">
+      <div className="glass-card rounded-xl p-10 flex flex-col items-center gap-4 max-w-sm text-center">
+        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-destructive/10">
+          <AlertTriangle className="h-7 w-7 text-destructive" />
+        </div>
+        <h2 className="text-lg font-semibold">Failed to load data</h2>
+        <p className="text-sm text-muted-foreground">{error}</p>
+        <button
+          onClick={() => window.location.reload()}
+          className="flex items-center gap-2 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary px-4 py-2 text-sm font-medium transition-colors"
+        >
+          <RefreshCw className="h-4 w-4" />
+          Retry
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Ticker search bar
+// ---------------------------------------------------------------------------
+function TickerSearchBar({
+  currentTicker,
+  isMobile,
+}: {
+  currentTicker: string;
+  isMobile: boolean;
+}) {
+  const router = useRouter();
+  const [value, setValue] = useState(currentTicker);
+
+  useEffect(() => {
+    setValue(currentTicker);
+  }, [currentTicker]);
+
+  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const symbol = value.trim().toUpperCase();
+    if (symbol) {
+      router.push(`/dashboard?ticker=${symbol}`);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className={`flex items-center gap-2 ${isMobile ? "flex-1" : "w-72"}`}
+    >
+      <div className="relative flex-1">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder="Search ticker… e.g. INFY"
+          className="w-full rounded-lg border border-border/60 bg-card/80 backdrop-blur-sm pl-9 pr-4 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 transition-shadow"
+          aria-label="Ticker symbol search"
+        />
+      </div>
+      <button
+        type="submit"
+        className="rounded-lg bg-primary/10 hover:bg-primary/20 text-primary px-3 py-2 text-sm font-medium transition-colors shrink-0"
+      >
+        Go
+      </button>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 52-week range bar
+// ---------------------------------------------------------------------------
+function WeekRangeBar({
+  low52,
+  high52,
+  price,
+}: {
+  low52: number;
+  high52: number;
+  price: number;
+}) {
+  const range = high52 - low52;
+  const pct = range > 0 ? Math.min(100, Math.max(0, ((price - low52) / range) * 100)) : 50;
+
+  return (
+    <div className="glass-card rounded-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
+      <span className="text-xs text-muted-foreground font-medium shrink-0 w-20">52W Low</span>
+      <div className="flex flex-1 items-center gap-3">
+        <span className="text-sm font-mono text-destructive/80 shrink-0">
+          ₹{low52.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+        </span>
+        <div className="relative flex-1 h-2 rounded-full bg-secondary">
+          <div
+            className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-destructive/50 via-muted-foreground/40 to-primary/60"
+            style={{ width: `${pct}%` }}
+          />
+          <div
+            className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-4 w-4 rounded-full border-2 border-primary bg-card shadow-float"
+            style={{ left: `${pct}%` }}
+            title={`Current: ₹${price.toLocaleString("en-IN")}`}
+          />
+        </div>
+        <span className="text-sm font-mono text-primary/80 shrink-0">
+          ₹{high52.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+        </span>
+      </div>
+      <span className="text-xs text-muted-foreground font-medium shrink-0 w-20 text-right">52W High</span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Quick actions row
+// ---------------------------------------------------------------------------
+function QuickActions({ onAction }: { onAction: (msg: string) => void }) {
+  return (
+    <div className="flex flex-wrap gap-3">
+      <button
+        onClick={() => onAction("Watchlist feature coming soon")}
+        className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card/60 hover:bg-primary/10 hover:border-primary/40 hover:text-primary px-4 py-2 text-sm font-medium transition-colors"
+      >
+        <BookmarkPlus className="h-4 w-4" />
+        Watchlist
+      </button>
+      <button
+        onClick={() => onAction("Alerts feature coming soon")}
+        className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card/60 hover:bg-accent/10 hover:border-accent/40 hover:text-accent px-4 py-2 text-sm font-medium transition-colors"
+      >
+        <Bell className="h-4 w-4" />
+        Set Alert
+      </button>
+      <button
+        onClick={() => onAction("Compare feature coming soon")}
+        className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card/60 hover:bg-primary/10 hover:border-primary/40 hover:text-primary px-4 py-2 text-sm font-medium transition-colors"
+      >
+        <ArrowUpRight className="h-4 w-4" />
+        Compare
+      </button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Mobile bottom navigation bar
+// ---------------------------------------------------------------------------
+const BOTTOM_NAV = [
+  { label: "Dashboard", href: "/dashboard",   icon: LayoutDashboard },
+  { label: "Screener",  href: "/screener",    icon: Filter          },
+  { label: "AI",        href: "/ai-research", icon: Bot             },
+  { label: "Profile",   href: "/dashboard/profile", icon: User      },
+  { label: "More",      href: "#more",        icon: MoreHorizontal  },
+] as const;
+
+function MobileBottomNav({ onMore }: { onMore: () => void }) {
+  const currentPath = usePathname();
+  const nav = useRouter();
+
+  return (
+    <nav
+      className="fixed bottom-0 left-0 right-0 z-40 flex lg:hidden border-t border-border/50 bg-sidebar/95 backdrop-blur-md"
+      aria-label="Mobile navigation"
+    >
+      {BOTTOM_NAV.map(({ label, href, icon: Icon }) => {
+        const isMore = href === "#more";
+        const isActive = !isMore && currentPath === href;
+        return (
+          <button
+            key={label}
+            onClick={() => {
+              if (isMore) { onMore(); return; }
+              nav.push(href);
+            }}
+            className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 py-3 text-[10px] font-medium transition-colors ${
+              isActive ? "text-primary" : "text-muted-foreground hover:text-foreground"
+            }`}
+            aria-current={isActive ? "page" : undefined}
+          >
+            {isActive && (
+              <span className="absolute top-0 left-1/2 -translate-x-1/2 h-0.5 w-8 rounded-b-full bg-primary" />
+            )}
+            <Icon className={`h-5 w-5 ${isActive ? "text-primary" : ""}`} />
+            {label}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Main dashboard content
+// ---------------------------------------------------------------------------
+function DashboardContent() {
+  const searchParams = useSearchParams();
+  const ticker = searchParams.get("ticker") || "RELIANCE";
+  const { stockData, priceHistory, financialData, isLoading, error } = useStockData(ticker);
+  const sidebarPadding = useSidebarWidth();
+  const { message: toastMessage, show: showToast } = useToast();
+
+  const openMobileSidebar = useCallback(() => {
+    window.dispatchEvent(new Event("era:toggle-sidebar"));
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-background">
+      {/* Sidebar — fixed overlay, always rendered */}
+      <AppSidebar />
+
+      {/* Mobile bottom nav — "More" opens the sidebar drawer */}
+      <MobileBottomNav onMore={openMobileSidebar} />
+
+      {/* Main content area */}
+      <main className={`pl-0 ${sidebarPadding} transition-[padding] duration-300`}>
+        {/* ── MacroTicker (desktop: below sidebar header; shows above search bar) ── */}
+        <div className="hidden lg:block">
+          <MacroTicker />
+        </div>
+
+        {/* ── Mobile top bar ── */}
+        <div className="sticky top-0 z-30 lg:hidden flex items-center gap-3 px-4 py-3 border-b border-border/50 bg-background/90 backdrop-blur-md">
+          <button
+            onClick={openMobileSidebar}
+            className="rounded-lg p-2 hover:bg-muted/50 transition-colors"
+            aria-label="Open navigation menu"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/20">
+              <TrendingUp className="h-4 w-4 text-primary" />
+            </div>
+            <span className="text-base font-semibold tracking-tight">
+              ERA<span className="text-primary"> AI</span>
+            </span>
+          </div>
+          <TickerSearchBar currentTicker={ticker} isMobile={true} />
+        </div>
+
+        {/* ── Desktop sticky search / action bar ── */}
+        <div className="hidden lg:flex sticky top-0 z-20 items-center justify-between gap-4 px-6 py-3 border-b border-border/30 bg-background/80 backdrop-blur-md">
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground font-medium">Viewing:</span>
+            <span className="text-sm font-semibold text-primary">{ticker}</span>
+          </div>
+          <TickerSearchBar currentTicker={ticker} isMobile={false} />
+        </div>
+
+        {/* ── Page content ── */}
+        {isLoading ? (
+          <LoadingSkeleton />
+        ) : error ? (
+          <ErrorState error={error} />
+        ) : (
+          <div className="p-4 lg:p-6 pb-20 lg:pb-6 space-y-4">
+            {/* Stock Header */}
+            <StockHeader
+              ticker={stockData.ticker}
+              name={stockData.name}
+              sector={stockData.sector}
+              price={stockData.price}
+              change={stockData.change}
+              changePercent={stockData.changePercent}
+              volume={stockData.volume}
+              dayHigh={stockData.dayHigh}
+              dayLow={stockData.dayLow}
+            />
+
+            {/* 52-week range bar */}
+            {stockData.high52Week > 0 && stockData.low52Week > 0 && (
+              <WeekRangeBar
+                low52={stockData.low52Week}
+                high52={stockData.high52Week}
+                price={stockData.price}
+              />
+            )}
+
+            {/* Quick actions */}
+            <QuickActions onAction={showToast} />
+
+            {/* Key Metrics Grid */}
+            <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
+              <MetricsCard
+                title="Market Cap"
+                value={stockData.marketCap || "N/A"}
+                subtitle="Large Cap"
+                icon={<Wallet className="h-4 w-4" />}
+                tooltip="Total market value of outstanding shares"
+                delay={0}
+              />
+              <MetricsCard
+                title="P/E Ratio"
+                value={stockData.pe || "N/A"}
+                subtitle="TTM Basis"
+                trend={2.4}
+                icon={<TrendingUp className="h-4 w-4" />}
+                tooltip="Price to Earnings ratio (Trailing Twelve Months)"
+                delay={1}
+              />
+              <MetricsCard
+                title="ROE"
+                value={stockData.roe != null ? `${stockData.roe}%` : "N/A"}
+                subtitle="Return on Equity"
+                trend={-0.8}
+                icon={<Percent className="h-4 w-4" />}
+                tooltip="Net income divided by shareholders' equity"
+                delay={2}
+              />
+              <MetricsCard
+                title="Book Value"
+                value={stockData.bookValue != null ? `₹${Number(stockData.bookValue).toLocaleString("en-IN")}` : "N/A"}
+                subtitle="Per Share"
+                icon={<PiggyBank className="h-4 w-4" />}
+                tooltip="Net asset value per share"
+                delay={3}
+              />
+              <MetricsCard
+                title="Debt/Equity"
+                value={stockData.debtToEquity || "N/A"}
+                subtitle="Leverage Ratio"
+                trend={-5.2}
+                icon={<Scale className="h-4 w-4" />}
+                tooltip="Total debt divided by total equity"
+                delay={4}
+              />
+              <MetricsCard
+                title="Cash"
+                value={stockData.cashEquivalents || "N/A"}
+                subtitle="Cash & Equivalents"
+                icon={<CircleDollarSign className="h-4 w-4" />}
+                tooltip="Liquid assets on balance sheet"
+                delay={5}
+              />
+            </div>
+
+            {/* Tabs */}
+            <Tabs defaultValue="overview" className="w-full">
+              <TabsList className="glass-card h-auto p-1 overflow-x-auto flex-nowrap w-full">
+                <TabsTrigger
+                  value="overview"
+                  className="flex items-center gap-1.5 shrink-0 data-[state=active]:bg-primary/20 data-[state=active]:text-primary"
+                >
+                  <LayoutDashboard className="h-4 w-4" />
+                  <span>Overview</span>
+                </TabsTrigger>
+                <TabsTrigger
+                  value="financials"
+                  className="flex items-center gap-1.5 shrink-0 data-[state=active]:bg-primary/20 data-[state=active]:text-primary"
+                >
+                  <BarChart3 className="h-4 w-4" />
+                  <span>Financials</span>
+                </TabsTrigger>
+                <TabsTrigger
+                  value="ai-research"
+                  className="flex items-center gap-1.5 shrink-0 data-[state=active]:bg-accent/20 data-[state=active]:text-accent"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  <span>AI Research</span>
+                </TabsTrigger>
+                <TabsTrigger
+                  value="sector"
+                  className="flex items-center gap-1.5 shrink-0 data-[state=active]:bg-primary/20 data-[state=active]:text-primary"
+                >
+                  <Layers className="h-4 w-4" />
+                  <span>Sector Analysis</span>
+                </TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="overview" className="mt-6 space-y-6">
+                <StockChart data={priceHistory} />
+                <FinancialTable data={financialData} />
+              </TabsContent>
+
+              <TabsContent value="financials" className="mt-6">
+                <FinancialTable data={financialData} />
+              </TabsContent>
+
+              <TabsContent value="ai-research" className="mt-6">
+                <AgentChatBox />
+              </TabsContent>
+
+              <TabsContent value="sector" className="mt-6">
+                <SectorBenchmarks />
+              </TabsContent>
+            </Tabs>
+          </div>
+        )}
+      </main>
+
+      {/* ── Inline toast ── */}
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-full bg-foreground text-background px-5 py-2.5 text-sm font-medium shadow-float transition-opacity duration-300"
+        >
+          {toastMessage}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Page export (Suspense boundary required for useSearchParams)
+// ---------------------------------------------------------------------------
 export default function DashboardPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-background flex items-center justify-center">Loading...</div>}>
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-background">
+          <div className="lg:pl-64">
+            <div className="h-10 w-full bg-muted/30 animate-pulse" />
+            <LoadingSkeleton />
+          </div>
+        </div>
+      }
+    >
       <DashboardContent />
     </Suspense>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -18,10 +18,10 @@ import {
   Bell,
   Calculator,
   Briefcase,
-  ShieldCheck,
   Newspaper,
   User,
   LogOut,
+  X,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -31,21 +31,59 @@ import { useRouter } from "next/navigation";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 const navItems = [
-  { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { name: "News", href: "/news", icon: Newspaper },
-  { name: "Screener", href: "/screener", icon: Filter },
-  { name: "Sector Hub", href: "/sectors", icon: Layers },
-  { name: "AI Research", href: "/ai-research", icon: Bot },
-  { name: "Macro Analysis", href: "/macro", icon: TrendingUp },
-  { name: "Valuation", href: "/valuation", icon: Calculator },
-  { name: "Broker Connect", href: "/broker", icon: Briefcase },
+  { name: "Dashboard",       href: "/dashboard",    icon: LayoutDashboard },
+  { name: "News",            href: "/news",         icon: Newspaper       },
+  { name: "Screener",        href: "/screener",     icon: Filter          },
+  { name: "Sector Hub",      href: "/sectors",      icon: Layers          },
+  { name: "AI Research",     href: "/ai-research",  icon: Bot             },
+  { name: "Macro Analysis",  href: "/macro",        icon: TrendingUp      },
+  { name: "Valuation",       href: "/valuation",    icon: Calculator      },
+  { name: "Broker Connect",  href: "/broker",       icon: Briefcase       },
 ];
 
 export function AppSidebar() {
-  const [collapsed, setCollapsed] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [userProfile, setUserProfile] = useState<any>(null);
+  // ── Desktop collapse ────────────────────────────────────────────────────
+  const [collapsed, setCollapsed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem("era_sidebar_collapsed") === "true";
+  });
+
+  const toggleCollapsed = useCallback(() => {
+    const next = !collapsed;
+    setCollapsed(next);
+    localStorage.setItem("era_sidebar_collapsed", String(next));
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "era_sidebar_collapsed",
+        newValue: String(next),
+      })
+    );
+  }, [collapsed]);
+
+  // ── Mobile drawer ───────────────────────────────────────────────────────
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  // Listen for hamburger button dispatched from the dashboard top bar
+  useEffect(() => {
+    const handler = () => setMobileOpen((o) => !o);
+    window.addEventListener("era:toggle-sidebar", handler);
+    return () => window.removeEventListener("era:toggle-sidebar", handler);
+  }, []);
+
+  // Close drawer on route change
   const pathname = usePathname();
+  useEffect(() => { setMobileOpen(false); }, [pathname]);
+
+  // Prevent body scroll when drawer is open
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.body.style.overflow = mobileOpen ? "hidden" : "";
+    return () => { document.body.style.overflow = ""; };
+  }, [mobileOpen]);
+
+  // ── Auth ─────────────────────────────────────────────────────────────────
+  const [searchQuery, setSearchQuery] = useState("");
+  const [userProfile, setUserProfile] = useState<{ name?: string; email?: string; phone?: string } | null>(null);
   const router = useRouter();
 
   useEffect(() => {
@@ -54,40 +92,37 @@ export function AppSidebar() {
       if (!token) return;
       try {
         const res = await fetch("/api/auth/me", {
-          headers: { "Authorization": `Bearer ${token}` }
+          headers: { Authorization: `Bearer ${token}` },
         });
         if (res.ok) {
-          const user = await res.json();
-          setUserProfile(user);
+          setUserProfile(await res.json());
         } else {
           localStorage.removeItem("era_token");
           localStorage.removeItem("user");
         }
-      } catch (e) {
-        console.error(e);
-      }
+      } catch { /* silently ignore */ }
     };
     fetchUser();
   }, []);
 
-  const handleLogout = async (e: React.MouseEvent) => {
+  const handleLogout = (e: React.MouseEvent) => {
     e.stopPropagation();
     localStorage.removeItem("era_token");
     localStorage.removeItem("user");
     router.push("/");
   };
 
-  return (
-    <aside
-      className={cn(
-        "fixed left-0 top-0 z-40 flex h-screen flex-col border-r border-border/50 bg-sidebar transition-all duration-300",
-        collapsed ? "w-16" : "w-64"
-      )}
-    >
-      {/* Logo */}
-      <div className="flex h-16 items-center justify-between border-b border-border/50 px-4">
-        {!collapsed && (
-          <Link href="/" className="flex items-center gap-2 hover:opacity-80 transition-opacity">
+  // ── Shared sidebar body ──────────────────────────────────────────────────
+  // Used by both desktop (always shown) and mobile drawer
+  const SidebarBody = ({ isMobileDrawer = false }: { isMobileDrawer?: boolean }) => (
+    <>
+      {/* Logo row */}
+      <div className="flex h-16 items-center justify-between border-b border-border/50 px-4 shrink-0">
+        {(!collapsed || isMobileDrawer) && (
+          <Link
+            href="/"
+            className="flex items-center gap-2 hover:opacity-80 transition-opacity"
+          >
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/20">
               <TrendingUp className="h-5 w-5 text-primary" />
             </div>
@@ -96,27 +131,33 @@ export function AppSidebar() {
             </span>
           </Link>
         )}
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => setCollapsed(!collapsed)}
-          className="h-8 w-8 shrink-0"
-        >
-          {collapsed ? (
-            <ChevronRight className="h-4 w-4" />
-          ) : (
-            <ChevronLeft className="h-4 w-4" />
-          )}
-        </Button>
+        {isMobileDrawer ? (
+          <button
+            onClick={() => setMobileOpen(false)}
+            className="ml-auto flex h-8 w-8 items-center justify-center rounded-lg hover:bg-muted/50 transition-colors"
+            aria-label="Close menu"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={toggleCollapsed}
+            className="h-8 w-8 shrink-0"
+          >
+            {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+          </Button>
+        )}
       </div>
 
       {/* Search */}
-      {!collapsed && (
-        <div className="p-4">
+      {(!collapsed || isMobileDrawer) && (
+        <div className="p-4 shrink-0">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              placeholder="Search NSE ticker..."
+              placeholder="Search NSE ticker…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="pl-9 bg-secondary/50 border-border/50 focus:border-primary/50 focus:ring-primary/20"
@@ -126,7 +167,7 @@ export function AppSidebar() {
       )}
 
       {/* Navigation */}
-      <nav className="flex-1 space-y-1 px-3 py-2">
+      <nav className="flex-1 overflow-y-auto space-y-1 px-3 py-2">
         {navItems.map((item) => {
           const isActive = pathname === item.href;
           return (
@@ -138,23 +179,22 @@ export function AppSidebar() {
                 isActive
                   ? "bg-primary/10 text-primary"
                   : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground",
-                collapsed && "justify-center px-2"
+                !isMobileDrawer && collapsed && "justify-center px-2"
               )}
             >
-              <item.icon
-                className={cn(
-                  "h-5 w-5 shrink-0",
-                  isActive && "text-primary"
-                )}
-              />
-              {!collapsed && <span>{item.name}</span>}
-              {!collapsed && item.name === "AI Research" && (
-                <Badge
-                  variant="secondary"
-                  className="ml-auto bg-accent/20 text-accent text-[10px] px-1.5"
-                >
-                  AI
-                </Badge>
+              <item.icon className={cn("h-5 w-5 shrink-0", isActive && "text-primary")} />
+              {(!collapsed || isMobileDrawer) && (
+                <>
+                  <span>{item.name}</span>
+                  {item.name === "AI Research" && (
+                    <Badge
+                      variant="secondary"
+                      className="ml-auto bg-accent/20 text-accent text-[10px] px-1.5"
+                    >
+                      AI
+                    </Badge>
+                  )}
+                </>
               )}
             </Link>
           );
@@ -162,8 +202,8 @@ export function AppSidebar() {
       </nav>
 
       {/* Watchlist */}
-      {!collapsed && (
-        <div className="border-t border-border/50 p-4">
+      {(!collapsed || isMobileDrawer) && (
+        <div className="border-t border-border/50 p-4 shrink-0">
           <div className="mb-3 flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               Watchlist
@@ -193,22 +233,22 @@ export function AppSidebar() {
         </div>
       )}
 
-      {/* Bottom actions & Profile */}
-      <div className="border-t border-border/50 p-3 mt-auto space-y-2">
-        <ThemeToggle collapsed={collapsed} />
+      {/* Bottom: theme + profile */}
+      <div className="border-t border-border/50 p-3 mt-auto space-y-2 shrink-0">
+        <ThemeToggle collapsed={!isMobileDrawer && collapsed} />
         {userProfile ? (
           <div
             onClick={() => router.push("/dashboard/profile")}
             className={cn(
               "flex items-center gap-3 rounded-lg bg-secondary/30 p-2 cursor-pointer hover:bg-secondary/50 transition-colors",
-              collapsed ? "justify-center" : "justify-between"
+              !isMobileDrawer && collapsed ? "justify-center" : "justify-between"
             )}
           >
             <div className="flex items-center gap-3">
               <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/20 text-primary shrink-0">
                 <User className="h-4 w-4" />
               </div>
-              {!collapsed && (
+              {(!collapsed || isMobileDrawer) && (
                 <div className="flex flex-col truncate max-w-[120px]">
                   <span className="text-sm font-medium truncate">
                     {userProfile.name || "User"}
@@ -219,8 +259,13 @@ export function AppSidebar() {
                 </div>
               )}
             </div>
-            {!collapsed && (
-              <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive" onClick={handleLogout}>
+            {(!collapsed || isMobileDrawer) && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+                onClick={handleLogout}
+              >
                 <LogOut className="h-4 w-4" />
               </Button>
             )}
@@ -229,7 +274,7 @@ export function AppSidebar() {
           <div
             className={cn(
               "flex items-center gap-2",
-              collapsed ? "flex-col" : "justify-between"
+              !isMobileDrawer && collapsed ? "flex-col" : "justify-between"
             )}
           >
             <Button variant="ghost" size="icon" className="h-8 w-8">
@@ -241,6 +286,43 @@ export function AppSidebar() {
           </div>
         )}
       </div>
-    </aside>
+    </>
+  );
+
+  return (
+    <>
+      {/* ── Desktop sidebar (hidden on mobile) ───────────────────────────── */}
+      <aside
+        className={cn(
+          "fixed left-0 top-0 z-40 hidden lg:flex h-screen flex-col border-r border-border/50 bg-sidebar shadow-premium transition-all duration-300",
+          collapsed ? "w-16" : "w-64"
+        )}
+      >
+        <SidebarBody />
+      </aside>
+
+      {/* ── Mobile: backdrop + slide-in drawer ───────────────────────────── */}
+      {/* Backdrop */}
+      <div
+        className={cn(
+          "fixed inset-0 z-40 bg-background/70 backdrop-blur-sm transition-opacity duration-300 lg:hidden",
+          mobileOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
+        )}
+        onClick={() => setMobileOpen(false)}
+        aria-hidden="true"
+      />
+
+      {/* Drawer panel */}
+      <aside
+        className={cn(
+          "fixed left-0 top-0 z-50 flex h-screen w-72 flex-col border-r border-border/50 bg-sidebar shadow-float transition-transform duration-300 ease-in-out lg:hidden",
+          mobileOpen ? "translate-x-0" : "-translate-x-full"
+        )}
+        aria-label="Navigation menu"
+        aria-hidden={!mobileOpen}
+      >
+        <SidebarBody isMobileDrawer />
+      </aside>
+    </>
   );
 }
