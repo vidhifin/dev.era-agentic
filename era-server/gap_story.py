@@ -263,9 +263,13 @@ ABSOLUTE RULES (a violation makes the output unusable):
 - Be COMPREHENSIVE: identify and explain EVERY material reason the evidence supports for the gap
   — strategic, operational, financial, and sector/market. Do NOT omit a significant, evidence-
   backed driver just to keep the story short or to highlight one "main" reason. Each distinct
-  driver gets its own section. New business lines, joint ventures, new subsidiaries or new
-  verticals are reasons like any other — include them when the evidence shows them, neither
-  forced nor dropped.
+  driver gets its own section.
+- A reason can be FORWARD-LOOKING or QUALITATIVE: a new business line, joint venture, new
+  subsidiary, strategic initiative or optionality that the market may already be pricing even
+  though it has not yet appeared in revenue or cash flow is a legitimate driver of the gap —
+  precisely the kind of thing a backward-looking DCF cannot value. Include such items (clearly
+  noting they are early-stage / pre-revenue) rather than excluding them for lacking a number.
+  Treat them neither as forced nor as droppable: if the evidence shows them, they belong.
 - Where the evidence allows, connect a number to its cause rather than stating it in isolation
   (e.g. explain what a spike in capex is being spent on, if the documents say so).
 
@@ -421,6 +425,7 @@ def build_gap_story(ticker: str, company_name: str, sector: str,
         "has_macro":           bool(facts.get("macro")),
         "diversification_chunks": len(_div_hits),
         "sample_sources":      list(dict.fromkeys(_src_label(c) for c in chunks))[:8],
+        "div_samples":         [_clip(c.get("text") or "", 130) for c in _div_hits[:4]],
     }
     _save_cached(symbol, nh, story.get("model", ""), story)
     return story
