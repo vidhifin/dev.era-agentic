@@ -36,6 +36,15 @@ class OtpCode(Base):
     expires_at: Mapped[Optional[float]] = mapped_column(Float)
 
 
+class WebAuthnCredential(Base):
+    """Passkey credentials (added by the merged full-auth suite)."""
+    __tablename__ = "webauthn_credentials"
+    credential_id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[Optional[str]] = mapped_column(ForeignKey("users.id"))
+    public_key: Mapped[Optional[str]] = mapped_column(String)
+    sign_count: Mapped[Optional[int]] = mapped_column(Integer)
+
+
 # ── Chat ────────────────────────────────────────────────────────────────────
 class ChatSession(Base):
     __tablename__ = "chat_sessions"
