@@ -4050,7 +4050,16 @@
   WL.sortCol     = null;   // column key being sorted
   WL.sortDir     = 'asc';  // 'asc' | 'desc'
 
+  function _getCookie(name) {
+    var m = document.cookie.match('(^|;)\\s*' + name + '=([^;]+)');
+    if (!m) return '';
+    return decodeURIComponent(m[2]).trim().replace(/^"|"$/g, '');
+  }
   function uid() {
+    // Logged-in users identified by email — same watchlists on any browser/device
+    var email = _getCookie('era_user_email');
+    if (email) return email;
+    // Anonymous fallback — UUID persisted in localStorage
     var u = localStorage.getItem('era_uid');
     if (!u) { u = 'u_' + Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('era_uid', u); }
     return u;

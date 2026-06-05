@@ -80,10 +80,13 @@ _init()
 
 
 def _get_user_id(request: Request, x_user_id: Optional[str] = None, user_id: Optional[str] = None) -> str:
+    # Email cookie takes priority — logged-in users must use their email as the key
+    # so watchlists are consistent across devices/browsers.
+    # Anonymous users fall back to the UUID sent via query param.
     uid = (
-        (user_id or "").strip()
-        or (x_user_id or "").strip()
-        or request.cookies.get("era_user_email", "")
+        request.cookies.get("era_user_email", "").strip().strip('"')
+        or (user_id or "").strip().strip('"')
+        or (x_user_id or "").strip().strip('"')
     )
     return uid or "anon"
 
