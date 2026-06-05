@@ -44,10 +44,10 @@ export const metadata: Metadata = {
     // any size); PNG raster fallback for WebKit/Safari which doesn't render SVG
     // favicons (was showing the default "L" letter).
     icon: [
-      { url: '/icon.svg', type: 'image/svg+xml' },
       { url: '/icon.png', type: 'image/png', sizes: '48x48' },
+      { url: '/icon.svg', type: 'image/svg+xml' },
     ],
-    shortcut: ['/icon.png'],
+    shortcut: '/favicon.ico',
     apple: '/apple-icon.png',
   },
 }

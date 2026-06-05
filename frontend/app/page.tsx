@@ -31,6 +31,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useState, useEffect } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { BrandLogo } from "@/components/brand-logo";
 
 // Animation variants
 const fadeInUp = {
@@ -78,16 +79,8 @@ export function Navigation() {
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex h-16 items-center justify-between">
-          {/* Logo */}
-          <div className="flex items-center gap-2">
-            <div className="relative flex h-9 w-9 items-center justify-center rounded-lg bg-primary/20">
-              <Activity className="h-5 w-5 text-primary" />
-              <div className="absolute inset-0 rounded-lg bg-primary/20 blur-sm" />
-            </div>
-            <span className="text-xl font-bold tracking-tight text-foreground">
-              ERA AI
-            </span>
-          </div>
+          {/* Logo (shared single-source-of-truth mark) */}
+          <BrandLogo />
 
           {/* Desktop Nav Links */}
           <div className="hidden items-center gap-8 md:flex">

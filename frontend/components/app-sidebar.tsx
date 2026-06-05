@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
@@ -158,12 +159,7 @@ export function AppSidebar() {
             href="/"
             className="flex items-center gap-2 hover:opacity-80 transition-opacity"
           >
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/20">
-              <TrendingUp className="h-5 w-5 text-primary" />
-            </div>
-            <span className="text-lg font-semibold tracking-tight">
-              ERA<span className="text-primary"> AI</span>
-            </span>
+            <BrandLogo size="sm" />
           </Link>
         )}
         {isMobileDrawer ? (
