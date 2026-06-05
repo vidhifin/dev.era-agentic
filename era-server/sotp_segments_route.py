@@ -290,6 +290,8 @@ _SEGMENT_TYPE_TO_SECTOR: dict[str, str] = {
     "petrochemicals":       "Chemicals",
     "cement":               "Construction Materials",
     "steel":                "Metals & Mining",
+    "mining":               "Metals & Mining",
+    "coal":                 "Metals & Mining",
     "agribusiness":         "Chemicals",
     "real_estate":          "Realty",
     "media":                "Media, Entertainment & Publication",
@@ -665,7 +667,7 @@ capital_goods | industrial_machinery | defence | \
 semiconductors | electronics_mfg | fmcg_cigarettes | fmcg | consumer_durables | retail | ports | \
 airports | power_generation | renewables | oil_gas | petrochemicals | paper | telecom | \
 it_services | financial_services | real_estate | hospitality | agribusiness | \
-media | pharma | cement | steel | logistics | others>",
+media | pharma | cement | steel | mining | coal | logistics | others>",
       "revenue_cr": <number or null>,
       "ebit_cr": <number or null>,
       "ebit_margin_pct": <number or null>,

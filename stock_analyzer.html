@@ -12056,7 +12056,19 @@ function _renderSegmentSOTP(seg, stakesData) {
 
   // ── Verdict banner ────────────────────────────────────────────────────
   var verdictHtml = '';
-  if (ivps && px > 0) {
+  if (verdict === 'Insufficient Data') {
+    // Don't show an IV/upside number we don't trust — explain why instead.
+    verdictHtml =
+      '<div style="background:#eff6ff;border:1.5px solid #bfdbfe;border-radius:10px;padding:14px 16px;margin-bottom:14px;">' +
+        '<div style="font-size:.68rem;color:#1e40af;font-weight:700;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;">Segment SOTP Verdict</div>' +
+        '<div style="font-size:1.18rem;font-weight:900;color:#1e40af;">Insufficient Data</div>' +
+        '<div style="margin-top:8px;font-size:.78rem;color:#374151;line-height:1.55;">' +
+          'A reliable sum-of-the-parts could not be computed' +
+          (v.coverage_pct != null ? ' — only <strong>' + v.coverage_pct + '%</strong> of segment revenue could be valued' : '') +
+          '. The segments below are shown for reference only; no intrinsic value is asserted for ' + (seg.symbol || 'this company') + '.' +
+        '</div>' +
+      '</div>';
+  } else if (ivps && px > 0) {
     var uStr = (upside >= 0 ? '+' : '') + upside.toFixed(1) + '%';
     verdictHtml =
       '<div style="background:' + vBg + ';border:1.5px solid ' + vBorder + ';border-radius:10px;padding:14px 16px;margin-bottom:14px;">' +
