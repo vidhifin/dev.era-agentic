@@ -25,6 +25,10 @@ const nextConfig = {
       {
         source: '/auth/:path*',
         destination: `${BACKEND_URL}/auth/:path*` // Proxy to Backend Auth Webhooks
+      },
+      {
+        source: '/promise-score/:path*',
+        destination: `${BACKEND_URL}/promise-score/:path*` // Promise Score (un-prefixed backend route)
       }
     ]
   }

@@ -19,6 +19,10 @@ import {
   Calculator,
   Briefcase,
   Newspaper,
+  Activity,
+  Lightbulb,
+  FileText,
+  BookOpen,
   User,
   LogOut,
   X,
@@ -44,6 +48,10 @@ const navItems = [
   { name: "AI Research",     href: "/ai-research",  icon: Bot             },
   { name: "Macro Analysis",  href: "/macro",        icon: TrendingUp      },
   { name: "Valuation",       href: "/valuation",    icon: Calculator      },
+  { name: "Market Signals",  href: "/signals",      icon: Activity        },
+  { name: "Recommendations", href: "/recommendations", icon: Lightbulb    },
+  { name: "Report Analysis", href: "/reports",      icon: FileText        },
+  { name: "Learn",           href: "/learn",        icon: BookOpen        },
   { name: "Broker Connect",  href: "/broker",       icon: Briefcase       },
 ];
 
