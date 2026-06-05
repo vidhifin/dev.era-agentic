@@ -144,31 +144,31 @@ export function StockChart({ data }: { data?: any[] }) {
               </defs>
               <CartesianGrid
                 strokeDasharray="3 3"
-                stroke="oklch(0.22 0.01 285)"
+                stroke="var(--border)"
                 vertical={false}
               />
               <XAxis
                 dataKey="date"
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "oklch(0.55 0.01 285)", fontSize: 12 }}
+                tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
                 tickFormatter={formatXAxis}
               />
               <YAxis
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "oklch(0.55 0.01 285)", fontSize: 12 }}
+                tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
                 tickFormatter={(value) => `₹${value}`}
                 domain={["dataMin - 100", "dataMax + 100"]}
               />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: "oklch(0.12 0.008 285)",
-                  border: "1px solid oklch(0.22 0.01 285)",
+                  backgroundColor: "var(--popover)",
+                  border: "1px solid var(--border)",
                   borderRadius: "8px",
                   boxShadow: "0 4px 20px oklch(0 0 0 / 0.3)",
                 }}
-                labelStyle={{ color: "oklch(0.95 0.01 285)" }}
+                labelStyle={{ color: "var(--popover-foreground)" }}
                 itemStyle={{ color: "oklch(0.72 0.19 160)" }}
                 formatter={(value: number) => [`₹${value.toLocaleString("en-IN")}`, "Price"]}
               />
@@ -184,30 +184,30 @@ export function StockChart({ data }: { data?: any[] }) {
             <BarChart data={chartData}>
               <CartesianGrid
                 strokeDasharray="3 3"
-                stroke="oklch(0.22 0.01 285)"
+                stroke="var(--border)"
                 vertical={false}
               />
               <XAxis
                 dataKey="date"
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "oklch(0.55 0.01 285)", fontSize: 12 }}
+                tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
                 tickFormatter={formatXAxis}
               />
               <YAxis
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "oklch(0.55 0.01 285)", fontSize: 12 }}
+                tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
                 tickFormatter={(value) => `₹${value}`}
               />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: "oklch(0.12 0.008 285)",
-                  border: "1px solid oklch(0.22 0.01 285)",
+                  backgroundColor: "var(--popover)",
+                  border: "1px solid var(--border)",
                   borderRadius: "8px",
                   boxShadow: "0 4px 20px oklch(0 0 0 / 0.3)",
                 }}
-                labelStyle={{ color: "oklch(0.95 0.01 285)" }}
+                labelStyle={{ color: "var(--popover-foreground)" }}
                 formatter={(value: number) => [`₹${value}`, "EPS"]}
               />
               <Bar
@@ -220,31 +220,31 @@ export function StockChart({ data }: { data?: any[] }) {
             <LineChart data={chartData}>
               <CartesianGrid
                 strokeDasharray="3 3"
-                stroke="oklch(0.22 0.01 285)"
+                stroke="var(--border)"
                 vertical={false}
               />
               <XAxis
                 dataKey="date"
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "oklch(0.55 0.01 285)", fontSize: 12 }}
+                tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
                 tickFormatter={formatXAxis}
               />
               <YAxis
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "oklch(0.55 0.01 285)", fontSize: 12 }}
+                tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
                 tickFormatter={(value) => `${value}x`}
                 domain={["dataMin - 1", "dataMax + 1"]}
               />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: "oklch(0.12 0.008 285)",
-                  border: "1px solid oklch(0.22 0.01 285)",
+                  backgroundColor: "var(--popover)",
+                  border: "1px solid var(--border)",
                   borderRadius: "8px",
                   boxShadow: "0 4px 20px oklch(0 0 0 / 0.3)",
                 }}
-                labelStyle={{ color: "oklch(0.95 0.01 285)" }}
+                labelStyle={{ color: "var(--popover-foreground)" }}
                 formatter={(value: number) => [`${value}x`, "P/E Ratio"]}
               />
               <Line

@@ -57,14 +57,14 @@ export function SectorBenchmarks() {
           <div className="h-[280px]">
             <ResponsiveContainer width="100%" height="100%">
               <RadarChart data={radarData}>
-                <PolarGrid stroke="oklch(0.22 0.01 285)" />
+                <PolarGrid stroke="var(--border)" />
                 <PolarAngleAxis
                   dataKey="metric"
-                  tick={{ fill: "oklch(0.55 0.01 285)", fontSize: 10 }}
+                  tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
                 />
                 <PolarRadiusAxis
                   angle={30}
-                  tick={{ fill: "oklch(0.55 0.01 285)", fontSize: 10 }}
+                  tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
                 />
                 <Radar
                   name="RELIANCE"
@@ -85,11 +85,11 @@ export function SectorBenchmarks() {
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "oklch(0.12 0.008 285)",
-                    border: "1px solid oklch(0.22 0.01 285)",
+                    backgroundColor: "var(--popover)",
+                    border: "1px solid var(--border)",
                     borderRadius: "8px",
                   }}
-                  labelStyle={{ color: "oklch(0.95 0.01 285)" }}
+                  labelStyle={{ color: "var(--popover-foreground)" }}
                 />
               </RadarChart>
             </ResponsiveContainer>
@@ -104,30 +104,30 @@ export function SectorBenchmarks() {
               <BarChart data={barData} layout="vertical">
                 <CartesianGrid
                   strokeDasharray="3 3"
-                  stroke="oklch(0.22 0.01 285)"
+                  stroke="var(--border)"
                   horizontal={false}
                 />
                 <XAxis
                   type="number"
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: "oklch(0.55 0.01 285)", fontSize: 10 }}
+                  tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
                 />
                 <YAxis
                   dataKey="name"
                   type="category"
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: "oklch(0.55 0.01 285)", fontSize: 10 }}
+                  tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
                   width={100}
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "oklch(0.12 0.008 285)",
-                    border: "1px solid oklch(0.22 0.01 285)",
+                    backgroundColor: "var(--popover)",
+                    border: "1px solid var(--border)",
                     borderRadius: "8px",
                   }}
-                  labelStyle={{ color: "oklch(0.95 0.01 285)" }}
+                  labelStyle={{ color: "var(--popover-foreground)" }}
                 />
                 <Bar
                   dataKey="RELIANCE"

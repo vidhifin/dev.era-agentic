@@ -313,7 +313,7 @@ export function AdminView() {
                   <Button variant="ghost" size="sm" className="h-6 text-xs px-2" onClick={() => navigator.clipboard.writeText(claudePrompt)}>Copy</Button>
                 </div>
                 <textarea 
-                  className="w-full h-[300px] bg-[#1a1f36] text-slate-300 rounded-lg p-3 text-xs font-mono border border-[#2d3748] focus:outline-none resize-none"
+                  className="w-full h-[300px] bg-[var(--input)] text-foreground rounded-lg p-3 text-xs font-mono border border-[var(--border)] focus:outline-none resize-none"
                   value={claudePrompt}
                   readOnly
                 />

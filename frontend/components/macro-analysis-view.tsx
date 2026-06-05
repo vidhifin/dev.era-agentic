@@ -127,28 +127,28 @@ export function MacroAnalysisView() {
                 </defs>
                 <CartesianGrid
                   strokeDasharray="3 3"
-                  stroke="oklch(0.22 0.01 285)"
+                  stroke="var(--border)"
                   vertical={false}
                 />
                 <XAxis
                   dataKey="date"
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: "oklch(0.55 0.01 285)", fontSize: 12 }}
+                  tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
                 />
                 <YAxis
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: "oklch(0.55 0.01 285)", fontSize: 12 }}
+                  tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
                   domain={["dataMin - 500", "dataMax + 500"]}
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "oklch(0.12 0.008 285)",
-                    border: "1px solid oklch(0.22 0.01 285)",
+                    backgroundColor: "var(--popover)",
+                    border: "1px solid var(--border)",
                     borderRadius: "8px",
                   }}
-                  labelStyle={{ color: "oklch(0.95 0.01 285)" }}
+                  labelStyle={{ color: "var(--popover-foreground)" }}
                   formatter={(value: number) => [value.toLocaleString("en-IN"), "Nifty 50"]}
                 />
                 <Area
@@ -171,27 +171,27 @@ export function MacroAnalysisView() {
               <LineChart data={fiiData}>
                 <CartesianGrid
                   strokeDasharray="3 3"
-                  stroke="oklch(0.22 0.01 285)"
+                  stroke="var(--border)"
                   vertical={false}
                 />
                 <XAxis
                   dataKey="month"
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: "oklch(0.55 0.01 285)", fontSize: 12 }}
+                  tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
                 />
                 <YAxis
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: "oklch(0.55 0.01 285)", fontSize: 12 }}
+                  tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "oklch(0.12 0.008 285)",
-                    border: "1px solid oklch(0.22 0.01 285)",
+                    backgroundColor: "var(--popover)",
+                    border: "1px solid var(--border)",
                     borderRadius: "8px",
                   }}
-                  labelStyle={{ color: "oklch(0.95 0.01 285)" }}
+                  labelStyle={{ color: "var(--popover-foreground)" }}
                 />
                 <Line
                   type="monotone"

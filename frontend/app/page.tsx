@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useState, useEffect } from "react";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 // Animation variants
 const fadeInUp = {
@@ -103,6 +104,7 @@ export function Navigation() {
 
           {/* Desktop CTA Buttons */}
           <div className="hidden items-center gap-3 md:flex">
+            <ThemeToggle variant="icon" />
             {user ? (
               <>
                 <Link href="/dashboard/profile?from=home" className="flex items-center gap-2 mr-2 hover:opacity-80 transition-opacity">
@@ -138,18 +140,20 @@ export function Navigation() {
             )}
           </div>
 
-          {/* Mobile Menu Button */}
-          <button
-            className="md:hidden"
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            aria-label="Toggle mobile menu"
-          >
-            {mobileMenuOpen ? (
-              <X className="h-6 w-6 text-foreground" />
-            ) : (
-              <Menu className="h-6 w-6 text-foreground" />
-            )}
-          </button>
+          {/* Mobile actions: theme toggle + menu button */}
+          <div className="flex items-center gap-2 md:hidden">
+            <ThemeToggle variant="icon" />
+            <button
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              aria-label="Toggle mobile menu"
+            >
+              {mobileMenuOpen ? (
+                <X className="h-6 w-6 text-foreground" />
+              ) : (
+                <Menu className="h-6 w-6 text-foreground" />
+              )}
+            </button>
+          </div>
         </div>
       </div>
 

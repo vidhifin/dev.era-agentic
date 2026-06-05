@@ -92,12 +92,12 @@ export function SectorHubView() {
                   <stop offset="100%" stopColor="#fb7185" stopOpacity={1} />
                 </linearGradient>
               </defs>
-              <CartesianGrid horizontal={false} stroke="#27272a" strokeDasharray="4 4" opacity={0.4} />
+              <CartesianGrid horizontal={false} stroke="var(--border)" strokeDasharray="4 4" opacity={0.4} />
               <XAxis
                 type="number"
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "#9ca3af", fontSize: 12, fontWeight: 500 }}
+                tick={{ fill: "var(--muted-foreground)", fontSize: 12, fontWeight: 500 }}
                 tickFormatter={(value) => `${value}%`}
               />
               <YAxis
@@ -105,19 +105,19 @@ export function SectorHubView() {
                 type="category"
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "#e5e7eb", fontSize: 13, fontWeight: 500 }}
+                tick={{ fill: "var(--foreground)", fontSize: 13, fontWeight: 500 }}
                 width={250}
               />
               <Tooltip
-                cursor={{ fill: "#3f3f46", opacity: 0.2 }}
+                cursor={{ fill: "var(--muted)", opacity: 0.2 }}
                 contentStyle={{
-                  backgroundColor: "#18181b",
-                  border: "1px solid #27272a",
+                  backgroundColor: "var(--popover)",
+                  border: "1px solid var(--border)",
                   borderRadius: "12px",
                   boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)",
                   padding: "12px",
                 }}
-                itemStyle={{ color: "#e5e7eb", fontWeight: 700 }}
+                itemStyle={{ color: "var(--popover-foreground)", fontWeight: 700 }}
                 formatter={(value: number) => [
                   <span key="val" className={value >= 0 ? "text-emerald-500 font-bold" : "text-rose-500 font-bold"}>
                     {value >= 0 ? "+" : ""}{value}%

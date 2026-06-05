@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { watchlist } from "@/lib/mock-data";
 import { useRouter } from "next/navigation";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 const navItems = [
   { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
@@ -193,7 +194,8 @@ export function AppSidebar() {
       )}
 
       {/* Bottom actions & Profile */}
-      <div className="border-t border-border/50 p-3 mt-auto">
+      <div className="border-t border-border/50 p-3 mt-auto space-y-2">
+        <ThemeToggle collapsed={collapsed} />
         {userProfile ? (
           <div
             onClick={() => router.push("/dashboard/profile")}

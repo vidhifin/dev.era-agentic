@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Script from "next/script";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 /* ─────────────────────────────────────────────
    Types
@@ -56,6 +57,11 @@ function MarketCanvas() {
       const w = W(), h = H();
       ctx.clearRect(0, 0, w, h);
 
+      // Edge-fade vignette colour follows the active theme so it blends into
+      // the page background in both light and dark mode.
+      const isDark = document.documentElement.classList.contains("dark");
+      const edge = (a: number) => (isDark ? `rgba(9,10,14,${a})` : `rgba(255,255,255,${a})`);
+
       ctx.strokeStyle = "rgba(180,160,100,0.035)";
       ctx.lineWidth = 1;
       for (let y = 0; y < h; y += 40) {
@@ -106,18 +112,18 @@ function MarketCanvas() {
       drawLine(series2, "rgba(150,180,220,0.0)", "rgba(150,180,220,0.5)", "rgba(150,180,220,0.03)", 120);
 
       const lGrad = ctx.createLinearGradient(0, 0, w * 0.25, 0);
-      lGrad.addColorStop(0, "rgba(9,10,14,1)");
-      lGrad.addColorStop(1, "rgba(9,10,14,0)");
+      lGrad.addColorStop(0, edge(1));
+      lGrad.addColorStop(1, edge(0));
       ctx.fillStyle = lGrad; ctx.fillRect(0, 0, w * 0.25, h);
 
       const rGrad = ctx.createLinearGradient(w * 0.75, 0, w, 0);
-      rGrad.addColorStop(0, "rgba(9,10,14,0)");
-      rGrad.addColorStop(1, "rgba(9,10,14,1)");
+      rGrad.addColorStop(0, edge(0));
+      rGrad.addColorStop(1, edge(1));
       ctx.fillStyle = rGrad; ctx.fillRect(w * 0.75, 0, w * 0.25, h);
 
       const bGrad = ctx.createLinearGradient(0, h * 0.7, 0, h);
-      bGrad.addColorStop(0, "rgba(9,10,14,0)");
-      bGrad.addColorStop(1, "rgba(9,10,14,1)");
+      bGrad.addColorStop(0, edge(0));
+      bGrad.addColorStop(1, edge(1));
       ctx.fillStyle = bGrad; ctx.fillRect(0, h * 0.7, w, h * 0.3);
 
       frame++;
@@ -147,14 +153,14 @@ const TICKS = [
 
 function Ticker() {
   return (
-    <div style={{ overflow: "hidden", borderBottom: "1px solid oklch(0.72 0.19 160 / 0.08)", background: "rgba(9,10,14,0.97)" }}>
+    <div style={{ overflow: "hidden", borderBottom: "1px solid oklch(0.72 0.19 160 / 0.08)", background: "var(--background)" }}>
       <div style={{ display: "flex", animation: "ticker 35s linear infinite", whiteSpace: "nowrap", padding: "7px 0" }}>
         {[...TICKS, ...TICKS, ...TICKS].map((t, i) => (
           <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: "10px", padding: "0 28px", fontFamily: "'DM Mono', monospace", fontSize: "11px", letterSpacing: "0.06em" }}>
             <span style={{ color: "oklch(0.72 0.19 160)", fontWeight: 600 }}>{t.s}</span>
-            <span style={{ color: "#6a6a6a" }}>{t.v}</span>
+            <span style={{ color: "var(--muted-foreground)" }}>{t.v}</span>
             <span style={{ color: t.up ? "#6ea87e" : "#b86b6b" }}>{t.c}</span>
-            <span style={{ color: "#2a2a2a" }}>|</span>
+            <span style={{ color: "var(--border)" }}>|</span>
           </span>
         ))}
       </div>
@@ -173,7 +179,7 @@ const PLANS = [
     tag: null,
     desc: "For the curious investor",
     features: ["5 AI queries per day", "Basic chart overlays", "100 instruments", "Community access"],
-    accent: "#a1a1aa",
+    accent: "var(--muted-foreground)",
     accentFg: "oklch(0.72 0.19 160 / 0.15)",
   },
   {
@@ -337,7 +343,7 @@ export default function SignupPage() {
     padding: "13px 16px 13px 42px",
     fontFamily: "'DM Mono', monospace",
     fontSize: "13px",
-    color: "#ffffff",
+    color: "var(--foreground)",
     outline: "none",
     transition: "all 0.2s",
     caretColor: "oklch(0.72 0.19 160)",
@@ -349,7 +355,7 @@ export default function SignupPage() {
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;1,400;1,700&family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500;600&display=swap');
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { background: #09100e; color: #ffffff; }
+        body { background: var(--background); color: var(--foreground); }
         ::placeholder { color: rgba(160,150,120,0.25) !important; }
         @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-33.333%); } }
         @keyframes fadeUp { from { opacity:0; transform:translateY(20px); } to { opacity:1; transform:translateY(0); } }
@@ -362,36 +368,37 @@ export default function SignupPage() {
         .panel-enter { animation: fadeLeft 0.65s cubic-bezier(0.16,1,0.3,1) both; }
         .step-content { animation: stepIn 0.35s cubic-bezier(0.16,1,0.3,1) both; }
         .divider { height:1px; background:linear-gradient(90deg, transparent, oklch(0.72 0.19 160 / 0.1), transparent); }
-        .social-btn { background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.06); color:#d4d4d8; border-radius:8px; padding:12px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px; font-family:'DM Sans',sans-serif; font-size:13px; font-weight:500; transition:all 0.2s; width:100%; }
+        .social-btn { background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.06); color:var(--foreground); border-radius:8px; padding:12px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px; font-family:'DM Sans',sans-serif; font-size:13px; font-weight:500; transition:all 0.2s; width:100%; }
         .social-btn:hover { background:oklch(0.72 0.19 160 / 0.05); border-color:oklch(0.72 0.19 160 / 0.2); color:oklch(0.80 0.19 160); }
-        .submit-btn { width:100%; background:linear-gradient(135deg,oklch(0.72 0.19 160) 0%,oklch(0.80 0.19 160) 100%); border:none; color:#09100e; border-radius:8px; padding:14px 24px; font-family:'DM Sans',sans-serif; font-weight:700; font-size:13px; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer; transition:all 0.25s; position:relative; overflow:hidden; }
+        .submit-btn { width:100%; background:linear-gradient(135deg,oklch(0.72 0.19 160) 0%,oklch(0.80 0.19 160) 100%); border:none; color:var(--primary-foreground); border-radius:8px; padding:14px 24px; font-family:'DM Sans',sans-serif; font-weight:700; font-size:13px; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer; transition:all 0.25s; position:relative; overflow:hidden; }
         .submit-btn:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 8px 32px oklch(0.72 0.19 160 / 0.25); }
         .submit-btn:active:not(:disabled) { transform:translateY(0); }
         .submit-btn:disabled { opacity:0.45; cursor:not-allowed; }
         .submit-btn::after { content:''; position:absolute; inset:0; background:linear-gradient(90deg,transparent 0%,rgba(255,255,255,0.15) 50%,transparent 100%); background-size:200% 100%; opacity:0; transition:opacity 0.3s; }
         .submit-btn:hover::after { opacity:1; animation:shimmer 1.2s infinite; }
-        .ghost-btn { background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.06); color:#a1a1aa; border-radius:8px; padding:14px 20px; font-family:'DM Sans',sans-serif; font-weight:600; font-size:12px; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer; transition:all 0.2s; }
-        .ghost-btn:hover { border-color:oklch(0.72 0.19 160 / 0.2); color:#d4d4d8; }
+        .ghost-btn { background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.06); color:var(--muted-foreground); border-radius:8px; padding:14px 20px; font-family:'DM Sans',sans-serif; font-weight:600; font-size:12px; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer; transition:all 0.2s; }
+        .ghost-btn:hover { border-color:oklch(0.72 0.19 160 / 0.2); color:var(--foreground); }
         .plan-card { border:1px solid rgba(255,255,255,0.05); border-radius:12px; padding:20px; cursor:pointer; transition:all 0.25s; background:rgba(255,255,255,0.01); position:relative; }
         .plan-card:hover { border-color:oklch(0.72 0.19 160 / 0.2); }
         .plan-card.active-plan { border-color:oklch(0.72 0.19 160 / 0.4); background:oklch(0.72 0.19 160 / 0.04); box-shadow:0 0 0 1px oklch(0.72 0.19 160 / 0.15), inset 0 1px 0 oklch(0.72 0.19 160 / 0.08); }
-        input:-webkit-autofill { -webkit-box-shadow:0 0 0 100px #0e1510 inset !important; -webkit-text-fill-color:#ffffff !important; }
+        input:-webkit-autofill { -webkit-box-shadow:0 0 0 100px var(--card) inset !important; -webkit-text-fill-color:var(--foreground) !important; }
       `}</style>
 
-      <div style={{ minHeight: "100vh", background: "#09100e", display: "flex", flexDirection: "column", position: "relative", overflow: "hidden" }}>
+      <div style={{ minHeight: "100vh", background: "var(--background)", display: "flex", flexDirection: "column", position: "relative", overflow: "hidden" }}>
+        <div style={{ position: "fixed", top: 20, right: 20, zIndex: 50 }}><ThemeToggle variant="icon" /></div>
         {/* Back Button */}
-        <Link href="/" className="back-btn" style={{ position: "absolute", top: "24px", left: "24px", zIndex: 50, display: "flex", alignItems: "center", gap: "8px", color: "#a1a1aa", textDecoration: "none", fontFamily: "'DM Sans', sans-serif", fontSize: "14px", fontWeight: 500, transition: "color 0.2s" }}>
+        <Link href="/" className="back-btn" style={{ position: "absolute", top: "24px", left: "24px", zIndex: 50, display: "flex", alignItems: "center", gap: "8px", color: "var(--muted-foreground)", textDecoration: "none", fontFamily: "'DM Sans', sans-serif", fontSize: "14px", fontWeight: 500, transition: "color 0.2s" }}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
           <span>Back to Home</span>
         </Link>
-        <style>{`.back-btn:hover { color: #ffffff !important; }`}</style>
+        <style>{`.back-btn:hover { color: var(--foreground) !important; }`}</style>
         {/* Background canvas */}
         <div style={{ position: "absolute", inset: 0, zIndex: 0 }}>
           <MarketCanvas />
         </div>
 
         {/* Top vignette */}
-        <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: "160px", background: "linear-gradient(to bottom, #09100e, transparent)", zIndex: 1, pointerEvents: "none" }} />
+        <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: "160px", background: "linear-gradient(to bottom, var(--background), transparent)", zIndex: 1, pointerEvents: "none" }} />
 
         {/* Ticker */}
         <div style={{ position: "relative", zIndex: 10 }}>
@@ -408,10 +415,10 @@ export default function SignupPage() {
               {/* Logo */}
               <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "40px" }}>
                 <div style={{ width: "38px", height: "38px", borderRadius: "9px", background: "linear-gradient(135deg, oklch(0.72 0.19 160) 0%, oklch(0.65 0.19 160) 100%)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none"><path d="M3 18L8 13L12 16L17 10L21 13" stroke="#09100e" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none"><path d="M3 18L8 13L12 16L17 10L21 13" stroke="var(--primary-foreground)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
                 </div>
                 <div>
-                  <span style={{ fontFamily: "'Playfair Display', serif", fontWeight: 700, fontSize: "17px", color: "#ffffff" }}>ERA AI</span>
+                  <span style={{ fontFamily: "'Playfair Display', serif", fontWeight: 700, fontSize: "17px", color: "var(--foreground)" }}>ERA AI</span>
                 </div>
                 {/* Step indicator */}
                 <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "6px" }}>
@@ -431,14 +438,14 @@ export default function SignupPage() {
                 <div style={{ marginBottom: "28px" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px" }}>
                     <div style={{ width: "4px", height: "4px", borderRadius: "50%", background: "oklch(0.72 0.19 160)" }} />
-                    <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "9px", color: "#a1a1aa", letterSpacing: "0.3em", textTransform: "uppercase" }}>
+                    <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "9px", color: "var(--muted-foreground)", letterSpacing: "0.3em", textTransform: "uppercase" }}>
                       {step === 1 ? "Step 1 of 3 — Your Details" : step === 2 ? "Step 2 of 3 — Your Plan" : "Step 3 of 3 — Verify"}
                     </span>
                   </div>
-                  <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "30px", fontWeight: 700, color: "#ffffff", lineHeight: 1.15, marginBottom: "8px" }}>
+                  <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "30px", fontWeight: 700, color: "var(--foreground)", lineHeight: 1.15, marginBottom: "8px" }}>
                     {step === 1 ? "Create your account." : step === 2 ? "Choose your tier." : "Verify your account."}
                   </h2>
-                  <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "13px", color: "#a1a1aa" }}>
+                  <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "13px", color: "var(--muted-foreground)" }}>
                     {step === 1 ? "Join 50,000+ investors using ERA AI." : step === 2 ? "You can upgrade or downgrade anytime." : `Enter the 6-digit code sent to your ${authType === "email" ? "email" : "phone"}.`}
                   </p>
                 </div>
@@ -448,7 +455,7 @@ export default function SignupPage() {
                   <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
                     {/* Full Name */}
                     <div>
-                      <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#a1a1aa", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Full Name</label>
+                      <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Full Name</label>
                       <div style={{ position: "relative" }}>
                         <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
                           <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
@@ -463,11 +470,11 @@ export default function SignupPage() {
                     {/* Auth Type Toggle */}
                     <div style={{ display: "flex", background: "rgba(255,255,255,0.02)", borderRadius: "8px", padding: "4px", border: "1px solid rgba(255,255,255,0.06)", marginBottom: "8px" }}>
                       <button type="button" onClick={() => setAuthType("email")}
-                        style={{ flex: 1, padding: "8px", borderRadius: "6px", border: "none", background: authType === "email" ? "oklch(0.72 0.19 160 / 0.1)" : "transparent", color: authType === "email" ? "oklch(0.72 0.19 160)" : "#a1a1aa", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", fontWeight: 600, cursor: "pointer", transition: "all 0.2s" }}>
+                        style={{ flex: 1, padding: "8px", borderRadius: "6px", border: "none", background: authType === "email" ? "oklch(0.72 0.19 160 / 0.1)" : "transparent", color: authType === "email" ? "oklch(0.72 0.19 160)" : "var(--muted-foreground)", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", fontWeight: 600, cursor: "pointer", transition: "all 0.2s" }}>
                         Email
                       </button>
                       <button type="button" onClick={() => setAuthType("phone")}
-                        style={{ flex: 1, padding: "8px", borderRadius: "6px", border: "none", background: authType === "phone" ? "oklch(0.72 0.19 160 / 0.1)" : "transparent", color: authType === "phone" ? "oklch(0.72 0.19 160)" : "#a1a1aa", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", fontWeight: 600, cursor: "pointer", transition: "all 0.2s" }}>
+                        style={{ flex: 1, padding: "8px", borderRadius: "6px", border: "none", background: authType === "phone" ? "oklch(0.72 0.19 160 / 0.1)" : "transparent", color: authType === "phone" ? "oklch(0.72 0.19 160)" : "var(--muted-foreground)", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", fontWeight: 600, cursor: "pointer", transition: "all 0.2s" }}>
                         Phone
                       </button>
                     </div>
@@ -475,7 +482,7 @@ export default function SignupPage() {
                     {/* Email or Phone Input */}
                     {authType === "email" ? (
                       <div>
-                        <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#a1a1aa", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Email</label>
+                        <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Email</label>
                         <div style={{ position: "relative" }}>
                           <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
                             <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>
@@ -488,7 +495,7 @@ export default function SignupPage() {
                       </div>
                     ) : (
                       <div>
-                        <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#a1a1aa", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Phone Number</label>
+                        <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Phone Number</label>
                         <div style={{ position: "relative" }}>
                           <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
                             <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
@@ -504,7 +511,7 @@ export default function SignupPage() {
                     {/* Password (Only if Email auth) */}
                     {authType === "email" && (
                       <div>
-                        <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#a1a1aa", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Password</label>
+                        <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Password</label>
                         <div style={{ position: "relative" }}>
                           <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
                             <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
@@ -514,9 +521,9 @@ export default function SignupPage() {
                             onFocus={() => setFocused("password")} onBlur={() => setFocused(null)}
                             style={{ ...inputStyle("password"), paddingRight: "42px" }} required={authType === "email"} />
                           <button type="button" onClick={() => setShowPw(!showPw)}
-                            style={{ position: "absolute", right: "14px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "#a1a1aa", transition: "color 0.2s", padding: "4px" }}
+                            style={{ position: "absolute", right: "14px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "var(--muted-foreground)", transition: "color 0.2s", padding: "4px" }}
                             onMouseEnter={(e) => (e.currentTarget.style.color = "oklch(0.72 0.19 160)")}
-                            onMouseLeave={(e) => (e.currentTarget.style.color = "#a1a1aa")}>
+                            onMouseLeave={(e) => (e.currentTarget.style.color = "var(--muted-foreground)")}>
                             {showPw
                               ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
                               : <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -547,7 +554,7 @@ export default function SignupPage() {
                           </svg>
                         )}
                       </div>
-                      <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "#a1a1aa", lineHeight: 1.6 }}>
+                      <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "var(--muted-foreground)", lineHeight: 1.6 }}>
                         I agree to the{" "}
                         <Link href="/terms" style={{ color: "oklch(0.72 0.19 160)", textDecoration: "none" }}>Terms of Service</Link>
                         {" "}and{" "}
@@ -568,18 +575,18 @@ export default function SignupPage() {
                     {PLANS.map((p) => (
                       <div key={p.id} className={`plan-card ${plan === p.id ? "active-plan" : ""}`} onClick={() => setPlan(p.id)}>
                         {p.tag && (
-                          <div style={{ position: "absolute", top: "-1px", right: "16px", fontFamily: "'DM Mono', monospace", fontSize: "9px", fontWeight: 600, color: "#09100e", background: "oklch(0.72 0.19 160)", padding: "3px 10px", letterSpacing: "0.1em", textTransform: "uppercase", borderRadius: "0 0 6px 6px" }}>
+                          <div style={{ position: "absolute", top: "-1px", right: "16px", fontFamily: "'DM Mono', monospace", fontSize: "9px", fontWeight: 600, color: "var(--primary-foreground)", background: "oklch(0.72 0.19 160)", padding: "3px 10px", letterSpacing: "0.1em", textTransform: "uppercase", borderRadius: "0 0 6px 6px" }}>
                             {p.tag}
                           </div>
                         )}
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "12px" }}>
                           <div>
-                            <div style={{ fontFamily: "'Playfair Display', serif", fontSize: "16px", fontWeight: 700, color: "#ffffff", marginBottom: "3px" }}>{p.id}</div>
-                            <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "11px", color: "#a1a1aa" }}>{p.desc}</div>
+                            <div style={{ fontFamily: "'Playfair Display', serif", fontSize: "16px", fontWeight: 700, color: "var(--foreground)", marginBottom: "3px" }}>{p.id}</div>
+                            <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "11px", color: "var(--muted-foreground)" }}>{p.desc}</div>
                           </div>
                           <div style={{ textAlign: "right" }}>
                             <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "20px", fontWeight: 600, color: p.accent }}>{p.price}</span>
-                            <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#a1a1aa" }}>{p.period}</span>
+                            <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)" }}>{p.period}</span>
                           </div>
                         </div>
                         <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
@@ -588,7 +595,7 @@ export default function SignupPage() {
                               <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke={p.accent} strokeWidth="2.5">
                                 <polyline points="2,6 5,9 10,3"/>
                               </svg>
-                              <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "#a1a1aa" }}>{f}</span>
+                              <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "var(--muted-foreground)" }}>{f}</span>
                             </div>
                           ))}
                         </div>
@@ -621,7 +628,7 @@ export default function SignupPage() {
                   /* ────── STEP 3 ────── */
                   <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
                     <div>
-                      <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#a1a1aa", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>One-Time Password</label>
+                      <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>One-Time Password</label>
                       <div style={{ position: "relative" }}>
                         <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
                           <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
@@ -645,7 +652,7 @@ export default function SignupPage() {
               {/* Divider */}
               <div style={{ display: "flex", alignItems: "center", gap: "12px", margin: "24px 0" }}>
                 <div className="divider" style={{ flex: 1 }} />
-                <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#52525b", letterSpacing: "0.1em" }}>or continue with</span>
+                <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.1em" }}>or continue with</span>
                 <div className="divider" style={{ flex: 1 }} />
               </div>
 
@@ -662,7 +669,7 @@ export default function SignupPage() {
               </div>
 
               {/* Footer */}
-              <p style={{ textAlign: "center", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "#71717a", marginTop: "24px" }}>
+              <p style={{ textAlign: "center", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "var(--muted-foreground)", marginTop: "24px" }}>
                 Already have an account?{" "}
                 <Link href="/login" style={{ color: "oklch(0.72 0.19 160)", textDecoration: "none", fontWeight: 600 }}
                   onMouseEnter={(e) => (e.currentTarget.style.opacity = "0.75")}
@@ -681,13 +688,13 @@ export default function SignupPage() {
             <div style={{ marginBottom: "56px" }}>
               <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", marginBottom: "24px", background: "oklch(0.72 0.19 160 / 0.06)", border: "1px solid oklch(0.72 0.19 160 / 0.12)", borderRadius: "99px", padding: "6px 14px" }}>
                 <div style={{ width: "5px", height: "5px", borderRadius: "50%", background: "#6ea87e", animation: "pulse 2s ease-in-out infinite" }} />
-                <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#d4d4d8", letterSpacing: "0.2em" }}>Market Intelligence Platform</span>
+                <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--foreground)", letterSpacing: "0.2em" }}>Market Intelligence Platform</span>
               </div>
-              <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "48px", fontWeight: 700, lineHeight: 1.08, color: "#ffffff", marginBottom: "18px" }}>
+              <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "48px", fontWeight: 700, lineHeight: 1.08, color: "var(--foreground)", marginBottom: "18px" }}>
                 Invest with<br />
                 <span style={{ fontStyle: "italic", color: "oklch(0.72 0.19 160)" }}>conviction.</span>
               </h2>
-              <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "15px", color: "#a1a1aa", lineHeight: 1.75, maxWidth: "380px" }}>
+              <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "15px", color: "var(--muted-foreground)", lineHeight: 1.75, maxWidth: "380px" }}>
                 Institutional-grade analytics, AI-powered signals, and real-time intelligence — built for the serious investor.
               </p>
             </div>
@@ -706,8 +713,8 @@ export default function SignupPage() {
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d={feat.icon}/></svg>
                   </div>
                   <div>
-                    <div style={{ fontFamily: "'DM Sans', sans-serif", fontWeight: 600, fontSize: "14px", color: "#e4e4e7", marginBottom: "4px" }}>{feat.title}</div>
-                    <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "#a1a1aa", lineHeight: 1.6 }}>{feat.desc}</div>
+                    <div style={{ fontFamily: "'DM Sans', sans-serif", fontWeight: 600, fontSize: "14px", color: "var(--foreground)", marginBottom: "4px" }}>{feat.title}</div>
+                    <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "var(--muted-foreground)", lineHeight: 1.6 }}>{feat.desc}</div>
                   </div>
                 </div>
               ))}
@@ -719,21 +726,21 @@ export default function SignupPage() {
                 {/* Avatar stack */}
                 <div style={{ display: "flex" }}>
                   {["#3a4030", "#304040", "#403028", "#304038"].map((bg, i) => (
-                    <div key={i} style={{ width: "32px", height: "32px", borderRadius: "50%", background: bg, border: "2px solid #09100e", marginLeft: i > 0 ? "-10px" : "0", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <div key={i} style={{ width: "32px", height: "32px", borderRadius: "50%", background: bg, border: "2px solid var(--background)", marginLeft: i > 0 ? "-10px" : "0", display: "flex", alignItems: "center", justifyContent: "center" }}>
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160 / 0.5)" strokeWidth="1.5"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                     </div>
                   ))}
                 </div>
                 <div>
-                  <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "13px", color: "#d4d4d8" }}>
+                  <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "13px", color: "var(--foreground)" }}>
                     <span style={{ color: "oklch(0.72 0.19 160)", fontWeight: 600 }}>50,000+</span> investors joined this month
                   </div>
                 </div>
               </div>
-              <p style={{ fontFamily: "'Playfair Display', serif", fontSize: "13px", fontStyle: "italic", color: "#71717a", lineHeight: 1.7 }}>
+              <p style={{ fontFamily: "'Playfair Display', serif", fontSize: "13px", fontStyle: "italic", color: "var(--muted-foreground)", lineHeight: 1.7 }}>
                 "The signal accuracy and depth of analysis rivals what we use internally at the desk."
               </p>
-              <div style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#52525b", marginTop: "6px", letterSpacing: "0.1em" }}>— Senior Analyst, NSE Member Firm</div>
+              <div style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", marginTop: "6px", letterSpacing: "0.1em" }}>— Senior Analyst, NSE Member Firm</div>
             </div>
           </div>
         </div>

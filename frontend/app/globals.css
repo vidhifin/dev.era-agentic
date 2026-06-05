@@ -4,51 +4,61 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  /* Dark mode first - premium fintech aesthetic */
-  --background: oklch(0.09 0.005 285);
-  --foreground: oklch(0.95 0.01 285);
-  --card: oklch(0.12 0.008 285);
-  --card-foreground: oklch(0.95 0.01 285);
-  --popover: oklch(0.11 0.008 285);
-  --popover-foreground: oklch(0.95 0.01 285);
-  --primary: oklch(0.72 0.19 160);
-  --primary-foreground: oklch(0.1 0.01 160);
-  --secondary: oklch(0.18 0.01 285);
-  --secondary-foreground: oklch(0.9 0.01 285);
-  --muted: oklch(0.16 0.008 285);
-  --muted-foreground: oklch(0.55 0.01 285);
+  /* Light mode (default) - clean premium fintech aesthetic */
+  --background: oklch(0.99 0.003 285);
+  --foreground: oklch(0.20 0.012 285);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.20 0.012 285);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.20 0.012 285);
+  --primary: oklch(0.60 0.16 160);
+  --primary-foreground: oklch(0.99 0.01 160);
+  --secondary: oklch(0.965 0.004 285);
+  --secondary-foreground: oklch(0.25 0.012 285);
+  --muted: oklch(0.965 0.004 285);
+  --muted-foreground: oklch(0.50 0.012 285);
   --accent: oklch(0.55 0.22 250);
-  --accent-foreground: oklch(0.98 0.01 250);
-  --destructive: oklch(0.6 0.2 25);
-  --destructive-foreground: oklch(0.98 0.01 25);
-  --border: oklch(0.22 0.01 285);
-  --input: oklch(0.18 0.01 285);
+  --accent-foreground: oklch(0.99 0.01 250);
+  --destructive: oklch(0.58 0.22 25);
+  --destructive-foreground: oklch(0.99 0.01 25);
+  --border: oklch(0.91 0.005 285);
+  --input: oklch(0.93 0.005 285);
   --ring: oklch(0.55 0.22 250);
-  
+
   /* Fintech specific colors */
-  --profit: oklch(0.72 0.19 160);
-  --loss: oklch(0.65 0.22 15);
+  --profit: oklch(0.60 0.16 160);
+  --loss: oklch(0.58 0.22 25);
   --ai-accent: oklch(0.55 0.22 250);
-  --chart-glow: oklch(0.72 0.19 160 / 0.3);
-  
-  --chart-1: oklch(0.72 0.19 160);
+  --chart-glow: oklch(0.60 0.16 160 / 0.2);
+
+  --chart-1: oklch(0.60 0.16 160);
   --chart-2: oklch(0.55 0.22 250);
-  --chart-3: oklch(0.65 0.22 15);
-  --chart-4: oklch(0.75 0.15 80);
-  --chart-5: oklch(0.6 0.18 300);
+  --chart-3: oklch(0.62 0.22 15);
+  --chart-4: oklch(0.70 0.15 80);
+  --chart-5: oklch(0.55 0.18 300);
   --radius: 0.75rem;
-  
-  --sidebar: oklch(0.08 0.005 285);
-  --sidebar-foreground: oklch(0.9 0.01 285);
-  --sidebar-primary: oklch(0.72 0.19 160);
-  --sidebar-primary-foreground: oklch(0.1 0.01 160);
-  --sidebar-accent: oklch(0.14 0.01 285);
-  --sidebar-accent-foreground: oklch(0.95 0.01 285);
-  --sidebar-border: oklch(0.18 0.01 285);
+
+  --sidebar: oklch(0.975 0.004 285);
+  --sidebar-foreground: oklch(0.25 0.012 285);
+  --sidebar-primary: oklch(0.60 0.16 160);
+  --sidebar-primary-foreground: oklch(0.99 0.01 160);
+  --sidebar-accent: oklch(0.95 0.005 285);
+  --sidebar-accent-foreground: oklch(0.20 0.012 285);
+  --sidebar-border: oklch(0.91 0.005 285);
   --sidebar-ring: oklch(0.55 0.22 250);
+
+  /* Theme-aware surface helpers (used by .glass / inline auth pages) */
+  --glass-bg: oklch(1 0 0 / 0.7);
+  --glass-border: oklch(0.20 0.01 285 / 0.08);
+  --overlay-subtle: oklch(0.20 0.01 285 / 0.03);
+  --overlay-hover: oklch(0.20 0.01 285 / 0.06);
 }
 
 .dark {
+  --glass-bg: oklch(0.12 0.008 285 / 0.8);
+  --glass-border: oklch(0.30 0.01 285 / 0.2);
+  --overlay-subtle: oklch(1 1 1 / 0.02);
+  --overlay-hover: oklch(1 1 1 / 0.06);
   --background: oklch(0.09 0.005 285);
   --foreground: oklch(0.95 0.01 285);
   --card: oklch(0.12 0.008 285);
@@ -138,15 +148,15 @@
 
 /* Premium glassmorphism effect */
 .glass {
-  background: oklch(0.12 0.008 285 / 0.6);
+  background: var(--glass-bg);
   backdrop-filter: blur(12px);
-  border: 1px solid oklch(0.3 0.01 285 / 0.3);
+  border: 1px solid var(--glass-border);
 }
 
 .glass-card {
-  background: oklch(0.12 0.008 285 / 0.8);
+  background: var(--glass-bg);
   backdrop-filter: blur(16px);
-  border: 1px solid oklch(0.3 0.01 285 / 0.2);
+  border: 1px solid var(--glass-border);
 }
 
 /* Neon glow effects */
@@ -169,16 +179,16 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: oklch(0.12 0.008 285);
+  background: var(--muted);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: oklch(0.25 0.01 285);
+  background: var(--border);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: oklch(0.35 0.01 285);
+  background: var(--muted-foreground);
 }
 
 /* Animate fade in */

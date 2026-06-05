@@ -187,12 +187,12 @@ export function ValuationView() {
               <div className="h-[300px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={result.models} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="oklch(0.22 0.01 285)" />
-                    <XAxis dataKey="method" axisLine={false} tickLine={false} tick={{fill: "oklch(0.55 0.01 285)", fontSize: 12}} />
-                    <YAxis axisLine={false} tickLine={false} tick={{fill: "oklch(0.55 0.01 285)", fontSize: 12}} />
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                    <XAxis dataKey="method" axisLine={false} tickLine={false} tick={{fill: "var(--muted-foreground)", fontSize: 12}} />
+                    <YAxis axisLine={false} tickLine={false} tick={{fill: "var(--muted-foreground)", fontSize: 12}} />
                     <RechartsTooltip 
-                      cursor={{fill: "oklch(0.12 0.008 285)", opacity: 0.4}}
-                      contentStyle={{ backgroundColor: "oklch(0.12 0.008 285)", border: "1px solid oklch(0.22 0.01 285)", borderRadius: "8px" }}
+                      cursor={{fill: "var(--muted)", opacity: 0.4}}
+                      contentStyle={{ backgroundColor: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px" }}
                       formatter={(value: number) => [`₹${value.toLocaleString()}`, "Intrinsic Value"]}
                     />
                     <ReferenceLine y={result.current_price} stroke="oklch(0.72 0.19 160)" strokeDasharray="3 3" />
