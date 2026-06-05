@@ -30,11 +30,19 @@ from datetime import datetime
 import duckdb
 
 # Chunks describing a NEW business line / JV / vertical — the optionality the
-# DCF cannot capture and the user's top priority to surface in the story.
+# DCF cannot capture and a frequent reason for a market premium.
 _DIVERSIFY_RX = re.compile(
     r"semiconductor|OSAT|ATMP|silicon|joint venture|\bJV\b|new subsidiar|foray|"
     r"diversif|new vertical|incorporated .* (?:subsidiary|company)|entered into|Renesas|Sanand",
     re.I,
+)
+
+# Tighter, high-signal pattern for the keyword backfill — genuine new-business
+# markers that are rarely boilerplate, so the evidence never misses a material
+# new vertical that semantic ranking happened to under-weight.
+_BACKFILL_RX = (
+    r"semiconductor|\bOSAT\b|forayed into|foray into|joint venture|greenfield|"
+    r"new vertical|incorporated[^.]{0,60}(subsidiary|private limited)"
 )
 
 # ── Reuse retrieval + LLM client from doc_chat_route ──────────────────────────
@@ -58,9 +66,9 @@ _DOCS_DB  = _HERE.parent / "era_docs.duckdb"
 _CACHE_DB = _HERE / "gap_story_cache.duckdb"
 
 SONNET_MODEL   = "claude-sonnet-4-6"
-STORY_MODEL    = os.getenv("GAP_STORY_MODEL", "haiku").lower()   # 'haiku' | 'sonnet'
+STORY_MODEL    = os.getenv("GAP_STORY_MODEL", "sonnet").lower()  # 'haiku' | 'sonnet'
 STORY_TTL_DAYS = 14
-MAX_TOKENS_OUT = 2000     # room for a comprehensive 4-7 section story
+MAX_TOKENS_OUT = 2200     # room for a comprehensive 4-7 section story
 MIN_SIM        = 0.22     # drop weak semantic matches
 
 # Semantic retrieval facets — phrased as natural questions for the embedder.
@@ -178,7 +186,46 @@ def _retrieve_chunks(symbol: str, max_total: int = 16) -> list:
                 continue
             seen.add(cid)
             out.append(h)
-    return out[:max_total]
+    sem = out[:max_total]
+    seen_ids = {c.get("chunk_id") for c in sem}
+    # Keyword backfill: guarantee genuinely material new-business / diversification
+    # chunks are present even when semantic ranking under-weights them (e.g. an
+    # OSAT/JV passage out-ranked by generic strategy chunks). Completes the EVIDENCE;
+    # the model still decides what, if anything, to write about it.
+    return sem + _keyword_backfill(symbol, seen_ids, limit=5)
+
+
+def _keyword_backfill(symbol: str, exclude_ids: set, limit: int = 5) -> list:
+    """Pull high-signal new-business chunks straight from doc_chunks (bypassing
+    semantic ranking). Read-only; 'ingested' docs only."""
+    try:
+        con = duckdb.connect(str(_DOCS_DB), read_only=True)
+    except Exception:
+        return []
+    rows = []
+    try:
+        rows = con.execute(
+            "SELECT dc.chunk_id, dc.doc_type, dc.chunk_idx, dc.text, "
+            "       dr.label, dr.fiscal_year, dr.doc_date "
+            "FROM doc_chunks dc JOIN doc_registry dr ON dc.doc_id = dr.doc_id "
+            "WHERE dc.symbol = ? AND dr.status = 'ingested' "
+            "  AND regexp_matches(dc.text, ?, 'i') "
+            "ORDER BY (dc.doc_type='annual_report') DESC, dc.chunk_idx LIMIT 25",
+            [symbol, _BACKFILL_RX]).fetchall()
+    except Exception as e:
+        print(f"[gap_story] backfill error: {e}", flush=True)
+    finally:
+        con.close()
+    out = []
+    for r in rows:
+        if r[0] in exclude_ids:
+            continue
+        out.append({"chunk_id": r[0], "doc_type": r[1], "chunk_idx": r[2], "text": r[3],
+                    "label": r[4], "fiscal_year": r[5], "doc_date": r[6],
+                    "score": None, "pool": "keyword"})
+        if len(out) >= limit:
+            break
+    return out
 
 
 def _read_structured(symbol: str, sector: str) -> dict:
