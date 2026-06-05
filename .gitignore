@@ -97,3 +97,7 @@ era_docs_tmp/
 *.db-wal
 *.duckdb.bak
 *.parquet
+
+era-server/era_user.db-shm
+era-server/era_user.db-wal
+era-server/era_user.db-journal
