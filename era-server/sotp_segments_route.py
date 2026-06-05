@@ -567,6 +567,22 @@ def _is_banking_sector(symbol: str) -> bool:
         return False
 
 
+# Sectors whose reported "segments" are verticals of ONE business (e.g. an IT
+# services firm splitting revenue by client industry), not separable businesses
+# in different industries. Sum-of-the-parts is not a valid lens for them.
+_SOTP_EXCLUDED_SECTORS = {"information technology"}
+
+
+def _is_single_business_sector(symbol: str) -> bool:
+    try:
+        from db_connection import get_db
+        row = get_db().execute(
+            "SELECT sector FROM companies WHERE symbol = ?", [symbol]).fetchone()
+        return bool(row) and (row[0] or "").strip().lower() in _SOTP_EXCLUDED_SECTORS
+    except Exception:
+        return False
+
+
 # ── Net debt + shares from india_market.duckdb ────────────────────────────────
 
 def _get_market_data(symbol: str) -> dict:
@@ -731,30 +747,29 @@ def _apply_multiples(segments: list[dict]) -> list[dict]:
         margin    = seg.get("ebit_margin_pct")
         disclosed = bool(seg.get("ebit_reported"))
 
+        # Value on EV/Sales ONLY. Segment revenue is the one figure companies
+        # reliably disclose; segment margins are rarely disclosed and the LLM
+        # cannot be trusted to self-report whether it invented one (its
+        # 'ebit_reported' flag proved unreliable). The sector EV/Sales median
+        # already embeds that sector's typical margin profile, so we don't need
+        # — and never fabricate — a per-segment margin.
+        _ = (ebit, margin, disclosed)   # intentionally unused
+        ev_sales = m.get("ev_sales")
         basis = None; mult = None; ev_cr = None
-        # 1) EV/EBIT — only when EBIT/margin is actually disclosed in the report
-        if disclosed and m.get("ev_ebit"):
-            if ebit is None and rev is not None and margin is not None:
-                ebit = round(rev * margin / 100.0, 2)
-            if ebit is not None and ebit > 0:
-                mult, basis = m["ev_ebit"], "EV/EBIT"
-                ev_cr = round(ebit * mult, 2)
-        # 2) EV/Sales — disclosed revenue × sector EV/Sales (no margin needed)
-        if ev_cr is None and rev is not None and rev > 0 and m.get("ev_sales"):
-            mult, basis = m["ev_sales"], "EV/Sales"
+        if rev is not None and rev > 0 and ev_sales:
+            mult, basis = ev_sales, "EV/Sales"
             ev_cr = round(rev * mult, 2)
-            if not disclosed:
-                ebit = None          # margin not disclosed → don't surface a fake EBIT
 
         enriched.append({
             **seg,
-            "ebit_cr":          ebit,
+            "ebit_cr":          None,             # not reliably disclosed → not shown
+            "ebit_margin_pct":  None,
             "ev_multiple":      mult,
-            "ev_basis":         basis,            # 'EV/EBIT' | 'EV/Sales' | None
+            "ev_basis":         basis,            # 'EV/Sales' | None
             "ev_cr":            ev_cr,
             "multiple_sector":  m.get("sector"),
             "multiple_source":  m.get("source"),  # 'sector_universe' | 'fallback'
-            "peers_n":          (m.get("n_ebit") if basis == "EV/EBIT" else m.get("n_sales")),
+            "peers_n":          m.get("n_sales"),
         })
     return enriched
 
@@ -854,6 +869,21 @@ async def sotp_segments(symbol: str, year: Optional[int] = None, refresh: bool =
                     f"for banks — use the Valuation Engine's DCF and P/B models instead."
                 ),
                 "is_bank": True,
+                "has_docs": True,
+                "fiscal_year": fiscal_year,
+            }, status_code=404)
+
+        # 3b. Single-business rejection (e.g. IT services) — its "segments" are
+        #     industry verticals of ONE business, not separable parts.
+        if _is_single_business_sector(symbol):
+            return JSONResponse({
+                "error": (
+                    f"{symbol} is a single-business company (e.g. IT services). Its reported "
+                    f"‘segments’ are industry verticals of one business, not separable "
+                    f"businesses in different industries, so sum-of-the-parts does not apply. "
+                    f"Use the DCF / EV-EBITDA / P-E models instead."
+                ),
+                "is_single_business": True,
                 "has_docs": True,
                 "fiscal_year": fiscal_year,
             }, status_code=404)
