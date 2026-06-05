@@ -21,6 +21,23 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # App/transactional data lives in Postgres now; analytics still use the seed
+    # DuckDB. Provide an ephemeral Postgres for the backend's app-data endpoints.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: era
+          POSTGRES_PASSWORD: era
+          POSTGRES_DB: era_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U era -d era_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DB_TARGET: dev
+      DATABASE_URL_DEV: postgresql+psycopg://era:era@localhost:5432/era_test
     steps:
       - uses: actions/checkout@v4
 
@@ -34,6 +51,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r era-server/requirements.txt
           pip install -r tests/requirements-test.txt
+
+      - name: Apply DB migrations (Postgres app schema)
+        run: cd era-server && alembic -c alembic.ini upgrade head
 
       - name: Install Playwright browsers
         run: python -m playwright install --with-deps chromium
