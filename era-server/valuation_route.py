@@ -1174,27 +1174,14 @@ async def valuation_stream(
                 },
                 'reverse_dcf':  rdcf or {},
                 'gap_analysis': gap_reasons,
-                'gap_story':    {},   # filled by the trailing 'gap_story' event
+                'gap_story':    {},          # fetched lazily by the frontend (below)
+                'story_numbers': numbers,    # inputs for the lazy /gap-story call
             }
 
             elapsed = round(_time.time() - t0, 1)
             yield _evt({'type': 'done', 'elapsed': elapsed, 'result': full_result})
-
-            # ── Step 9: Generate the "Why the gap?" story AFTER 'done', so the
-            #            page renders immediately and the story streams in when
-            #            ready (instant on a cache hit, ~15s on a cache miss). ──
-            gap_story = None
-            if numbers:
-                try:
-                    from gap_story import build_gap_story
-                    gap_story = await loop.run_in_executor(
-                        None, lambda: build_gap_story(
-                            ticker, name, raw['company_info'].get('sector', ''), numbers)
-                    )
-                except Exception as _se:
-                    print(f"[valuation_stream] gap_story error: {_se}", flush=True)
-                    gap_story = None
-            yield _evt({'type': 'gap_story', 'story': gap_story or None})
+            # Stream ends here — the story is fetched separately so the page is
+            # never blocked and no long-held SSE connection can be buffered.
 
         except Exception as e:
             traceback.print_exc()
@@ -1209,6 +1196,37 @@ async def valuation_stream(
             'Connection':       'keep-alive',
         },
     )
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  POST /api/valuation/gap-story — lazy "Why the gap?" narrative (non-blocking)
+# ══════════════════════════════════════════════════════════════════════════════
+class GapStoryRequest(BaseModel):
+    ticker:       str
+    company_name: str  = ""
+    sector:       str  = ""
+    numbers:      dict = {}
+    force:        bool = False
+
+
+@router.post("/api/valuation/gap-story")
+async def valuation_gap_story(req: GapStoryRequest, _role: str = Depends(require_analyst)):
+    """Build the grounded 'Why the gap?' story on demand (cached). The frontend
+    calls this AFTER the valuation has rendered, so the page is never blocked on
+    it and no SSE connection is held open (which a proxy/CDN could buffer)."""
+    import asyncio as _asyncio
+    try:
+        from gap_story import build_gap_story
+        loop = _asyncio.get_event_loop()
+        story = await loop.run_in_executor(
+            None, lambda: build_gap_story(
+                req.ticker, req.company_name or req.ticker, req.sector,
+                req.numbers or {}, force=req.force)
+        )
+        return {"story": story or {}}
+    except Exception as e:
+        print(f"[gap-story endpoint] error: {e}", flush=True)
+        return {"story": {}}
 
 
 # ══════════════════════════════════════════════════════════════════════════════

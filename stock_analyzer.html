@@ -6760,6 +6760,32 @@ function _gapStoryHtml(story) {
   </div>`;
 }
 
+// Fetch the "Why the gap?" story as a SEPARATE request after the page renders,
+// so the page is never blocked and there is no long-held SSE stream to buffer.
+function _fetchGapStory(d, sym) {
+  try {
+    if (!d) return;
+    if (d.gap_story && d.gap_story.thesis) return;   // already present (POST path)
+    if (!d.story_numbers) return;                    // nothing to build from
+    var body = JSON.stringify({
+      ticker:       sym || d.ticker,
+      company_name: d.company_name || '',
+      sector:       d.sector || '',
+      numbers:      d.story_numbers
+    });
+    fetch(API + '/api/valuation/gap-story' + _adminKP(), {
+      method: 'POST', headers: _adminHeaders(), body: body
+    }).then(function(r){ return r.json(); }).then(function(j){
+      var story = (j && j.story) || {};
+      if (!story || !story.thesis) return;
+      if (window._curVal && (window._curVal === d || window._curVal.ticker === d.ticker)) {
+        d.gap_story = story;
+        if (typeof _renderValGapAnalysis === 'function') _renderValGapAnalysis(d);
+      }
+    }).catch(function(){ /* leave the placeholder; non-fatal */ });
+  } catch(e) {}
+}
+
 // Placeholder shown while the (non-blocking) story is still being written
 function _gapStoryPending() {
   return '<div class="gs-hero"><div class="gs-badge">📖 THE STORY — why the gap?</div>' +
@@ -11522,15 +11548,11 @@ function _sseHandleEvent(data, sym, es, results) {
       panel.querySelector('.sse-steps').appendChild(div);
     }
   } else if (type === 'done') {
-    _sseEnd();   // keep the SSE open for the trailing 'gap_story' event
+    es.close(); _sseEnd();
     if (data.result) {
       // Wait for thinking panel fade-out before populating sub-tabs
       setTimeout(function() { _renderFullValuation(data.result, sym, results); }, 900);
     }
-  } else if (type === 'gap_story') {
-    try { es.close(); } catch(e) {}
-    window._pendingGapStory = data.story || {};
-    _applyPendingGapStory();
   } else if (type === 'error') {
     es.close(); _sseEnd();
     var eb = document.getElementById('val-error');
@@ -11625,6 +11647,7 @@ function _renderFullValuation(d, sym, results) {
   if(typeof _renderValShareholding==='function') _renderValShareholding(d);
   if(typeof _renderValReverseDCF==='function') _renderValReverseDCF(d);
   if(typeof _renderValGapAnalysis==='function') _renderValGapAnalysis(d);
+  _fetchGapStory(d, sym);   // lazy: page is rendered; story fills in when ready
   if(typeof _initValChat==='function') _initValChat(d, sym);
   // Kick off SOTP in background — shows nav button if data exists
   _loadSOTP(sym);
