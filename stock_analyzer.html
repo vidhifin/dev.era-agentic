@@ -11483,7 +11483,7 @@ function _sseDequeue() {
   var item = _sseQ.shift();
   try { _sseHandleEvent(item.data, item.sym, item.es, item.results); }
   catch(e) { console.error('[SSE] event handler error:', e, item.data); }
-  var t = (item.data.type === 'done' || item.data.type === 'error') ? 0 : 800;
+  var t = (item.data.type === 'done' || item.data.type === 'error') ? 0 : 300;
   setTimeout(_sseDequeue, t);
 }
 
@@ -11525,7 +11525,7 @@ function _sseHandleEvent(data, sym, es, results) {
     _sseEnd();   // keep the SSE open for the trailing 'gap_story' event
     if (data.result) {
       // Wait for thinking panel fade-out before populating sub-tabs
-      setTimeout(function() { _renderFullValuation(data.result, sym, results); }, 2400);
+      setTimeout(function() { _renderFullValuation(data.result, sym, results); }, 900);
     }
   } else if (type === 'gap_story') {
     try { es.close(); } catch(e) {}
