@@ -40,20 +40,10 @@ export const metadata: Metadata = {
     description: SITE_DESC,
   },
   icons: {
-    icon: [
-      {
-        url: '/icon-light-32x32.png',
-        media: '(prefers-color-scheme: light)',
-      },
-      {
-        url: '/icon-dark-32x32.png',
-        media: '(prefers-color-scheme: dark)',
-      },
-      {
-        url: '/icon.svg',
-        type: 'image/svg+xml',
-      },
-    ],
+    // ERA logo (green square + Activity pulse) as an SVG favicon — matches the
+    // home-page logo and is crisp at every size. Supported by all modern browsers.
+    icon: [{ url: '/icon.svg', type: 'image/svg+xml' }],
+    shortcut: ['/icon.svg'],
     apple: '/apple-icon.png',
   },
 }

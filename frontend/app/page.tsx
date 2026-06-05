@@ -231,16 +231,19 @@ function AnimatedGridBackground() {
         </svg>
       </div>
       
-      {/* Animated scan line */}
+      {/* Animated scan line — animate transform (GPU) not `top` (which forces layout each frame) */}
       <motion.div
-        className="absolute left-0 right-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent"
-        animate={{ top: ["0%", "100%"] }}
+        className="absolute left-0 right-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent"
+        style={{ willChange: "transform" }}
+        animate={{ y: ["0vh", "100vh"] }}
         transition={{ duration: 8, repeat: Infinity, ease: "linear" }}
       />
-      
-      {/* Morphing gradient orbs */}
+
+      {/* Morphing gradient orbs — will-change keeps each blurred layer composited,
+          so the transform animation doesn't re-rasterize the heavy blur every frame */}
       <motion.div
         className="absolute left-1/4 top-1/4 h-[500px] w-[500px] rounded-full bg-primary/20 blur-[150px]"
+        style={{ willChange: "transform" }}
         animate={{
           scale: [1, 1.2, 1],
           x: [0, 50, 0],
@@ -250,6 +253,7 @@ function AnimatedGridBackground() {
       />
       <motion.div
         className="absolute right-1/4 bottom-1/4 h-[400px] w-[400px] rounded-full bg-accent/20 blur-[120px]"
+        style={{ willChange: "transform" }}
         animate={{
           scale: [1.2, 1, 1.2],
           x: [0, -40, 0],
@@ -259,6 +263,7 @@ function AnimatedGridBackground() {
       />
       <motion.div
         className="absolute right-1/3 top-1/2 h-[300px] w-[300px] rounded-full bg-chart-3/15 blur-[100px]"
+        style={{ willChange: "transform" }}
         animate={{
           scale: [1, 1.3, 1],
           rotate: [0, 180, 360],
@@ -298,6 +303,7 @@ function FloatingParticles() {
             height: particle.size,
             left: particle.left,
             bottom: "-10%",
+            willChange: "transform, opacity",
           }}
           animate={{
             y: [0, -1200],
