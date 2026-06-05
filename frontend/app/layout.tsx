@@ -40,10 +40,14 @@ export const metadata: Metadata = {
     description: SITE_DESC,
   },
   icons: {
-    // ERA logo (green square + Activity pulse) as an SVG favicon — matches the
-    // home-page logo and is crisp at every size. Supported by all modern browsers.
-    icon: [{ url: '/icon.svg', type: 'image/svg+xml' }],
-    shortcut: ['/icon.svg'],
+    // ERA logo (green square + Activity pulse). SVG for modern browsers (crisp at
+    // any size); PNG raster fallback for WebKit/Safari which doesn't render SVG
+    // favicons (was showing the default "L" letter).
+    icon: [
+      { url: '/icon.svg', type: 'image/svg+xml' },
+      { url: '/icon.png', type: 'image/png', sizes: '48x48' },
+    ],
+    shortcut: ['/icon.png'],
     apple: '/apple-icon.png',
   },
 }

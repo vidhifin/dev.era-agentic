@@ -339,7 +339,7 @@ export function AppSidebar() {
           collapsed ? "w-16" : "w-64"
         )}
       >
-        <SidebarBody />
+        {SidebarBody({})}
       </aside>
 
       {/* ── Mobile: backdrop + slide-in drawer ───────────────────────────── */}
@@ -362,7 +362,7 @@ export function AppSidebar() {
         aria-label="Navigation menu"
         aria-hidden={!mobileOpen}
       >
-        <SidebarBody isMobileDrawer />
+        {SidebarBody({ isMobileDrawer: true })}
       </aside>
     </>
   );
