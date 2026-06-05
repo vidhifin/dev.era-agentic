@@ -1401,6 +1401,28 @@
     }
     .val-nav-btn:hover { background:#eef4ff; color:#1a1f36; }
     .val-nav-btn.active { color:#006fcd; border-left-color:#006fcd; background:#eef4ff; }
+    /* ── "Why the gap?" — the hero tab, made unmissable ── */
+    .val-nav-btn.vnav-gap-hl {
+      color:#fff; font-weight:700; border-left:none; border-radius:9px;
+      margin:6px 6px; padding:11px 12px; width:auto;
+      background:linear-gradient(135deg,#4f46e5,#7c3aed);
+      box-shadow:0 3px 10px rgba(79,70,229,.32);
+      animation:gapGlow 2.4s ease-in-out infinite;
+    }
+    .val-nav-btn.vnav-gap-hl:hover,
+    .val-nav-btn.vnav-gap-hl.active {
+      color:#fff; background:linear-gradient(135deg,#4338ca,#6d28d9);
+      box-shadow:0 4px 14px rgba(79,70,229,.5); animation:none;
+    }
+    .val-nav-btn.vnav-gap-hl .gap-pill {
+      display:inline-block; font-size:.6rem; font-weight:800; letter-spacing:.05em;
+      background:rgba(255,255,255,.22); color:#fff; border-radius:5px;
+      padding:1px 5px; margin-left:6px; vertical-align:middle;
+    }
+    @keyframes gapGlow {
+      0%,100% { box-shadow:0 3px 10px rgba(79,70,229,.32); }
+      50%     { box-shadow:0 3px 18px rgba(124,58,237,.6); }
+    }
     .val-sidebar-spacer { flex:1; }
     .val-sidebar-footer { padding:10px 14px; border-top:1px solid #e1e4e8; flex-shrink:0; }
     /* Content area scrolls internally — page never scrolls for this tab */
@@ -2940,6 +2962,7 @@
         <!-- ── Left sidebar nav ───────────────────────────── -->
         <nav class="val-sidebar">
           <button class="val-nav-btn active" onclick="switchValTab('overview')">📊 Overview</button>
+          <button class="val-nav-btn vnav-gap-hl" id="vnav-gap" onclick="switchValTab('gap')" style="display:none">🔍 Why the gap?<span class="gap-pill">KEY</span></button>
           <button class="val-nav-btn"        onclick="switchValTab('financials')">📋 Financials</button>
           <button class="val-nav-btn" id="vnav-dcf"      onclick="switchValTab('dcf')"      style="display:none">🔬 DCF</button>
           <button class="val-nav-btn" id="vnav-pe"       onclick="switchValTab('pe')"       style="display:none">📈 P/E</button>
@@ -2951,7 +2974,6 @@
           <button class="val-nav-btn"        onclick="switchValTab('forward')">📈 Forward & Broker Calls</button>
           <button class="val-nav-btn" id="vnav-sector"  onclick="switchValTab('sector')">🏭 vs Sector</button>
           <button class="val-nav-btn" id="vnav-rdcf"   onclick="switchValTab('rdcf')" style="display:none">🔄 Reverse DCF</button>
-          <button class="val-nav-btn" id="vnav-gap"    onclick="switchValTab('gap')"  style="display:none">🔍 Why the gap?</button>
           <button class="val-nav-btn"                  onclick="switchValTab('assumptions')">⚙ Assumptions</button>
           <button class="val-nav-btn" id="vnav-sotp"  onclick="switchValTab('sotp')" style="display:none">🏢 SOTP</button>
           <div class="val-sidebar-spacer"></div>
