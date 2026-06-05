@@ -363,8 +363,8 @@ export default function LoginPage() {
 
   const inputStyle = (name: string) => ({
     width: "100%",
-    background: focused === name ? "oklch(0.72 0.19 160 / 0.04)" : "rgba(255,255,255,0.02)",
-    border: `1px solid ${focused === name ? "oklch(0.72 0.19 160 / 0.35)" : "rgba(255,255,255,0.06)"}`,
+    background: focused === name ? "oklch(0.72 0.19 160 / 0.08)" : "var(--input)",
+    border: `1px solid ${focused === name ? "oklch(0.72 0.19 160 / 0.5)" : "var(--border)"}`,
     borderRadius: "8px",
     padding: "13px 16px 13px 42px",
     fontFamily: "'DM Mono', monospace",
@@ -382,7 +382,7 @@ export default function LoginPage() {
         @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;1,400;1,700&family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500;600&display=swap');
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { background: var(--background); color: var(--foreground); }
-        ::placeholder { color: rgba(160,150,120,0.3) !important; }
+        ::placeholder { color: var(--muted-foreground) !important; opacity: 0.7 !important; }
         @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-33.333%); } }
         @keyframes pulse { 0%,100% { opacity:0.7; } 50% { opacity:1; } }
         @keyframes fadeUp { from { opacity:0; transform:translateY(20px); } to { opacity:1; transform:translateY(0); } }
@@ -392,13 +392,13 @@ export default function LoginPage() {
         .form-enter { animation: fadeUp 0.65s cubic-bezier(0.16,1,0.3,1) both 0.1s; }
         .panel-enter { animation: fadeRight 0.65s cubic-bezier(0.16,1,0.3,1) both; }
         .divider { height:1px; background: linear-gradient(90deg, transparent, oklch(0.72 0.19 160 / 0.12), transparent); }
-        .social-btn { background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.06); color: var(--foreground); border-radius: 8px; padding: 12px; cursor: pointer; display:flex; align-items:center; justify-content:center; gap:8px; font-family:'DM Sans',sans-serif; font-size:13px; font-weight:500; transition:all 0.2s; width:100%; }
+        .social-btn { background: var(--overlay-subtle); border: 1px solid var(--glass-border); color: var(--foreground); border-radius: 8px; padding: 12px; cursor: pointer; display:flex; align-items:center; justify-content:center; gap:8px; font-family:'DM Sans',sans-serif; font-size:13px; font-weight:500; transition:all 0.2s; width:100%; }
         .social-btn:hover { background: oklch(0.72 0.19 160 / 0.05); border-color: oklch(0.72 0.19 160 / 0.2); color: oklch(0.80 0.19 160); }
         .submit-btn { width:100%; background: linear-gradient(135deg, oklch(0.72 0.19 160) 0%, oklch(0.80 0.19 160) 100%); border:none; color:var(--primary-foreground); border-radius:8px; padding:14px 24px; font-family:'DM Sans',sans-serif; font-weight:700; font-size:13px; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer; transition:all 0.25s; position:relative; overflow:hidden; }
         .submit-btn:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 8px 32px oklch(0.72 0.19 160 / 0.25); }
         .submit-btn:active:not(:disabled) { transform:translateY(0); }
         .submit-btn:disabled { opacity:0.5; cursor:not-allowed; }
-        .submit-btn::after { content:''; position:absolute; inset:0; background:linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.15) 50%, transparent 100%); background-size:200% 100%; opacity:0; transition:opacity 0.3s; }
+        .submit-btn::after { content:''; position:absolute; inset:0; background:linear-gradient(90deg, transparent 0%, var(--glass-border) 50%, transparent 100%); background-size:200% 100%; opacity:0; transition:opacity 0.3s; }
         .submit-btn:hover::after { opacity:1; animation: shimmer 1.2s infinite; }
         input:-webkit-autofill { -webkit-box-shadow: 0 0 0 100px var(--card) inset !important; -webkit-text-fill-color: var(--foreground) !important; }
       `}</style>
@@ -437,7 +437,7 @@ export default function LoginPage() {
 
           {/* Right panel — form */}
           <div style={{ width: "100%", maxWidth: "480px", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: "48px 32px" }}>
-            <div className="form-enter" style={{ width: "100%", maxWidth: "420px", background: "rgba(0,0,0,0.45)", backdropFilter: "blur(20px)", padding: "40px", borderRadius: "24px", border: "1px solid rgba(255,255,255,0.08)", boxShadow: "0 25px 50px -12px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.1)" }}>
+            <div className="form-enter" style={{ width: "100%", maxWidth: "420px", background: "var(--glass-bg)", backdropFilter: "blur(20px)", padding: "40px", borderRadius: "24px", border: "1px solid var(--glass-border)", boxShadow: "0 25px 50px -12px rgba(0,0,0,0.5), inset 0 1px 0 var(--glass-border)" }}>
               {/* Mobile logo */}
               <div style={{ display: "none", marginBottom: "32px" }} id="mobile-logo">
                 <style>{`@media(max-width:900px){#mobile-logo{display:flex;align-items:center;gap:12px;}}`}</style>
@@ -464,7 +464,7 @@ export default function LoginPage() {
               {step === 1 ? (
                 <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
                   {/* Auth Type Toggle */}
-                  <div style={{ display: "flex", background: "rgba(255,255,255,0.02)", borderRadius: "8px", padding: "4px", border: "1px solid rgba(255,255,255,0.06)", marginBottom: "8px" }}>
+                  <div style={{ display: "flex", background: "var(--overlay-subtle)", borderRadius: "8px", padding: "4px", border: "1px solid var(--glass-border)", marginBottom: "8px" }}>
                     <button type="button" onClick={() => setAuthType("email")}
                       style={{ flex: 1, padding: "8px", borderRadius: "6px", border: "none", background: authType === "email" ? "oklch(0.72 0.19 160 / 0.1)" : "transparent", color: authType === "email" ? "oklch(0.72 0.19 160)" : "var(--muted-foreground)", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", fontWeight: 600, cursor: "pointer", transition: "all 0.2s" }}>
                       Email
@@ -480,7 +480,7 @@ export default function LoginPage() {
                     <div>
                       <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Email</label>
                       <div style={{ position: "relative" }}>
-                        <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
+                        <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.55 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
                           <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>
                         </svg>
                         <input
@@ -496,7 +496,7 @@ export default function LoginPage() {
                     <div>
                       <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Phone Number</label>
                       <div style={{ position: "relative" }}>
-                        <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
+                        <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.55 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
                           <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
                         </svg>
                         <input type="tel" placeholder="+919876543210" value={phone}
@@ -519,7 +519,7 @@ export default function LoginPage() {
                       </Link>
                     </div>
                     <div style={{ position: "relative" }}>
-                      <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
+                      <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.55 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
                         <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                       </svg>
                       <input
@@ -545,7 +545,7 @@ export default function LoginPage() {
                 {/* Remember */}
                 <label style={{ display: "flex", alignItems: "center", gap: "10px", cursor: "pointer", userSelect: "none" }}>
                   <div onClick={() => setRemember(!remember)}
-                    style={{ width: "16px", height: "16px", borderRadius: "4px", border: `1px solid ${remember ? "oklch(0.72 0.19 160 / 0.5)" : "rgba(255,255,255,0.06)"}`, background: remember ? "oklch(0.72 0.19 160 / 0.15)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "all 0.2s", cursor: "pointer" }}>
+                    style={{ width: "16px", height: "16px", borderRadius: "4px", border: `1px solid ${remember ? "oklch(0.72 0.19 160 / 0.5)" : "var(--glass-border)"}`, background: remember ? "oklch(0.72 0.19 160 / 0.15)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "all 0.2s", cursor: "pointer" }}>
                     {remember && <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="2.5"><polyline points="2,6 5,9 10,3"/></svg>}
                   </div>
                   <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "var(--muted-foreground)" }}>Keep me signed in for 30 days</span>
@@ -572,7 +572,7 @@ export default function LoginPage() {
                 <div>
                   <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>6-Digit OTP</label>
                   <div style={{ position: "relative" }}>
-                    <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
+                    <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.55 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
                       <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                     </svg>
                     <input type="text" placeholder="123456" value={otp} maxLength={6}

@@ -337,8 +337,8 @@ export default function SignupPage() {
 
   const inputStyle = (name: string): React.CSSProperties => ({
     width: "100%",
-    background: focused === name ? "oklch(0.72 0.19 160 / 0.04)" : "rgba(255,255,255,0.02)",
-    border: `1px solid ${focused === name ? "oklch(0.72 0.19 160 / 0.35)" : "rgba(255,255,255,0.06)"}`,
+    background: focused === name ? "oklch(0.72 0.19 160 / 0.08)" : "var(--input)",
+    border: `1px solid ${focused === name ? "oklch(0.72 0.19 160 / 0.5)" : "var(--border)"}`,
     borderRadius: "8px",
     padding: "13px 16px 13px 42px",
     fontFamily: "'DM Mono', monospace",
@@ -356,7 +356,7 @@ export default function SignupPage() {
         @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;1,400;1,700&family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500;600&display=swap');
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { background: var(--background); color: var(--foreground); }
-        ::placeholder { color: rgba(160,150,120,0.25) !important; }
+        ::placeholder { color: var(--muted-foreground) !important; opacity: 0.7 !important; }
         @keyframes ticker { from { transform: translateX(0); } to { transform: translateX(-33.333%); } }
         @keyframes fadeUp { from { opacity:0; transform:translateY(20px); } to { opacity:1; transform:translateY(0); } }
         @keyframes fadeLeft { from { opacity:0; transform:translateX(20px); } to { opacity:1; transform:translateX(0); } }
@@ -368,17 +368,17 @@ export default function SignupPage() {
         .panel-enter { animation: fadeLeft 0.65s cubic-bezier(0.16,1,0.3,1) both; }
         .step-content { animation: stepIn 0.35s cubic-bezier(0.16,1,0.3,1) both; }
         .divider { height:1px; background:linear-gradient(90deg, transparent, oklch(0.72 0.19 160 / 0.1), transparent); }
-        .social-btn { background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.06); color:var(--foreground); border-radius:8px; padding:12px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px; font-family:'DM Sans',sans-serif; font-size:13px; font-weight:500; transition:all 0.2s; width:100%; }
+        .social-btn { background:var(--overlay-subtle); border:1px solid var(--glass-border); color:var(--foreground); border-radius:8px; padding:12px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px; font-family:'DM Sans',sans-serif; font-size:13px; font-weight:500; transition:all 0.2s; width:100%; }
         .social-btn:hover { background:oklch(0.72 0.19 160 / 0.05); border-color:oklch(0.72 0.19 160 / 0.2); color:oklch(0.80 0.19 160); }
         .submit-btn { width:100%; background:linear-gradient(135deg,oklch(0.72 0.19 160) 0%,oklch(0.80 0.19 160) 100%); border:none; color:var(--primary-foreground); border-radius:8px; padding:14px 24px; font-family:'DM Sans',sans-serif; font-weight:700; font-size:13px; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer; transition:all 0.25s; position:relative; overflow:hidden; }
         .submit-btn:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 8px 32px oklch(0.72 0.19 160 / 0.25); }
         .submit-btn:active:not(:disabled) { transform:translateY(0); }
         .submit-btn:disabled { opacity:0.45; cursor:not-allowed; }
-        .submit-btn::after { content:''; position:absolute; inset:0; background:linear-gradient(90deg,transparent 0%,rgba(255,255,255,0.15) 50%,transparent 100%); background-size:200% 100%; opacity:0; transition:opacity 0.3s; }
+        .submit-btn::after { content:''; position:absolute; inset:0; background:linear-gradient(90deg,transparent 0%,var(--glass-border) 50%,transparent 100%); background-size:200% 100%; opacity:0; transition:opacity 0.3s; }
         .submit-btn:hover::after { opacity:1; animation:shimmer 1.2s infinite; }
-        .ghost-btn { background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.06); color:var(--muted-foreground); border-radius:8px; padding:14px 20px; font-family:'DM Sans',sans-serif; font-weight:600; font-size:12px; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer; transition:all 0.2s; }
+        .ghost-btn { background:var(--overlay-subtle); border:1px solid var(--glass-border); color:var(--muted-foreground); border-radius:8px; padding:14px 20px; font-family:'DM Sans',sans-serif; font-weight:600; font-size:12px; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer; transition:all 0.2s; }
         .ghost-btn:hover { border-color:oklch(0.72 0.19 160 / 0.2); color:var(--foreground); }
-        .plan-card { border:1px solid rgba(255,255,255,0.05); border-radius:12px; padding:20px; cursor:pointer; transition:all 0.25s; background:rgba(255,255,255,0.01); position:relative; }
+        .plan-card { border:1px solid var(--overlay-hover); border-radius:12px; padding:20px; cursor:pointer; transition:all 0.25s; background:var(--overlay-subtle); position:relative; }
         .plan-card:hover { border-color:oklch(0.72 0.19 160 / 0.2); }
         .plan-card.active-plan { border-color:oklch(0.72 0.19 160 / 0.4); background:oklch(0.72 0.19 160 / 0.04); box-shadow:0 0 0 1px oklch(0.72 0.19 160 / 0.15), inset 0 1px 0 oklch(0.72 0.19 160 / 0.08); }
         input:-webkit-autofill { -webkit-box-shadow:0 0 0 100px var(--card) inset !important; -webkit-text-fill-color:var(--foreground) !important; }
@@ -410,7 +410,7 @@ export default function SignupPage() {
 
           {/* Left — form column */}
           <div style={{ width: "100%", maxWidth: "520px", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: "48px 32px" }}>
-            <div className="form-enter" style={{ width: "100%", maxWidth: "420px", background: "rgba(0,0,0,0.45)", backdropFilter: "blur(20px)", padding: "40px", borderRadius: "24px", border: "1px solid rgba(255,255,255,0.08)", boxShadow: "0 25px 50px -12px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.1)" }}>
+            <div className="form-enter" style={{ width: "100%", maxWidth: "420px", background: "var(--glass-bg)", backdropFilter: "blur(20px)", padding: "40px", borderRadius: "24px", border: "1px solid var(--glass-border)", boxShadow: "0 25px 50px -12px rgba(0,0,0,0.5), inset 0 1px 0 var(--glass-border)" }}>
 
               {/* Logo */}
               <div style={{ display: "flex", alignItems: "center", gap: "12px", marginBottom: "40px" }}>
@@ -457,7 +457,7 @@ export default function SignupPage() {
                     <div>
                       <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Full Name</label>
                       <div style={{ position: "relative" }}>
-                        <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
+                        <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.55 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
                           <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
                         </svg>
                         <input type="text" placeholder="Rahul Mehta" value={form.name}
@@ -468,7 +468,7 @@ export default function SignupPage() {
                     </div>
 
                     {/* Auth Type Toggle */}
-                    <div style={{ display: "flex", background: "rgba(255,255,255,0.02)", borderRadius: "8px", padding: "4px", border: "1px solid rgba(255,255,255,0.06)", marginBottom: "8px" }}>
+                    <div style={{ display: "flex", background: "var(--overlay-subtle)", borderRadius: "8px", padding: "4px", border: "1px solid var(--glass-border)", marginBottom: "8px" }}>
                       <button type="button" onClick={() => setAuthType("email")}
                         style={{ flex: 1, padding: "8px", borderRadius: "6px", border: "none", background: authType === "email" ? "oklch(0.72 0.19 160 / 0.1)" : "transparent", color: authType === "email" ? "oklch(0.72 0.19 160)" : "var(--muted-foreground)", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", fontWeight: 600, cursor: "pointer", transition: "all 0.2s" }}>
                         Email
@@ -484,7 +484,7 @@ export default function SignupPage() {
                       <div>
                         <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Email</label>
                         <div style={{ position: "relative" }}>
-                          <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
+                          <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.55 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
                             <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>
                           </svg>
                           <input type="email" placeholder="name@example.com" value={form.email}
@@ -497,7 +497,7 @@ export default function SignupPage() {
                       <div>
                         <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Phone Number</label>
                         <div style={{ position: "relative" }}>
-                          <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
+                          <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.55 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
                             <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
                           </svg>
                           <input type="tel" placeholder="+919876543210" value={form.phone}
@@ -513,7 +513,7 @@ export default function SignupPage() {
                       <div>
                         <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Password</label>
                         <div style={{ position: "relative" }}>
-                          <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
+                          <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.55 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
                             <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                           </svg>
                           <input type={showPw ? "text" : "password"} placeholder="Create a strong password" value={form.password}
@@ -547,7 +547,7 @@ export default function SignupPage() {
                     {/* Terms */}
                     <label style={{ display: "flex", alignItems: "flex-start", gap: "10px", cursor: "pointer", userSelect: "none" }}>
                       <div onClick={() => setForm({ ...form, agree: !form.agree })}
-                        style={{ width: "16px", height: "16px", borderRadius: "4px", border: `1px solid ${form.agree ? "oklch(0.72 0.19 160 / 0.45)" : "rgba(255,255,255,0.06)"}`, background: form.agree ? "oklch(0.72 0.19 160 / 0.12)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "all 0.2s", cursor: "pointer", marginTop: "1px" }}>
+                        style={{ width: "16px", height: "16px", borderRadius: "4px", border: `1px solid ${form.agree ? "oklch(0.72 0.19 160 / 0.45)" : "var(--glass-border)"}`, background: form.agree ? "oklch(0.72 0.19 160 / 0.12)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "all 0.2s", cursor: "pointer", marginTop: "1px" }}>
                         {form.agree && (
                           <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="2.5" style={{ animation: "checkPop 0.25s cubic-bezier(0.34,1.56,0.64,1) both" }}>
                             <polyline points="2,6 5,9 10,3"/>
@@ -601,7 +601,7 @@ export default function SignupPage() {
                         </div>
                         {/* Selection indicator */}
                         <div style={{ position: "absolute", top: "16px", right: p.tag ? "16px" : "16px", marginTop: p.tag ? "20px" : "0" }}>
-                          <div style={{ width: "18px", height: "18px", borderRadius: "50%", border: `1.5px solid ${plan === p.id ? p.accent : "rgba(255,255,255,0.08)"}`, background: plan === p.id ? `oklch(0.72 0.19 160 / 0.1)` : "transparent", display: "flex", alignItems: "center", justifyContent: "center", transition: "all 0.2s" }}>
+                          <div style={{ width: "18px", height: "18px", borderRadius: "50%", border: `1.5px solid ${plan === p.id ? p.accent : "var(--glass-border)"}`, background: plan === p.id ? `oklch(0.72 0.19 160 / 0.1)` : "transparent", display: "flex", alignItems: "center", justifyContent: "center", transition: "all 0.2s" }}>
                             {plan === p.id && <div style={{ width: "8px", height: "8px", borderRadius: "50%", background: p.accent }} />}
                           </div>
                         </div>
@@ -630,7 +630,7 @@ export default function SignupPage() {
                     <div>
                       <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>One-Time Password</label>
                       <div style={{ position: "relative" }}>
-                        <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
+                        <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.55 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
                           <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                         </svg>
                         <input type="text" placeholder="123456" value={otp}
