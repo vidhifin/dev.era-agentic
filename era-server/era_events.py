@@ -16,7 +16,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from db.engine import SessionLocal
+from db.engine import SessionLocal, CacheSessionLocal
 from db.models import EraEventAlert, NseEvent
 
 _HERE        = Path(__file__).parent
@@ -39,7 +39,9 @@ def _upcoming_events(symbols: list, days: int = DAYS_AHEAD) -> list:
     today = datetime.utcnow().date()
     end   = today + timedelta(days=days)
     try:
-        with SessionLocal() as db:
+        # NseEvent lives in the shared store (universal data); per-user alerts
+        # (EraEventAlert) below stay on the per-env app DB.
+        with CacheSessionLocal() as db:
             rows = db.execute(
                 select(
                     NseEvent.symbol, NseEvent.event_type,

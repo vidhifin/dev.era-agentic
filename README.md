@@ -153,14 +153,15 @@ Managed via `era-server/db/` (`base.py`, `engine.py`, `models.py`) + Alembic
 | Recommendations | `recommendations` |
 | Feedback | `feedback` |
 | Analytics | `events` |
-| NSE calendar | `nse_events`, `scrape_meta` |
-| Macro | `macro_indicators`, `macro_narratives` |
 | Watchlist | `watchlists`, `watchlist_stocks` |
-| News pipeline + caches | `news_summaries`, `news_stock_links`, `news_ingest_log`, `gap_stories` |
+| **Shared — universal data + caches** | `macro_indicators`, `macro_narratives`, `nse_events`, `scrape_meta`, `news_summaries`, `news_stock_links`, `news_ingest_log`, `gap_stories` |
 
 > **Shared, DB_TARGET-independent.** These live in **one** physical DB (default: the
 > prod DB, override with `CACHE_DATABASE_URL`) via `db.engine.resolve_cache_url()`, so
-> dev and prod share them. `gap_stories` caches "why the gap?" narratives.
+> dev and prod read/write a single copy. They hold **universal** content (not per-user):
+> macro indicators (IMF/World Bank/RBI) + the NSE corporate calendar are scraped **once**
+> and read by both envs (via `CacheSessionLocal`); `gap_stories` caches "why the gap?"
+> narratives. (Per-user event *alerts* in `era_event_alerts` stay per-env.)
 >
 > **Unified news pipeline** (`news_pipeline.py`): every article is fetched once and
 > analyzed once (deduped by `url_hash` **and** normalized `title_key` + Jaccard, so a

@@ -35,7 +35,9 @@ import requests
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from db.engine import SessionLocal
+# NSE calendar (board meetings/results/corp actions) is UNIVERSAL — store it once
+# in the shared DB (resolve_cache_url) so dev+prod read one copy; scraper runs once.
+from db.engine import CacheSessionLocal as SessionLocal
 from db.models import NseEvent, ScrapeMeta
 
 # ─────────────────────────────────────────────────────────────────────────────

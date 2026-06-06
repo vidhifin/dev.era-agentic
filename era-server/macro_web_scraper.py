@@ -38,7 +38,9 @@ import requests
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from db.engine import SessionLocal
+# Macro data (IMF/World Bank/RBI) is UNIVERSAL — store it once in the shared DB
+# (resolve_cache_url) so dev+prod read one copy and the scraper runs once.
+from db.engine import CacheSessionLocal as SessionLocal
 from db.models import MacroIndicator, MacroNarrative
 
 # ─────────────────────────────────────────────────────────────────────────────
