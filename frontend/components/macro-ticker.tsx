@@ -11,8 +11,8 @@ const MACRO_METRICS: { key: string; label: string }[] = [
   { key: "bse_sensex", label: "Sensex" },
   { key: "india_repo_rate_pct", label: "Repo Rate" },
   { key: "usd_inr", label: "USD/INR" },
-  { key: "cpi_inflation", label: "CPI Inflation" },
-  { key: "gdp_growth", label: "GDP Growth" },
+  { key: "india_cpi_yoy", label: "CPI Inflation" },
+  { key: "india_gdp_growth_pct", label: "GDP Growth" },
 ];
 
 // Shape returned by GET /api/macro
