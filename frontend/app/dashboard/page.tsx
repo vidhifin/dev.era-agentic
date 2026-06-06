@@ -425,6 +425,35 @@ function DashboardContent() {
             {/* Quick actions */}
             <QuickActions onAction={showToast} />
 
+            {/* Latest quarter results strip */}
+            {financialData?.quarterly?.length > 0 && (() => {
+              const q = financialData.quarterly;
+              const latest: any = q[q.length - 1];
+              const prevY: any = q.length > 4 ? q[q.length - 5] : null;
+              const prevQ: any = q.length > 1 ? q[q.length - 2] : null;
+              const gr = (cur: number, prev?: number) => (prev != null && prev !== 0 ? ((cur - prev) / Math.abs(prev)) * 100 : null);
+              const Chip = ({ label, val, growth }: { label: string; val: number; growth: number | null }) => (
+                <div className="rounded-lg border border-border/50 bg-secondary/20 px-4 py-2.5">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p>
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-base font-bold font-mono">{val != null ? "₹" + Number(val).toLocaleString("en-IN") + " Cr" : "—"}</span>
+                    {growth != null && <span className={"text-xs font-mono " + (growth >= 0 ? "text-green-500" : "text-destructive")}>{growth >= 0 ? "+" : ""}{growth.toFixed(1)}%</span>}
+                  </div>
+                </div>
+              );
+              return (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-muted-foreground">Latest quarter · {latest.quarter} (vs year-ago)</p>
+                  <div className="flex flex-wrap gap-3">
+                    <Chip label="Revenue" val={latest.revenue} growth={gr(latest.revenue, prevY?.revenue)} />
+                    <Chip label="Net Profit" val={latest.netProfit} growth={gr(latest.netProfit, prevY?.netProfit)} />
+                    <Chip label="EBITDA" val={latest.ebitda} growth={gr(latest.ebitda, prevY?.ebitda)} />
+                    <Chip label="Revenue QoQ" val={latest.revenue} growth={gr(latest.revenue, prevQ?.revenue)} />
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Key Metrics Grid */}
             <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
               <MetricsCard
@@ -439,16 +468,14 @@ function DashboardContent() {
                 title="P/E Ratio"
                 value={stockData.pe || "N/A"}
                 subtitle="TTM Basis"
-                trend={2.4}
                 icon={<TrendingUp className="h-4 w-4" />}
                 tooltip="Price to Earnings ratio (Trailing Twelve Months)"
                 delay={1}
               />
               <MetricsCard
                 title="ROE"
-                value={stockData.roe != null ? `${stockData.roe}%` : "N/A"}
+                value={stockData.roe && stockData.roe !== "-" ? `${stockData.roe}%` : "N/A"}
                 subtitle="Return on Equity"
-                trend={-0.8}
                 icon={<Percent className="h-4 w-4" />}
                 tooltip="Net income divided by shareholders' equity"
                 delay={2}
@@ -465,7 +492,6 @@ function DashboardContent() {
                 title="Debt/Equity"
                 value={stockData.debtToEquity || "N/A"}
                 subtitle="Leverage Ratio"
-                trend={-5.2}
                 icon={<Scale className="h-4 w-4" />}
                 tooltip="Total debt divided by total equity"
                 delay={4}

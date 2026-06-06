@@ -58,7 +58,7 @@ export function useStockData(ticker: string = "RELIANCE") {
           pe: latestYear && latestYear.eps > 0 ? (currentPrice / latestYear.eps).toFixed(1) : "-",
           eps: latestYear ? latestYear.eps : "-",
           bookValue: latestYear ? latestYear.book_value_per_share : "-",
-          roe: "-", // Could calculate from net_profit / equity
+          roe: latestYear && latestYear.equity ? ((latestYear.net_profit / latestYear.equity) * 100).toFixed(1) : "-",
           roce: "-",
           debtToEquity: "-", // Could calculate if debt is available
           dividendYield: "-",
@@ -78,7 +78,8 @@ export function useStockData(ticker: string = "RELIANCE") {
         if (result.dates && result.dates.length > 0) {
             for (let i = 0; i < result.dates.length; i++) {
                 const eps = result.earnings && result.earnings.length > 0 ? result.earnings[result.earnings.length-1].eps : 0;
-                const px = result.close[i];
+                // Split/bonus-adjusted close so the trend line and P/E aren't distorted by corporate actions.
+                const px = result.adjclose && result.adjclose[i] != null ? result.adjclose[i] : result.close[i];
                 newPriceHistory.push({
                     date: result.dates[i], // Full YYYY-MM-DD date
                     price: px,
