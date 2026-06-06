@@ -1,92 +1,193 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { SectorBenchmarks } from "@/components/sector-benchmarks";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Calculator,
-  TrendingUp,
-  AlertTriangle,
-  FileSpreadsheet,
-  Download,
-  Search,
+  Calculator, TrendingUp, AlertTriangle, Download, Search, Loader2,
 } from "lucide-react";
 import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip as RechartsTooltip,
-  ResponsiveContainer,
-  ReferenceLine,
-  Cell,
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip,
+  ResponsiveContainer, ReferenceLine, Cell,
 } from "recharts";
+
+const API = process.env.NEXT_PUBLIC_API_URL || "";
+
+// ── helpers ──────────────────────────────────────────────────────────────────
+
+function getVerdictColor(verdict = "") {
+  if (verdict.includes("UNDER")) return "bg-green-500/10 text-green-500 border-green-500/20";
+  if (verdict.includes("OVER")) return "bg-destructive/10 text-destructive border-destructive/20";
+  return "bg-yellow-500/10 text-yellow-500 border-yellow-500/20";
+}
+
+function humanize(k: string) {
+  return k.replace(/_/g, " ").replace(/\bpct\b/gi, "%").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function fmt(v: any): string {
+  if (v == null || v === "") return "—";
+  if (typeof v === "number") return Number.isInteger(v) ? v.toLocaleString() : v.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  if (Array.isArray(v)) return v.join(", ");
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
+
+// Render a flat object as a label→value grid (skips nested objects/arrays).
+function KeyVals({ obj }: { obj: Record<string, any> }) {
+  const entries = Object.entries(obj || {}).filter(
+    ([, v]) => v == null || typeof v !== "object" || Array.isArray(v)
+  );
+  if (!entries.length) return <p className="text-sm text-muted-foreground">No data.</p>;
+  return (
+    <div className="grid sm:grid-cols-2 gap-x-8 gap-y-2">
+      {entries.map(([k, v]) => (
+        <div key={k} className="flex justify-between gap-4 border-b border-border/30 py-1.5 text-sm">
+          <span className="text-muted-foreground">{humanize(k)}</span>
+          <span className="font-mono font-medium text-right">{fmt(v)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Render a {headers:[], rows:{label:[...]}} financial statement.
+function FinTable({ data }: { data: { headers?: string[]; rows?: Record<string, any[]> } }) {
+  const headers = data?.headers || [];
+  const rows = data?.rows || {};
+  const labels = Object.keys(rows);
+  if (!labels.length) return <p className="text-sm text-muted-foreground">Not available.</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-border/50 text-xs uppercase text-muted-foreground">
+            <th className="px-3 py-2 text-left font-semibold">Item</th>
+            {headers.map((h, i) => <th key={i} className="px-3 py-2 text-right font-semibold whitespace-nowrap">{h}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {labels.map((lbl) => (
+            <tr key={lbl} className="border-b border-border/20 hover:bg-secondary/20">
+              <td className="px-3 py-2 font-medium whitespace-nowrap">{lbl}</td>
+              {(rows[lbl] || []).map((v, i) => <td key={i} className="px-3 py-2 text-right font-mono">{fmt(v)}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Card({ title, children }: { title?: string; children: React.ReactNode }) {
+  return (
+    <div className="glass-card rounded-xl p-6">
+      {title && <h3 className="text-lg font-semibold mb-4">{title}</h3>}
+      {children}
+    </div>
+  );
+}
+
+// ── main ───────────────────────────────────────────────────────────────────
 
 export function ValuationView() {
   const [ticker, setTicker] = useState("");
+  const [rfr, setRfr] = useState("7.0");
+  const [erp, setErp] = useState("6.5");
+  const [tg, setTg] = useState("5.0");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [errorMsg, setErrorMsg] = useState("");
+  const [tab, setTab] = useState("overview");
+
+  // lazily-fetched, tab-scoped data
+  const [forward, setForward] = useState<{ loading: boolean; data: any | null }>({ loading: false, data: null });
+  const [sotp, setSotp] = useState<{ loading: boolean; data: any | null }>({ loading: false, data: null });
 
   const handleRunValuation = async () => {
     if (!ticker) return;
     setIsSubmitting(true);
     setErrorMsg("");
     setResult(null);
-
-    const API = process.env.NEXT_PUBLIC_API_URL || "";
-
+    setForward({ loading: false, data: null });
+    setSotp({ loading: false, data: null });
+    setTab("overview");
     try {
-      // Connecting to the backend
       const res = await fetch(`${API}/api/valuation`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ticker: ticker.toUpperCase(),
           use_local_db: true,
-          risk_free_rate: 0.07,
-          equity_risk_prem: 0.065,
-          terminal_growth: 0.05,
+          risk_free_rate: (parseFloat(rfr) || 7) / 100,
+          equity_risk_prem: (parseFloat(erp) || 6.5) / 100,
+          terminal_growth: (parseFloat(tg) || 5) / 100,
         }),
       });
-
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || data.detail || "Failed to fetch valuation");
-      }
+      if (!res.ok) throw new Error(data.error || data.detail || "Failed to fetch valuation");
       setResult(data);
     } catch (e: any) {
-      console.error(e);
       setErrorMsg(e.message || "An error occurred connecting to the server.");
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const getVerdictColor = (verdict: string) => {
-    if (verdict.includes("UNDERVALUED")) return "bg-green-500/10 text-green-500 border-green-500/20";
-    if (verdict.includes("OVERVALUED")) return "bg-destructive/10 text-destructive border-destructive/20";
-    return "bg-yellow-500/10 text-yellow-500 border-yellow-500/20";
-  };
+  const sym = result?.ticker || ticker.toUpperCase();
+
+  // Lazy fetches when their tab opens
+  useEffect(() => {
+    if (!result) return;
+    if (tab === "forward" && !forward.data && !forward.loading) {
+      setForward({ loading: true, data: null });
+      fetch(`${API}/api/in-guidance/${encodeURIComponent(sym)}`)
+        .then((r) => r.json()).then((d) => setForward({ loading: false, data: d }))
+        .catch(() => setForward({ loading: false, data: { error: true } }));
+    }
+    if (tab === "sotp" && !sotp.data && !sotp.loading) {
+      setSotp({ loading: true, data: null });
+      fetch(`${API}/api/sotp-segments/${encodeURIComponent(sym)}`)
+        .then((r) => r.json()).then((d) => setSotp({ loading: false, data: d }))
+        .catch(() => setSotp({ loading: false, data: { error: true } }));
+    }
+  }, [tab, result, sym, forward, sotp]);
+
+  // Which sub-tabs to show, given the response
+  const models: any[] = result?.models || [];
+  const gapStory = result?.gap_story && Object.keys(result.gap_story).length ? result.gap_story : null;
+  const hasFin = result?.financials && (
+    Object.keys(result.financials.profit_loss?.rows || {}).length ||
+    Object.keys(result.financials.balance_sheet?.rows || {}).length
+  );
+  const hasReverse = result?.reverse_dcf && Object.keys(result.reverse_dcf).length;
+  const assumptions = result?.assumptions || {};
+  const selection = result?.model_selection || {};
+
+  const tabs: { id: string; label: string }[] = result ? [
+    { id: "overview", label: "Overview" },
+    ...(gapStory ? [{ id: "gap", label: "🔍 Why the gap?" }] : []),
+    { id: "models", label: "Models" },
+    ...(hasFin ? [{ id: "financials", label: "Financials" }] : []),
+    { id: "forward", label: "Forward & Broker" },
+    { id: "sector", label: "vs Sector" },
+    ...(hasReverse ? [{ id: "reverse", label: "Reverse DCF" }] : []),
+    { id: "assumptions", label: "Assumptions" },
+    { id: "sotp", label: "SOTP" },
+  ] : [];
 
   return (
     <div className="space-y-6 animate-fade-in">
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Calculator className="h-6 w-6 text-primary" />
-          Equity Valuation Engine
+          <Calculator className="h-6 w-6 text-primary" /> Equity Valuation Engine
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          DCF · EV/EBITDA · P/E · SOTP · NAV
+          Multi-model intrinsic value · DCF · multiples · SOTP · reverse-DCF · grounded gap narrative
         </p>
       </div>
 
@@ -96,159 +197,280 @@ export function ValuationView() {
           <label className="text-xs font-semibold text-muted-foreground uppercase">NSE Ticker</label>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              value={ticker}
-              onChange={(e) => setTicker(e.target.value)}
-              placeholder="e.g. HDFCBANK, TCS"
-              className="pl-9 bg-secondary/50 uppercase"
-              onKeyDown={(e) => e.key === "Enter" && handleRunValuation()}
-            />
+            <Input value={ticker} onChange={(e) => setTicker(e.target.value)} placeholder="e.g. HDFCBANK, TCS"
+              className="pl-9 bg-secondary/50 uppercase" onKeyDown={(e) => e.key === "Enter" && handleRunValuation()} />
           </div>
         </div>
-        
-        <div className="space-y-2 w-40">
-          <label className="text-xs font-semibold text-muted-foreground uppercase">Company Type</label>
-          <Select defaultValue="auto">
-            <SelectTrigger className="bg-secondary/50">
-              <SelectValue placeholder="Auto-Detect" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="auto">Auto-Detect</SelectItem>
-              <SelectItem value="banks">Banks</SelectItem>
-              <SelectItem value="manufacturing">Manufacturing</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
         <div className="space-y-2 w-28">
           <label className="text-xs font-semibold text-muted-foreground uppercase">RFR (%)</label>
-          <Input defaultValue="7.0" className="bg-secondary/50" type="number" />
+          <Input value={rfr} onChange={(e) => setRfr(e.target.value)} className="bg-secondary/50" type="number" />
         </div>
-
         <div className="space-y-2 w-28">
           <label className="text-xs font-semibold text-muted-foreground uppercase">ERP (%)</label>
-          <Input defaultValue="6.5" className="bg-secondary/50" type="number" />
+          <Input value={erp} onChange={(e) => setErp(e.target.value)} className="bg-secondary/50" type="number" />
         </div>
-
         <div className="space-y-2 w-32">
           <label className="text-xs font-semibold text-muted-foreground uppercase">Term. Growth</label>
-          <Input defaultValue="5.0" className="bg-secondary/50" type="number" />
+          <Input value={tg} onChange={(e) => setTg(e.target.value)} className="bg-secondary/50" type="number" />
         </div>
-
-        <Button 
-          onClick={handleRunValuation} 
-          disabled={!ticker || isSubmitting}
-          className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold px-8"
-        >
-          {isSubmitting ? (
-            <span className="flex items-center gap-2">
-              <div className="h-4 w-4 animate-spin rounded-full border-2 border-background border-t-transparent" />
-              Running...
-            </span>
-          ) : (
-            <span className="flex items-center gap-2">
-              <TrendingUp className="h-4 w-4" />
-              Run Valuation
-            </span>
-          )}
+        <Button onClick={handleRunValuation} disabled={!ticker || isSubmitting}
+          className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold px-8">
+          {isSubmitting
+            ? <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Running...</span>
+            : <span className="flex items-center gap-2"><TrendingUp className="h-4 w-4" /> Run Valuation</span>}
         </Button>
       </div>
 
       {errorMsg && (
         <div className="bg-destructive/10 text-destructive border border-destructive/20 rounded-xl p-4 flex items-center gap-3">
-          <AlertTriangle className="h-5 w-5 flex-shrink-0" />
-          <p className="text-sm font-medium">{errorMsg}</p>
+          <AlertTriangle className="h-5 w-5 flex-shrink-0" /><p className="text-sm font-medium">{errorMsg}</p>
         </div>
       )}
 
-      {/* Results */}
       {result && (
         <div className="space-y-6 animate-fade-in-up">
-          {/* Verdict Banner */}
+          {/* Verdict banner */}
           <div className={cn("rounded-xl border p-6 text-center", getVerdictColor(result.overall_verdict))}>
-            <h2 className="text-2xl font-bold mb-2">
-              {result.overall_verdict} — {result.company_name} ({result.ticker})
-            </h2>
-            <p className="opacity-80">
-              IV Range ₹{result.iv_low.toLocaleString()} – ₹{result.iv_high.toLocaleString()} · 
-              Avg IV ₹{result.iv_avg.toLocaleString()} · 
-              {result.upside >= 0 ? "+" : ""}{result.upside.toFixed(1)}% upside · 
+            <h2 className="text-2xl font-bold mb-2">{result.overall_verdict} — {result.company_name} ({result.ticker})</h2>
+            <p className="opacity-80 text-sm">
+              IV ₹{fmt(result.iv_low)} – ₹{fmt(result.iv_high)} · Avg ₹{fmt(result.iv_avg)} ·{" "}
+              {result.upside >= 0 ? "+" : ""}{fmt(result.upside)}% upside · CMP ₹{fmt(result.current_price)} ·{" "}
               {result.company_type} · {result.sector}
             </p>
           </div>
 
-          <div className="grid lg:grid-cols-2 gap-6">
-            {/* Chart */}
-            <div className="glass-card rounded-xl p-6">
-              <h3 className="text-lg font-semibold mb-6 flex items-center gap-2">
-                <BarChart className="h-5 w-5 text-primary" />
-                Intrinsic Value vs Current Price
-              </h3>
-              <div className="h-[300px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={result.models} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                    <XAxis dataKey="method" axisLine={false} tickLine={false} tick={{fill: "var(--muted-foreground)", fontSize: 12}} />
-                    <YAxis axisLine={false} tickLine={false} tick={{fill: "var(--muted-foreground)", fontSize: 12}} />
-                    <RechartsTooltip 
-                      cursor={{fill: "var(--muted)", opacity: 0.4}}
-                      contentStyle={{ backgroundColor: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px" }}
-                      formatter={(value: number) => [`₹${value.toLocaleString()}`, "Intrinsic Value"]}
-                    />
-                    <ReferenceLine y={result.current_price} stroke="oklch(0.72 0.19 160)" strokeDasharray="3 3" />
-                    <Bar dataKey="iv" radius={[4, 4, 0, 0]}>
-                      {result.models.map((entry: any, index: number) => (
-                        <Cell key={`cell-${index}`} fill={entry.upside > 0 ? "oklch(0.62 0.19 160)" : "oklch(0.62 0.19 25)"} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
+          <Tabs value={tab} onValueChange={setTab}>
+            <TabsList className="flex flex-wrap h-auto justify-start gap-1">
+              {tabs.map((t) => <TabsTrigger key={t.id} value={t.id} className="text-xs sm:text-sm">{t.label}</TabsTrigger>)}
+            </TabsList>
 
-            {/* Model Table */}
-            <div className="glass-card rounded-xl p-6 overflow-hidden flex flex-col">
-              <h3 className="text-lg font-semibold mb-6 flex items-center gap-2">
-                <Calculator className="h-5 w-5 text-primary" />
-                Valuation Models
-              </h3>
-              <div className="overflow-x-auto flex-1">
-                <table className="w-full text-sm text-left">
-                  <thead className="text-xs text-muted-foreground uppercase border-b border-border/50">
-                    <tr>
-                      <th className="px-4 py-3 font-semibold">Model</th>
-                      <th className="px-4 py-3 font-semibold">Intrinsic Value</th>
-                      <th className="px-4 py-3 font-semibold">Upside</th>
-                      <th className="px-4 py-3 font-semibold">Verdict</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {result.models.map((m: any, i: number) => (
-                      <tr key={i} className="border-b border-border/50 hover:bg-secondary/20 transition-colors">
-                        <td className="px-4 py-4 font-medium">{m.method}</td>
-                        <td className="px-4 py-4">₹{m.iv.toLocaleString()}</td>
-                        <td className={cn("px-4 py-4 font-bold", m.upside >= 0 ? "text-green-500" : "text-destructive")}>
-                          {m.upside > 0 ? "+" : ""}{m.upside.toFixed(1)}%
-                        </td>
-                        <td className="px-4 py-4">
-                          <span className={cn("px-2 py-1 rounded-full text-xs font-semibold border", getVerdictColor(m.verdict))}>
-                            {m.verdict}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            {/* OVERVIEW */}
+            <TabsContent value="overview" className="space-y-6 pt-4">
+              <div className="grid lg:grid-cols-2 gap-6">
+                <Card title="Intrinsic Value vs Current Price">
+                  <div className="h-[300px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={models} margin={{ top: 20, right: 20, left: 10, bottom: 5 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                        <XAxis dataKey="method" axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} interval={0} angle={-20} textAnchor="end" height={60} />
+                        <YAxis axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 12 }} />
+                        <RechartsTooltip cursor={{ fill: "var(--muted)", opacity: 0.4 }}
+                          contentStyle={{ backgroundColor: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px" }}
+                          formatter={(v: number) => [`₹${v.toLocaleString()}`, "Intrinsic Value"]} />
+                        <ReferenceLine y={result.current_price} stroke="oklch(0.72 0.19 160)" strokeDasharray="3 3" />
+                        <Bar dataKey="iv" radius={[4, 4, 0, 0]}>
+                          {models.map((e: any, i: number) => <Cell key={i} fill={e.upside > 0 ? "oklch(0.62 0.19 160)" : "oklch(0.62 0.19 25)"} />)}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </Card>
+                <Card title="Valuation Models">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead className="text-xs text-muted-foreground uppercase border-b border-border/50">
+                        <tr><th className="px-3 py-2">Model</th><th className="px-3 py-2">IV</th><th className="px-3 py-2">Upside</th><th className="px-3 py-2">Verdict</th></tr>
+                      </thead>
+                      <tbody>
+                        {models.map((m: any, i: number) => (
+                          <tr key={i} className="border-b border-border/40 hover:bg-secondary/20">
+                            <td className="px-3 py-3 font-medium">{m.method}</td>
+                            <td className="px-3 py-3 font-mono">₹{fmt(m.iv)}</td>
+                            <td className={cn("px-3 py-3 font-bold", m.upside >= 0 ? "text-green-500" : "text-destructive")}>{m.upside > 0 ? "+" : ""}{fmt(m.upside)}%</td>
+                            <td className="px-3 py-3"><span className={cn("px-2 py-1 rounded-full text-xs font-semibold border", getVerdictColor(m.verdict))}>{m.verdict}</span></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </Card>
               </div>
-            </div>
-          </div>
-          
-          <div className="flex justify-end pt-4">
-             <Button variant="outline" className="gap-2">
-               <Download className="h-4 w-4" />
-               Download Excel Report
-             </Button>
-          </div>
+              {Array.isArray(result.risks) && result.risks.length > 0 && (
+                <Card title="Key Risks">
+                  <ul className="space-y-2 text-sm">
+                    {result.risks.map((r: any, i: number) => (
+                      <li key={i} className="flex gap-2"><AlertTriangle className="h-4 w-4 text-yellow-500 mt-0.5 shrink-0" /><span>{typeof r === "string" ? r : r.text || JSON.stringify(r)}</span></li>
+                    ))}
+                  </ul>
+                </Card>
+              )}
+              <div className="flex justify-end">
+                <Button variant="outline" className="gap-2" asChild>
+                  <a href={`${API}/api/valuation/${encodeURIComponent(sym)}/excel`} target="_blank" rel="noopener noreferrer">
+                    <Download className="h-4 w-4" /> Download Excel Report
+                  </a>
+                </Button>
+              </div>
+            </TabsContent>
+
+            {/* WHY THE GAP */}
+            {gapStory && (
+              <TabsContent value="gap" className="pt-4">
+                <Card title="🔍 Why the gap? — grounded narrative">
+                  {gapStory.headline && <p className="text-lg font-semibold mb-3">{gapStory.headline}</p>}
+                  {gapStory.thesis && <p className="text-sm leading-relaxed whitespace-pre-wrap mb-4">{gapStory.thesis}</p>}
+                  {Array.isArray(gapStory.drivers) && gapStory.drivers.length > 0 && (
+                    <div className="mb-4">
+                      <h4 className="font-semibold text-sm mb-2">Drivers</h4>
+                      <ul className="space-y-1.5 text-sm">
+                        {gapStory.drivers.map((d: any, i: number) => <li key={i} className="flex gap-2">•<span>{typeof d === "string" ? d : d.text || d.point || JSON.stringify(d)}</span></li>)}
+                      </ul>
+                    </div>
+                  )}
+                  {Array.isArray(gapStory.risks) && gapStory.risks.length > 0 && (
+                    <div className="mb-4">
+                      <h4 className="font-semibold text-sm mb-2 text-yellow-500">Risks / counterpoints</h4>
+                      <ul className="space-y-1.5 text-sm">
+                        {gapStory.risks.map((d: any, i: number) => <li key={i} className="flex gap-2">•<span>{typeof d === "string" ? d : d.text || JSON.stringify(d)}</span></li>)}
+                      </ul>
+                    </div>
+                  )}
+                  {Array.isArray(gapStory.sources) && gapStory.sources.length > 0 && (
+                    <div className="mt-4 pt-4 border-t border-border/40">
+                      <h4 className="font-semibold text-xs uppercase text-muted-foreground mb-2">Cited sources</h4>
+                      <div className="flex flex-wrap gap-2">
+                        {gapStory.sources.map((s: any, i: number) => <span key={i} className="text-xs bg-secondary/50 border border-border/50 rounded px-2 py-1">{typeof s === "string" ? s : s.title || s.doc || JSON.stringify(s)}</span>)}
+                      </div>
+                    </div>
+                  )}
+                </Card>
+              </TabsContent>
+            )}
+
+            {/* MODELS — per-model deep dives */}
+            <TabsContent value="models" className="space-y-4 pt-4">
+              {models.map((m: any, i: number) => (
+                <Card key={i}>
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-lg font-semibold">{m.method}</h3>
+                    <div className="flex items-center gap-3 text-sm">
+                      <span className="font-mono">IV ₹{fmt(m.iv)}</span>
+                      <span className={cn("font-bold", m.upside >= 0 ? "text-green-500" : "text-destructive")}>{m.upside > 0 ? "+" : ""}{fmt(m.upside)}%</span>
+                      <span className={cn("px-2 py-1 rounded-full text-xs font-semibold border", getVerdictColor(m.verdict))}>{m.verdict}</span>
+                    </div>
+                  </div>
+                  {Array.isArray(m.plain) && m.plain[1] && <p className="text-sm text-muted-foreground mb-4">{m.plain[1]}</p>}
+                  {typeof m.narrative === "string" && m.narrative && <p className="text-sm text-muted-foreground mb-4">{m.narrative}</p>}
+
+                  {/* DCF: WACC trace + projection table */}
+                  {m.dcf_trace && <div className="mb-4"><h4 className="font-semibold text-sm mb-2">WACC & inputs</h4><KeyVals obj={m.dcf_trace} /></div>}
+                  {Array.isArray(m.projections) && m.projections.length > 0 && (
+                    <div className="overflow-x-auto mb-2">
+                      <h4 className="font-semibold text-sm mb-2">FCF projection</h4>
+                      <table className="w-full text-sm">
+                        <thead><tr className="border-b border-border/50 text-xs uppercase text-muted-foreground">
+                          <th className="px-3 py-2 text-left">Year</th><th className="px-3 py-2 text-right">Growth %</th><th className="px-3 py-2 text-right">FCF</th><th className="px-3 py-2 text-right">Discount</th><th className="px-3 py-2 text-right">PV FCF</th><th className="px-3 py-2 text-right">Cum PV</th>
+                        </tr></thead>
+                        <tbody>
+                          {m.projections.map((p: any, j: number) => (
+                            <tr key={j} className="border-b border-border/20"><td className="px-3 py-1.5">{p.year}</td><td className="px-3 py-1.5 text-right font-mono">{fmt(p.growth_pct)}</td><td className="px-3 py-1.5 text-right font-mono">{fmt(p.fcf)}</td><td className="px-3 py-1.5 text-right font-mono">{fmt(p.discount)}</td><td className="px-3 py-1.5 text-right font-mono">{fmt(p.pv_fcf)}</td><td className="px-3 py-1.5 text-right font-mono">{fmt(p.cum_pv)}</td></tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {/* Other models: generic working breakdown */}
+                  {!m.dcf_trace && m.details && <KeyVals obj={m.details} />}
+                </Card>
+              ))}
+              {selection.rationale && Object.keys(selection.rationale).length > 0 && (
+                <Card title="Why these models were chosen">
+                  <KeyVals obj={selection.rationale} />
+                  {Array.isArray(selection.warnings) && selection.warnings.length > 0 && (
+                    <p className="text-xs text-yellow-500 mt-3">{selection.warnings.join(" · ")}</p>
+                  )}
+                </Card>
+              )}
+            </TabsContent>
+
+            {/* FINANCIALS */}
+            {hasFin && (
+              <TabsContent value="financials" className="space-y-6 pt-4">
+                <Card title="Profit & Loss"><FinTable data={result.financials.profit_loss} /></Card>
+                <Card title="Balance Sheet"><FinTable data={result.financials.balance_sheet} /></Card>
+                <Card title="Cash Flow"><FinTable data={result.financials.cash_flow} /></Card>
+              </TabsContent>
+            )}
+
+            {/* FORWARD & BROKER */}
+            <TabsContent value="forward" className="pt-4">
+              {forward.loading ? (
+                <div className="flex items-center gap-2 text-muted-foreground p-8 justify-center"><Loader2 className="h-5 w-5 animate-spin" /> Loading forward estimates…</div>
+              ) : forward.data && !forward.data.error ? (
+                <div className="space-y-6">
+                  {forward.data.price_targets && (
+                    <Card title="Broker price targets">
+                      <KeyVals obj={forward.data.price_targets} />
+                    </Card>
+                  )}
+                  {forward.data.analyst_estimates && (
+                    <Card title="Analyst estimates"><KeyVals obj={forward.data.analyst_estimates} /></Card>
+                  )}
+                  {(forward.data.narrative || forward.data.outlook || forward.data.guidance) && (
+                    <Card title="Forward outlook">
+                      <p className="text-sm leading-relaxed whitespace-pre-wrap">{forward.data.narrative || forward.data.outlook || forward.data.guidance}</p>
+                    </Card>
+                  )}
+                  {!forward.data.price_targets && !forward.data.analyst_estimates && !forward.data.narrative && (
+                    <KeyVals obj={forward.data} />
+                  )}
+                </div>
+              ) : (
+                <Card><p className="text-sm text-muted-foreground">No forward / broker data available for {sym}.</p></Card>
+              )}
+            </TabsContent>
+
+            {/* VS SECTOR — reuse existing component */}
+            <TabsContent value="sector" className="pt-4">
+              <SectorBenchmarks ticker={sym} />
+            </TabsContent>
+
+            {/* REVERSE DCF */}
+            {hasReverse && (
+              <TabsContent value="reverse" className="pt-4">
+                <Card title="Reverse DCF — what the market is pricing in"><KeyVals obj={result.reverse_dcf} /></Card>
+              </TabsContent>
+            )}
+
+            {/* ASSUMPTIONS */}
+            <TabsContent value="assumptions" className="space-y-6 pt-4">
+              <Card title="Valuation assumptions"><KeyVals obj={assumptions} /></Card>
+              {assumptions.sector_multiples && Object.keys(assumptions.sector_multiples).length > 0 && (
+                <Card title="Sector multiples"><KeyVals obj={assumptions.sector_multiples} /></Card>
+              )}
+              {Array.isArray(selection.decision_steps) && selection.decision_steps.length > 0 && (
+                <Card title="Model-selection decision tree">
+                  <ol className="space-y-1.5 text-sm list-decimal list-inside text-muted-foreground">
+                    {selection.decision_steps.map((s: any, i: number) => <li key={i}>{typeof s === "string" ? s : JSON.stringify(s)}</li>)}
+                  </ol>
+                </Card>
+              )}
+            </TabsContent>
+
+            {/* SOTP */}
+            <TabsContent value="sotp" className="pt-4">
+              {sotp.loading ? (
+                <div className="flex items-center gap-2 text-muted-foreground p-8 justify-center"><Loader2 className="h-5 w-5 animate-spin" /> Loading sum-of-the-parts…</div>
+              ) : sotp.data && !sotp.data.error && (Array.isArray(sotp.data.segments) ? sotp.data.segments.length : Object.keys(sotp.data || {}).length) ? (
+                <Card title="Sum-of-the-Parts valuation">
+                  {Array.isArray(sotp.data.segments) ? (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead><tr className="border-b border-border/50 text-xs uppercase text-muted-foreground"><th className="px-3 py-2 text-left">Segment</th><th className="px-3 py-2 text-right">Metric</th><th className="px-3 py-2 text-right">Multiple</th><th className="px-3 py-2 text-right">Value (₹Cr)</th></tr></thead>
+                        <tbody>
+                          {sotp.data.segments.map((s: any, i: number) => (
+                            <tr key={i} className="border-b border-border/20"><td className="px-3 py-2">{s.segment || s.name}</td><td className="px-3 py-2 text-right font-mono">{fmt(s.metric ?? s.basis)}</td><td className="px-3 py-2 text-right font-mono">{fmt(s.multiple)}</td><td className="px-3 py-2 text-right font-mono">{fmt(s.value ?? s.value_cr)}</td></tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : <KeyVals obj={sotp.data} />}
+                </Card>
+              ) : (
+                <Card><p className="text-sm text-muted-foreground">SOTP applies to conglomerates with reported segments — none available for {sym}.</p></Card>
+              )}
+            </TabsContent>
+          </Tabs>
         </div>
       )}
     </div>
