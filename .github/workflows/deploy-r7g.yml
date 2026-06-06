@@ -56,20 +56,19 @@ jobs:
             ln -sf /home/ubuntu/india_market.duckdb india_market.duckdb
             ln -sf /home/ubuntu/in_guidance.duckdb  in_guidance.duckdb
 
-            CHANGED=$(git diff --name-only "$BEFORE" "$AFTER" || echo all)
+            # Backend deps — idempotent (fast when already satisfied). Run every
+            # deploy so a new/changed dep can't leave the server crash-looping.
+            echo "pip install (idempotent)"
+            ./venv/bin/pip install -r era-server/requirements.txt
 
-            # Backend deps only when requirements change.
-            if echo "$CHANGED" | grep -q "era-server/requirements.txt"; then
-              echo "requirements changed -> pip install"
-              ./venv/bin/pip install -r era-server/requirements.txt
-            fi
-
-            # Frontend rebuild only when frontend changes. npm install (not ci)
-            # so the linux-arm64 native binaries resolve on this Graviton box.
-            if echo "$CHANGED" | grep -q "^frontend/"; then
-              echo "frontend changed -> npm install + build"
-              ( cd frontend && npm install && npm run build )
-            fi
+            # Frontend: ALWAYS a clean install + build. npm cannot pin Tailwind v4's
+            # lightningcss/@tailwindcss/oxide native binaries for linux-arm64 in the
+            # lockfile, so a plain install against the committed lockfile omits them
+            # and the build fails. A fresh resolve (rm node_modules + lockfile) is the
+            # only reliable way to fetch the Graviton natives. See memory:
+            # project-arm64-npm-lockfile-gotcha.
+            echo "frontend: clean install + build"
+            ( cd frontend && rm -rf node_modules package-lock.json && npm install && npm run build )
 
             # Reload both environments (4 procs). --update-env picks up env changes.
             pm2 reload ecosystem.config.cjs --update-env
