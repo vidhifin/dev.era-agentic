@@ -842,5 +842,8 @@ if __name__ == "__main__":
     # calls importlib.import_module("main") which re-evaluates _PROJECT_DIR in
     # a new module context where __file__ may resolve differently.  Passing the
     # object reuses the already-initialised app and its captured _PROJECT_DIR.
-    print(f"[ERA] Starting uvicorn. _PROJECT_DIR={_PROJECT_DIR!r}", flush=True)
-    uvicorn.run(app, host="0.0.0.0", port=5050, reload=False)
+    # PORT env lets one host run multiple environments (e.g. dev + prod) on
+    # different ports; defaults to 5050 to preserve existing behaviour.
+    _port = int(os.getenv("PORT", "5050"))
+    print(f"[ERA] Starting uvicorn on :{_port}. _PROJECT_DIR={_PROJECT_DIR!r}", flush=True)
+    uvicorn.run(app, host="0.0.0.0", port=_port, reload=False)
