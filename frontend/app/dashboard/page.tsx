@@ -6,8 +6,10 @@ import { StockHeader } from "@/components/stock-header";
 import { MetricsCard } from "@/components/metrics-card";
 import { StockChart } from "@/components/stock-chart";
 import { FinancialTable } from "@/components/financial-table";
-import { AgentChatBox } from "@/components/agent-chat-box";
 import { SectorBenchmarks } from "@/components/sector-benchmarks";
+import { EraIntelligence } from "@/components/era-intelligence";
+import { AnalystFriend } from "@/components/analyst-friend";
+import { PeerLens } from "@/components/peer-lens";
 import { useStockData } from "@/hooks/useStockData";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -30,6 +32,7 @@ import {
   ArrowUpRight,
   Filter,
   Bot,
+  Eye,
   User,
   MoreHorizontal,
 } from "lucide-react";
@@ -495,11 +498,25 @@ function DashboardContent() {
                   <span>Financials</span>
                 </TabsTrigger>
                 <TabsTrigger
-                  value="ai-research"
+                  value="era-intel"
                   className="flex items-center gap-1.5 shrink-0 data-[state=active]:bg-accent/20 data-[state=active]:text-accent"
                 >
                   <Sparkles className="h-4 w-4" />
-                  <span>AI Research</span>
+                  <span>ERA Intelligence</span>
+                </TabsTrigger>
+                <TabsTrigger
+                  value="analyst"
+                  className="flex items-center gap-1.5 shrink-0 data-[state=active]:bg-accent/20 data-[state=active]:text-accent"
+                >
+                  <Bot className="h-4 w-4" />
+                  <span>AI Analyst Friend</span>
+                </TabsTrigger>
+                <TabsTrigger
+                  value="peer"
+                  className="flex items-center gap-1.5 shrink-0 data-[state=active]:bg-primary/20 data-[state=active]:text-primary"
+                >
+                  <Eye className="h-4 w-4" />
+                  <span>Peer Lens</span>
                 </TabsTrigger>
                 <TabsTrigger
                   value="sector"
@@ -519,8 +536,16 @@ function DashboardContent() {
                 <FinancialTable data={financialData} />
               </TabsContent>
 
-              <TabsContent value="ai-research" className="mt-6">
-                <AgentChatBox ticker={ticker} />
+              <TabsContent value="era-intel" className="mt-6">
+                <EraIntelligence ticker={ticker} />
+              </TabsContent>
+
+              <TabsContent value="analyst" className="mt-6">
+                <AnalystFriend ticker={ticker} />
+              </TabsContent>
+
+              <TabsContent value="peer" className="mt-6">
+                <PeerLens ticker={ticker} />
               </TabsContent>
 
               <TabsContent value="sector" className="mt-6">
