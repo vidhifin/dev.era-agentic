@@ -58,6 +58,7 @@ from investor_discovery_route   import router as investor_discovery_router
 from sotp_segments_route        import router as sotp_segments_router
 from sector_hub_route           import router as sector_hub_router
 from macro_analysis_route       import router as macro_analysis_route
+from watchlist_route            import router as watchlist_router
 from db_connection              import db_available, qry, get_sector
 
 # ── Original agents ───────────────────────────────────────────────────────────
@@ -181,6 +182,7 @@ app.include_router(investor_discovery_router)
 app.include_router(sotp_segments_router)
 app.include_router(sector_hub_router)
 app.include_router(macro_analysis_route)
+app.include_router(watchlist_router)
 
 
 

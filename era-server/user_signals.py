@@ -31,18 +31,12 @@ Signal score formula (hardcoded):
   signal_score = raw_score x recency_multiplier
 """
 
-import os
-import sqlite3
 import time
-from datetime import datetime, timezone, timedelta
-from pathlib import Path
 
-# ---------------------------------------------------------------------------
-# PATHS  (pathlib.Path for cross-platform Windows/Mac/Linux compatibility)
-# ---------------------------------------------------------------------------
-_ERA_SERVER_DIR    = Path(__file__).parent
-_USER_DB_PATH      = _ERA_SERVER_DIR / "era_user.db"
-_ANALYTICS_DB_PATH = _ERA_SERVER_DIR / "era_analytics.db"
+from sqlalchemy import func, select, text
+
+from db.engine import SessionLocal
+from db.models import AnalyticsEvent, ChatSession, EraStockView
 
 # ---------------------------------------------------------------------------
 # CONFIG
@@ -60,41 +54,31 @@ SIGNAL_WINDOW_DAYS = 60
 # ---------------------------------------------------------------------------
 
 def _query_analytics_events(user_id: str) -> dict:
-    """Return {ticker: {search_count, last_searched_ts}} from era_analytics.db.
+    """Return {ticker: {search_count, last_searched_ts}} from the Postgres events table.
 
-    era_analytics.db.events.created_at is stored as ISO TEXT
-    (strftime('%Y-%m-%dT%H:%M:%SZ','now')), so the cutoff must also be ISO TEXT.
+    events.created_at is stored as text but is timestamptz-castable (matches
+    analytics_route's time math). Analytics events key on session_id, not user_id,
+    so this is a GLOBAL stock_search signal — correct for a single-user install,
+    a slight global bias for multi-user (still a useful platform-interest signal).
     """
-    if not _ANALYTICS_DB_PATH.exists():
-        return {}
-    # cutoff as ISO string — matches the TEXT storage format of created_at
-    cutoff_dt = (
-        datetime.now(timezone.utc) - timedelta(days=SIGNAL_WINDOW_DAYS)
-    ).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
-        with sqlite3.connect(str(_ANALYTICS_DB_PATH)) as conn:
-            rows = conn.execute(
-                "SELECT symbol, COUNT(*) AS search_count, MAX(created_at) AS last_searched "
-                "FROM events "
-                "WHERE event_type = 'stock_search' "
-                "  AND symbol IS NOT NULL AND symbol != '' "
-                "  AND created_at > ? "
-                "GROUP BY symbol",
-                (cutoff_dt,),
-            ).fetchall()
-        result = {}
-        for r in rows:
-            # created_at is ISO TEXT — parse to unix timestamp for consistent scoring
-            last_ts = 0.0
-            if r[2]:
-                try:
-                    last_ts = datetime.fromisoformat(
-                        r[2].replace("Z", "+00:00")
-                    ).timestamp()
-                except Exception:
-                    pass
-            result[r[0]] = {"search_count": r[1], "last_searched_ts": last_ts}
-        return result
+        with SessionLocal() as s:
+            rows = s.execute(
+                text(
+                    "SELECT symbol, COUNT(*) AS search_count, "
+                    "       EXTRACT(EPOCH FROM MAX(created_at::timestamptz)) AS last_ts "
+                    "FROM events "
+                    "WHERE event_type = 'stock_search' "
+                    "  AND symbol IS NOT NULL AND symbol <> '' "
+                    "  AND created_at::timestamptz >= now() - make_interval(days => :days) "
+                    "GROUP BY symbol"
+                ),
+                {"days": SIGNAL_WINDOW_DAYS},
+            ).all()
+        return {
+            r[0]: {"search_count": r[1], "last_searched_ts": float(r[2] or 0.0)}
+            for r in rows
+        }
     except Exception as e:
         print("[user_signals] analytics events error: {}".format(e), flush=True)
         return {}
@@ -106,20 +90,23 @@ def _query_analytics_events(user_id: str) -> dict:
 
 def _query_stock_views(user_id: str) -> dict:
     """Return {ticker: {view_count, last_viewed_ts}} from era_stock_views (60-day window)."""
-    if not _USER_DB_PATH.exists():
-        return {}
-    cutoff = int(time.time()) - SIGNAL_WINDOW_DAYS * 86400
+    cutoff = time.time() - SIGNAL_WINDOW_DAYS * 86400
     try:
-        with sqlite3.connect(str(_USER_DB_PATH)) as conn:
-            rows = conn.execute(
-                "SELECT ticker, COUNT(*) AS view_count, MAX(viewed_at) AS last_viewed "
-                "FROM era_stock_views "
-                "WHERE user_id = ? "
-                "  AND viewed_at > ? "
-                "  AND ticker IS NOT NULL AND ticker != '' "
-                "GROUP BY ticker",
-                (user_id, cutoff),
-            ).fetchall()
+        with SessionLocal() as s:
+            rows = s.execute(
+                select(
+                    EraStockView.ticker,
+                    func.count().label("view_count"),
+                    func.max(EraStockView.viewed_at).label("last_viewed"),
+                )
+                .where(
+                    EraStockView.user_id == user_id,
+                    EraStockView.viewed_at > cutoff,
+                    EraStockView.ticker.isnot(None),
+                    EraStockView.ticker != "",
+                )
+                .group_by(EraStockView.ticker)
+            ).all()
         return {
             r[0]: {"view_count": r[1], "last_viewed_ts": float(r[2] or 0)}
             for r in rows
@@ -139,37 +126,33 @@ def _query_stock_views(user_id: str) -> dict:
 def _query_chat_sessions(user_id: str) -> dict:
     """Return {ticker: {chat_sessions, total_messages, last_chatted_ts}}.
 
-    chat_sessions.last_active is stored as REAL (unix float) — confirmed in
-    chat_sessions.py schema. The cutoff must also be a unix float so SQLite
-    compares REAL vs REAL numerically (not REAL vs TEXT which always fails).
+    chat_sessions.last_active is stored as Float (unix epoch) in Postgres, so the
+    cutoff is a unix float and the comparison is numeric.
     """
-    if not _USER_DB_PATH.exists():
-        return {}
-    # cutoff as unix float — matches the REAL storage format of last_active
     cutoff_unix = time.time() - SIGNAL_WINDOW_DAYS * 86400
     try:
-        with sqlite3.connect(str(_USER_DB_PATH)) as conn:
-            rows = conn.execute(
-                "SELECT ticker, "
-                "       COUNT(*) AS chat_sessions, "
-                "       COALESCE(SUM(message_count), 0) AS total_messages, "
-                "       MAX(last_active) AS last_chatted "
-                "FROM chat_sessions "
-                "WHERE user_id = ? "
-                "  AND ticker IS NOT NULL AND ticker != '' "
-                "  AND last_active > ? "
-                "GROUP BY ticker",
-                (user_id, cutoff_unix),
-            ).fetchall()
+        with SessionLocal() as s:
+            rows = s.execute(
+                select(
+                    ChatSession.ticker,
+                    func.count().label("chat_sessions"),
+                    func.coalesce(func.sum(ChatSession.message_count), 0).label("total_messages"),
+                    func.max(ChatSession.last_active).label("last_chatted"),
+                )
+                .where(
+                    ChatSession.user_id == user_id,
+                    ChatSession.ticker.isnot(None),
+                    ChatSession.ticker != "",
+                    ChatSession.last_active > cutoff_unix,
+                )
+                .group_by(ChatSession.ticker)
+            ).all()
         result = {}
-        for r in rows:
-            ticker, chats, msgs, last_val = r
-            # last_active is REAL (unix float) — use directly
-            last_ts = float(last_val) if last_val else 0.0
+        for ticker, chats, msgs, last_val in rows:
             result[ticker] = {
                 "chat_sessions":   chats,
-                "total_messages":  int(msgs),
-                "last_chatted_ts": last_ts,
+                "total_messages":  int(msgs or 0),
+                "last_chatted_ts": float(last_val) if last_val else 0.0,
             }
         return result
     except Exception as e:

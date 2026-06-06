@@ -1,5 +1,9 @@
 """
-Watchlist routes — per-user stock watchlists stored in era_user.db.
+Watchlist routes — per-user stock watchlists, stored in Postgres (RDS).
+
+Ported from main's SQLite (era_user.db) implementation to the new-stack Postgres
+layer so dev + prod share watchlists via RDS (no local SQLite app data). The
+market-data batch query still reads the shared DuckDB analytics file.
 
 Routes:
   GET    /api/watchlists                        — list user's watchlists
@@ -15,17 +19,18 @@ fallback to `user_id` query param. Frontend stores a UUID in localStorage and se
 it via the header / query param for anonymous users.
 """
 
-import os
-import sqlite3
-import threading
 import time
 import uuid
-from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Header, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
+
+from db.engine import SessionLocal
+from db.models import Watchlist, WatchlistStock
 
 try:
     from db_connection import qry, db_available
@@ -35,49 +40,10 @@ except ImportError:
 
 router = APIRouter()
 
-# ── DB location ────────────────────────────────────────────────────────────────
-_ERA_SERVER_DIR = Path(__file__).parent
-_USER_DB = _ERA_SERVER_DIR / "era_user.db"
-_lock = threading.Lock()
-
 MAX_WATCHLISTS = 5
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
-
-def _conn() -> sqlite3.Connection:
-    c = sqlite3.connect(str(_USER_DB), check_same_thread=False, timeout=15)
-    c.row_factory = sqlite3.Row
-    c.execute("PRAGMA journal_mode=WAL")
-    c.execute("PRAGMA foreign_keys=ON")
-    return c
-
-
-def _init():
-    with _conn() as c:
-        c.executescript("""
-        CREATE TABLE IF NOT EXISTS watchlists (
-            id         TEXT PRIMARY KEY,
-            user_id    TEXT NOT NULL,
-            name       TEXT NOT NULL DEFAULT 'Watchlist 1',
-            created_at REAL NOT NULL
-        );
-
-        CREATE TABLE IF NOT EXISTS watchlist_stocks (
-            id           INTEGER PRIMARY KEY AUTOINCREMENT,
-            watchlist_id TEXT NOT NULL REFERENCES watchlists(id) ON DELETE CASCADE,
-            symbol       TEXT NOT NULL,
-            added_at     REAL NOT NULL,
-            UNIQUE(watchlist_id, symbol)
-        );
-
-        CREATE INDEX IF NOT EXISTS idx_wl_user  ON watchlists(user_id, created_at);
-        CREATE INDEX IF NOT EXISTS idx_wls_wid  ON watchlist_stocks(watchlist_id);
-        """)
-
-
-_init()
-
 
 def _get_user_id(request: Request, x_user_id: Optional[str] = None, user_id: Optional[str] = None) -> str:
     # Email cookie takes priority — logged-in users must use their email as the key
@@ -235,13 +201,11 @@ def list_watchlists(
     x_user_id: Optional[str] = Header(None),
 ):
     uid = _get_user_id(request, x_user_id, user_id)
-    with _lock:
-        with _conn() as c:
-            rows = c.execute(
-                "SELECT id, name, created_at FROM watchlists WHERE user_id=? ORDER BY created_at",
-                (uid,)
-            ).fetchall()
-    return [{"id": r["id"], "name": r["name"], "created_at": r["created_at"]} for r in rows]
+    with SessionLocal() as s:
+        rows = s.scalars(
+            select(Watchlist).where(Watchlist.user_id == uid).order_by(Watchlist.created_at)
+        ).all()
+    return [{"id": r.id, "name": r.name, "created_at": r.created_at} for r in rows]
 
 
 @router.post("/api/watchlists")
@@ -249,27 +213,26 @@ def create_watchlist(body: CreateWatchlist):
     uid = body.user_id.strip() or "anon"
     name = body.name.strip()[:60] or "Watchlist 1"
 
-    with _lock:
-        with _conn() as c:
-            count = c.execute("SELECT COUNT(*) FROM watchlists WHERE user_id=?", (uid,)).fetchone()[0]
-            if count >= MAX_WATCHLISTS:
-                return JSONResponse(
-                    {"error": f"Maximum of {MAX_WATCHLISTS} watchlists reached."},
-                    status_code=400,
-                )
-            # Ensure unique name for user
-            existing = c.execute(
-                "SELECT id FROM watchlists WHERE user_id=? AND name=?", (uid, name)
-            ).fetchone()
-            if existing:
-                return JSONResponse({"error": "A watchlist with that name already exists."}, status_code=400)
-
-            wl_id = str(uuid.uuid4())
-            now   = time.time()
-            c.execute(
-                "INSERT INTO watchlists(id, user_id, name, created_at) VALUES(?,?,?,?)",
-                (wl_id, uid, name, now)
+    with SessionLocal() as s:
+        count = s.scalar(
+            select(func.count()).select_from(Watchlist).where(Watchlist.user_id == uid)
+        )
+        if count >= MAX_WATCHLISTS:
+            return JSONResponse(
+                {"error": f"Maximum of {MAX_WATCHLISTS} watchlists reached."},
+                status_code=400,
             )
+        # Ensure unique name for user
+        existing = s.scalar(
+            select(Watchlist.id).where(Watchlist.user_id == uid, Watchlist.name == name)
+        )
+        if existing:
+            return JSONResponse({"error": "A watchlist with that name already exists."}, status_code=400)
+
+        wl_id = str(uuid.uuid4())
+        now   = time.time()
+        s.add(Watchlist(id=wl_id, user_id=uid, name=name, created_at=now))
+        s.commit()
     return {"id": wl_id, "name": name, "created_at": now}
 
 
@@ -286,14 +249,14 @@ def rename_watchlist(
     if not name:
         return JSONResponse({"error": "Name cannot be empty."}, status_code=400)
 
-    with _lock:
-        with _conn() as c:
-            row = c.execute("SELECT user_id FROM watchlists WHERE id=?", (wl_id,)).fetchone()
-            if not row:
-                return JSONResponse({"error": "Watchlist not found."}, status_code=404)
-            if row["user_id"] != uid:
-                return JSONResponse({"error": "Forbidden."}, status_code=403)
-            c.execute("UPDATE watchlists SET name=? WHERE id=?", (name, wl_id))
+    with SessionLocal() as s:
+        wl = s.get(Watchlist, wl_id)
+        if not wl:
+            return JSONResponse({"error": "Watchlist not found."}, status_code=404)
+        if wl.user_id != uid:
+            return JSONResponse({"error": "Forbidden."}, status_code=403)
+        wl.name = name
+        s.commit()
     return {"ok": True, "name": name}
 
 
@@ -305,14 +268,15 @@ def delete_watchlist(
     x_user_id: Optional[str] = Header(None),
 ):
     uid = _get_user_id(request, x_user_id, user_id)
-    with _lock:
-        with _conn() as c:
-            row = c.execute("SELECT user_id FROM watchlists WHERE id=?", (wl_id,)).fetchone()
-            if not row:
-                return JSONResponse({"error": "Watchlist not found."}, status_code=404)
-            if row["user_id"] != uid:
-                return JSONResponse({"error": "Forbidden."}, status_code=403)
-            c.execute("DELETE FROM watchlists WHERE id=?", (wl_id,))
+    with SessionLocal() as s:
+        wl = s.get(Watchlist, wl_id)
+        if not wl:
+            return JSONResponse({"error": "Watchlist not found."}, status_code=404)
+        if wl.user_id != uid:
+            return JSONResponse({"error": "Forbidden."}, status_code=403)
+        # watchlist_stocks rows cascade-delete via the FK ON DELETE CASCADE.
+        s.delete(wl)
+        s.commit()
     return {"ok": True}
 
 
@@ -324,21 +288,21 @@ def get_watchlist_stocks(
     x_user_id: Optional[str] = Header(None),
 ):
     uid = _get_user_id(request, x_user_id, user_id)
-    with _lock:
-        with _conn() as c:
-            row = c.execute("SELECT user_id, name FROM watchlists WHERE id=?", (wl_id,)).fetchone()
-            if not row:
-                return JSONResponse({"error": "Watchlist not found."}, status_code=404)
-            if row["user_id"] != uid:
-                return JSONResponse({"error": "Forbidden."}, status_code=403)
-            wl_name = row["name"]
-            stock_rows = c.execute(
-                "SELECT symbol, added_at FROM watchlist_stocks WHERE watchlist_id=? ORDER BY added_at",
-                (wl_id,)
-            ).fetchall()
+    with SessionLocal() as s:
+        wl = s.get(Watchlist, wl_id)
+        if not wl:
+            return JSONResponse({"error": "Watchlist not found."}, status_code=404)
+        if wl.user_id != uid:
+            return JSONResponse({"error": "Forbidden."}, status_code=403)
+        wl_name = wl.name
+        stock_rows = s.execute(
+            select(WatchlistStock.symbol, WatchlistStock.added_at)
+            .where(WatchlistStock.watchlist_id == wl_id)
+            .order_by(WatchlistStock.added_at)
+        ).all()
 
-    symbols      = [r["symbol"] for r in stock_rows]
-    added_at_map = {r["symbol"]: r["added_at"] for r in stock_rows}
+    symbols      = [r[0] for r in stock_rows]
+    added_at_map = {r[0]: r[1] for r in stock_rows}
 
     quotes = _batch_quotes(symbols) if symbols else {}
 
@@ -376,20 +340,18 @@ def add_stock(
     if not sym:
         return JSONResponse({"error": "Symbol required."}, status_code=400)
 
-    with _lock:
-        with _conn() as c:
-            row = c.execute("SELECT user_id FROM watchlists WHERE id=?", (wl_id,)).fetchone()
-            if not row:
-                return JSONResponse({"error": "Watchlist not found."}, status_code=404)
-            if row["user_id"] != uid:
-                return JSONResponse({"error": "Forbidden."}, status_code=403)
-            try:
-                c.execute(
-                    "INSERT INTO watchlist_stocks(watchlist_id, symbol, added_at) VALUES(?,?,?)",
-                    (wl_id, sym, time.time())
-                )
-            except sqlite3.IntegrityError:
-                return JSONResponse({"error": f"{sym} is already in this watchlist."}, status_code=409)
+    with SessionLocal() as s:
+        wl = s.get(Watchlist, wl_id)
+        if not wl:
+            return JSONResponse({"error": "Watchlist not found."}, status_code=404)
+        if wl.user_id != uid:
+            return JSONResponse({"error": "Forbidden."}, status_code=403)
+        s.add(WatchlistStock(watchlist_id=wl_id, symbol=sym, added_at=time.time()))
+        try:
+            s.commit()
+        except IntegrityError:
+            s.rollback()
+            return JSONResponse({"error": f"{sym} is already in this watchlist."}, status_code=409)
     return {"ok": True, "symbol": sym}
 
 
@@ -403,15 +365,16 @@ def remove_stock(
 ):
     uid = _get_user_id(request, x_user_id, user_id)
     sym = symbol.upper().strip()
-    with _lock:
-        with _conn() as c:
-            row = c.execute("SELECT user_id FROM watchlists WHERE id=?", (wl_id,)).fetchone()
-            if not row:
-                return JSONResponse({"error": "Watchlist not found."}, status_code=404)
-            if row["user_id"] != uid:
-                return JSONResponse({"error": "Forbidden."}, status_code=403)
-            c.execute(
-                "DELETE FROM watchlist_stocks WHERE watchlist_id=? AND symbol=?",
-                (wl_id, sym)
+    with SessionLocal() as s:
+        wl = s.get(Watchlist, wl_id)
+        if not wl:
+            return JSONResponse({"error": "Watchlist not found."}, status_code=404)
+        if wl.user_id != uid:
+            return JSONResponse({"error": "Forbidden."}, status_code=403)
+        s.execute(
+            delete(WatchlistStock).where(
+                WatchlistStock.watchlist_id == wl_id, WatchlistStock.symbol == sym
             )
+        )
+        s.commit()
     return {"ok": True}
