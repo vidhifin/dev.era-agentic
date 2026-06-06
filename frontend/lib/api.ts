@@ -77,6 +77,17 @@ export const api = {
     return parse<T>(res);
   },
 
+  // Multipart upload — never set Content-Type, the browser adds the boundary.
+  async postForm<T>(path: string, form: FormData, init?: RequestInit): Promise<T> {
+    const res = await fetch(BASE + path, {
+      ...init,
+      method: "POST",
+      headers: authHeaders(init?.headers), // no Content-Type
+      body: form,
+    });
+    return parse<T>(res);
+  },
+
   // For non-JSON downloads (e.g. CSV/Excel export) — returns the raw Response.
   async getRaw(path: string, init?: RequestInit): Promise<Response> {
     const res = await fetch(BASE + path, { ...init, method: "GET", headers: authHeaders(init?.headers) });
