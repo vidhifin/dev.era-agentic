@@ -61,6 +61,12 @@ jobs:
             echo "pip install (idempotent)"
             ./venv/bin/pip install -r era-server/requirements.txt
 
+            # DB migrations — apply to BOTH environments before reload. Idempotent
+            # (no-op when already at head). expand-then-contract migrations only.
+            echo "alembic upgrade head (dev + prod)"
+            ( cd era-server && DB_TARGET=dev  ../venv/bin/alembic -c alembic.ini upgrade head )
+            ( cd era-server && DB_TARGET=prod ../venv/bin/alembic -c alembic.ini upgrade head )
+
             # Frontend: ALWAYS a clean install + build. npm cannot pin Tailwind v4's
             # lightningcss/@tailwindcss/oxide native binaries for linux-arm64 in the
             # lockfile, so a plain install against the committed lockfile omits them
