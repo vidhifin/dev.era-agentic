@@ -23,7 +23,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
-from auth import require_analyst
+from auth import get_role
 
 # ── Resolve equity_analyst package path ──────────────────────────────────────
 _ERA_SERVER_DIR = Path(__file__).parent          # era-agentic/era-server/
@@ -527,7 +527,7 @@ def _result_to_dict(r) -> dict:
 #  POST /api/valuation
 # ══════════════════════════════════════════════════════════════════════════════
 @router.post("/api/valuation")
-async def run_valuation(req: ValuationRequest, _role: str = Depends(require_analyst)):
+async def run_valuation(req: ValuationRequest, _role: str = Depends(get_role)):
     """
     Run full equity valuation for a ticker.
     Returns JSON with verdict, IV range, per-model results, and key metrics.
@@ -738,7 +738,7 @@ async def download_excel(
     use_local_db:   bool  = True,
     consolidated:   bool  = True,
     override_type:  str   = None,
-    _role:          str   = Depends(require_analyst),
+    _role:          str   = Depends(get_role),
 ):
     """Generate and stream the Excel valuation report."""
     if not _EA_AVAILABLE:
@@ -912,7 +912,7 @@ async def valuation_stream(
     risk_free_rate:  float = None,
     equity_risk_prem:float = None,
     terminal_growth: float = None,
-    _role:           str   = Depends(require_analyst),
+    _role:           str   = Depends(get_role),
 ):
     """
     Stream valuation progress via Server-Sent Events.
@@ -1210,7 +1210,7 @@ class GapStoryRequest(BaseModel):
 
 
 @router.post("/api/valuation/gap-story")
-async def valuation_gap_story(req: GapStoryRequest, _role: str = Depends(require_analyst)):
+async def valuation_gap_story(req: GapStoryRequest, _role: str = Depends(get_role)):
     """Build the grounded 'Why the gap?' story on demand (cached). The frontend
     calls this AFTER the valuation has rendered, so the page is never blocked on
     it and no SSE connection is held open (which a proxy/CDN could buffer)."""
@@ -1233,7 +1233,7 @@ async def valuation_gap_story(req: GapStoryRequest, _role: str = Depends(require
 #  GET /api/debug/beta/{ticker} — Beta diagnostic
 # ══════════════════════════════════════════════════════════════════════════════
 @router.get("/api/debug/beta/{ticker}")
-async def debug_beta(ticker: str, _role: str = Depends(require_analyst)):
+async def debug_beta(ticker: str, _role: str = Depends(get_role)):
     """
     Diagnostic: shows what beta _get_blended_beta() would return for a ticker,
     the cache state, and a sample of rows from company_betas.
@@ -1297,7 +1297,7 @@ async def debug_beta(ticker: str, _role: str = Depends(require_analyst)):
 #  GET /api/sotp/{symbol} — Sum-of-the-Parts valuation
 # ══════════════════════════════════════════════════════════════════════════════
 @router.get("/api/sotp/{symbol}")
-async def sotp_valuation(symbol: str, _role: str = Depends(require_analyst)):
+async def sotp_valuation(symbol: str, _role: str = Depends(get_role)):
     """
     Sum-of-the-Parts breakdown for a conglomerate / holding company.
 
