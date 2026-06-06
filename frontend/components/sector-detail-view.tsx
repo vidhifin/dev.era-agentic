@@ -14,6 +14,7 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [calFilter, setCalFilter] = useState("");
 
   const formattedSectorName = sectorSlug
     .split("_")
@@ -22,25 +23,45 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
 
   const fnum = (v: any) => (v == null || Number.isNaN(Number(v))) ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 });
   const pct = (v: any) => (v == null || Number.isNaN(Number(v))) ? "—" : Number(v).toFixed(1) + "%";
+  const x = (v: any) => (v == null || Number.isNaN(Number(v))) ? "—" : fnum(v) + "x";
+
+  // Comparison matrix rows (metric → how to format → which direction is "better")
+  const CMP_METRICS: { k: string; label: string; fmt: (v: any) => string; better?: "high" | "low" }[] = [
+    { k: "price", label: "Price", fmt: (v) => (v != null ? "₹" + fnum(v) : "—") },
+    { k: "market_cap_cr", label: "Market Cap (Cr)", fmt: fnum },
+    { k: "revenue_cr", label: "Revenue (Cr)", fmt: fnum, better: "high" },
+    { k: "ebitda_margin", label: "EBITDA Margin", fmt: pct, better: "high" },
+    { k: "pat_margin", label: "PAT Margin", fmt: pct, better: "high" },
+    { k: "roe", label: "ROE", fmt: pct, better: "high" },
+    { k: "de_ratio", label: "D/E", fmt: fnum, better: "low" },
+    { k: "pe", label: "P/E", fmt: x, better: "low" },
+    { k: "pb", label: "P/B", fmt: x, better: "low" },
+    { k: "ev_ebitda", label: "EV/EBITDA", fmt: x, better: "low" },
+    { k: "div_yield", label: "Div Yield", fmt: pct, better: "high" },
+    { k: "promoter_pct", label: "Promoter %", fmt: pct },
+    { k: "fii_pct", label: "FII %", fmt: pct },
+  ];
 
   useEffect(() => {
     async function fetchSectorData() {
       setLoading(true);
       setError("");
       try {
-        const [companiesRes, compareRes, outlookRes, macroRes] = await Promise.all([
+        const [companiesRes, compareRes, outlookRes, macroRes, calendarRes] = await Promise.all([
           fetch(`/api/sector-hub/${sectorSlug}/companies`),
           fetch(`/api/sector-hub/${sectorSlug}/compare`),
           fetch(`/api/sector-hub/${sectorSlug}/outlook`),
           fetch(`/api/sector-hub/${sectorSlug}/macro`),
+          fetch(`/api/sector-hub/${sectorSlug}/calendar`),
         ]);
 
         const companies = companiesRes.ok ? await companiesRes.json() : null;
         const compare = compareRes.ok ? await compareRes.json() : null;
         const outlook = outlookRes.ok ? await outlookRes.json() : null;
         const macro = macroRes.ok ? await macroRes.json() : null;
+        const calendar = calendarRes.ok ? await calendarRes.json() : null;
 
-        setData({ companies, compare, outlook, macro });
+        setData({ companies, compare, outlook, macro, calendar });
       } catch (err) {
         console.error("Failed to load sector data", err);
         setError("Failed to load live sector data from backend.");
@@ -74,7 +95,14 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
     );
   }
 
-  const { companies, outlook, macro } = data;
+  const { companies, compare, outlook, macro, calendar } = data;
+  const cmpCompanies: any[] = (compare?.companies || []).slice(0, 6);
+  const aggregates = outlook?.aggregates || null;
+  const upcoming: any[] = (calendar?.upcoming_events || []).filter((e: any) => {
+    const q = calFilter.trim().toLowerCase();
+    return !q || (e.symbol || "").toLowerCase().includes(q) || (e.company_name || "").toLowerCase().includes(q);
+  });
+  const historical: any[] = calendar?.historical_events || [];
 
   return (
     <div className="space-y-6 animate-fade-in pb-12 mt-8 border-t border-primary/10 pt-8">
@@ -88,13 +116,32 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
       </div>
 
       <Tabs defaultValue="overview" className="space-y-6">
-        <TabsList className="bg-primary/5 p-1 rounded-xl">
+        <TabsList className="bg-primary/5 p-1 rounded-xl flex-wrap h-auto">
           <TabsTrigger value="overview" className="rounded-lg">Overview</TabsTrigger>
           <TabsTrigger value="companies" className="rounded-lg">Top Companies</TabsTrigger>
+          <TabsTrigger value="compare" className="rounded-lg">Compare</TabsTrigger>
           <TabsTrigger value="macro" className="rounded-lg">Macro Correlations</TabsTrigger>
+          <TabsTrigger value="calendar" className="rounded-lg">Calendar</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="space-y-6">
+          {aggregates && (
+            <div className="grid gap-4 grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+              {[
+                { label: "Companies", value: `${aggregates.companies ?? "—"} / ${aggregates.total_companies ?? "—"}` },
+                { label: "Median PAT Margin", value: pct(aggregates.median_pat_margin) },
+                { label: "Median ROE", value: pct(aggregates.median_roe) },
+                { label: "Median D/E", value: fnum(aggregates.median_de) },
+                { label: "Rev Growth YoY", value: pct(aggregates.median_rev_growth) },
+                { label: "PAT Growth YoY", value: pct(aggregates.median_np_growth) },
+              ].map((s) => (
+                <div key={s.label} className="glass-card rounded-xl p-4 border-primary/10 text-center">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{s.label}</p>
+                  <p className="mt-1 text-xl font-bold font-mono">{s.value}</p>
+                </div>
+              ))}
+            </div>
+          )}
           {outlook?.error ? (
             <div className="p-6 glass-card rounded-xl text-center text-muted-foreground">
               No AI outlook available for this sector currently.
@@ -195,6 +242,105 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
           ) : (
             <div className="p-6 glass-card rounded-xl text-center text-muted-foreground">
               Not enough historical price data to compute macro correlations.
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="compare" className="space-y-4">
+          {cmpCompanies.length === 0 ? (
+            <div className="p-6 glass-card rounded-xl text-center text-muted-foreground">No comparison data available for this sector.</div>
+          ) : (
+            <div className="glass-card rounded-xl overflow-hidden border-primary/10">
+              <div className="p-4 bg-primary/5 font-semibold border-b border-primary/10 text-sm text-muted-foreground">
+                Top {cmpCompanies.length} by market cap · green = best, amber = weakest per metric
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="text-xs text-muted-foreground bg-primary/5 uppercase">
+                    <tr>
+                      <th className="px-4 py-3">Metric</th>
+                      {cmpCompanies.map((c) => <th key={c.symbol} className="px-4 py-3 text-right whitespace-nowrap">{c.symbol}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-primary/5">
+                    {CMP_METRICS.map((m) => {
+                      const vals = cmpCompanies.map((c) => c[m.k]).filter((v) => v != null && !Number.isNaN(Number(v))).map(Number);
+                      const best = m.better === "high" ? Math.max(...vals) : m.better === "low" ? Math.min(...vals) : null;
+                      const worst = m.better === "high" ? Math.min(...vals) : m.better === "low" ? Math.max(...vals) : null;
+                      return (
+                        <tr key={m.k} className="hover:bg-primary/5">
+                          <td className="px-4 py-3 font-medium text-muted-foreground whitespace-nowrap">{m.label}</td>
+                          {cmpCompanies.map((c) => {
+                            const v = c[m.k];
+                            const n = v != null ? Number(v) : null;
+                            const cls = vals.length > 1 && best != null && n === best ? "text-emerald-500 font-semibold"
+                              : vals.length > 1 && worst != null && n === worst ? "text-amber-500" : "";
+                            return <td key={c.symbol} className={"px-4 py-3 text-right font-mono " + cls}>{m.fmt(v)}</td>;
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="calendar" className="space-y-4">
+          {calendar?.earnings_cycle && (
+            <div className="glass-card rounded-xl p-4 border-primary/10 flex items-center gap-2 text-sm flex-wrap">
+              <Calendar className="h-4 w-4 text-primary" />
+              <span>{typeof calendar.earnings_cycle === "string" ? calendar.earnings_cycle : (calendar.earnings_cycle.status || calendar.earnings_cycle.quarter || "")}</span>
+              {calendar.nse_last_refresh && <span className="ml-auto text-xs text-muted-foreground">NSE updated {calendar.nse_last_refresh}{calendar.nse_stale ? " · stale" : ""}</span>}
+            </div>
+          )}
+          <div className="glass-card rounded-xl overflow-hidden border-primary/10">
+            <div className="p-4 bg-primary/5 font-semibold flex items-center justify-between gap-2 border-b border-primary/10 flex-wrap">
+              <span className="flex items-center gap-2"><Calendar className="h-5 w-5 text-primary" /> Upcoming Events</span>
+              <input value={calFilter} onChange={(e) => setCalFilter(e.target.value)} placeholder="Filter symbol/company…" className="rounded-lg border border-border/60 bg-card/60 px-3 py-1.5 text-xs w-48" />
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="text-xs text-muted-foreground bg-primary/5 uppercase"><tr>
+                  <th className="px-4 py-3">Date</th><th className="px-4 py-3">Symbol</th><th className="px-4 py-3">Company</th><th className="px-4 py-3">Event</th><th className="px-4 py-3">Details</th>
+                </tr></thead>
+                <tbody className="divide-y divide-primary/5">
+                  {upcoming.map((e, i) => (
+                    <tr key={i} className="hover:bg-primary/5">
+                      <td className="px-4 py-3 whitespace-nowrap">{e.date}</td>
+                      <td className="px-4 py-3 font-semibold text-primary">{e.symbol}</td>
+                      <td className="px-4 py-3 text-muted-foreground truncate max-w-[180px]">{e.company_name}</td>
+                      <td className="px-4 py-3"><Badge variant="outline" className="text-[10px] capitalize">{(e.event_type || "").replace(/_/g, " ")}</Badge></td>
+                      <td className="px-4 py-3 text-muted-foreground text-xs">{e.purpose}</td>
+                    </tr>
+                  ))}
+                  {upcoming.length === 0 && <tr><td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">No upcoming events.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          {historical.length > 0 && (
+            <div className="glass-card rounded-xl overflow-hidden border-primary/10">
+              <div className="p-4 bg-primary/5 font-semibold border-b border-primary/10">Historical Corporate Actions</div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="text-xs text-muted-foreground bg-primary/5 uppercase"><tr>
+                    <th className="px-4 py-3">Date</th><th className="px-4 py-3">Symbol</th><th className="px-4 py-3">Company</th><th className="px-4 py-3">Action</th><th className="px-4 py-3 text-right">Value</th>
+                  </tr></thead>
+                  <tbody className="divide-y divide-primary/5">
+                    {historical.slice(0, 40).map((e: any, i: number) => (
+                      <tr key={i} className="hover:bg-primary/5">
+                        <td className="px-4 py-3 whitespace-nowrap">{e.date}</td>
+                        <td className="px-4 py-3 font-semibold text-primary">{e.symbol}</td>
+                        <td className="px-4 py-3 text-muted-foreground truncate max-w-[160px]">{e.company_name}</td>
+                        <td className="px-4 py-3 text-xs">{(e.event_type || e.action || "").replace(/_/g, " ")}{e.remarks ? ` — ${e.remarks}` : ""}</td>
+                        <td className="px-4 py-3 text-right font-mono">{e.value != null ? fnum(e.value) : "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </TabsContent>
