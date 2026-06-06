@@ -7,6 +7,7 @@ import {
   Search, BarChart3, Loader2, AlertTriangle, Sparkles,
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
+import { InvestmentDiscovery } from "@/components/investment-discovery";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -256,6 +257,17 @@ export function ScreenerView() {
           </p>
         </div>
       )}
+
+      {/* Discover strategies & investor styles — loads a query into the screener */}
+      <div className="mt-8 border-t border-border/40 pt-6">
+        <InvestmentDiscovery
+          onRunQuery={(q) => {
+            setQuery(q);
+            runScreen(q);
+            if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+        />
+      </div>
     </div>
   );
 }
