@@ -53,6 +53,23 @@ def _get_gcon() -> "duckdb.DuckDBPyConnection | None":
         return None
 
 
+_DOCS_DB = Path(__file__).parent.parent / "era_docs.duckdb"   # symlink → /home/ubuntu/era_docs.duckdb
+
+
+def _get_docs_con() -> "duckdb.DuckDBPyConnection | None":
+    """Return a FRESH read-only connection to era_docs.duckdb — the caller MUST
+    close it. Do NOT cache/hold this: other routes open the same file read-write,
+    and DuckDB allows only one configuration (read-only vs read-write) per file
+    per process, so a persistent read-only handle makes their writes fail."""
+    if not _DOCS_DB.exists():
+        return None
+    try:
+        return duckdb.connect(str(_DOCS_DB), read_only=True)
+    except Exception as e:
+        print(f"[guidance] era_docs connect error: {e}", flush=True)
+        return None
+
+
 def _safe_float(v) -> Optional[float]:
     """Convert DuckDB numeric to Python float, returns None if null/invalid/nan/inf."""
     if v is None:
@@ -232,6 +249,103 @@ def get_in_guidance(ticker: str):
                     )
         except Exception as br_err:
             print(f"[guidance] broker_calls error for {sym}: {br_err}", flush=True)
+
+        # ── 3.5 ERA forward layer: management guidance (concall) + order book ──
+        result["management_guidance"] = None
+        result["order_book"] = None
+        dcon = None
+        try:
+            dcon = _get_docs_con()
+            if dcon is not None:
+                import json as _json
+                from db_connection import qry as _qry
+
+                def _jl(x):
+                    try:
+                        return _json.loads(x) if x else []
+                    except Exception:
+                        return []
+
+                fo = dcon.execute(
+                    "SELECT sector, outlook, guidance, highlights, transcript_date "
+                    "FROM forward_outlook WHERE symbol = ?", [sym]).fetchone()
+                if fo:
+                    _src = None
+                    try:
+                        _sr = dcon.execute(
+                            "SELECT url FROM doc_registry WHERE symbol=? "
+                            "AND doc_type IN ('concall','General Updates') "
+                            "AND CAST(doc_date AS VARCHAR)=? ORDER BY raw_tokens DESC LIMIT 1",
+                            [sym, str(fo[4])]).fetchone()
+                        if _sr and _sr[0] and str(_sr[0]).startswith("http"):
+                            _src = str(_sr[0])
+                    except Exception:
+                        pass
+                    result["management_guidance"] = {
+                        "sector":          fo[0],
+                        "outlook":         fo[1],
+                        "guidance":        _jl(fo[2]),
+                        "highlights":      _jl(fo[3]),
+                        "transcript_date": str(fo[4]) if fo[4] else None,
+                        "source_url":      _src,
+                    }
+
+                ob = dcon.execute(
+                    "SELECT latest_order_book_cr, latest_book_date, inflow_2025_cr, "
+                    "inflow_2026_cr, n_filings FROM order_company_summary WHERE symbol = ?",
+                    [sym]).fetchone()
+                if ob:
+                    book = _safe_float(ob[0]); i25 = _safe_float(ob[2])
+                    finr = _qry("SELECT revenue, net_profit, shares_outstanding FROM financials "
+                                "WHERE symbol=? AND period='annual' ORDER BY year DESC LIMIT 1", [sym])
+                    pxr  = _qry("SELECT close FROM prices WHERE symbol=? ORDER BY date DESC LIMIT 1", [sym])
+                    secr = _qry("SELECT sector FROM companies WHERE symbol=?", [sym])
+                    revenue = _safe_float(finr[0][0]) if finr else None
+                    netp    = _safe_float(finr[0][1]) if finr else None
+                    shares  = _safe_float(finr[0][2]) if finr else None
+                    close   = _safe_float(pxr[0][0]) if pxr else None
+                    sct     = secr[0][0] if secr else None
+                    pem_r   = _qry("SELECT value FROM sector_benchmarks WHERE sector=? AND metric='pe_median'", [sct]) if sct else None
+                    pe_med  = _safe_float(pem_r[0][0]) if pem_r else None
+                    mcap = (close * shares / 1e7) if (close and shares) else None
+                    pe   = (mcap / netp) if (mcap and netp and netp > 0) else None
+                    def _pct(a, b): return round(a / b * 100, 1) if (a and b) else None
+                    bm = _pct(book, mcap); im = _pct(i25, mcap)
+                    quality = ("review_high_ratio" if ((bm and bm > 200) or (im and im > 200))
+                               else ("review_microcap" if (mcap and mcap < 200) else "ok"))
+                    _osrc = []
+                    try:
+                        for _dt, _u in dcon.execute(
+                            "SELECT date, url FROM order_sources WHERE symbol=? "
+                            "AND url IS NOT NULL AND url <> '' ORDER BY date DESC LIMIT 3",
+                            [sym]).fetchall():
+                            _osrc.append({"date": str(_dt), "url": str(_u)})
+                    except Exception:
+                        pass
+                    result["order_book"] = {
+                        "sources":           _osrc,
+                        "order_book_cr":     book,
+                        "book_date":         str(ob[1]) if ob[1] else None,
+                        "inflow_2025_cr":    i25,
+                        "n_filings":         _safe_int(ob[4]),
+                        "mcap_cr":           round(mcap, 1) if mcap else None,
+                        "revenue_cr":        revenue,
+                        "pe":                round(pe, 1) if pe else None,
+                        "sector_pe_median":  pe_med,
+                        "book_pct_mcap":     bm,
+                        "inflow25_pct_mcap": im,
+                        "book_x_revenue":    round(book / revenue, 2) if (book and revenue and revenue > 0) else None,
+                        "pe_vs_sector":      round(pe / pe_med, 2) if (pe and pe_med and pe_med > 0) else None,
+                        "quality":           quality,
+                    }
+        except Exception as fl_err:
+            print(f"[guidance] forward-layer error for {sym}: {fl_err}", flush=True)
+        finally:
+            if dcon is not None:
+                try:
+                    dcon.close()
+                except Exception:
+                    pass
 
         # ── 4. Claude Haiku narrative ─────────────────────────────────────────
         api_key = os.getenv("ANTHROPIC_API_KEY", "")

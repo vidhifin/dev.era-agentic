@@ -63,6 +63,165 @@ router = APIRouter()
 
 _VALUATION_HTML = _PROJECT_DIR / "valuation.html"
 
+# ══════════════════════════════════════════════════════════════════════════════
+#  Gap-analysis document enrichment (deterministic — no LLM, read-only era_docs)
+# ══════════════════════════════════════════════════════════════════════════════
+# generate_gap_analysis() only sees india_market financials. This layer adds the
+# *qualitative* "why" from era_docs (annual reports / concalls / filings) — the
+# semiconductor foray, order book, debt-free status — by quoting the actual
+# source sentence. Nothing is paraphrased or generated; every quote is verbatim.
+_DOCS_DB = _PROJECT_DIR / "era_docs.duckdb"   # symlink → /home/ubuntu/era_docs.duckdb
+
+# theme_key, regex, qualitative-card title, severity
+_GAP_DOC_THEMES = [
+    ("semiconductor",
+     r"semiconductor|OSAT|ATMP|compound semiconductor",
+     "New growth optionality — semiconductor / OSAT foray", "medium"),
+    ("order_book",
+     r"unexecuted order book|order book|order intake|order inflow",
+     "Order-book momentum", "medium"),
+    ("capacity",
+     r"capacity expansion|expansion of capacit|expanding (?:its )?(?:production )?capacit|"
+     r"new (?:manufacturing )?(?:plant|facilit)|greenfield|brownfield",
+     "Capacity expansion underway", "low"),
+    ("debt_free",
+     r"debt[- ]free|net cash position|deleverag",
+     "Debt-free / strong balance sheet", "low"),
+]
+
+_SRC_LABEL = {"annual_report": "Annual Report", "concall": "Earnings Call",
+              "corp_ann": "Exchange Filing"}
+
+
+def _gap_snippet(text: str, pat: str, width: int = 320) -> str:
+    """Extract a clean ±context window around the first regex match. Verbatim."""
+    import re as _re
+    rx = _re.compile(pat, _re.I)
+    m = rx.search(text or "")
+    if not m:
+        return ""
+    s = max(0, m.start() - 130)
+    e = min(len(text), m.end() + width)
+    return _re.sub(r"\s+", " ", text[s:e]).strip()
+
+
+def _enrich_gap_with_docs(ticker: str, gap_reasons: list) -> list:
+    """Attach verbatim document evidence to gap cards and append qualitative
+    cards. Read-only on era_docs; no LLM; safe no-op on any error."""
+    if not ticker:
+        return gap_reasons
+    try:
+        import duckdb
+    except Exception:
+        return gap_reasons
+    if not _DOCS_DB.exists():
+        return gap_reasons
+    con = None
+    try:
+        con = duckdb.connect(str(_DOCS_DB), read_only=True)
+        sym = ticker.upper()
+
+        # best (annual-report-preferred, earliest) chunk per theme
+        theme_hit = {}
+        for key, pat, _title, _sev in _GAP_DOC_THEMES:
+            try:
+                rows = con.execute(
+                    "SELECT text, doc_type FROM doc_chunks "
+                    "WHERE symbol = ? AND regexp_matches(text, ?, 'i') "
+                    "ORDER BY (doc_type = 'annual_report') DESC, chunk_idx ASC LIMIT 1",
+                    [sym, pat],
+                ).fetchall()
+            except Exception:
+                rows = []
+            if rows:
+                quote = _gap_snippet(rows[0][0], pat)
+                if quote:
+                    theme_hit[key] = {"quote": quote,
+                                      "source": _SRC_LABEL.get((rows[0][1] or "").lower(),
+                                                               "Company Filing")}
+
+        # structured capex/capacity promise (cleanest single source)
+        cap_promise = None
+        try:
+            pr = con.execute(
+                "SELECT promise_text, metric FROM promise_vs_delivery WHERE symbol = ?",
+                [sym]).fetchall()
+            cap_promise = next((r[0] for r in pr
+                                if r[0] and (("capex" in (r[1] or "").lower())
+                                             or ("capacity" in (r[1] or "").lower()))), None)
+        except Exception:
+            pass
+
+        # latest management guidance highlights (forward_outlook)
+        guidance = []
+        try:
+            fo = con.execute(
+                "SELECT highlights FROM forward_outlook WHERE symbol = ? "
+                "ORDER BY transcript_date DESC LIMIT 1", [sym]).fetchall()
+            if fo and fo[0][0]:
+                import json as _json
+                guidance = _json.loads(fo[0][0]) if isinstance(fo[0][0], str) else (fo[0][0] or [])
+        except Exception:
+            guidance = []
+
+        # 1) enrich existing cards by title
+        for card in gap_reasons:
+            t = (card.get("title") or "").lower()
+            if "investment cycle" in t or "capex" in t:
+                if cap_promise:
+                    card["quote"]  = cap_promise
+                    card["source"] = "Annual Report (management commentary)"
+                else:
+                    ev = theme_hit.get("semiconductor") or theme_hit.get("capacity")
+                    if ev:
+                        card["quote"], card["source"] = ev["quote"], ev["source"]
+            elif "revenue growth" in t:
+                ev = theme_hit.get("order_book")
+                if ev:
+                    card["quote"], card["source"] = ev["quote"], ev["source"]
+
+        # 2) append qualitative cards not already covered
+        existing = {(c.get("title") or "").lower() for c in gap_reasons}
+        for key, pat, title, sev in _GAP_DOC_THEMES:
+            if key == "capacity":          # folded into the capex card
+                continue
+            ev = theme_hit.get(key)
+            if not ev or title.lower() in existing:
+                continue
+            gap_reasons.append({
+                "title":     title,
+                "detail":    "A qualitative driver the DCF cannot capture — quoted directly from the company's filings:",
+                "data":      "",
+                "quote":     ev["quote"],
+                "source":    ev["source"],
+                "direction": "premium",
+                "severity":  sev,
+            })
+
+        # 3) management guidance card
+        if guidance:
+            bullets = "  •  ".join(str(h) for h in guidance[:4])
+            gap_reasons.append({
+                "title":     "Management's forward guidance",
+                "detail":    "What management told investors to expect, from the latest earnings call:",
+                "data":      "",
+                "quote":     bullets,
+                "source":    "Earnings Call",
+                "direction": "premium",
+                "severity":  "medium",
+            })
+
+        return gap_reasons
+    except Exception as _e:
+        print(f"[valuation] gap doc-enrich error: {_e}", flush=True)
+        return gap_reasons
+    finally:
+        if con is not None:
+            try:
+                con.close()
+            except Exception:
+                pass
+
 # ── SOTP helper import ────────────────────────────────────────────────────────
 try:
     from scrape_promoter_stakes import get_listed_subsidiaries as _get_subs
@@ -151,6 +310,9 @@ class ValuationRequest(BaseModel):
     risk_free_rate:   float   = INDIA_RISK_FREE_RATE   if _EA_AVAILABLE else 0.07
     equity_risk_prem: float   = INDIA_MARKET_PREMIUM   if _EA_AVAILABLE else 0.065
     terminal_growth:  float   = INDIA_TERMINAL_GROWTH  if _EA_AVAILABLE else 0.05
+    include_story:    bool    = True            # generate the "Why the gap?" narrative
+    story_model:      Optional[str] = None      # 'haiku' | 'sonnet' (default from env)
+    story_force:      bool    = False           # bypass cache (for testing/regeneration)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -452,12 +614,59 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(require_anal
     except Exception:
         pass
     try:
-        dcf_r  = next((r for r in results if r.method == 'DCF'), None)
-        dcf_iv = dcf_r.iv if dcf_r else (results[0].iv if results else 0)
-        if dcf_iv:
-            gap_reasons = generate_gap_analysis(ext, dcf_iv)
+        # Anchor gap-analysis on the BLENDED / headline IV (iv_avg) so its narrative
+        # matches what the user sees elsewhere in the response — NOT the pure-DCF IV,
+        # which is often much lower and inflates the reported gap.
+        iv_anchor = round(expl.get("iv_avg", 0), 2) or 0
+        if not iv_anchor:
+            dcf_r     = next((r for r in results if r.method == 'DCF'), None)
+            iv_anchor = dcf_r.iv if dcf_r else (results[0].iv if results else 0)
+        if iv_anchor:
+            gap_reasons = generate_gap_analysis(ext, iv_anchor)
+            gap_reasons = _enrich_gap_with_docs(ticker, gap_reasons)
     except Exception:
         pass
+
+    # ── "Why the gap?" narrative (RAG, grounded, cached) ──────────────────────
+    gap_story = None
+    if getattr(req, "include_story", True):
+        try:
+            import statistics as _stats2
+            km0   = raw.get("key_metrics", {})
+            info0 = raw.get("company_info", {})
+            price = km0.get("current_price")
+            _ocf  = ext.get_series('cash_flow', 'Cash from Operations')
+            _cx   = ext.get_series('cash_flow', 'Capital Expenditure')
+            _pairs = [(c, o) for c, o in zip(_cx, _ocf) if c is not None and o and o > 0][-3:]
+            _rat   = [c / o for c, o in _pairs] if _pairs else []
+            _rev   = [v for v in ext.last_n('profit_loss', 'Sales', 6) if v and v > 0]
+            _rc    = ext.cagr(_rev) if len(_rev) >= 4 else None
+            _ig    = (rdcf or {}).get('implied_growth')
+            try:    _fser = ext.fcf_series(5)
+            except Exception: _fser = []
+            try:    _debt = ext.debt()
+            except Exception: _debt = None
+            numbers = {
+                "iv_avg":           iv_anchor or None,
+                "current_price":    price,
+                "gap_pct":          round((price - iv_anchor) / iv_anchor * 100) if (price and iv_anchor) else None,
+                "capex_pct_latest": round(_rat[-1] * 100) if _rat else None,
+                "capex_pct_avg":    round(sum(_rat) / len(_rat) * 100) if _rat else None,
+                "rev_cagr":         round(_rc * 100, 1) if _rc else None,
+                "implied_growth":   round(_ig * 100) if isinstance(_ig, (int, float)) else None,
+                "roe":              km0.get("roe"),
+                "fcf_median":       round(_stats2.median(_fser)) if _fser else None,
+                "debt":             round(_debt) if isinstance(_debt, (int, float)) else None,
+            }
+            from gap_story import build_gap_story
+            gap_story = build_gap_story(
+                ticker, info0.get("name", ticker), info0.get("sector", ""),
+                numbers, model=getattr(req, "story_model", None),
+                force=getattr(req, "story_force", False),
+            )
+        except Exception as _se:
+            print(f"[valuation] gap_story error: {_se}", flush=True)
+            gap_story = None
 
     # ── Build response ────────────────────────────────────────────────────────
     km   = raw.get("key_metrics", {})
@@ -516,6 +725,7 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(require_anal
         },
         "reverse_dcf":  rdcf or {},
         "gap_analysis": gap_reasons,
+        "gap_story":    gap_story or {},
     }
 
 
@@ -843,7 +1053,7 @@ async def valuation_stream(
             sanity = _sanity_check(results, km.get('current_price', 0))
             yield _evt({'type': 'sanity', **sanity})
 
-            # ── Step 6: Reverse DCF + gap analysis ───────────────────────────
+            # ── Step 6: Reverse DCF ──────────────────────────────────────────
             yield _evt({'type': 'step', 'step': 6,
                         'msg': 'Computing reverse DCF and gap analysis…'})
             dcf_r   = next((r for r in results if r.method == 'DCF'), None)
@@ -857,11 +1067,23 @@ async def valuation_stream(
                 )
             except Exception:
                 pass
+
+            # ── Step 7: Explanation (needed for the blended IV anchor) ───────
+            expl = await loop.run_in_executor(
+                None, lambda: generate_explanation(
+                    name, ctype, results, km,
+                    nse_sector=raw['company_info'].get('sector'))
+            )
+
+            # Gap analysis anchored on the BLENDED IV (not the pure-DCF IV) and
+            # enriched with verbatim document evidence — mirrors the POST endpoint.
+            iv_anchor = round(expl.get('iv_avg', 0), 2) or dcf_iv
             try:
-                if dcf_iv:
+                if iv_anchor:
                     gap_reasons = await loop.run_in_executor(
-                        None, lambda: generate_gap_analysis(ext, dcf_iv)
+                        None, lambda: generate_gap_analysis(ext, iv_anchor)
                     )
+                    gap_reasons = _enrich_gap_with_docs(ticker, gap_reasons)
             except Exception:
                 pass
             if rdcf:
@@ -869,13 +1091,39 @@ async def valuation_stream(
             if gap_reasons:
                 yield _evt({'type': 'gap_analysis', 'reasons': gap_reasons})
 
-            # ── Step 7: Build final result ────────────────────────────────
-            expl = await loop.run_in_executor(
-                None, lambda: generate_explanation(
-                    name, ctype, results, km,
-                    nse_sector=raw['company_info'].get('sector'))
-            )
+            # ── "Why the gap?" numbers (cheap; story generated AFTER 'done') ──
+            numbers = {}
+            try:
+                import statistics as _stats2
+                price = km.get('current_price')
+                _ocf  = ext.get_series('cash_flow', 'Cash from Operations')
+                _cx   = ext.get_series('cash_flow', 'Capital Expenditure')
+                _pairs = [(c, o) for c, o in zip(_cx, _ocf) if c is not None and o and o > 0][-3:]
+                _rat   = [c / o for c, o in _pairs] if _pairs else []
+                _rev   = [v for v in ext.last_n('profit_loss', 'Sales', 6) if v and v > 0]
+                _rc    = ext.cagr(_rev) if len(_rev) >= 4 else None
+                _ig    = (rdcf or {}).get('implied_growth')
+                try:    _fser = ext.fcf_series(5)
+                except Exception: _fser = []
+                try:    _debt = ext.debt()
+                except Exception: _debt = None
+                numbers = {
+                    "iv_avg":           iv_anchor or None,
+                    "current_price":    price,
+                    "gap_pct":          round((price - iv_anchor) / iv_anchor * 100) if (price and iv_anchor) else None,
+                    "capex_pct_latest": round(_rat[-1] * 100) if _rat else None,
+                    "capex_pct_avg":    round(sum(_rat) / len(_rat) * 100) if _rat else None,
+                    "rev_cagr":         round(_rc * 100, 1) if _rc else None,
+                    "implied_growth":   round(_ig * 100) if isinstance(_ig, (int, float)) else None,
+                    "roe":              km.get("roe"),
+                    "fcf_median":       round(_stats2.median(_fser)) if _fser else None,
+                    "debt":             round(_debt) if isinstance(_debt, (int, float)) else None,
+                }
+            except Exception as _ne:
+                print(f"[valuation_stream] story numbers error: {_ne}", flush=True)
+                numbers = {}
 
+            # ── Step 8: Build final result (story filled by trailing event) ──
             full_result = {
                 'ticker':          ticker,
                 'company_name':    name,
@@ -926,10 +1174,14 @@ async def valuation_stream(
                 },
                 'reverse_dcf':  rdcf or {},
                 'gap_analysis': gap_reasons,
+                'gap_story':    {},          # fetched lazily by the frontend (below)
+                'story_numbers': numbers,    # inputs for the lazy /gap-story call
             }
 
             elapsed = round(_time.time() - t0, 1)
             yield _evt({'type': 'done', 'elapsed': elapsed, 'result': full_result})
+            # Stream ends here — the story is fetched separately so the page is
+            # never blocked and no long-held SSE connection can be buffered.
 
         except Exception as e:
             traceback.print_exc()
@@ -944,6 +1196,37 @@ async def valuation_stream(
             'Connection':       'keep-alive',
         },
     )
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  POST /api/valuation/gap-story — lazy "Why the gap?" narrative (non-blocking)
+# ══════════════════════════════════════════════════════════════════════════════
+class GapStoryRequest(BaseModel):
+    ticker:       str
+    company_name: str  = ""
+    sector:       str  = ""
+    numbers:      dict = {}
+    force:        bool = False
+
+
+@router.post("/api/valuation/gap-story")
+async def valuation_gap_story(req: GapStoryRequest, _role: str = Depends(require_analyst)):
+    """Build the grounded 'Why the gap?' story on demand (cached). The frontend
+    calls this AFTER the valuation has rendered, so the page is never blocked on
+    it and no SSE connection is held open (which a proxy/CDN could buffer)."""
+    import asyncio as _asyncio
+    try:
+        from gap_story import build_gap_story
+        loop = _asyncio.get_event_loop()
+        story = await loop.run_in_executor(
+            None, lambda: build_gap_story(
+                req.ticker, req.company_name or req.ticker, req.sector,
+                req.numbers or {}, force=req.force)
+        )
+        return {"story": story or {}}
+    except Exception as e:
+        print(f"[gap-story endpoint] error: {e}", flush=True)
+        return {"story": {}}
 
 
 # ══════════════════════════════════════════════════════════════════════════════

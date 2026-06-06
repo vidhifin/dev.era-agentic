@@ -3,15 +3,18 @@ ERA Portfolio Scraper
 ---------------------
 Priority order per request:
   1. In-memory cache (24h TTL)
-  2. Live scrape (Dataroma for Buffett | Screener.in for Indian investors)
+  2. Live scrape:
+       - SEC EDGAR 13F-HR  →  US institutional investors (Buffett, Munger)
+       - Screener.in        →  Indian investors
   3. Individual static JSON  (knowledge/portfolios/{slug}.json)
-  4. Master portfolio JSON   (knowledge/master_portfolios.json)  ← covers all 14 investors
+  4. Master portfolio JSON   (knowledge/master_portfolios.json)
 """
 
 import json
 import re
 import time
 import logging
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -26,6 +29,18 @@ _CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 _MEM_CACHE: dict = {}
 
+# ── Trendlyne mapping  (slug → Trendlyne investor URL slug) ──────────────────
+_TRENDLYNE_MAP = {
+    "rakesh-jhunjhunwala": "53781/latest/rakesh-jhunjhunwala-and-associates-portfolio",
+    "radhakishan-damani":  "178317/latest/radhakishan-damani-portfolio",
+    "ashish-kacholia":     "53746/latest/ashish-kacholia-portfolio",
+    "vijay-kedia":         "53805/latest/vijay-kishanlal-kedia-portfolio",
+    "dolly-khanna":        "53757/latest/dolly-khanna-portfolio",
+    "porinju-veliyath":    "53777/latest/porinju-v-veliyath-portfolio",
+    "shivani-trivedi":     "53798/latest/shivani-tejas-trivedi-portfolio",
+}
+
+# ── Screener.in mapping  (slug → Screener investor URL slug) — fallback ───────
 _SCREENER_MAP = {
     "rakesh-jhunjhunwala": "Rakesh-Jhunjhunwala",
     "radhakishan-damani":  "Radhakishan-Shivkishan-Damani",
@@ -33,7 +48,7 @@ _SCREENER_MAP = {
     "vijay-kedia":         "Vijay-Kishanlal-Kedia",
     "dolly-khanna":        "Dolly-Khanna",
     "porinju-veliyath":    "Porinju-V-Veliyath",
-    "saurabh-mukherjea":   "Saurabh-Mukherjea",
+    "shivani-trivedi":     "Shivani-Tejas-Trivedi",
 }
 
 
@@ -43,6 +58,23 @@ def get_portfolio(slug: str, force_refresh: bool = False) -> Optional[dict]:
         cached = _from_cache(slug)
         if cached:
             return cached
+
+        # If static JSON was manually refreshed within 90 days, use it directly.
+        # This prevents the live scraper from overwriting good hand-curated data
+        # with bad Screener.in entity-table results.
+        static = _load_static(slug)
+        if static and static.get("_refreshed_at"):
+            try:
+                from datetime import datetime, timezone
+                refreshed = datetime.fromisoformat(
+                    static["_refreshed_at"].replace("Z", "+00:00")
+                )
+                age_days = (datetime.now(timezone.utc) - refreshed).days
+                if age_days < 90:
+                    log.debug("[portfolio] static JSON fresh (%d days) for %s — skipping live scrape", age_days, slug)
+                    return static
+            except Exception:
+                pass
 
     live = _scrape(slug)
     if live:
@@ -175,122 +207,543 @@ def _convert_master(slug: str, inv: dict) -> dict:
     }
 
 
+# ── Investor metadata loader ──────────────────────────────────────────────────
+def _get_investor_meta(slug: str) -> Optional[dict]:
+    """
+    Read investors.json and return the entry for this slug.
+    Called at scrape-time so any new investor added to investors.json
+    is automatically picked up — no code changes needed.
+    """
+    inv_path = _HERE / "knowledge" / "investors.json"
+    try:
+        investors = json.loads(inv_path.read_text(encoding="utf-8"))
+        return next((i for i in investors if i.get("slug") == slug), None)
+    except Exception as e:
+        log.warning("[portfolio] could not load investors.json: %s", e)
+        return None
+
+
 # ── Scraping dispatch ─────────────────────────────────────────────────────────
 def _scrape(slug: str) -> Optional[dict]:
+    """
+    Routing logic:
+      • Global investor with edgar_cik in investors.json  → SEC EDGAR 13F
+      • Indian investor in _TRENDLYNE_MAP                 → Trendlyne (primary)
+        if Trendlyne fails                                → Screener.in (fallback)
+      • Anything else                                      → None (falls to static)
+
+    To add a new global investor: set edgar_cik + edgar_entity in investors.json.
+    To add a new Indian investor: add slug to both _TRENDLYNE_MAP and _SCREENER_MAP.
+    No changes to this function needed.
+    """
     try:
-        if slug == "warren-buffett":
-            return _scrape_buffett_dataroma()
+        meta = _get_investor_meta(slug)
+
+        # ── Global: EDGAR 13F ─────────────────────────────────────────────────
+        if meta and meta.get("edgar_cik"):
+            edgar_meta = {
+                "cik":    meta["edgar_cik"],
+                "name":   meta["name"],
+                "entity": meta.get("edgar_entity", meta["name"]),
+            }
+            return _scrape_edgar_13f(slug, edgar_meta)
+
+        # ── Indian: Trendlyne (primary) → Screener.in (fallback) ─────────────
+        if slug in _TRENDLYNE_MAP:
+            result = _scrape_trendlyne(slug, _TRENDLYNE_MAP[slug])
+            if result and len(result.get("holdings", [])) >= 3:
+                return result
+            log.warning("[portfolio] Trendlyne returned thin data for %s, trying Screener.in", slug)
+
         if slug in _SCREENER_MAP:
             return _scrape_screener(slug, _SCREENER_MAP[slug])
+
     except Exception as e:
         log.warning("[portfolio] scrape failed %s: %s", slug, e)
     return None
 
 
-# ── Buffett — Dataroma ────────────────────────────────────────────────────────
-def _scrape_buffett_dataroma() -> Optional[dict]:
+# ── SEC EDGAR 13F — all global investors ─────────────────────────────────────
+def _scrape_edgar_13f(slug: str, meta: dict) -> Optional[dict]:
+    """
+    Fetch the latest 13F-HR filing from SEC EDGAR.
+    Steps:
+      1. GET submissions JSON → find latest 13F-HR accession + date
+      2. Locate the infotable XML via index.json, then index.htm as fallback
+      3. Fetch and parse the XML (generous timeout for large funds)
+    """
+    import urllib.request
+
+    cik    = meta["cik"]
+    cik10  = cik.zfill(10)
+    ua     = {"User-Agent": "ERA-Research info@era-research.com"}
+
+    # ── 1. Submissions JSON ───────────────────────────────────────────────────
+    subs_url = f"https://data.sec.gov/submissions/CIK{cik10}.json"
+    req = urllib.request.Request(subs_url, headers={**ua, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        subs = json.loads(r.read().decode("utf-8"))
+
+    recent  = subs.get("filings", {}).get("recent", {})
+    forms   = recent.get("form", [])
+    acc_nos = recent.get("accessionNumber", [])
+    dates   = recent.get("filingDate", [])
+    pdocs   = recent.get("primaryDocument", [])
+    pdescs  = recent.get("primaryDocDescription", [])
+
+    # Most recent 13F-HR (EDGAR returns newest first)
+    idx = next((i for i, f in enumerate(forms) if f == "13F-HR"), None)
+    if idx is None:
+        log.warning("[EDGAR] no 13F-HR found for CIK %s (%s)", cik, meta.get("name"))
+        return None
+
+    accession   = acc_nos[idx]               # "0001067983-25-000009"
+    filing_date = dates[idx]                 # "2025-02-14"
+    acc_nodash  = accession.replace("-", "")
+    primary_doc = pdocs[idx]  if idx < len(pdocs)  else ""
+    primary_desc = pdescs[idx] if idx < len(pdescs) else ""
+
+    # Quarter label
+    filing_dt = datetime.strptime(filing_date, "%Y-%m-%d")
+    report_dt = filing_dt - timedelta(days=45)
+    quarter   = (report_dt.month - 1) // 3 + 1
+    as_of     = f"{report_dt.year}-Q{quarter}"
+
+    # ── 2. Locate the infotable XML ───────────────────────────────────────────
+    xml_filename = _edgar_find_infotable(
+        cik, acc_nodash, accession, primary_doc, primary_desc, ua
+    )
+    if not xml_filename:
+        log.warning("[EDGAR] infotable XML not found for %s / %s", meta.get("name"), accession)
+        return None
+
+    # ── 3. Fetch XML (large timeout — Gotham has 1700+ positions) ────────────
+    xml_url = (
+        f"https://www.sec.gov/Archives/edgar/data/{cik}"
+        f"/{acc_nodash}/{xml_filename}"
+    )
+    req3 = urllib.request.Request(xml_url, headers={**ua, "Accept": "application/xml"})
+    with urllib.request.urlopen(req3, timeout=60) as r:
+        xml_raw = r.read().decode("utf-8", errors="replace")
+
+    return _parse_13f_xml(slug, meta, xml_raw, as_of, filing_date, accession, cik)
+
+
+def _edgar_find_infotable(
+    cik: str,
+    acc_nodash: str,
+    accession: str,
+    primary_doc: str,
+    primary_desc: str,
+    ua: dict,
+) -> Optional[str]:
+    """
+    Return the filename of the 13F information-table XML within the filing.
+    Tries three methods in order:
+      A. primaryDocument is already the infotable (some small filers)
+      B. Parse index.json (modern EDGAR)
+      C. Parse index.htm (universal fallback)
+    """
+    import urllib.request
+
+    base = f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc_nodash}"
+
+    # ── A. Primary document might be the infotable directly ──────────────────
+    if primary_doc and primary_doc.lower().endswith(".xml"):
+        desc_low = primary_desc.lower()
+        if any(k in desc_low for k in ("information table", "infotable", "holdings")):
+            return primary_doc
+        name_low = primary_doc.lower()
+        if any(k in name_low for k in ("infotable", "holdings")):
+            return primary_doc
+
+    # ── B. index.json ─────────────────────────────────────────────────────────
     try:
-        import urllib.request
         req = urllib.request.Request(
-            "https://www.dataroma.com/m/holdings.php?m=BRK",
-            headers={"User-Agent": "Mozilla/5.0 (compatible; ERA-Research/1.0)"}
+            f"{base}/index.json",
+            headers={**ua, "Accept": "application/json"}
         )
-        with urllib.request.urlopen(req, timeout=10) as r:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            idx = json.loads(r.read().decode("utf-8"))
+
+        items = idx.get("directory", {}).get("item", [])
+        # Priority: filename contains infotable/holdings
+        for item in items:
+            name = item.get("name", "")
+            if name.lower().endswith(".xml") and any(
+                k in name.lower() for k in ("infotable", "holdings")
+            ):
+                log.debug("[EDGAR] index.json found infotable: %s", name)
+                return name
+        # Fallback: any XML that isn't obviously the cover
+        for item in items:
+            name = item.get("name", "")
+            if name.lower().endswith(".xml") and not any(
+                k in name.lower() for k in ("cover", "submission", "primary_doc")
+            ):
+                log.debug("[EDGAR] index.json fallback XML: %s", name)
+                return name
+    except Exception as e:
+        log.debug("[EDGAR] index.json failed (%s): %s", cik, e)
+
+    # ── C. index.htm ──────────────────────────────────────────────────────────
+    try:
+        req = urllib.request.Request(
+            f"{base}/{accession}-index.htm",
+            headers=ua
+        )
+        with urllib.request.urlopen(req, timeout=15) as r:
             html = r.read().decode("utf-8", errors="replace")
-        return _parse_dataroma_html(html)
+
+        # Look for XML link preceded by "INFORMATION TABLE" description
+        m = re.search(
+            r'INFORMATION[^\n]*TABLE[^\n]*\n[^\n]*href="([^"]+\.xml)"',
+            html, re.IGNORECASE
+        )
+        if m:
+            name = m.group(1).split("/")[-1]
+            log.debug("[EDGAR] index.htm found infotable via description: %s", name)
+            return name
+
+        # Any XML href that contains infotable/holdings in its path
+        for link in re.findall(r'href="([^"]+\.xml)"', html):
+            name = link.split("/")[-1]
+            if any(k in name.lower() for k in ("infotable", "holdings")):
+                log.debug("[EDGAR] index.htm found infotable via filename: %s", name)
+                return name
+
+        # Last resort: first XML that isn't the cover
+        for link in re.findall(r'href="([^"]+\.xml)"', html):
+            name = link.split("/")[-1]
+            if not any(k in name.lower() for k in ("cover", "submission")):
+                log.debug("[EDGAR] index.htm fallback XML: %s", name)
+                return name
     except Exception as e:
-        log.warning("[portfolio] Dataroma failed: %s", e)
+        log.debug("[EDGAR] index.htm failed (%s): %s", cik, e)
+
+    return None
+
+
+def _parse_13f_xml(
+    slug: str,
+    meta: dict,
+    xml_raw: str,
+    as_of: str,
+    filing_date: str,
+    accession: str,
+    cik: str,
+) -> Optional[dict]:
+    """Parse SEC 13F information-table XML into the standard portfolio schema."""
+    import xml.etree.ElementTree as ET
+
+    # Strip XML namespaces so ElementTree can find tags without prefix
+    xml_clean = re.sub(r'\s+xmlns(?::\w+)?="[^"]*"', "", xml_raw)
+    xml_clean = re.sub(r"<(\w+):(\w+)", r"<\2", xml_clean)
+    xml_clean = re.sub(r"</(\w+):(\w+)", r"</\2", xml_clean)
+
+    try:
+        root = ET.fromstring(xml_clean)
+    except ET.ParseError as e:
+        log.warning("[EDGAR] XML parse error: %s", e)
         return None
 
+    holdings_raw = []
+    for info in root.iter("infoTable"):
+        name_el  = info.find("nameOfIssuer")
+        val_el   = info.find("value")
 
-def _parse_dataroma_html(html: str) -> Optional[dict]:
-    try:
-        from html.parser import HTMLParser
+        if name_el is None or val_el is None:
+            continue
 
-        class P(HTMLParser):
-            def __init__(self):
-                super().__init__()
-                self.in_t = self.in_r = self.in_c = False
-                self.rows, self.cur, self.buf = [], [], ""
-            def handle_starttag(self, tag, attrs):
-                d = dict(attrs)
-                if tag == "table" and "holdings" in d.get("id", ""):
-                    self.in_t = True
-                if self.in_t and tag == "tr":
-                    self.in_r = True; self.cur = []
-                if self.in_r and tag in ("td", "th"):
-                    self.in_c = True; self.buf = ""
-            def handle_endtag(self, tag):
-                if tag == "table": self.in_t = False
-                if self.in_t and tag == "tr":
-                    if self.cur: self.rows.append(self.cur)
-                    self.in_r = False
-                if self.in_r and tag in ("td", "th"):
-                    self.cur.append(self.buf.strip()); self.in_c = False
-            def handle_data(self, data):
-                if self.in_c: self.buf += data
+        name = (name_el.text or "").strip()
+        try:
+            value_k = int(str(val_el.text).replace(",", "").strip())
+        except (ValueError, AttributeError):
+            continue
 
-        p = P(); p.feed(html)
-        holdings = []
-        for row in p.rows[1:]:
-            if len(row) < 3: continue
-            try:
-                pct = float(row[2].replace("%", "").replace(",", "").strip())
-            except ValueError:
-                continue
-            holdings.append({
-                "symbol":        row[0].strip(),
-                "company_name":  row[1].strip() if len(row) > 1 else "",
-                "sector":        row[4].strip() if len(row) > 4 else "—",
-                "allocation_pct": round(pct, 2),
-                "value_cr":      None,
-                "change":        "unchanged",
-                "conviction":    "high" if pct > 5 else ("medium" if pct > 1 else "low"),
-                "stake_pct":     None,
-            })
+        if not name or value_k <= 0:
+            continue
 
-        if not holdings:
-            return None
+        holdings_raw.append({"name": name, "value_k_usd": value_k})
 
-        sector_map: dict = {}
-        for h in holdings:
-            s = h["sector"] or "Other"
-            sector_map[s] = sector_map.get(s, 0) + h["allocation_pct"]
-
-        return {
-            "investor_slug": "warren-buffett",
-            "investor_name": "Warren Buffett",
-            "entity":        "Berkshire Hathaway Inc.",
-            "as_of":         "Latest (Dataroma)",
-            "source":        "Dataroma — SEC 13F",
-            "source_url":    "https://www.dataroma.com/m/holdings.php?m=BRK",
-            "market":        "US",
-            "currency":      "USD",
-            "data_note":     "Live data from Dataroma (SEC 13F). Updated quarterly.",
-            "holdings":      holdings[:15],
-            "top_sectors":   sorted(
-                [{"name": k, "pct": round(v, 1)} for k, v in sector_map.items()],
-                key=lambda x: -x["pct"]
-            )[:8],
-            "key_moves":     [],
-            "_source_type":  "live",
-        }
-    except Exception as e:
-        log.warning("[portfolio] Dataroma parse error: %s", e)
+    if not holdings_raw:
+        log.warning("[EDGAR] no holdings parsed from XML for %s", slug)
         return None
 
+    # Sort by value descending, compute allocation %
+    holdings_raw.sort(key=lambda x: -x["value_k_usd"])
+    total_k = sum(h["value_k_usd"] for h in holdings_raw)
 
-# ── Indian investors — Screener.in ────────────────────────────────────────────
-def _scrape_screener(slug: str, screener_name: str) -> Optional[dict]:
-    try:
-        import urllib.request
-        url = f"https://www.screener.in/investor/{screener_name}/"
-        req = urllib.request.Request(url, headers={
-            "User-Agent":    "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-            "Accept":        "text/html,application/xhtml+xml",
-            "Accept-Language": "en-US,en;q=0.9",
+    holdings = []
+    for h in holdings_raw[:20]:
+        alloc = round(h["value_k_usd"] / total_k * 100, 2) if total_k > 0 else 0
+        display_name = h["name"].title()
+        holdings.append({
+            "symbol":         display_name.split()[0][:8],   # rough ticker proxy
+            "company_name":   display_name,
+            "sector":         "—",
+            "allocation_pct": alloc,
+            "value_cr":       None,
+            "change":         "unchanged",
+            "conviction":     "high" if alloc > 5 else ("medium" if alloc > 1 else "low"),
+            "stake_pct":      None,
         })
-        with urllib.request.urlopen(req, timeout=12) as r:
+
+    total_usd_bn = round(total_k / 1_000_000, 2)   # billions
+
+    return {
+        "investor_slug": slug,
+        "investor_name": meta["name"],
+        "entity":        meta["entity"],
+        "as_of":         as_of,
+        "source":        "SEC EDGAR 13F-HR",
+        "source_url":    (
+            f"https://www.sec.gov/cgi-bin/browse-edgar"
+            f"?action=getcompany&CIK={cik}&type=13F-HR&dateb=&owner=include&count=10"
+        ),
+        "market":        "US",
+        "currency":      "USD",
+        "data_note":     (
+            f"Filed {filing_date} · Accession {accession} · "
+            f"Portfolio value ~${total_usd_bn}B · "
+            "13F reports US-listed equity positions. Updated quarterly."
+        ),
+        "holdings":      holdings,
+        "top_sectors":   [],
+        "key_moves":     [],
+        "_source_type":  "live",
+    }
+
+
+# ── Indian investors — Trendlyne (primary) ────────────────────────────────────
+def _scrape_trendlyne(slug: str, trendlyne_slug: str) -> Optional[dict]:
+    """
+    Fetch investor portfolio from Trendlyne.
+    URL: https://trendlyne.com/investors/{trendlyne_slug}/portfolio/
+
+    Trendlyne portfolio table columns (confirmed layout):
+      Company | No. of Shares | Value (₹ Cr) | % of portfolio | Change | Stake %
+    """
+    import urllib.request
+    from html.parser import HTMLParser
+
+    url = f"https://trendlyne.com/portfolio/superstar-shareholders/{trendlyne_slug}/"
+    headers = {
+        "User-Agent":      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Accept":          "text/html,application/xhtml+xml",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Referer":         "https://trendlyne.com/",
+    }
+    try:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=15) as r:
+            html = r.read().decode("utf-8", errors="replace")
+    except Exception as e:
+        log.warning("[portfolio] Trendlyne fetch failed for %s: %s", slug, e)
+        return None
+
+    return _parse_trendlyne_html(slug, trendlyne_slug, html)
+
+
+def _parse_trendlyne_html(slug: str, trendlyne_slug: str, html: str) -> Optional[dict]:
+    """
+    Parse Trendlyne investor portfolio page HTML.
+    Extracts all <table> elements and identifies the portfolio table by headers.
+    """
+    from html.parser import HTMLParser
+
+    class TP(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.tables: list = []
+            self._cur:   list = None
+            self._row:   list = None
+            self._buf:   str  = ""
+            self._in_cell = False
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "table":
+                self._cur = []
+            if self._cur is not None:
+                if tag == "tr":
+                    self._row = []
+                    self._buf = ""
+                elif tag in ("td", "th") and self._row is not None:
+                    self._in_cell = True
+                    self._buf = ""
+
+        def handle_endtag(self, tag):
+            if tag == "table":
+                if self._cur:
+                    self.tables.append(self._cur)
+                self._cur = None
+                self._row = None
+            if self._cur is not None:
+                if tag == "tr" and self._row is not None:
+                    if self._row:
+                        self._cur.append(list(self._row))
+                    self._row = None
+                elif tag in ("td", "th") and self._row is not None:
+                    self._row.append(self._buf.strip())
+                    self._in_cell = False
+
+        def handle_data(self, data):
+            if self._in_cell:
+                self._buf += data
+
+    tp = TP()
+    tp.feed(html)
+
+    # ── Find the portfolio table by header keywords ───────────────────────────
+    KEYWORDS = {"company", "portfolio", "value", "shares", "stake", "holding"}
+    portfolio_table = None
+    name_col = pct_col = val_col = change_col = stake_col = -1
+
+    for table in tp.tables:
+        if not table or len(table) < 3:
+            continue
+        header = [c.lower().strip() for c in table[0]]
+        header_text = " ".join(header)
+        if sum(1 for kw in KEYWORDS if kw in header_text) < 2:
+            continue
+
+        for i, h in enumerate(header):
+            if any(k in h for k in ("company", "name", "stock")):
+                name_col = i
+            elif "%" in h and any(k in h for k in ("portfolio", "holding", "allocation")):
+                pct_col = i
+            elif any(k in h for k in ("value", "₹", "amount", "worth")):
+                val_col = i
+            elif any(k in h for k in ("change", "activity", "trend")):
+                change_col = i
+            elif "stake" in h:
+                stake_col = i
+
+        if name_col < 0:
+            name_col = 0  # assume first col is company name
+        if len(table) > 2:
+            portfolio_table = table
+            break
+
+    if not portfolio_table:
+        log.warning("[trendlyne] no portfolio table found for %s", slug)
+        return None
+
+    # ── Load static data for sector enrichment ────────────────────────────────
+    static     = _load_static(slug) or {}
+    static_map = {h["symbol"]: h for h in static.get("holdings", [])}
+
+    # ── Parse rows ────────────────────────────────────────────────────────────
+    holdings_out: list = []
+    total_cr = 0.0
+
+    # Detect quarter label from page (look for "Q" pattern in HTML)
+    quarter_label = "Latest (Trendlyne)"
+    import re as _re
+    m = _re.search(r"(Q[1-4]\s+(?:FY)?\d{2,4}|[A-Z][a-z]+\s+\d{4})", html)
+    if m:
+        quarter_label = m.group(1).strip()
+
+    for row in portfolio_table[1:]:
+        if not row:
+            continue
+        col_n = name_col if name_col < len(row) else 0
+        name = row[col_n].strip()
+        if not name or name.lower() in ("company", "name", "stock", ""):
+            continue
+
+        # Allocation %
+        pct = 0.0
+        if pct_col >= 0 and pct_col < len(row):
+            try:
+                pct = float(_re.sub(r"[^\d.]", "", row[pct_col]))
+            except ValueError:
+                pass
+
+        # Value ₹ Cr
+        val_cr = 0.0
+        if val_col >= 0 and val_col < len(row):
+            try:
+                val_cr = float(_re.sub(r"[^\d.]", "", row[val_col]))
+            except ValueError:
+                pass
+
+        # Change
+        change = "unchanged"
+        if change_col >= 0 and change_col < len(row):
+            raw_ch = row[change_col].lower().strip()
+            if any(k in raw_ch for k in ("increas", "added", "bought", "new")):
+                change = "added"
+            elif any(k in raw_ch for k in ("decreas", "reduc", "sold", "exit")):
+                change = "reduced"
+            elif "new" in raw_ch:
+                change = "new"
+
+        # Stake %
+        stake = None
+        if stake_col >= 0 and stake_col < len(row):
+            try:
+                stake = float(_re.sub(r"[^\d.]", "", row[stake_col]))
+            except ValueError:
+                pass
+
+        sym = _re.sub(r"\s+", "", name.upper())[:12]
+        sh  = static_map.get(sym, {})
+
+        holdings_out.append({
+            "symbol":         sym,
+            "company_name":   name,
+            "sector":         sh.get("sector", "—"),
+            "allocation_pct": round(pct, 2),
+            "value_cr":       round(val_cr, 0) if val_cr else None,
+            "change":         change,
+            "conviction":     "high" if pct > 10 else ("medium" if pct > 3 else "low"),
+            "stake_pct":      stake if stake else sh.get("stake_pct"),
+        })
+        total_cr += val_cr
+
+    if not holdings_out:
+        log.warning("[trendlyne] zero holdings parsed for %s", slug)
+        return None
+
+    holdings_out.sort(key=lambda h: -h["allocation_pct"])
+
+    # Build top_sectors
+    sector_map: dict = {}
+    for h in holdings_out:
+        if h["allocation_pct"] and h["sector"] != "—":
+            sector_map[h["sector"]] = sector_map.get(h["sector"], 0) + h["allocation_pct"]
+    top_sectors = sorted(
+        [{"name": k, "pct": round(v, 1)} for k, v in sector_map.items()],
+        key=lambda x: -x["pct"]
+    )[:7]
+
+    return {
+        **static,
+        "as_of":          quarter_label,
+        "source":         "Trendlyne (BSE Disclosures)",
+        "source_url":     f"https://trendlyne.com/portfolio/superstar-shareholders/{trendlyne_slug}/",
+        "total_value_cr": round(total_cr, 0) or static.get("total_value_cr"),
+        "holdings_count": len(holdings_out),
+        "holdings":       holdings_out[:15],
+        "top_sectors":    top_sectors or static.get("top_sectors", []),
+        "data_note":      "Live from Trendlyne — reflects latest quarterly BSE disclosures.",
+        "_source_type":   "live",
+    }
+
+
+# ── Indian investors — Screener.in (fallback) ─────────────────────────────────
+def _scrape_screener(slug: str, screener_name: str) -> Optional[dict]:
+    import urllib.request
+    url = f"https://www.screener.in/investor/{screener_name}/"
+    req = urllib.request.Request(url, headers={
+        "User-Agent":      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Accept":          "text/html,application/xhtml+xml",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Referer":         "https://www.screener.in/",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
             html = r.read().decode("utf-8", errors="replace")
         parsed = _parse_screener_html(slug, html)
         if parsed and len(parsed.get("holdings", [])) >= 3:
@@ -301,82 +754,169 @@ def _scrape_screener(slug: str, screener_name: str) -> Optional[dict]:
 
 
 def _parse_screener_html(slug: str, html: str) -> Optional[dict]:
-    try:
-        from html.parser import HTMLParser
+    """
+    Parse Screener.in investor portfolio page.
 
-        class SP(HTMLParser):
-            def __init__(self):
-                super().__init__()
-                self.holdings = []
-                self.in_table = self.in_row = self.in_cell = False
-                self.cells, self.buf = [], ""
-            def handle_starttag(self, tag, attrs):
-                d = dict(attrs)
-                if tag == "table" and "portfolio" in d.get("class", "").lower():
-                    self.in_table = True
-                if self.in_table and tag == "tr":
-                    self.in_row = True; self.cells = []
-                if self.in_row and tag in ("td", "th"):
-                    self.in_cell = True; self.buf = ""
-            def handle_endtag(self, tag):
-                if tag == "table": self.in_table = False
-                if self.in_table and tag == "tr" and self.in_row:
-                    if len(self.cells) >= 3: self.holdings.append(list(self.cells))
-                    self.in_row = False
-                if self.in_row and tag in ("td", "th"):
-                    self.cells.append(self.buf.strip()); self.in_cell = False
-            def handle_data(self, data):
-                if self.in_cell: self.buf += data.strip() + " "
+    Screener.in uses class="data-table" on portfolio tables, NOT class="portfolio".
+    This parser collects ALL tables on the page and identifies the portfolio table
+    by inspecting column headers — so it is resilient to class-name changes.
+    """
+    from html.parser import HTMLParser
 
-        sp = SP(); sp.feed(html)
-        static = _load_static(slug) or {}
-        static_map = {h["symbol"]: h for h in static.get("holdings", [])}
+    class SP(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.tables: list = []        # list of list-of-rows
+            self._cur:   list = None      # current table rows
+            self._row:   list = None      # current row cells
+            self._buf:   str  = ""
+            self._in_cell = False
 
-        holdings_out, total_cr = [], 0.0
-        for row in sp.holdings:
-            if not row or len(row) < 3: continue
-            name = row[0].strip()
-            if not name or name.lower() in ("company", "name", ""): continue
-            try:
-                val_cr = float(re.sub(r"[^\d.]", "", row[1])) if row[1].strip() else 0.0
-            except ValueError:
-                val_cr = 0.0
-            try:
-                pct = float(re.sub(r"[^\d.]", "", row[2])) if row[2].strip() else 0.0
-            except ValueError:
-                pct = 0.0
+        def handle_starttag(self, tag, attrs):
+            if tag == "table":
+                self._cur = []
+            if self._cur is not None:
+                if tag == "tr":
+                    self._row = []
+                    self._buf = ""
+                elif tag in ("td", "th") and self._row is not None:
+                    self._in_cell = True
+                    self._buf = ""
 
-            sym = name.upper().replace(" ", "")
-            sh  = static_map.get(sym, {})
-            holdings_out.append({
-                "symbol":        sym,
-                "company_name":  name,
-                "sector":        sh.get("sector", "—"),
-                "allocation_pct": round(pct, 2),
-                "value_cr":      round(val_cr, 0),
-                "change":        sh.get("change", "unchanged"),
-                "conviction":    "high" if pct > 10 else ("medium" if pct > 3 else "low"),
-                "stake_pct":     sh.get("stake_pct"),
-            })
-            total_cr += val_cr
+        def handle_endtag(self, tag):
+            if tag == "table":
+                if self._cur:
+                    self.tables.append(self._cur)
+                self._cur = None
+                self._row = None
+            if self._cur is not None:
+                if tag == "tr" and self._row is not None:
+                    if self._row:
+                        self._cur.append(list(self._row))
+                    self._row = None
+                elif tag in ("td", "th") and self._row is not None:
+                    self._row.append(self._buf.strip())
+                    self._in_cell = False
 
-        if not holdings_out:
-            return None
+        def handle_data(self, data):
+            if self._in_cell:
+                self._buf += data
 
-        holdings_out.sort(key=lambda h: -h["allocation_pct"])
-        return {
-            **static,
-            "as_of":           "Latest (Screener.in)",
-            "source":          "Screener.in (BSE Disclosures)",
-            "total_value_cr":  round(total_cr, 0) or static.get("total_value_cr"),
-            "holdings_count":  len(holdings_out),
-            "holdings":        holdings_out[:15],
-            "data_note":       "Live from Screener.in — updated after quarterly BSE disclosures.",
-            "_source_type":    "live",
-        }
-    except Exception as e:
-        log.warning("[portfolio] Screener parse error %s: %s", slug, e)
+    sp = SP()
+    sp.feed(html)
+
+    # ── Find the portfolio table ──────────────────────────────────────────────
+    # Screener.in portfolio table headers (any of these indicate the right table):
+    PORTFOLIO_KEYWORDS = {"company", "value", "holding", "shares", "portfolio"}
+
+    portfolio_table = None
+    name_col = val_col = pct_col = -1
+
+    for table in sp.tables:
+        if not table or len(table) < 3:
+            continue
+
+        # Check first row for headers
+        header = [c.lower().strip() for c in table[0]]
+        header_text = " ".join(header)
+
+        # Must match at least two portfolio-related keywords
+        matched = sum(1 for kw in PORTFOLIO_KEYWORDS if kw in header_text)
+        if matched < 2:
+            continue
+
+        # Identify column indices from headers
+        _name = _val = _pct = -1
+        for i, h in enumerate(header):
+            if any(k in h for k in ("company", "name")):
+                _name = i
+            elif any(k in h for k in ("value", "₹", "amount", "worth")):
+                _val = i
+            elif "%" in h and any(k in h for k in ("holding", "portfolio", "allocation")):
+                _pct = i
+
+        # Need at least company column and some data
+        if _name < 0 and len(header) > 0:
+            _name = 0   # assume first col is company if nothing else matched
+
+        if len(table) > 2:
+            portfolio_table = table
+            name_col, val_col, pct_col = _name, _val, _pct
+            break
+
+    if not portfolio_table:
+        log.warning("[screener] no portfolio table found for %s", slug)
         return None
+
+    # ── Load static data for sector / change enrichment ───────────────────────
+    static     = _load_static(slug) or {}
+    static_map = {h["symbol"]: h for h in static.get("holdings", [])}
+
+    # ── Parse data rows ───────────────────────────────────────────────────────
+    holdings_out: list = []
+    total_cr = 0.0
+
+    for row in portfolio_table[1:]:          # skip header row
+        if not row:
+            continue
+
+        # Company name
+        col_n = name_col if name_col >= 0 else 0
+        if col_n >= len(row):
+            continue
+        name = row[col_n].strip()
+        if not name or name.lower() in ("company", "name", ""):
+            continue
+
+        # Value (₹ Cr)
+        val_cr = 0.0
+        if val_col >= 0 and val_col < len(row) and row[val_col].strip():
+            try:
+                val_cr = float(re.sub(r"[^\d.]", "", row[val_col]))
+            except ValueError:
+                pass
+
+        # Allocation %
+        pct = 0.0
+        if pct_col >= 0 and pct_col < len(row) and row[pct_col].strip():
+            try:
+                pct = float(re.sub(r"[^\d.]", "", row[pct_col]))
+            except ValueError:
+                pass
+
+        # Normalise symbol for lookup
+        sym = re.sub(r"\s+", "", name.upper())[:12]
+        sh  = static_map.get(sym, {})
+
+        holdings_out.append({
+            "symbol":         sym,
+            "company_name":   name,
+            "sector":         sh.get("sector", "—"),
+            "allocation_pct": round(pct, 2),
+            "value_cr":       round(val_cr, 0),
+            "change":         sh.get("change", "unchanged"),
+            "conviction":     "high" if pct > 10 else ("medium" if pct > 3 else "low"),
+            "stake_pct":      sh.get("stake_pct"),
+        })
+        total_cr += val_cr
+
+    if not holdings_out:
+        log.warning("[screener] zero holdings parsed for %s", slug)
+        return None
+
+    holdings_out.sort(key=lambda h: -h["allocation_pct"])
+
+    return {
+        **static,
+        "as_of":          "Latest (Screener.in)",
+        "source":         "Screener.in (BSE Disclosures)",
+        "source_url":     f"https://www.screener.in/investor/{_SCREENER_MAP.get(slug, slug)}/",
+        "total_value_cr": round(total_cr, 0) or static.get("total_value_cr"),
+        "holdings_count": len(holdings_out),
+        "holdings":       holdings_out[:15],
+        "data_note":      "Live from Screener.in — reflects latest quarterly BSE disclosures.",
+        "_source_type":   "live",
+    }
 
 
 # ── DuckDB price enrichment ───────────────────────────────────────────────────

@@ -297,6 +297,14 @@ def _resolve_symbol(promoter_name: str, name_index: dict[str, str]) -> str | Non
         name_tokens = set(name.split())
         if not name_tokens:
             continue
+        # Single-token company names (e.g. "infosys", "wipro", "cipla") are too
+        # easily half-matched by a longer promoter name that merely contains that
+        # word — e.g. "Globus Infosys Pvt Ltd" → {"globus","infosys"} vs {"infosys"}
+        # scores exactly 0.5 and wrongly links Globus Spirits to Infosys. Such
+        # single-token targets must match EXACTLY (the exact-match branch above),
+        # never via fuzzy overlap.
+        if len(name_tokens) < 2:
+            continue
         overlap = len(key_tokens & name_tokens)
         score   = overlap / max(len(key_tokens | name_tokens), 1)
         if score > best_score and score >= 0.5:

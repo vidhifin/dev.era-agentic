@@ -227,7 +227,11 @@ def _extract_promises(symbol: str, chunks: list[dict], promise_year: int) -> lis
         f'  "promise_text" : key quote ≤60 words\n'
         f'  "doc_type"     : source doc type\n'
         f'  "is_measurable": true if numeric target, false if aspirational\n\n'
-        f"Rules: forward-looking only, no retrospective statements.\n"
+        f"Rules: forward-looking ONLY. Do NOT extract results ALREADY ACHIEVED in "
+        f"FY{promise_year} (e.g. 'EPS increased to ₹76.9 this year', 'revenue grew 41%', "
+        f"'margin expanded to 16.4%') — those are past results, not promises. Extract a "
+        f"target ONLY if it points to a FUTURE period (FY{promise_year + 1} or later) or an "
+        f"explicit multi-year goal. Skip anything purely descriptive of the year just ended.\n"
         f"Return [] if no qualifying financial targets found.\n\n"
         f"DOCUMENTS:\n{context}\n\nJSON array:"
     )
@@ -283,6 +287,22 @@ def _sim_search(symbol: str, emb: list[float], fiscal_year: int,
 
 
 # ── per-promise scoring ───────────────────────────────────────────────────────
+
+def _is_retrospective(promise: dict) -> bool:
+    """True if the 'promise' is really a past achievement (e.g. 'EPS increased to
+    ₹76.9 this year') rather than a forward target. Such items must never be
+    scored MISSED merely because a later year's figure is optically lower."""
+    import re as _re
+    txt = " ".join(str(promise.get(k, "")) for k in
+                   ("promise_text", "target_value", "target", "metric"))
+    retro = _re.search(r"\b(increased|grew|rose|reached|stood at|expanded|surged|saw|"
+                       r"delivered|achieved|recorded|posted|registered|was at|up from)\b",
+                       txt, _re.I)
+    future = _re.search(r"\b(expect|target|aim|guidance|plan|will|shall|to reach|by FY|"
+                        r"going forward|outlook|intend|over the next|medium[- ]term)\b",
+                        txt, _re.I)
+    return bool(retro) and not bool(future)
+
 
 def _score_promise(symbol: str, promise: dict, actual_chunks: list[dict],
                    promise_year: int, delivery_year: int) -> dict:
@@ -341,6 +361,12 @@ def _score_promise(symbol: str, promise: dict, actual_chunks: list[dict],
             raw = raw[4:]
     try:
         scored = json.loads(raw.strip())
+        # Safety net: a retrospective achievement wrongly extracted as a promise
+        # must not read as MISSED just because a later year's number is lower.
+        if scored.get("verdict") == "MISSED" and _is_retrospective(promise):
+            scored["verdict"] = "UNMEASURED"
+            scored["reasoning"] = ("Describes a result already achieved in the promise year, "
+                                   "not a forward target — not measurable as a delivery.")
         return {**base, **scored, "haiku_in_tokens": in_tok, "haiku_out_tokens": out_tok}
     except json.JSONDecodeError:
         return {**base, "verdict": "UNMEASURED",
@@ -359,6 +385,7 @@ async def promise_score(
     symbol: str,
     promise_year: int = 2024,
     delivery_year: int = 2025,
+    force: bool = False,
 ):
     """
     Extract management promises from FY{promise_year} docs and score delivery
@@ -422,7 +449,16 @@ async def promise_score(
         # ── check cache for pre-computed scores ───────────────────────────────
         print(f"\n>>> QUERYING DB: {symbol} ({promise_year}→{delivery_year})")
         log.info("QUERYING DB: %s (%d→%d)", symbol, promise_year, delivery_year)
-        cached = _load_cached(symbol, promise_year, delivery_year, conn)
+        if force:
+            try:
+                conn.execute(
+                    "DELETE FROM promise_vs_delivery WHERE symbol=? "
+                    "AND promise_year=? AND delivery_year=?",
+                    [symbol, promise_year, delivery_year])
+                print(f">>> FORCE: cleared cached promise rows for {symbol}")
+            except Exception as _de:
+                log.warning("force delete failed: %s", _de)
+        cached = None if force else _load_cached(symbol, promise_year, delivery_year, conn)
         if cached:
             print(f">>> DB CACHE HIT: Found {len(cached)} pre-computed scores")
             met        = sum(1 for p in cached if p.get("verdict") == "MET")
