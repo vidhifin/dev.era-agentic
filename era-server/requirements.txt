@@ -47,3 +47,6 @@ pypdf>=4.0.0
 youtube-transcript-api>=0.6.0
 yt-dlp>=2024.8.0
 breeze-connect>=1.0.0
+# News/scraping (from main): article extraction + Google News URL decoding
+trafilatura
+googlenewsdecoder

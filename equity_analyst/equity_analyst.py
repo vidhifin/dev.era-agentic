@@ -2326,21 +2326,31 @@ def generate_gap_analysis(ext: 'FinancialDataExtractor', iv: float) -> list:
     _co_name = (ext.raw.get('company_info', {}).get('name', '')
                 or ext.raw.get('company_info', {}).get('ticker', 'This company'))
 
-    # ── 1. Capex investment cycle ──────────────────────────────────────────────
+    # Banks / NBFCs have no meaningful capex or Free Cash Flow, so the capex- and
+    # FCF-based reasons below are nonsensical for them and are suppressed.
     try:
-        ocf_series  = [v for v in ext.last_n('cash_flow', 'Cash from Operations', 3)
-                       if v and v > 0]
-        capex_series = [abs(v) for v in ext.last_n('cash_flow', 'Cash from Investing', 3)
-                        if v is not None]
-        if ocf_series and capex_series and len(ocf_series) >= 2:
-            ratios = [c / o for c, o in zip(capex_series, ocf_series) if o > 0]
+        is_bank = ext._is_bank_or_nbfc()
+    except Exception:
+        is_bank = False
+
+    # ── 1. Capex investment cycle ──────────────────────────────────────────────
+    # Capex = reconstructed true PP&E additions (ΔFixedAssets + Depreciation), NOT
+    # Cash-from-Investing (which is polluted by purchases of financial investments /
+    # treasury and overstates capex by several multiples). Series are oldest→newest.
+    try:
+        ocf_all   = ext.get_series('cash_flow', 'Cash from Operations')
+        capex_all = ext.get_series('cash_flow', 'Capital Expenditure')
+        pairs = [(c, o) for c, o in zip(capex_all, ocf_all)
+                 if c is not None and o and o > 0][-3:]   # last 3 yrs, oldest→newest
+        if len(pairs) >= 2 and not is_bank:
+            ratios = [c / o for c, o in pairs]
             avg_ratio = sum(ratios) / len(ratios)
             if avg_ratio > 0.55:
-                latest_ratio = ratios[0] if ratios else avg_ratio
+                latest_ratio = ratios[-1]   # newest year (series is oldest-first)
                 reasons.append({
                     'title':     'Heavy investment cycle suppressing Free Cash Flow',
                     'detail':    (f"{_co_name} is reinvesting {latest_ratio*100:.0f}% of its operating "
-                                  f"cash flow back into new plants and capacity. "
+                                  f"cash flow into property, plant and equipment. "
                                   f"This compresses reported FCF today but should generate "
                                   f"higher cash flows once new capacity comes online."),
                     'data':      f"Capex / Operating CF = {latest_ratio*100:.0f}% (latest year); "
@@ -2360,10 +2370,10 @@ def generate_gap_analysis(ext: 'FinancialDataExtractor', iv: float) -> list:
                 reasons.append({
                     'title':     f'Strong revenue growth ({cagr*100:.0f}% CAGR over 5 years)',
                     'detail':    (f"Revenue has grown at {cagr*100:.0f}% per year over the last 5 years "
-                                  f"(from ₹{rev_h[-1]/100:,.0f} Cr to ₹{rev_h[0]/100:,.0f} Cr). "
+                                  f"(from ₹{rev_h[0]:,.0f} Cr to ₹{rev_h[-1]:,.0f} Cr). "
                                   f"The market is pricing in continued high growth."),
                     'data':      f"5-yr revenue CAGR = {cagr*100:.1f}%  |  "
-                                 f"FY{2026-len(rev_h)+1}: ₹{rev_h[-1]:,.0f} Cr → FY2026: ₹{rev_h[0]:,.0f} Cr",
+                                 f"FY{2026-len(rev_h)+1}: ₹{rev_h[0]:,.0f} Cr → FY2026: ₹{rev_h[-1]:,.0f} Cr",
                     'direction': 'premium' if gap_pct > 0 else 'discount',
                     'severity':  'high' if cagr > 0.18 else 'medium',
                 })
@@ -2374,7 +2384,7 @@ def generate_gap_analysis(ext: 'FinancialDataExtractor', iv: float) -> list:
     try:
         eps_series = [v for v in ext.last_n('profit_loss', 'EPS in Rs', 5) if v and v > 0]
         fcf_series = ext.fcf_series(5)
-        if len(eps_series) >= 4 and len(fcf_series) >= 4:
+        if len(eps_series) >= 4 and len(fcf_series) >= 4 and not is_bank:
             eps_cagr = ext.cagr(eps_series[::-1])  # oldest to newest
             fcf_vals = [v for v in fcf_series if v and v > 0]
             if eps_cagr and eps_cagr > 0.15 and eps_series:
@@ -2400,7 +2410,7 @@ def generate_gap_analysis(ext: 'FinancialDataExtractor', iv: float) -> list:
             base_fcf = _stats.median(fcf_series)
             latest_fcf = fcf_series[0] if fcf_series else base_fcf
             # If latest FCF is significantly higher than median, model uses a stale base
-            if latest_fcf > base_fcf * 1.3:
+            if latest_fcf > base_fcf * 1.3 and not is_bank:
                 reasons.append({
                     'title':     'ERA uses a conservative median FCF, not the most recent (higher) FCF',
                     'detail':    (f"ERA's DCF uses the median Free Cash Flow of the last 5 years "

@@ -1,0 +1,4 @@
+# Heavy artifacts — data already lives in era_docs.duckdb (server + S3). Keep only scripts + result CSVs.
+era_docs.duckdb
+order_pdfs/
+._*

@@ -4,151 +4,267 @@
     "slug": "benjamin-graham",
     "region": "global",
     "era": "1930s–1970s",
-    "styles": ["Value", "Defensive", "Net-Net"],
+    "styles": [
+      "Value",
+      "Defensive",
+      "Net-Net"
+    ],
     "philosophy": "Buy stocks at a significant discount to their intrinsic value — the \"margin of safety\" is the investor's chief safeguard against error.",
     "description": "Father of value investing. Focused on quantitatively cheap stocks with strong balance sheets and consistent earnings.",
-    "key_metrics": ["PE", "PB", "Debt/Equity", "Current Ratio", "EPS Stability"],
-    "books": ["The Intelligent Investor", "Security Analysis"],
+    "key_metrics": [
+      "PE",
+      "PB",
+      "Debt/Equity",
+      "Current Ratio",
+      "EPS Stability"
+    ],
+    "books": [
+      "The Intelligent Investor",
+      "Security Analysis"
+    ],
     "query": "pe < 15 AND pb < 1.5 AND de_ratio < 0.5 AND pe > 0 AND pb > 0 AND roe > 5 ORDER BY pb ASC NULLS LAST",
     "query_nl": "PE below 15, PB below 1.5, Debt/Equity below 0.5, positive ROE",
     "avatar_color": "#1d4ed8",
     "avatar_initials": "BG",
+    "edgar_cik": null,
+    "edgar_entity": null,
     "portfolio_source": null,
-    "portfolio_note": "Historical — not applicable"
+    "portfolio_note": "Historical — no active fund, no 13F filing"
   },
   {
     "name": "Warren Buffett",
     "slug": "warren-buffett",
     "region": "global",
     "era": "1960s–present",
-    "styles": ["Value", "Quality Moat", "Long-Term Hold"],
+    "styles": [
+      "Value",
+      "Quality Moat",
+      "Long-Term Hold"
+    ],
     "philosophy": "Buy wonderful companies at fair prices rather than fair companies at wonderful prices. Focus on durable competitive advantages (moats).",
     "description": "World's most celebrated investor. Evolved from pure Graham-style cheap stocks to high-quality businesses with enduring advantages.",
-    "key_metrics": ["ROCE", "ROE", "Debt/Equity", "Operating Margin", "FCF"],
-    "books": ["The Essays of Warren Buffett", "Letters to Berkshire Shareholders"],
+    "key_metrics": [
+      "ROCE",
+      "ROE",
+      "Debt/Equity",
+      "Operating Margin",
+      "FCF"
+    ],
+    "books": [
+      "The Essays of Warren Buffett",
+      "Letters to Berkshire Shareholders"
+    ],
     "query": "roce > 20 AND de_ratio < 0.5 AND pat_margin > 15 AND roe > 15 AND pe > 0 AND pe < 50 ORDER BY roce DESC NULLS LAST",
     "query_nl": "ROCE above 20%, Debt/Equity below 0.5, PAT margin above 15%, ROE above 15%",
     "avatar_color": "#b45309",
     "avatar_initials": "WB",
-    "portfolio_source": "Berkshire Hathaway 13F",
-    "portfolio_note": "US-listed stocks via SEC 13F filings"
+    "edgar_cik": "1067983",
+    "edgar_entity": "Berkshire Hathaway Inc.",
+    "portfolio_source": "SEC EDGAR 13F",
+    "portfolio_note": "US-listed equity positions via SEC 13F filings. Updated quarterly."
   },
   {
     "name": "Charlie Munger",
     "slug": "charlie-munger",
     "region": "global",
     "era": "1970s–2023",
-    "styles": ["Quality", "Mental Models", "Concentrated"],
+    "styles": [
+      "Quality",
+      "Mental Models",
+      "Concentrated"
+    ],
     "philosophy": "Invert, always invert. Avoid stupidity rather than seeking brilliance. Own a few great businesses you understand deeply.",
     "description": "Buffett's long-time partner. Championed mental models, the avoidance of cognitive biases, and extreme concentration in quality.",
-    "key_metrics": ["ROE", "Operating Margin", "Revenue Consistency", "ROCE"],
-    "books": ["Poor Charlie's Almanack"],
+    "key_metrics": [
+      "ROE",
+      "Operating Margin",
+      "Revenue Consistency",
+      "ROCE"
+    ],
+    "books": [
+      "Poor Charlie's Almanack"
+    ],
     "query": "roe > 20 AND pat_margin > 18 AND roce > 18 AND de_ratio < 0.5 AND eps_growth > 10 ORDER BY roe DESC NULLS LAST",
     "query_nl": "ROE above 20%, PAT margin above 18%, ROCE above 18%, low debt, EPS growth above 10%",
     "avatar_color": "#7c3aed",
     "avatar_initials": "CM",
-    "portfolio_source": "Berkshire Hathaway 13F",
-    "portfolio_note": "US-listed stocks via SEC 13F filings"
+    "edgar_cik": null,
+    "edgar_entity": null,
+    "portfolio_source": "SEC EDGAR 13F (historical)",
+    "portfolio_note": "Passed away November 28, 2023. Portfolio shown reflects Berkshire Hathaway's final Q3 2023 holdings (Sep 30, 2023) — the last quarter Munger was active. Filed 14 days before his passing."
   },
   {
-    "name": "Peter Lynch",
-    "slug": "peter-lynch",
+    "name": "Stanley Druckenmiller",
+    "slug": "stanley-druckenmiller",
     "region": "global",
-    "era": "1977–1990",
-    "styles": ["Growth at Reasonable Price", "GARP", "Multi-bagger"],
-    "philosophy": "Invest in what you know. A company growing earnings at 20% per year is a better investment than one growing at 5%, even if it costs more.",
-    "description": "Ran Fidelity Magellan to 29% annualised returns. Popularised PEG ratio and the idea of investing in familiar consumer businesses.",
-    "key_metrics": ["PEG", "EPS Growth", "Sales Growth", "ROE"],
-    "books": ["One Up on Wall Street", "Beating the Street"],
-    "query": "eps_growth > 15 AND pe > 0 AND pe < 30 AND roe > 15 AND rev_growth > 12 ORDER BY eps_growth DESC NULLS LAST",
-    "query_nl": "EPS growth above 15%, PE below 30, ROE above 15%, revenue growth above 12%",
-    "avatar_color": "#15803d",
-    "avatar_initials": "PL",
-    "portfolio_source": null,
-    "portfolio_note": "Historical — not applicable"
+    "era": "1981–present",
+    "styles": [
+      "Macro",
+      "Growth",
+      "Sector Rotation"
+    ],
+    "philosophy": "Macro first, sector second, stock last. Find the right economic backdrop, then own the best businesses in the winning sectors. Concentrate when conviction is high — bet big or don't bet at all.",
+    "description": "Founder of Duquesne Family Office. Former lead portfolio manager for Soros Fund Management. 30+ years without a losing year. Blends top-down macro with bottom-up growth stock selection. Soros called him the best investor he ever saw.",
+    "key_metrics": [
+      "EPS Growth",
+      "Revenue Growth",
+      "Macro Momentum",
+      "ROE",
+      "Sector Positioning"
+    ],
+    "books": [],
+    "query": "eps_growth > 20 AND rev_growth > 15 AND roe > 15 AND de_ratio < 0.5 AND pe > 0 AND pe < 50 ORDER BY eps_growth DESC NULLS LAST",
+    "query_nl": "EPS growth above 20%, revenue growth above 15%, ROE above 15%, low debt — macro growth momentum style",
+    "avatar_color": "#0369a1",
+    "avatar_initials": "SD",
+    "edgar_cik": "1536411",
+    "edgar_entity": "Duquesne Family Office LLC",
+    "portfolio_source": "SEC EDGAR 13F",
+    "portfolio_note": "US-listed equity positions via SEC 13F filings. Portfolio rotates aggressively each quarter — Druckenmiller repositions based on macro conviction. Updated quarterly."
   },
   {
-    "name": "Joel Greenblatt",
-    "slug": "joel-greenblatt",
+    "name": "Bill Ackman",
+    "slug": "bill-ackman",
     "region": "global",
-    "era": "1985–present",
-    "styles": ["Magic Formula", "Special Situations", "Quantitative Value"],
-    "philosophy": "Buy above-average companies at below-average prices. ROCE measures business quality; earnings yield measures cheapness.",
-    "description": "Author of The Little Book That Beats the Market. Invented the Magic Formula — a systematic rank of Return on Capital + Earnings Yield.",
-    "key_metrics": ["ROCE", "Earnings Yield", "EV/EBITDA"],
-    "books": ["The Little Book That Beats the Market", "You Can Be a Stock Market Genius"],
-    "query": "roce > 25 AND pe > 0 AND pe < 20 AND ebitda > 0 AND roe > 15 ORDER BY roce DESC NULLS LAST",
-    "query_nl": "ROCE above 25%, PE below 20, positive EBITDA — the Magic Formula approach",
-    "avatar_color": "#0e7490",
-    "avatar_initials": "JG",
-    "portfolio_source": null,
-    "portfolio_note": "Gotham Asset Management — private"
+    "era": "2004–present",
+    "styles": [
+      "Activist",
+      "Concentrated Value",
+      "Long-Term Hold"
+    ],
+    "philosophy": "Buy simple, predictable, free-cash-flow-generative businesses at a discount. Then fix what management won't — capital allocation, strategy, governance. Hold for years.",
+    "description": "Founder of Pershing Square Capital Management. Runs one of the most concentrated portfolios in the world — typically 8-12 positions. Known for high-conviction activist bets, public short campaigns, and exceptional long-term returns.",
+    "key_metrics": [
+      "FCF Yield",
+      "ROE",
+      "Operating Margin",
+      "Pricing Power",
+      "Debt/Equity"
+    ],
+    "books": [],
+    "query": "fcf > 0 AND roe > 15 AND pat_margin > 12 AND de_ratio < 1 AND market_cap_cr > 5000 AND pe > 0 AND pe < 40 ORDER BY pat_margin DESC NULLS LAST",
+    "query_nl": "Positive FCF, ROE above 15%, PAT margin above 12%, manageable debt, large-cap — concentrated quality value",
+    "avatar_color": "#1e40af",
+    "avatar_initials": "BA",
+    "edgar_cik": "1336528",
+    "edgar_entity": "Pershing Square Capital Management LP",
+    "portfolio_source": "SEC EDGAR 13F",
+    "portfolio_note": "US-listed equity positions via SEC 13F filings. Highly concentrated — typically 8-12 positions. Updated quarterly."
   },
   {
     "name": "Seth Klarman",
     "slug": "seth-klarman",
     "region": "global",
     "era": "1982–present",
-    "styles": ["Deep Value", "Margin of Safety", "Distressed"],
+    "styles": [
+      "Deep Value",
+      "Margin of Safety",
+      "Distressed"
+    ],
     "philosophy": "Risk is not volatility — it is the permanent loss of capital. Always demand a large margin of safety. Avoid the crowd.",
     "description": "Baupost Group founder. Wrote Margin of Safety (1991), one of the rarest investment books. Master of distressed and special situation investing.",
-    "key_metrics": ["PB", "PE", "FCF Yield", "Debt/Equity"],
-    "books": ["Margin of Safety"],
+    "key_metrics": [
+      "PB",
+      "PE",
+      "FCF Yield",
+      "Debt/Equity"
+    ],
+    "books": [
+      "Margin of Safety"
+    ],
     "query": "pb < 1.2 AND pe < 12 AND pe > 0 AND pb > 0 AND de_ratio < 0.6 AND fcf > 0 ORDER BY pb ASC NULLS LAST",
     "query_nl": "PB below 1.2, PE below 12, positive FCF, low debt — deep value approach",
     "avatar_color": "#dc2626",
     "avatar_initials": "SK",
-    "portfolio_source": null,
-    "portfolio_note": "Baupost Group — private, limited disclosure"
+    "edgar_cik": "1061768",
+    "edgar_entity": "Baupost Group LLC",
+    "portfolio_source": "SEC EDGAR 13F",
+    "portfolio_note": "US-listed equity positions via SEC 13F filings. Baupost may file confidential treatment on select positions. Updated quarterly."
   },
   {
     "name": "Howard Marks",
     "slug": "howard-marks",
     "region": "global",
     "era": "1969–present",
-    "styles": ["Contrarian", "Credit/Distressed", "Risk-First"],
+    "styles": [
+      "Contrarian",
+      "Credit/Distressed",
+      "Risk-First"
+    ],
     "philosophy": "The most important thing is understanding the cycle. Buy when others are fearful and assets are priced for the worst.",
     "description": "Oaktree Capital co-founder. Famous for his memos on market cycles and risk. Believes in second-level thinking over consensus.",
-    "key_metrics": ["PE", "PB", "FCF Yield", "Market Cycle Position"],
-    "books": ["The Most Important Thing", "Mastering the Market Cycle"],
+    "key_metrics": [
+      "PE",
+      "PB",
+      "FCF Yield",
+      "Market Cycle Position"
+    ],
+    "books": [
+      "The Most Important Thing",
+      "Mastering the Market Cycle"
+    ],
     "query": "pe < 14 AND pe > 0 AND pb < 1.5 AND pb > 0 AND pct_from_52w_high < -20 AND de_ratio < 0.8 ORDER BY pct_from_52w_high ASC NULLS LAST",
     "query_nl": "PE below 14, PB below 1.5, more than 20% off 52-week high — contrarian / beaten-down value",
     "avatar_color": "#6b7280",
     "avatar_initials": "HM",
-    "portfolio_source": null,
-    "portfolio_note": "Oaktree Capital — credit-focused, limited equity disclosure"
+    "edgar_cik": "949509",
+    "edgar_entity": "Oaktree Capital Management LP",
+    "portfolio_source": "SEC EDGAR 13F",
+    "portfolio_note": "Equity positions via SEC 13F filings. Oaktree is primarily credit-focused; equity holdings are a subset of total AUM. Updated quarterly."
   },
   {
     "name": "Rakesh Jhunjhunwala",
     "slug": "rakesh-jhunjhunwala",
     "region": "india",
     "era": "1985–2022",
-    "styles": ["Growth", "Concentrated", "India Bull"],
+    "styles": [
+      "Growth",
+      "Concentrated",
+      "India Bull"
+    ],
     "philosophy": "Have conviction, bet big, and stay patient. India's structural growth story will reward those who trust it for decades.",
     "description": "India's most celebrated investor. Built a multi-thousand-crore portfolio through concentrated bets on India's growth — Titan, Crisil, NCC and many others.",
-    "key_metrics": ["EPS Growth", "ROE", "Revenue Growth", "Market Cap"],
+    "key_metrics": [
+      "EPS Growth",
+      "ROE",
+      "Revenue Growth",
+      "Market Cap"
+    ],
     "books": [],
     "query": "eps_growth > 20 AND roe > 18 AND rev_growth > 15 AND market_cap_cr > 1000 AND pe > 0 ORDER BY eps_growth DESC NULLS LAST",
     "query_nl": "EPS growth above 20%, ROE above 18%, revenue growth above 15%, large-cap Indian companies",
     "avatar_color": "#b45309",
     "avatar_initials": "RJ",
+    "edgar_cik": null,
+    "edgar_entity": null,
     "portfolio_source": "trendlyne",
-    "portfolio_note": "Last reported holdings via BSE disclosures"
+    "portfolio_note": "Rakesh Jhunjhunwala passed away Aug 14, 2022. Portfolio managed by Rekha Jhunjhunwala via Rare Enterprises. BSE filings continue under 'Rakesh Jhunjhunwala and Associates'. Q4 FY2026 (Mar 2026) data — Rs 66,253 Cr across 28 stocks."
   },
   {
     "name": "Radhakishan Damani",
     "slug": "radhakishan-damani",
     "region": "india",
     "era": "1990s–present",
-    "styles": ["Value", "Consumption", "Contra"],
+    "styles": [
+      "Value",
+      "Consumption",
+      "Contra"
+    ],
     "philosophy": "Invest in businesses serving India's mass consumer. Patience and simplicity are the greatest edges in Indian markets.",
     "description": "Founder of D-Mart (Avenue Supermarts). Built one of India's most concentrated and highest-returning portfolios, with early bets on HDFC Bank, VST Industries and more.",
-    "key_metrics": ["ROE", "EBITDA Margin", "Revenue Growth", "PE"],
+    "key_metrics": [
+      "ROE",
+      "EBITDA Margin",
+      "Revenue Growth",
+      "PE"
+    ],
     "books": [],
     "query": "roe > 20 AND ebitda_margin > 20 AND rev_growth > 10 AND de_ratio < 0.3 AND pe > 0 ORDER BY roe DESC NULLS LAST",
     "query_nl": "ROE above 20%, EBITDA margin above 20%, revenue growth above 10%, debt-light — Damani consumption style",
     "avatar_color": "#15803d",
     "avatar_initials": "RD",
+    "edgar_cik": null,
+    "edgar_entity": null,
     "portfolio_source": "trendlyne",
     "portfolio_note": "Last reported holdings via BSE disclosures"
   },
@@ -157,15 +273,26 @@
     "slug": "ashish-kacholia",
     "region": "india",
     "era": "2000s–present",
-    "styles": ["Small Cap", "Growth", "Emerging Leaders"],
+    "styles": [
+      "Small Cap",
+      "Growth",
+      "Emerging Leaders"
+    ],
     "philosophy": "Find small companies before they become large — the real money is made in identifying tomorrow's mid-caps today.",
     "description": "Runs Lucky Investment Managers. Specialises in discovering high-growth small and micro-caps well before institutional coverage begins.",
-    "key_metrics": ["EPS Growth", "Revenue Growth", "Market Cap", "ROE"],
+    "key_metrics": [
+      "EPS Growth",
+      "Revenue Growth",
+      "Market Cap",
+      "ROE"
+    ],
     "books": [],
     "query": "eps_growth > 25 AND rev_growth > 20 AND market_cap_cr < 5000 AND market_cap_cr > 100 AND roe > 15 ORDER BY eps_growth DESC NULLS LAST",
-    "query_nl": "EPS growth above 25%, revenue growth above 20%, small-cap (below ₹5000 Cr), ROE above 15%",
+    "query_nl": "EPS growth above 25%, revenue growth above 20%, small-cap below 5000 Cr, ROE above 15%",
     "avatar_color": "#7c3aed",
     "avatar_initials": "AK",
+    "edgar_cik": null,
+    "edgar_entity": null,
     "portfolio_source": "trendlyne",
     "portfolio_note": "Last reported holdings via BSE disclosures"
   },
@@ -174,15 +301,26 @@
     "slug": "vijay-kedia",
     "region": "india",
     "era": "1980s–present",
-    "styles": ["SMILE", "Emerging Sectors", "Long-Term Growth"],
+    "styles": [
+      "SMILE",
+      "Emerging Sectors",
+      "Long-Term Growth"
+    ],
     "philosophy": "SMILE: Small in size, Medium in experience, Large in aspiration, Extra-large in market potential.",
     "description": "Runs Kedia Securities. Known for his SMILE framework for stock selection. High-conviction multi-bagger bets in niche sectors.",
-    "key_metrics": ["Market Cap", "EPS Growth", "Revenue Growth", "Promoter Holding"],
+    "key_metrics": [
+      "Market Cap",
+      "EPS Growth",
+      "Revenue Growth",
+      "Promoter Holding"
+    ],
     "books": [],
     "query": "eps_growth > 20 AND rev_growth > 15 AND market_cap_cr < 10000 AND market_cap_cr > 200 AND pe > 0 AND pe < 40 ORDER BY rev_growth DESC NULLS LAST",
     "query_nl": "EPS growth above 20%, revenue growth above 15%, mid to small cap, PE below 40",
     "avatar_color": "#0e7490",
     "avatar_initials": "VK",
+    "edgar_cik": null,
+    "edgar_entity": null,
     "portfolio_source": "trendlyne",
     "portfolio_note": "Last reported holdings via BSE disclosures"
   },
@@ -191,15 +329,26 @@
     "slug": "dolly-khanna",
     "region": "india",
     "era": "1990s–present",
-    "styles": ["Turnaround", "Deep Value", "Cyclicals"],
+    "styles": [
+      "Turnaround",
+      "Deep Value",
+      "Cyclicals"
+    ],
     "philosophy": "Find businesses that are undervalued, misunderstood, or in temporary distress — not permanently broken.",
     "description": "Chennai-based investor running Rajesh Khanna's portfolio. Specialises in finding undervalued turnarounds in cyclical sectors like chemicals, textiles and engineering.",
-    "key_metrics": ["PE", "PB", "Pat Growth", "EPS Growth"],
+    "key_metrics": [
+      "PE",
+      "PB",
+      "Pat Growth",
+      "EPS Growth"
+    ],
     "books": [],
     "query": "pe < 15 AND pe > 0 AND pb < 2 AND pb > 0 AND pat_growth > 10 AND de_ratio < 1 ORDER BY pe ASC NULLS LAST",
     "query_nl": "PE below 15, PB below 2, PAT growth above 10%, debt manageable — turnaround value style",
     "avatar_color": "#be185d",
     "avatar_initials": "DK",
+    "edgar_cik": null,
+    "edgar_entity": null,
     "portfolio_source": "trendlyne",
     "portfolio_note": "Last reported holdings via BSE disclosures"
   },
@@ -208,33 +357,56 @@
     "slug": "porinju-veliyath",
     "region": "india",
     "era": "1990s–present",
-    "styles": ["Micro Cap", "Contrarian", "Turnaround"],
+    "styles": [
+      "Micro Cap",
+      "Contrarian",
+      "Turnaround"
+    ],
     "philosophy": "The biggest alpha lies in deeply ignored, distressed micro-cap businesses. Institutions can't buy them — that's where the opportunity is.",
     "description": "Founder of Equity Intelligence. Known for high-conviction micro-cap picks and a contrarian approach to the market's least-followed corners.",
-    "key_metrics": ["Market Cap", "PB", "PE", "Revenue Growth"],
+    "key_metrics": [
+      "Market Cap",
+      "PB",
+      "PE",
+      "Revenue Growth"
+    ],
     "books": [],
     "query": "market_cap_cr < 1000 AND market_cap_cr > 50 AND pb < 2 AND pb > 0 AND pe > 0 AND pe < 25 AND rev_growth > 10 ORDER BY market_cap_cr ASC NULLS LAST",
-    "query_nl": "Micro-cap below ₹1000 Cr, PB below 2, PE below 25, revenue growth above 10%",
+    "query_nl": "Micro-cap below 1000 Cr, PB below 2, PE below 25, revenue growth above 10%",
     "avatar_color": "#dc2626",
     "avatar_initials": "PV",
+    "edgar_cik": null,
+    "edgar_entity": null,
     "portfolio_source": "trendlyne",
     "portfolio_note": "Last reported holdings via BSE disclosures"
   },
   {
-    "name": "Saurabh Mukherjea",
-    "slug": "saurabh-mukherjea",
+    "name": "Shivani Tejas Trivedi",
+    "slug": "shivani-trivedi",
     "region": "india",
     "era": "2010s–present",
-    "styles": ["Coffee Can", "Quality Compounders", "Consistent Compounders"],
-    "philosophy": "Invest only in companies that have consistently grown revenue and profits above 10% each year for 10+ years. Hold forever.",
-    "description": "Founder of Marcellus Investment Managers. Known for the Coffee Can and Consistent Compounders frameworks — extreme quality with long holding periods.",
-    "key_metrics": ["Revenue Consistency", "ROE", "ROCE", "FCF", "EPS Stability"],
-    "books": ["The Unusual Billionaires", "Coffee Can Investing", "Diamonds in the Dust"],
-    "query": "roe > 20 AND roce > 20 AND pat_margin > 15 AND de_ratio < 0.3 AND eps_growth > 12 AND rev_growth > 12 ORDER BY roce DESC NULLS LAST",
-    "query_nl": "ROE above 20%, ROCE above 20%, PAT margin above 15%, debt-free growth, EPS and revenue growth above 12%",
-    "avatar_color": "#1d4ed8",
-    "avatar_initials": "SM",
+    "styles": [
+      "Concentrated Quality",
+      "Pharma Specialist",
+      "High Conviction"
+    ],
+    "philosophy": "Bet big on one exceptional business and hold it for years. Depth of conviction over diversification — own what you understand deeply.",
+    "description": "One of India's prominent female investors. Holds a famously concentrated portfolio anchored by a large stake in AstraZeneca Pharma India (~81% of disclosed portfolio), alongside selective small/mid-cap picks in chemicals and technology.",
+    "key_metrics": [
+      "PAT Margin",
+      "ROE",
+      "Revenue Consistency",
+      "Debt/Equity",
+      "Market Cap"
+    ],
+    "books": [],
+    "query": "sector = 'Healthcare' AND pat_margin > 15 AND roe > 15 AND de_ratio < 0.3 AND pe > 0 AND pe < 50 ORDER BY pat_margin DESC NULLS LAST",
+    "query_nl": "Healthcare companies with PAT margin above 15%, ROE above 15%, low debt — quality pharma style",
+    "avatar_color": "#be185d",
+    "avatar_initials": "ST",
+    "edgar_cik": null,
+    "edgar_entity": null,
     "portfolio_source": "trendlyne",
-    "portfolio_note": "Marcellus PMS holdings via BSE disclosures"
+    "portfolio_note": "BSE shareholding disclosures via Trendlyne. Q4 FY2026 (Mar 2026) - Rs 628 Cr across 9 disclosed stocks."
   }
 ]

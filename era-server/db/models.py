@@ -373,3 +373,27 @@ class MacroNarrative(Base):
     summary: Mapped[Optional[str]] = mapped_column(Text)
     scraped_at: Mapped[str] = mapped_column(String, nullable=False)
     expires_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+# ── Watchlists (ported from main's SQLite era_user.db → Postgres) ────────────
+class Watchlist(Base):
+    __tablename__ = "watchlists"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(
+        String, nullable=False, default="Watchlist 1", server_default="Watchlist 1"
+    )
+    created_at: Mapped[float] = mapped_column(Float, nullable=False)  # unix epoch
+
+
+class WatchlistStock(Base):
+    __tablename__ = "watchlist_stocks"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    watchlist_id: Mapped[str] = mapped_column(
+        ForeignKey("watchlists.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    symbol: Mapped[str] = mapped_column(String, nullable=False)
+    added_at: Mapped[float] = mapped_column(Float, nullable=False)  # unix epoch
+    __table_args__ = (
+        UniqueConstraint("watchlist_id", "symbol", name="uq_watchlist_symbol"),
+    )

@@ -336,65 +336,7 @@
       "id": "growth_multibagger",
       "name": "Growth / Multibagger Investors",
       "description": "Investors focused on earnings growth, market expansion, and identifying multi-year compounders early.",
-      "investors": [
-        {
-          "id": "peter_lynch",
-          "name": "Peter Lynch",
-          "firm": "Fidelity Magellan Fund",
-          "country": "US",
-          "style": [
-            "GARP",
-            "Growth",
-            "Thematic"
-          ],
-          "data_status": "historical",
-          "last_active": "1990",
-          "last_updated": "Retired 1990",
-          "data_source": "SEC 13-F archive — Fidelity Magellan 1978–1990",
-          "portfolio_note": "Managed Magellan from 1977–1990, averaging 29.2% annual return. Famous for invest in what you know.",
-          "investment_philosophy": "Buy what you know. PEG ratio < 1 is the holy grail. Find 10-baggers in everyday life.",
-          "known_holdings": [
-            {
-              "ticker": "DUNKIN",
-              "name": "Dunkin Donuts",
-              "note": "Classic invest in what you know"
-            },
-            {
-              "ticker": "C",
-              "name": "Chrysler",
-              "note": "Famous turnaround play"
-            },
-            {
-              "ticker": "FNMA",
-              "name": "Fannie Mae",
-              "note": "Asset play"
-            }
-          ]
-        },
-        {
-          "id": "joel_greenblatt",
-          "name": "Joel Greenblatt",
-          "firm": "Gotham Asset Management",
-          "country": "US",
-          "style": [
-            "Quant Value",
-            "Magic Formula",
-            "Systematic"
-          ],
-          "data_status": "active",
-          "data_source": "SEC 13-F — Gotham Asset Management",
-          "last_updated": "Q4 2025",
-          "portfolio_note": "Gotham runs hundreds of positions systematically. Magic Formula is his famous retail strategy.",
-          "investment_philosophy": "Magic Formula: rank all stocks by ROCE and EV/EBIT. Buy top ranked, rebalance annually. Systematic removal of emotion.",
-          "known_holdings": [
-            {
-              "ticker": "Various",
-              "name": "100+ systematic positions",
-              "note": "Magic Formula — ranked by ROCE + EV/EBIT. Top quintile rebalanced annually."
-            }
-          ]
-        }
-      ]
+      "investors": []
     },
     {
       "id": "indian_legendary",

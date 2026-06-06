@@ -1,8 +1,6 @@
-# ══════════════════════════════════════════════════════════════════════
-#  ERA Alerts — Configuration
-#  Edit this file to control what gets sent, when, and to whom.
-#  Restart is not needed — config is read fresh on every run.
-# ══════════════════════════════════════════════════════════════════════
+# ERA Alerts - Configuration
+# Edit this file to control what gets sent, when, and to whom.
+# Restart is not needed -- config is read fresh on every run.
 
 user:
   name: Mukul
@@ -10,10 +8,10 @@ user:
   # for personalisation. Leave as "default" if not using Google Sign-In.
   email: "default"
 
-# ── Morning Briefing ───────────────────────────────────────────────────
+# Morning Briefing
 morning_brief:
   enabled: true
-  time_ist: "08:00"           # sends Mon–Fri on NSE trading days
+  time_ist: "08:00"           # sends Mon-Fri on NSE trading days
 
   macro:
     enabled: true
@@ -31,33 +29,32 @@ morning_brief:
       - symbol: "CL=F"
         label: "Crude Oil"
 
-  quality_ideas:
+  # Sector-Aware 5-Pillar Picks
+  # Replaces the old QARP + Momentum hard-threshold screeners.
+  # Stocks are SCORED (not filtered) within their own sector group so that:
+  #   - An FMCG compounder at PE 45 can surface if it is cheap vs FMCG peers
+  #   - A bank is never penalised for high D/E (structural leverage)
+  #   - A metals stock is valued on EV/EBITDA, not trailing PE (cyclical trap)
+  # The only hard rules are universal hygiene excludes (see below).
+  sector_picks:
     enabled: true
-    count: 5                  # number of QARP ideas to surface
-    criteria:
-      min_roe: 15             # %
-      max_pe: 35
-      min_pe: 5               # filter out loss-adjacent
-      max_de_ratio: 1.0
-      min_pat_margin: 8       # %
-      min_market_cap_cr: 500  # ₹ Cr — avoid micro-caps
-      max_pct_from_52w_high: -10   # at least 10% off peak (value zone)
-
-  momentum_ideas:
-    enabled: true
-    count: 3
-    criteria:
-      min_eps_growth: 20      # % YoY
-      max_eps_growth: 300     # cap extreme base-effect distortions (loss→profit)
-      min_rev_growth: 15      # % YoY
-      min_roe: 18
-      max_de_ratio: 0.8
-      min_market_cap_cr: 1000
+    count: 6                  # total picks across all sectors
+    min_market_cap_cr: 500    # minimum market cap in crores (the one hard floor)
+    # style controls pillar weights:
+    #   default    = balanced (Quality 30%, Growth 25%, Safety 25%, Valuation 20%)
+    #   value      = overweights Valuation + Safety (beaten-down names)
+    #   growth     = overweights Growth (high-growth businesses)
+    #   quality    = overweights Quality ROCE/ROE consistency (compounders)
+    #   dividend   = overweights Safety + Valuation yield (income investors)
+    #   contrarian = overweights Safety + Valuation (cycle bottoms)
+    style: "default"
+    hygiene:
+      cfo_pat_min: 0.5        # CFO/PAT 3yr avg below this -> exclude (profits not cash-backed)
 
   yesterday_dips:
     enabled: true
     count: 4
-    min_drop_pct: 3.0         # stock fell ≥3% yesterday
+    min_drop_pct: 3.0         # stock fell >=3% yesterday
     max_pe: 45
     min_roe: 10
     max_de_ratio: 1.5
@@ -66,7 +63,7 @@ morning_brief:
     email: true
     whatsapp: true            # WhatsApp gets a compact 8-line summary
 
-# ── Buy-the-Dip Monitor ────────────────────────────────────────────────
+# Buy-the-Dip Monitor
 dip_monitor:
   enabled: false
   check_interval_minutes: 15
@@ -79,13 +76,13 @@ dip_monitor:
     min_pe: 4
     max_de_ratio: 1.5
     min_pat_margin: 5
-    min_market_cap_cr: 300    # ₹ Cr
+    min_market_cap_cr: 300    # crores
 
   dip_triggers:
-    min_drop_pct: 3.0         # stock must be down ≥3% from today's open
+    min_drop_pct: 3.0         # stock must be down >=3% from today open
     max_nifty_drop_pct: 2.0   # if Nifty itself is down >2%, skip (market noise)
     cooldown_hours: 4         # don't re-alert same stock within N hours
 
   delivery:
-    email: false              # dip alerts → WhatsApp only (time-sensitive)
+    email: false              # dip alerts -> WhatsApp only (time-sensitive)
     whatsapp: true

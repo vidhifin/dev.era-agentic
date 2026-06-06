@@ -440,6 +440,19 @@ class LocalDBFetcher:
             for ndb, o, ci, f in zip(ncf_db, ocf, cash_investing, fin_cf)
         ]
 
+        # True capex (gross PP&E additions) reconstructed from balance-sheet movement:
+        #   capex_t ≈ (Fixed Assets_t − Fixed Assets_{t-1}) + Depreciation_t
+        # This avoids the Cash-from-Investing pollution (which also includes purchases
+        # of financial investments / treasury and overstates capex by several multiples).
+        # Clamped at ≥0; first year has no prior period → None.
+        capex_true = []
+        for i in range(len(fixed_ast)):
+            if i == 0 or fixed_ast[i] is None or fixed_ast[i - 1] is None:
+                capex_true.append(None)
+            else:
+                _cx = (fixed_ast[i] - fixed_ast[i - 1]) + (dep[i] or 0)
+                capex_true.append(_sf(_cx) if (_cx and _cx > 0) else 0.0)
+
         profit_loss = {
             "headers": headers,
             "rows": {
@@ -469,9 +482,11 @@ class LocalDBFetcher:
                      if (l is not None) else None)
                     for l, d, e in zip(liab, debt, eq)
                 ],
-                # Total Liabilities = non-equity liabilities = debt + other liabilities
-                # = Total Assets - Equity  (NOT equal to Total Assets)
-                "Total Liabilities": [
+                # Total Liabilities (excl. equity) = debt + other liabilities
+                # = Total Assets - Equity. Equity is shown separately above as
+                # "Share Capital + Reserves", so this subtotal is intentionally
+                # NOT equal to Total Assets (equity + this row = Total Assets).
+                "Total Liabilities (excl. equity)": [
                     (_sf((l or 0) - (e or 0)) if (l is not None) else None)
                     for l, e in zip(liab, eq)
                 ],
@@ -495,6 +510,7 @@ class LocalDBFetcher:
                 "Cash from Financing":  fin_cf,
                 "Net Cash Flow":        ncf_est,         # Screener's own or computed
                 "Free Cash Flow":       fcf,             # Screener's own or OCF−CapEx
+                "Capital Expenditure":  capex_true,      # reconstructed: ΔFixedAssets + Depreciation
             }
         }
 
