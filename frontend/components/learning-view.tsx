@@ -1,77 +1,15 @@
-import {
-  GraduationCap,
-  Calculator,
-  FileText,
-  Gauge,
-  Layers,
-  ScrollText,
-  TrendingUp,
-  Wallet,
-} from "lucide-react";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+"use client";
+
+import { useMemo, useState } from "react";
+import { GraduationCap, FileText, Clock, ArrowLeft, Quote } from "lucide-react";
+import { cn } from "@/lib/utils";
 import {
   Accordion,
   AccordionContent,
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
-
-// Static educational content — no backend.
-const LESSONS: {
-  icon: typeof Calculator;
-  title: string;
-  summary: string;
-  body: string;
-}[] = [
-  {
-    icon: Calculator,
-    title: "Valuation Basics",
-    summary: "Why a great company can still be a bad investment.",
-    body: "Valuation answers one question: what is a business worth, independent of today's quoted price? ERA's engine triangulates several models — DCF (discounted future cash flows), EV/EBITDA, P/E and SOTP — into an intrinsic-value range. If the market price sits well below that range the stock looks undervalued; well above it, overvalued. No single model is gospel, so always read the range, not a point estimate.",
-  },
-  {
-    icon: FileText,
-    title: "Reading Financial Statements",
-    summary: "The three statements every investor must skim.",
-    body: "The income statement shows revenue, margins and net profit over a period. The balance sheet is a snapshot of assets, liabilities and equity — watch debt vs. equity. The cash-flow statement reveals whether reported profits actually turn into cash; operating cash flow consistently below net profit is a red flag worth investigating.",
-  },
-  {
-    icon: Gauge,
-    title: "What P/E Really Means",
-    summary: "Price-to-earnings, and when it lies.",
-    body: "P/E = price ÷ earnings per share. It tells you how many years of current earnings you are paying for. A high P/E can mean the market expects fast growth — or simply that earnings are temporarily depressed. Always compare a company's P/E to its own history and to sector peers, never in isolation.",
-  },
-  {
-    icon: TrendingUp,
-    title: "Growth vs. Quality",
-    summary: "Fast-growing isn't the same as well-run.",
-    body: "Growth measures how quickly revenue and profit expand. Quality measures how efficiently capital is deployed — via return ratios like ROE (return on equity) and ROCE (return on capital employed). The best compounders pair durable growth with high return ratios and low debt. Cheap-looking stocks with poor returns are often cheap for a reason.",
-  },
-  {
-    icon: Layers,
-    title: "Sectors & Peer Comparison",
-    summary: "Context turns a number into a signal.",
-    body: "A 12% net margin is excellent for a grocer and mediocre for a software firm. ERA benchmarks each company against sector medians (margins, ROE, FCF-to-PAT) so you can judge a metric against the right yardstick. Use the Macro and Sector views to understand which way the industry wind is blowing before betting on a single name.",
-  },
-  {
-    icon: ScrollText,
-    title: "Promise vs. Delivery",
-    summary: "Does management do what it says?",
-    body: "Each year management makes commitments — revenue targets, capex plans, debt-reduction goals. ERA's Promise Score extracts those forward-looking statements from annual reports and concalls, then checks them against the following year's results. A high delivery rate signals a credible, disciplined management team; a low one is a governance warning.",
-  },
-  {
-    icon: Wallet,
-    title: "Free Cash Flow & Capital Allocation",
-    summary: "Cash left over is what creates value.",
-    body: "Free cash flow (FCF) is operating cash flow minus capital expenditure — the cash a business generates after keeping the lights on. What management does with it (reinvest, pay down debt, dividends, buybacks) is capital allocation, and it compounds returns over decades. Track FCF-to-PAT to confirm reported profits are real and self-funding.",
-  },
-];
+import { LEARN_ARTICLES, LEARN_CAT, type LearnArticle } from "@/lib/learn-articles";
 
 const FAQS: { q: string; a: string }[] = [
   {
@@ -92,52 +30,116 @@ const FAQS: { q: string; a: string }[] = [
   },
 ];
 
+// Prose styling for the trusted article HTML, via Tailwind arbitrary selectors.
+const PROSE = cn(
+  "max-w-none text-[15px] leading-relaxed text-muted-foreground",
+  "[&_h2]:text-foreground [&_h2]:text-xl [&_h2]:font-bold [&_h2]:mt-8 [&_h2]:mb-3",
+  "[&_h3]:text-foreground [&_h3]:text-base [&_h3]:font-semibold [&_h3]:mt-6 [&_h3]:mb-2",
+  "[&_p]:mb-4 [&_strong]:text-foreground [&_strong]:font-semibold",
+  "[&_ul]:list-disc [&_ul]:pl-6 [&_ul]:mb-4 [&_ul]:space-y-1.5",
+  "[&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:mb-4 [&_ol]:space-y-1.5",
+  "[&_li]:marker:text-primary/60",
+  "[&_a]:text-primary [&_a]:underline [&_a]:underline-offset-2"
+);
+
+function catLabel(c: string) {
+  return LEARN_CAT[c]?.label || c;
+}
+
 export function LearningView() {
+  const [activeCat, setActiveCat] = useState<string>("all");
+  const [openSlug, setOpenSlug] = useState<string | null>(null);
+
+  const article = useMemo(
+    () => LEARN_ARTICLES.find((a) => a.slug === openSlug) || null,
+    [openSlug]
+  );
+
+  const cats = useMemo(() => {
+    const inUse = new Set(LEARN_ARTICLES.map((a) => a.category));
+    return ["all", ...Object.keys(LEARN_CAT).filter((c) => inUse.has(c))];
+  }, []);
+
+  const visible = useMemo(
+    () =>
+      activeCat === "all"
+        ? LEARN_ARTICLES
+        : LEARN_ARTICLES.filter((a) => a.category === activeCat),
+    [activeCat]
+  );
+
+  // ── Article reader ──
+  if (article) {
+    return <ArticleReader article={article} onBack={() => setOpenSlug(null)} />;
+  }
+
+  // ── Grid ──
   return (
     <div className="space-y-8 animate-fade-in">
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2">
           <GraduationCap className="h-6 w-6 text-primary" />
-          Learn ERA
+          ERA Learning Hub
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Short, plain-English primers on the concepts behind every ERA view.
+          In-depth, plain-English guides on financial statements, valuation and the
+          philosophy behind disciplined investing.
         </p>
       </div>
 
-      {/* Lesson cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {LESSONS.map((lesson) => {
-          const { icon: Icon } = lesson;
-          return (
-            <Card
-              key={lesson.title}
-              className="glass-card border-border/50 transition-colors hover:border-primary/40"
-            >
-              <CardHeader>
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <CardTitle className="text-base">{lesson.title}</CardTitle>
-                    <CardDescription className="mt-0.5">
-                      {lesson.summary}
-                    </CardDescription>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-muted-foreground leading-relaxed">
-                  {lesson.body}
-                </p>
-              </CardContent>
-            </Card>
-          );
-        })}
+      {/* Category filter */}
+      <div className="flex flex-wrap gap-2">
+        {cats.map((c) => (
+          <button
+            key={c}
+            onClick={() => setActiveCat(c)}
+            className={cn(
+              "rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors border",
+              activeCat === c
+                ? "bg-primary text-primary-foreground border-primary"
+                : "border-border/60 text-muted-foreground hover:text-foreground hover:border-primary/40"
+            )}
+          >
+            {c === "all" ? "All Articles" : catLabel(c)}
+          </button>
+        ))}
       </div>
 
-      {/* FAQ accordion */}
+      {/* Article cards */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {visible.map((a) => (
+          <button
+            key={a.slug}
+            onClick={() => {
+              setOpenSlug(a.slug);
+              if (typeof window !== "undefined") window.scrollTo({ top: 0 });
+            }}
+            className="glass-card border border-border/50 rounded-xl p-5 text-left transition-all hover:border-primary/40 hover:-translate-y-0.5 flex flex-col"
+          >
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <span className="text-[10px] uppercase tracking-wider font-semibold text-primary bg-primary/10 rounded px-2 py-0.5">
+                {catLabel(a.category)}
+              </span>
+              <span className="text-[11px] text-muted-foreground flex items-center gap-1">
+                <Clock className="h-3 w-3" /> {a.readTime} min
+              </span>
+            </div>
+            <h3 className="font-semibold text-base leading-snug">{a.title}</h3>
+            <p className="text-sm text-muted-foreground mt-2 line-clamp-3 flex-1">{a.excerpt}</p>
+            {a.tags && a.tags.length > 0 && (
+              <div className="flex flex-wrap gap-1 mt-3">
+                {a.tags.slice(0, 3).map((t) => (
+                  <span key={t} className="text-[10px] bg-secondary/50 border border-border/40 rounded px-1.5 py-0.5 text-muted-foreground">
+                    {t}
+                  </span>
+                ))}
+              </div>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {/* FAQ */}
       <div className="space-y-4">
         <h2 className="text-lg font-semibold flex items-center gap-2">
           <FileText className="h-5 w-5 text-primary" />
@@ -148,14 +150,71 @@ export function LearningView() {
             {FAQS.map((faq, i) => (
               <AccordionItem key={i} value={`faq-${i}`}>
                 <AccordionTrigger>{faq.q}</AccordionTrigger>
-                <AccordionContent className="text-muted-foreground">
-                  {faq.a}
-                </AccordionContent>
+                <AccordionContent className="text-muted-foreground">{faq.a}</AccordionContent>
               </AccordionItem>
             ))}
           </Accordion>
         </div>
       </div>
+    </div>
+  );
+}
+
+function ArticleReader({ article, onBack }: { article: LearnArticle; onBack: () => void }) {
+  return (
+    <div className="space-y-6 animate-fade-in max-w-3xl mx-auto">
+      <button
+        onClick={onBack}
+        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+      >
+        <ArrowLeft className="h-4 w-4" /> Back to all articles
+      </button>
+
+      <header className="space-y-3">
+        <span className="text-[10px] uppercase tracking-wider font-semibold text-primary bg-primary/10 rounded px-2 py-0.5">
+          {catLabel(article.category)}
+        </span>
+        <h1 className="text-3xl font-bold leading-tight">{article.title}</h1>
+        <p className="text-lg text-muted-foreground">{article.subtitle}</p>
+        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1">
+            <Clock className="h-3.5 w-3.5" /> {article.readTime} min read
+          </span>
+        </div>
+      </header>
+
+      {article.quote && (
+        <blockquote className="glass-card rounded-xl p-5 border-l-4 border-primary/60">
+          <Quote className="h-5 w-5 text-primary/50 mb-2" />
+          <p className="text-base italic text-foreground">{article.quote}</p>
+          {(article.quoteAuthor || article.quoteSource) && (
+            <footer className="text-xs text-muted-foreground mt-2">
+              — {article.quoteAuthor}
+              {article.quoteSource ? `, ${article.quoteSource}` : ""}
+            </footer>
+          )}
+        </blockquote>
+      )}
+
+      {/* Trusted, self-authored HTML */}
+      <article className={PROSE} dangerouslySetInnerHTML={{ __html: article.content }} />
+
+      {article.tags && article.tags.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 border-t border-border/40 pt-5">
+          {article.tags.map((t) => (
+            <span key={t} className="text-[11px] bg-secondary/50 border border-border/40 rounded px-2 py-0.5 text-muted-foreground">
+              {t}
+            </span>
+          ))}
+        </div>
+      )}
+
+      <button
+        onClick={onBack}
+        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+      >
+        <ArrowLeft className="h-4 w-4" /> Back to all articles
+      </button>
     </div>
   );
 }
