@@ -358,23 +358,38 @@ export function ValuationView() {
             <TabsContent value="gap" className="pt-4">
               {gap.loading ? (
                 <div className="flex items-center gap-2 text-muted-foreground p-8 justify-center"><Loader2 className="h-5 w-5 animate-spin" /> Building the grounded gap narrative…</div>
-              ) : gapStory && (gapStory.headline || gapStory.thesis || (gapStory.drivers || []).length) ? (
+              ) : gapStory && (gapStory.thesis || (gapStory.sections || []).length) ? (
                 <Card title="🔍 Why the gap? — grounded narrative">
-                  {gapStory.headline && <p className="text-lg font-semibold mb-3">{gapStory.headline}</p>}
-                  {gapStory.thesis && <p className="text-sm leading-relaxed whitespace-pre-wrap mb-4">{gapStory.thesis}</p>}
-                  {Array.isArray(gapStory.drivers) && gapStory.drivers.length > 0 && (
-                    <div className="mb-4"><h4 className="font-semibold text-sm mb-2">Drivers</h4>
-                      <ul className="space-y-1.5 text-sm">{gapStory.drivers.map((d: any, i: number) => <li key={i} className="flex gap-2">•<span>{typeof d === "string" ? d : d.text || d.point || JSON.stringify(d)}</span></li>)}</ul>
+                  {gapStory.thesis && <p className="text-sm leading-relaxed whitespace-pre-wrap mb-5">{gapStory.thesis}</p>}
+                  {Array.isArray(gapStory.sections) && gapStory.sections.map((s: any, i: number) => (
+                    <div key={i} className="mb-5">
+                      <h4 className="font-semibold text-sm mb-1.5">{s.heading}</h4>
+                      <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">{s.body}</p>
+                      {Array.isArray(s.sources) && s.sources.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                          {s.sources.map((src: any, j: number) => <span key={j} className="text-[11px] bg-secondary/50 border border-border/40 rounded px-1.5 py-0.5">{typeof src === "string" ? src : src.title || src.doc || JSON.stringify(src)}</span>)}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  {gapStory.risks && (
+                    <div className="mb-4 rounded-lg border border-yellow-500/20 bg-yellow-500/5 p-4">
+                      <h4 className="font-semibold text-sm mb-1.5 text-yellow-600 dark:text-yellow-500">Risks / counterpoints</h4>
+                      {Array.isArray(gapStory.risks)
+                        ? <ul className="space-y-1 text-sm">{gapStory.risks.map((r: any, i: number) => <li key={i}>• {typeof r === "string" ? r : JSON.stringify(r)}</li>)}</ul>
+                        : <p className="text-sm leading-relaxed whitespace-pre-wrap">{gapStory.risks}</p>}
                     </div>
                   )}
-                  {Array.isArray(gapStory.risks) && gapStory.risks.length > 0 && (
-                    <div className="mb-4"><h4 className="font-semibold text-sm mb-2 text-yellow-500">Risks / counterpoints</h4>
-                      <ul className="space-y-1.5 text-sm">{gapStory.risks.map((d: any, i: number) => <li key={i} className="flex gap-2">•<span>{typeof d === "string" ? d : d.text || JSON.stringify(d)}</span></li>)}</ul>
+                  {gapStory.bottom_line && (
+                    <div className="rounded-lg border border-primary/20 bg-primary/5 p-4">
+                      <h4 className="font-semibold text-sm mb-1.5">Bottom line</h4>
+                      <p className="text-sm leading-relaxed whitespace-pre-wrap">{gapStory.bottom_line}</p>
                     </div>
                   )}
-                  {Array.isArray(gapStory.sources) && gapStory.sources.length > 0 && (
-                    <div className="mt-4 pt-4 border-t border-border/40"><h4 className="font-semibold text-xs uppercase text-muted-foreground mb-2">Cited sources</h4>
-                      <div className="flex flex-wrap gap-2">{gapStory.sources.map((s: any, i: number) => <span key={i} className="text-xs bg-secondary/50 border border-border/50 rounded px-2 py-1">{typeof s === "string" ? s : s.title || s.doc || JSON.stringify(s)}</span>)}</div>
+                  {Array.isArray(gapStory.evidence_counts?.sample_sources) && gapStory.evidence_counts.sample_sources.length > 0 && (
+                    <div className="mt-4 pt-4 border-t border-border/40">
+                      <h4 className="font-semibold text-xs uppercase text-muted-foreground mb-2">Sources{gapStory.evidence_counts.chunks ? ` · ${gapStory.evidence_counts.chunks} evidence chunks` : ""}</h4>
+                      <div className="flex flex-wrap gap-1.5">{gapStory.evidence_counts.sample_sources.map((s: any, i: number) => <span key={i} className="text-[11px] bg-secondary/50 border border-border/40 rounded px-1.5 py-0.5">{s}</span>)}</div>
                     </div>
                   )}
                 </Card>
