@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { Eye, Loader2, AlertTriangle } from "lucide-react";
@@ -55,7 +55,7 @@ export function PeerLens({ ticker = "RELIANCE" }: { ticker?: string }) {
         const slug = match?.slug;
         if (!slug) throw new Error(`No peer group for sector "${secName}".`);
         // 3. peer companies (sorted by composite score on the backend)
-        const cres = await fetch(`${API}/api/sector-hub/${encodeURIComponent(slug)}/companies?limit=15`);
+        const cres = await fetch(`${API}/api/sector-hub/${encodeURIComponent(slug)}/companies?limit=60`);
         const cd = await cres.json();
         const companies: Peer[] = cd.companies || cd.top || [];
         if (!alive) return;
@@ -72,7 +72,13 @@ export function PeerLens({ ticker = "RELIANCE" }: { ticker?: string }) {
   }, [ticker]);
 
   const cur = ticker.toUpperCase();
-  const rank = peers.findIndex((p) => p.symbol === cur) + 1;
+  const rankIdx = peers.findIndex((p) => p.symbol === cur);
+  const rank = rankIdx + 1;
+  const TOP = 15;
+  // Always surface the current ticker: show the top N peers, and if the current
+  // ticker ranks below the cutoff, append its row with its real rank.
+  const entries: { p: Peer; rank: number; gap?: boolean }[] = peers.slice(0, TOP).map((p, i) => ({ p, rank: i + 1 }));
+  if (rankIdx >= TOP) entries.push({ p: peers[rankIdx], rank, gap: true });
 
   if (loading) {
     return <div className="flex items-center gap-2 text-muted-foreground p-10 justify-center"><Loader2 className="h-5 w-5 animate-spin" /> Loading peer lens…</div>;
@@ -102,21 +108,26 @@ export function PeerLens({ ticker = "RELIANCE" }: { ticker?: string }) {
               </tr>
             </thead>
             <tbody>
-              {peers.map((p, i) => {
+              {entries.map(({ p, rank: r, gap }) => {
                 const isCur = p.symbol === cur;
                 return (
-                  <tr key={p.symbol} className={cn("border-b border-border/20 transition-colors", isCur ? "bg-primary/10" : "hover:bg-secondary/20")}>
-                    <td className="px-3 py-3 text-muted-foreground">{i + 1}</td>
-                    <td className="px-3 py-3">
-                      <Link href={`/?ticker=${encodeURIComponent(p.symbol)}`} className={cn("font-semibold hover:underline underline-offset-2", isCur ? "text-primary" : "text-foreground")}>
-                        {p.symbol}
-                      </Link>
-                      <div className="text-xs text-muted-foreground truncate max-w-[180px]">{p.company_name}</div>
-                    </td>
-                    {COLS.map((c) => (
-                      <td key={c.key} className="px-3 py-3 text-right font-mono whitespace-nowrap">{num(p[c.key], c.suffix)}</td>
-                    ))}
-                  </tr>
+                  <Fragment key={p.symbol}>
+                    {gap && (
+                      <tr><td colSpan={2 + COLS.length} className="px-3 py-1.5 text-center text-[11px] text-muted-foreground bg-secondary/20">⋯ your stock — ranked below the top {TOP}</td></tr>
+                    )}
+                    <tr className={cn("border-b border-border/20 transition-colors", isCur ? "bg-primary/10" : "hover:bg-secondary/20")}>
+                      <td className="px-3 py-3 text-muted-foreground">{r}</td>
+                      <td className="px-3 py-3">
+                        <Link href={`/?ticker=${encodeURIComponent(p.symbol)}`} className={cn("font-semibold hover:underline underline-offset-2", isCur ? "text-primary" : "text-foreground")}>
+                          {p.symbol}
+                        </Link>
+                        <div className="text-xs text-muted-foreground truncate max-w-[180px]">{p.company_name}</div>
+                      </td>
+                      {COLS.map((c) => (
+                        <td key={c.key} className="px-3 py-3 text-right font-mono whitespace-nowrap">{num(p[c.key], c.suffix)}</td>
+                      ))}
+                    </tr>
+                  </Fragment>
                 );
               })}
             </tbody>
