@@ -686,9 +686,22 @@ ORIGIN = os.getenv("ORIGIN", "http://localhost:3000")
 # In-memory storage for challenges (in production, use Redis or DB with TTL)
 _webauthn_challenges = {}
 
+
+def _rp_params(request: Request):
+    """Derive (rp_id, origin) from the request host so WebAuthn works on any
+    deployed domain (era-dev / era-app.fintervue.com) without per-env config.
+    Falls back to the RP_ID/ORIGIN env (localhost) for local dev."""
+    host = (request.headers.get("host") or "").split(":")[0].strip().lower()
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
+    if not host or host in ("localhost", "127.0.0.1"):
+        return RP_ID, ORIGIN
+    return host, f"{proto}://{host}"
+
+
 @router.get("/webauthn/register/options")
-def get_webauthn_register_options(user: dict = Depends(_require_auth)):
+def get_webauthn_register_options(request: Request, user: dict = Depends(_require_auth)):
     try:
+        rp_id, _origin = _rp_params(request)
         user_id = user["id"]
         
         # Exclude existing credentials
@@ -699,7 +712,7 @@ def get_webauthn_register_options(user: dict = Depends(_require_auth)):
         ]
         
         options = generate_registration_options(
-            rp_id=RP_ID,
+            rp_id=rp_id,
             rp_name=RP_NAME,
             user_id=user_id.encode("utf-8"),
             user_name=user.get("email") or user.get("phone") or user_id,
@@ -730,11 +743,12 @@ async def verify_webauthn_register(request: Request, user: dict = Depends(_requi
         if not expected_challenge:
             raise HTTPException(status_code=400, detail="Challenge not found or expired")
             
+        rp_id, origin = _rp_params(request)
         verification = verify_registration_response(
             credential=body,
             expected_challenge=expected_challenge,
-            expected_origin=ORIGIN,
-            expected_rp_id=RP_ID,
+            expected_origin=origin,
+            expected_rp_id=rp_id,
             require_user_verification=True
         )
         
@@ -758,7 +772,8 @@ class WebAuthnLoginRequest(BaseModel):
     contact: str  # email or phone
 
 @router.post("/webauthn/login/options")
-def get_webauthn_login_options(req: WebAuthnLoginRequest):
+def get_webauthn_login_options(request: Request, req: WebAuthnLoginRequest):
+    rp_id, _origin = _rp_params(request)
     contact = req.contact.strip().lower()
     
     user = get_user_by_email(contact)
@@ -779,7 +794,7 @@ def get_webauthn_login_options(req: WebAuthnLoginRequest):
     
     try:
         options = generate_authentication_options(
-            rp_id=RP_ID,
+            rp_id=rp_id,
             allow_credentials=allow_credentials,
             user_verification=UserVerificationRequirement.REQUIRED
         )
@@ -820,11 +835,12 @@ async def verify_webauthn_login(request: Request):
         if not stored_cred or stored_cred["user_id"] != user["id"]:
             raise HTTPException(status_code=400, detail="Invalid credential")
             
+        rp_id, origin = _rp_params(request)
         verification = verify_authentication_response(
             credential=credential_body,
             expected_challenge=expected_challenge,
-            expected_origin=ORIGIN,
-            expected_rp_id=RP_ID,
+            expected_origin=origin,
+            expected_rp_id=rp_id,
             credential_public_key=base64url_to_bytes(stored_cred["public_key"]),
             credential_current_sign_count=stored_cred["sign_count"],
             require_user_verification=True

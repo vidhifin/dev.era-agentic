@@ -43,6 +43,7 @@ type SymbolHit = { symbol: string; name: string };
 
 const navItems = [
   { name: "Dashboard",       href: "/dashboard",    icon: LayoutDashboard },
+  { name: "Watchlist",       href: "/watchlist",    icon: Star            },
   { name: "News",            href: "/news",         icon: Newspaper       },
   { name: "Screener",        href: "/screener",     icon: Filter          },
   { name: "Sector Hub",      href: "/sectors",      icon: Layers          },
