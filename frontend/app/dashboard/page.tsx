@@ -10,6 +10,8 @@ import { SectorBenchmarks } from "@/components/sector-benchmarks";
 import { EraIntelligence } from "@/components/era-intelligence";
 import { AnalystFriend } from "@/components/analyst-friend";
 import { PeerLens } from "@/components/peer-lens";
+import { ShareholdingChart } from "@/components/shareholding-chart";
+import { IndexComparisonChart } from "@/components/index-comparison-chart";
 import { useStockData } from "@/hooks/useStockData";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -35,6 +37,7 @@ import {
   Eye,
   User,
   MoreHorizontal,
+  Coins,
 } from "lucide-react";
 
 import { Suspense, useState, useEffect, useRef, useCallback } from "react";
@@ -341,7 +344,7 @@ function MobileBottomNav({ onMore }: { onMore: () => void }) {
 function DashboardContent() {
   const searchParams = useSearchParams();
   const ticker = searchParams.get("ticker") || "RELIANCE";
-  const { stockData, priceHistory, financialData, isLoading, error } = useStockData(ticker);
+  const { stockData, priceHistory, financialData, shareholding, isLoading, error } = useStockData(ticker);
   const sidebarPadding = useSidebarWidth();
   const { message: toastMessage, show: showToast } = useToast();
 
@@ -455,7 +458,7 @@ function DashboardContent() {
             })()}
 
             {/* Key Metrics Grid */}
-            <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
               <MetricsCard
                 title="Market Cap"
                 value={stockData.marketCap || "N/A"}
@@ -503,6 +506,14 @@ function DashboardContent() {
                 icon={<CircleDollarSign className="h-4 w-4" />}
                 tooltip="Liquid assets on balance sheet"
                 delay={5}
+              />
+              <MetricsCard
+                title="Dividend Yield"
+                value={stockData.dividendYield && stockData.dividendYield !== "-" ? stockData.dividendYield : "N/A"}
+                subtitle="Trailing 12M"
+                icon={<Coins className="h-4 w-4" />}
+                tooltip="Dividends paid over the last 12 months as a % of current price"
+                delay={6}
               />
             </div>
 
@@ -555,6 +566,8 @@ function DashboardContent() {
 
               <TabsContent value="overview" className="mt-6 space-y-6">
                 <StockChart data={priceHistory} />
+                <IndexComparisonChart ticker={ticker} />
+                <ShareholdingChart data={shareholding} />
                 <FinancialTable data={financialData} />
               </TabsContent>
 

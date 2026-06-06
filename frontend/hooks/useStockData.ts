@@ -3,12 +3,22 @@ import { useState, useEffect } from "react";
 const EMPTY_STOCK = null as any;
 const EMPTY_PRICE: any[] = [];
 const EMPTY_FIN = { annual: [] as any[], quarterly: [] as any[] };
+const EMPTY_SH: any[] = [];
+
+// Format a ₹-crore figure compactly (e.g. 125000 → "₹1.25L Cr", 4200 → "₹4,200 Cr").
+function fmtCr(v: number | null | undefined): string {
+  if (v == null || isNaN(Number(v))) return "-";
+  const n = Number(v);
+  if (Math.abs(n) >= 100000) return `₹${(n / 100000).toFixed(2)}L Cr`;
+  return `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 0 })} Cr`;
+}
 
 export function useStockData(ticker: string = "RELIANCE") {
   const [data, setData] = useState({
     stockData: EMPTY_STOCK,
     priceHistory: EMPTY_PRICE,
     financialData: EMPTY_FIN,
+    shareholding: EMPTY_SH,
     isLoading: true,
     error: null as string | null
   });
@@ -27,6 +37,7 @@ export function useStockData(ticker: string = "RELIANCE") {
               stockData: EMPTY_STOCK,
               priceHistory: EMPTY_PRICE,
               financialData: EMPTY_FIN,
+              shareholding: EMPTY_SH,
               isLoading: false,
               error: result.error || `No data available for ${ticker}`
             });
@@ -60,9 +71,16 @@ export function useStockData(ticker: string = "RELIANCE") {
           bookValue: latestYear ? latestYear.book_value_per_share : "-",
           roe: latestYear && latestYear.equity ? ((latestYear.net_profit / latestYear.equity) * 100).toFixed(1) : "-",
           roce: "-",
-          debtToEquity: "-", // Could calculate if debt is available
-          dividendYield: "-",
-          cashEquivalents: "-",
+          debtToEquity:
+            latestYear && latestYear.debt != null && latestYear.equity
+              ? (latestYear.debt / latestYear.equity).toFixed(2)
+              : "-",
+          dividendYield:
+            result.dividend_yield != null ? `${Number(result.dividend_yield).toFixed(2)}%` : "-",
+          cashEquivalents:
+            latestYear && latestYear.cash_equivalents != null
+              ? fmtCr(latestYear.cash_equivalents)
+              : "-",
           high52Week: Math.max(...(result.high || [0]).slice(-250)),
           low52Week: Math.min(...(result.low || [0]).slice(-250)),
           dayHigh: result.high && result.high.length > 0 ? result.high[result.high.length - 1] : currentPrice,
@@ -124,6 +142,7 @@ export function useStockData(ticker: string = "RELIANCE") {
             stockData: newStockData as any,
             priceHistory: newPriceHistory,
             financialData: newFinData,
+            shareholding: Array.isArray(result.shareholding) ? result.shareholding : EMPTY_SH,
             isLoading: false,
             error: null
           });

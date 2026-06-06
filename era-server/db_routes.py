@@ -453,7 +453,8 @@ def stock(ticker: str):
 
         fin_rows = qry("""
             SELECT year, eps, revenue, net_profit, ebitda,
-                   equity, shares_outstanding, book_value_per_share
+                   equity, shares_outstanding, book_value_per_share,
+                   debt, cash_equivalents
             FROM   financials
             WHERE  symbol  = ?
               AND  period  = 'annual'
@@ -463,7 +464,7 @@ def stock(ticker: str):
 
         annual_data = []
         for r in fin_rows:
-            yr, eps, rev, pat, ebitda, equity, shares, bvps = r
+            yr, eps, rev, pat, ebitda, equity, shares, bvps, debt, cash = r
             if yr is None:
                 continue
             annual_data.append({
@@ -475,6 +476,8 @@ def stock(ticker: str):
                 "equity":              sf(equity),
                 "shares_outstanding":  sf(shares),
                 "book_value_per_share": sf(bvps),
+                "debt":                sf(debt),
+                "cash_equivalents":    sf(cash),
                 "fy_date":             f"{yr}-03-31",
             })
 
@@ -555,6 +558,46 @@ def stock(ticker: str):
                 if factor != 1.0 and closes[i] is not None:
                     adjclose[i] = round(closes[i] / factor, 2)
 
+        # ── Shareholding pattern (latest 8 quarters) ──────────────────────────
+        sh_rows = qry("""
+            SELECT CAST(quarter_end AS TEXT), promoter_pct, fii_pct, dii_pct, public_pct
+            FROM   shareholding
+            WHERE  symbol = ?
+            ORDER  BY quarter_end DESC
+            LIMIT  8
+        """, [sym])
+        shareholding = [
+            {
+                "quarter_end":  r[0],
+                "promoter_pct": sf(r[1]),
+                "fii_pct":      sf(r[2]),
+                "dii_pct":      sf(r[3]),
+                "public_pct":   sf(r[4]),
+            }
+            for r in sh_rows
+        ]
+        shareholding.reverse()   # oldest → newest for charting
+
+        # ── Trailing-12-month dividend yield ──────────────────────────────────
+        # corporate_actions stores per-share dividend amounts (₹) as action_type
+        # 'dividend'. Sum the last 12 months and divide by the current price.
+        dividend_yield = None
+        ttm_dividend   = None
+        if closes and closes[-1]:
+            div_rows = qry("""
+                SELECT COALESCE(SUM(value), 0)
+                FROM   corporate_actions
+                WHERE  symbol      = ?
+                  AND  action_type = 'dividend'
+                  AND  value       > 0
+                  AND  date >= (CURRENT_DATE - INTERVAL 365 DAY)
+            """, [sym])
+            if div_rows and div_rows[0][0]:
+                ttm_dividend = round(float(div_rows[0][0]), 2)
+                cur = closes[-1]
+                if cur and cur > 0:
+                    dividend_yield = round((ttm_dividend / cur) * 100, 2)
+
         result = {
             "success":      True,
             "symbol":       sym,
@@ -573,6 +616,9 @@ def stock(ticker: str):
             "volume":       volumes,
             "earnings":     earnings,
             "annual_data":  annual_data,
+            "shareholding": shareholding,      # [{quarter_end, promoter/fii/dii/public_pct}]
+            "dividend_yield":  dividend_yield, # trailing-12m %, None if non-paying
+            "ttm_dividend":    ttm_dividend,   # ₹/share trailing 12m
         }
 
         cache_set(sym, result)
