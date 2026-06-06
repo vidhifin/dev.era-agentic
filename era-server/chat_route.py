@@ -2470,6 +2470,64 @@ async def era_chat(req: ChatRequest, request: Request):
 #  SESSION END ENDPOINT
 # ══════════════════════════════════════════════════════════════════════════════
 
+# ── ERA Intelligence: day-bound, user-agnostic equity note ────────────────────
+# Generated once per stock per day and cached/shared across ALL users (no per-user
+# state, no query box). The follow-up RAG chat (/api/era/chat) stays per-user.
+_ERA_INTEL_SYSTEM = (
+    "You are ERA, an equity intelligence analyst. Using ONLY the provided context "
+    "(prices, financials, valuation, shareholding, news, document excerpts), write a "
+    "concise, grounded equity note. Never invent facts. Use short markdown sections "
+    "with bold headers in this exact order: **Business**, **Price & Earnings "
+    "Trajectory**, **Valuation**, **Shareholding & Ownership**, **Recent News & "
+    "Catalysts**, **Key Risks**. Be specific with numbers from the context. Keep it "
+    "under 400 words. End with a one-line balanced takeaway (decision support, never "
+    "buy/sell advice)."
+)
+
+
+@router.get("/api/era/intelligence/{ticker}")
+def era_intelligence(ticker: str):
+    """Day-bound ERA Intelligence note — generated once per stock per day and
+    cached/shared across all users. The follow-up chat stays per-user."""
+    sym = (ticker or "").upper().strip()
+    if not sym:
+        return JSONResponse(status_code=400, content={"error": "ticker required"})
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    key   = f"__era_intel_{sym}_{today}__"
+    cached = cache_get(key)
+    if cached:
+        return cached
+
+    api_key = os.getenv("ANTHROPIC_API_KEY")
+    if not api_key:
+        return JSONResponse(status_code=503, content={"error": "AI engine unavailable"})
+
+    try:
+        context = _era_build_context(sym)
+    except Exception as e:
+        return JSONResponse(status_code=404, content={"error": f"No data for {sym}: {e}"})
+
+    try:
+        import anthropic
+        client = anthropic.Anthropic(api_key=api_key)
+        resp = client.messages.create(
+            model="claude-sonnet-4-6",
+            max_tokens=1400,
+            system=_ERA_INTEL_SYSTEM,
+            messages=[{"role": "user", "content":
+                       f"Stock: {sym}\n\nContext:\n{context}\n\nWrite the equity intelligence note now."}],
+        )
+        note = resp.content[0].text
+    except Exception as e:
+        print(f"[era-intelligence] LLM error for {sym}: {e}", flush=True)
+        return JSONResponse(status_code=503, content={"error": "Couldn't generate the note right now."})
+
+    result = {"ticker": sym, "note": note, "generated_date": today}
+    cache_set(key, result, ttl=86400)   # day-keyed; new note tomorrow
+    return result
+
+
 class EndSessionRequest(BaseModel):
     ticker:     str = ""
     anon_id:    str = ""
