@@ -160,6 +160,23 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+# ── Global error handler ──────────────────────────────────────────────────────
+# Any UNHANDLED exception otherwise returns Starlette's plain-text "Internal
+# Server Error", which (a) breaks clients that expect JSON and (b) can leak
+# internals. Always return a clean, generic JSON error instead. The full
+# traceback is logged server-side for debugging.
+@app.exception_handler(Exception)
+async def _unhandled_exception_handler(request: Request, exc: Exception):
+    import traceback
+    print(f"[unhandled] {request.method} {request.url.path}: {exc!r}", flush=True)
+    traceback.print_exc()
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Something went wrong on our end. Please try again in a moment."},
+    )
+
+
 # ── Include sub-routers ───────────────────────────────────────────────────────
 app.include_router(user_auth_router)
 app.include_router(db_router)

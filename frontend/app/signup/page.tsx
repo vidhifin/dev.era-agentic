@@ -243,14 +243,35 @@ export default function SignupPage() {
 
   const strength = pwStrength(form.password);
 
+  // Parse JSON defensively — a non-JSON body (proxy 502, plain-text 500, empty)
+  // must never surface a raw "JSON.parse" error to the user.
+  const safeJson = async (res: Response): Promise<any> => {
+    try { return await res.json(); } catch { return {}; }
+  };
+  // Build a user-facing message; never expose server internals on 5xx.
+  const friendly = (status: number, data: any, fallback: string): string =>
+    data?.detail || data?.message ||
+    (status >= 500 ? "Something went wrong on our end. Please try again in a moment." : fallback);
+
+  // Normalise ANY caught error into a friendly message — never show raw
+  // technical errors (network failures, JSON.parse, undefined, etc.).
+  const toUserMessage = (err: any): string => {
+    const m = typeof err?.message === "string" ? err.message : "";
+    if (/failed to fetch|networkerror|load failed|fetch/i.test(m))
+      return "Couldn't reach the server. Please check your connection and try again.";
+    if (!m || /json|parse|unexpected|undefined|null|cannot read|is not/i.test(m))
+      return "Something went wrong. Please try again.";
+    return m;
+  };
+
   const sendPhoneOtp = async () => {
     const res = await fetch("/api/auth/send-otp", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ phone: form.phone }),
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || data.message || "Failed to send OTP");
+    const data = await safeJson(res);
+    if (!res.ok) throw new Error(friendly(res.status, data, "Couldn't send the code. Please try again."));
   };
 
   const handleResend = async () => {
@@ -265,13 +286,13 @@ export default function SignupPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name: form.name, email: form.email, password: form.password }),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || data.message || "Failed to resend OTP");
+        const data = await safeJson(res);
+        if (!res.ok) throw new Error(friendly(res.status, data, "Couldn't resend the code. Please try again."));
       }
       setOtp("");
       setResendCooldown(60);
     } catch (err: any) {
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }
@@ -291,8 +312,8 @@ export default function SignupPage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ name: form.name, email: form.email, password: form.password }),
           });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.detail || data.message || "Failed to send verification code");
+          const data = await safeJson(res);
+          if (!res.ok) throw new Error(friendly(res.status, data, "Couldn't send the verification code. Please try again."));
         } else {
           await sendPhoneOtp();
         }
@@ -305,10 +326,11 @@ export default function SignupPage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ name: form.name, email: form.email, password: form.password, token: otp }),
           });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.detail || data.message || "Invalid code");
+          const data = await safeJson(res);
+          if (!res.ok) throw new Error(friendly(res.status, data, "That code didn't work. Please re-check it and try again."));
+          if (!data.token) throw new Error("We couldn't complete sign-up. Please try again.");
           localStorage.setItem("era_token", data.token);
-          localStorage.setItem("user", JSON.stringify(data.user));
+          localStorage.setItem("user", JSON.stringify(data.user || {}));
           router.push("/dashboard");
         } else {
           const res = await fetch("/api/auth/verify-otp", {
@@ -316,15 +338,16 @@ export default function SignupPage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ phone: form.phone, token: otp }),
           });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.detail || data.message || "Invalid code");
+          const data = await safeJson(res);
+          if (!res.ok) throw new Error(friendly(res.status, data, "That code didn't work. Please re-check it and try again."));
+          if (!data.token) throw new Error("We couldn't complete sign-up. Please try again.");
           localStorage.setItem("era_token", data.token);
-          localStorage.setItem("user", JSON.stringify(data.user));
+          localStorage.setItem("user", JSON.stringify(data.user || {}));
           router.push("/dashboard");
         }
       }
     } catch (err: any) {
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }

@@ -18,7 +18,7 @@ plivo>=4.50.0
 # Auth (user_auth_route.py): JWT tokens + bcrypt password hashing + WebAuthn passkeys
 PyJWT>=2.13.0
 passlib[bcrypt]>=1.7.4
-bcrypt>=4.0.0
+bcrypt>=4.0.1,<4.1   # passlib 1.7.4's bcrypt backend self-test crashes on bcrypt >=4.1 ("password cannot be longer than 72 bytes")
 webauthn>=2.0.0
 # Imported at module load — required for the app to boot
 httpx>=0.27.0
