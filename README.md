@@ -156,14 +156,22 @@ Managed via `era-server/db/` (`base.py`, `engine.py`, `models.py`) + Alembic
 | NSE calendar | `nse_events`, `scrape_meta` |
 | Macro | `macro_indicators`, `macro_narratives` |
 | Watchlist | `watchlists`, `watchlist_stocks` |
-| Shared LLM caches | `news_summaries`, `gap_stories` |
+| News pipeline + caches | `news_summaries`, `news_stock_links`, `news_ingest_log`, `gap_stories` |
 
-> **Shared caches.** `news_summaries` (news-headline summaries) and `gap_stories`
-> ("why the gap?" narratives) are content-addressed caches of LLM output. They are
-> resolved via `db.engine.resolve_cache_url()` — independent of `DB_TARGET` — so dev
-> and prod share **one** physical cache (default: the prod DB, override with
-> `CACHE_DATABASE_URL`). They were previously read-write DuckDB files, which couldn't
-> be opened by both API processes at once.
+> **Shared, DB_TARGET-independent.** These live in **one** physical DB (default: the
+> prod DB, override with `CACHE_DATABASE_URL`) via `db.engine.resolve_cache_url()`, so
+> dev and prod share them. `gap_stories` caches "why the gap?" narratives.
+>
+> **Unified news pipeline** (`news_pipeline.py`): every article is fetched once and
+> analyzed once (deduped by `url_hash` **and** normalized `title_key` + Jaccard, so a
+> story syndicated across outlets isn't re-sent to the LLM), in **batched** passes →
+> `news_summaries` (summary, theme, impact, timeframe, insight, tags). Articles are
+> linked to NSE stocks in `news_stock_links` (per-stock impact direction; `impact_score`
+> reserved for future quantitative scoring). `news_ingest_log` tracks per-symbol
+> last-attempt time for the lazy 6h refresh TTL. Triggers: market/global on an hourly
+> market-hours cron; saved (watchlist∪portfolio) + top-20-traded daily; long-tail
+> stocks lazily on demand. Endpoints (`/api/market-news`, `/api/global-news`,
+> `/api/my-stock-news`) are thin reads over this store.
 
 ### DuckDB — analytics & RAG (read-only, shared dev+prod)
 

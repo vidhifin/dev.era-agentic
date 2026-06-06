@@ -419,6 +419,47 @@ class NewsSummary(Base):
     model: Mapped[str] = mapped_column(String, default="", server_default="")
     created_at: Mapped[Optional[str]] = mapped_column(String, server_default=func.now())
     hit_count: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    # Unified-pipeline fields (theme extraction + tagging in the same batch pass)
+    source: Mapped[Optional[str]] = mapped_column(String)            # outlet name
+    theme: Mapped[Optional[str]] = mapped_column(String)            # earnings/macro/…
+    impact: Mapped[Optional[str]] = mapped_column(String)           # positive/negative/neutral (overall)
+    timeframe: Mapped[Optional[str]] = mapped_column(String)        # immediate/long_term
+    insight: Mapped[Optional[str]] = mapped_column(Text)            # one-line investor takeaway
+    scope: Mapped[Optional[str]] = mapped_column(String, index=True)  # market|global|stock
+    pub_date: Mapped[Optional[str]] = mapped_column(String)        # "YYYY-MM-DD" or display date
+    tags: Mapped[Optional[list]] = mapped_column(JSONB)            # free-form entities/topics
+    title_key: Mapped[Optional[str]] = mapped_column(String, index=True)  # normalized headline (dedup)
+
+
+class NewsStockLink(Base):
+    """Links a news article to an NSE stock, with the LLM's per-stock impact
+    direction. impact_score stays NULL until quantitative price-reaction scoring
+    is added (forward-looking)."""
+    __tablename__ = "news_stock_links"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    url_hash: Mapped[str] = mapped_column(
+        ForeignKey("news_summaries.url_hash", ondelete="CASCADE"), nullable=False
+    )
+    symbol: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    relevance: Mapped[Optional[str]] = mapped_column(String)        # high|med|low
+    impact: Mapped[Optional[str]] = mapped_column(String)           # positive/negative/neutral
+    impact_score: Mapped[Optional[float]] = mapped_column(Float)    # NULL until quantified later
+    created_at: Mapped[Optional[str]] = mapped_column(String, server_default=func.now())
+    __table_args__ = (
+        UniqueConstraint("url_hash", "symbol", name="uq_news_stock"),
+    )
+
+
+class NewsIngestLog(Base):
+    """Per-symbol/scope last-attempt timestamp — drives the lazy-TTL staleness
+    check without re-querying article dates. symbol holds a sentinel
+    (__market__/__global__) for the market/global scopes."""
+    __tablename__ = "news_ingest_log"
+    symbol: Mapped[str] = mapped_column(String, primary_key=True)
+    scope: Mapped[Optional[str]] = mapped_column(String)
+    last_attempt_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class GapStory(Base):

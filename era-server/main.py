@@ -269,24 +269,22 @@ _warm_health_cache()
 
 
 def _warm_news_caches():
-    """Pre-fetch news endpoints in a background thread so the first dashboard
-    load doesn't pay the cold-cache cost (~10-30s for 5 ticker news fetches
-    + Claude Haiku market-news analysis)."""
+    """Warm the shared market/global news at startup via the unified pipeline,
+    but only if it's stale — so a restart doesn't re-spend tokens when the cron
+    already refreshed recently. Runs in a daemon thread (non-blocking boot)."""
     import threading
+
     def _run():
         try:
-            import asyncio as _asyncio
-            loop = _asyncio.new_event_loop()
-            _asyncio.set_event_loop(loop)
-            loop.run_until_complete(_asyncio.gather(
-                get_market_news(),
-                get_global_news(force=0),
-                return_exceptions=True,
-            ))
-            loop.close()
-            print("[news] caches warmed at startup", flush=True)
+            import news_pipeline
+            if news_pipeline.is_stale("__market__"):
+                res = news_pipeline.ingest_market_global()
+                print(f"[news] startup warm: {res}", flush=True)
+            else:
+                print("[news] startup warm skipped (fresh)", flush=True)
         except Exception as e:
-            print(f"[news] cache warm failed (non-fatal): {e}", flush=True)
+            print(f"[news] startup warm failed (non-fatal): {e}", flush=True)
+
     threading.Thread(target=_run, daemon=True).start()
 
 # ── Broker DB: migrate existing KITE_ACCESS_TOKEN from .env → DB ─────────────
@@ -438,136 +436,61 @@ async def synthesize_ticker(req: SynthesizeRequest):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-#  MARKET NEWS  (Google News RSS → Claude Haiku insights)
+#  NEWS  — thin reads over the unified pipeline (news_pipeline.py → shared Postgres)
 # ══════════════════════════════════════════════════════════════════════════════
 import time as _time_mod
-import json as _json_mod
 
-_market_news_cache: dict = {"ts": 0.0, "data": None}
-_MARKET_NEWS_TTL = 900  # 15 min
-
-_MARKET_NEWS_QUERIES = [
-    ("Nifty 50 Sensex India stock market", "index"),
-    ("Nifty Bank midcap smallcap India rally", "index"),
-    ("RBI interest rate inflation Indian economy", "macro"),
-    ("India government budget infrastructure capex policy", "macro"),
-    ("SEBI regulation India stock market", "regulatory"),
-    ("NSE BSE India company earnings results quarterly", "earnings"),
-    ("India IPO listing merger acquisition", "strategic"),
-    ("FII FPI DII flow India equity investment", "flows"),
-    ("India IT technology Infosys TCS Wipro sector", "sector"),
-    ("India pharma FMCG auto banking sector results", "sector"),
-]
-
-_GLOBAL_NEWS_QUERIES = [
-    ("US Federal Reserve interest rate decision", "fed"),
-    ("S&P 500 Dow Jones Wall Street markets", "global_markets"),
-    ("crude oil Brent WTI OPEC price", "commodities"),
-    ("US dollar index DXY rupee INR", "currency"),
-    ("China economy exports trade", "china"),
-]
-
-_GLOBAL_NEWS_PROMPT = """You are a financial analyst. The articles below are global news events.
-For each DISTINCT event that could materially affect Indian equity markets:
-1. Categorise: fed | global_markets | commodities | currency | china | other
-2. Assess impact on Indian equities: positive / negative / neutral
-3. Timeframe: immediate (0-1 week) or long_term (beyond 1 week)
-4. Write ONE concise insight (max 22 words) explaining WHY it matters for Indian markets specifically.
-
-DEDUPLICATION RULE: If multiple articles cover the same event, report it ONLY ONCE.
-
-Return a JSON array only — no markdown. Maximum 6 items. Format:
-[
-  {
-    "article_id": <integer>,
-    "headline": "<original headline>",
-    "theme": "<theme>",
-    "impact": "<positive|negative|neutral>",
-    "timeframe": "<immediate|long_term>",
-    "insight": "<one-line insight for Indian investors>"
-  }
-]
-If no articles are worth keeping, return []."""
-
-_MARKET_NEWS_PROMPT = """You are a financial news analyst specialising in Indian equity markets.
-
-You will receive a batch of news headlines with their article numbers. For each DISTINCT news event that is genuinely market-moving:
-1. Categorise the news theme: one of [earnings, regulatory, strategic, macro, flows, index, other]
-2. Assess impact on Indian equities overall: positive / negative / neutral
-3. Assess time horizon: immediate (0-1 week) or long_term (beyond 1 week)
-4. Write a single concise insight (max 22 words) that tells an investor WHAT this means — include WHY it matters.
-
-DEDUPLICATION RULE: If multiple articles cover the same event, report it ONLY ONCE using the most recent/authoritative version.
-
-CONFLICT RESOLUTION RULE: If two articles directly contradict each other on the same topic (e.g. one says "rates to rise", another says "rates to stay low"), DO NOT include both. Pick the more recent article (higher article number = more recent). If you cannot determine recency, pick the one from a more authoritative source (RBI, SEBI, government over opinion pieces). Never show contradictory signals on the same topic.
-
-Return a JSON array only — no explanation, no markdown. Maximum 12 items. Use the article_id field to map back metadata. Format:
-[
-  {
-    "article_id": <integer — the number from the input>,
-    "headline": "<original headline>",
-    "theme": "<theme>",
-    "impact": "<positive|negative|neutral>",
-    "timeframe": "<immediate|long_term>",
-    "insight": "<your one-line investor insight>"
-  }
-]
-
-Filter out: live price trackers, intraday tips, non-market content, opinion pieces with no factual basis.
-If no articles are worth keeping, return [].
-"""
+# Short in-memory micro-cache (seconds) — purely to absorb dashboard poll storms.
+# The shared Postgres table is the source of truth; these are lost on restart by
+# design. Article fetching + LLM analysis live in news_pipeline.py.
+_NEWS_MICRO_TTL = 60
+_scope_news_cache: dict = {}          # scope   -> {"ts": float, "data": dict}
+_my_stock_news_cache: dict = {}       # user_id -> {"ts": float, "data": dict}
 
 
-def _fetch_market_rss(query: str, max_items: int = 5) -> list:
+def _kick_bg(fn, *args):
+    """Fire-and-forget a blocking pipeline call in a daemon thread (non-blocking)."""
+    import threading
+
+    def _run():
+        try:
+            fn(*args)
+        except Exception as e:
+            print(f"[news] background ingest error: {e}", flush=True)
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
+def _news_item(r) -> dict:
+    """Map a NewsSummary row → the NewsItem shape the frontend expects."""
+    return {
+        "headline":  r.headline or "",
+        "theme":     r.theme or "other",
+        "impact":    r.impact or "neutral",
+        "timeframe": r.timeframe or "immediate",
+        "insight":   r.insight or (r.summary or ""),
+        "url":       r.article_url or "",
+        "pub_date":  r.pub_date or "",
+        "source":    r.source or "",
+    }
+
+
+def _read_scope_news(scope: str, limit: int = 12) -> list[dict]:
+    """Read the freshest stored articles for a scope (market|global)."""
+    from db.engine import CacheSessionLocal
+    from db.models import NewsSummary
+    from sqlalchemy import select
     try:
-        import feedparser
-        import requests as _req
-        import calendar
-        from datetime import datetime, timezone, timedelta
-
-        _NOISE = ["live update", "stock price today", "share price", "intraday", "nse bse price"]
-        _CUTOFF = datetime.now(timezone.utc) - timedelta(days=30)
-
-        url = f"https://news.google.com/rss/search?q={_req.utils.quote(query)}&hl=en-IN&gl=IN&ceid=IN:en"
-        feed = feedparser.parse(url)
-        out = []
-        for entry in feed.entries[:max_items * 3]:
-            hl = entry.get("title", "").replace("]]>", "").strip()
-            if not hl or any(kw in hl.lower() for kw in _NOISE):
-                continue
-
-            # Parse publication date — skip articles older than 30 days
-            pub_date = None
-            pub_str  = ""
-            pt = entry.get("published_parsed")
-            if pt:
-                try:
-                    pub_date = datetime.fromtimestamp(calendar.timegm(pt), tz=timezone.utc)
-                    if pub_date < _CUTOFF:
-                        continue
-                    pub_str = pub_date.strftime("%-d %b %Y")
-                except Exception:
-                    pass
-
-            # Extract source name from title suffix "Headline - Source Name"
-            source = ""
-            if " - " in hl:
-                parts = hl.rsplit(" - ", 1)
-                hl     = parts[0].strip()
-                source = parts[1].strip()
-
-            out.append({
-                "headline": hl,
-                "snippet":  entry.get("summary", "")[:180],
-                "url":      entry.get("link", ""),
-                "pub_date": pub_str,
-                "source":   source,
-            })
-            if len(out) >= max_items:
-                break
-        return out
+        with CacheSessionLocal() as s:
+            rows = s.execute(
+                select(NewsSummary)
+                .where(NewsSummary.scope == scope)
+                .order_by(NewsSummary.pub_date.desc(), NewsSummary.created_at.desc())
+                .limit(limit)
+            ).scalars().all()
+        return [_news_item(r) for r in rows]
     except Exception as e:
-        print(f"[market-news] RSS error for '{query}': {e}", flush=True)
+        print(f"[news] read scope={scope} error: {e}", flush=True)
         return []
 
 
@@ -597,248 +520,98 @@ def _get_top_viewed_tickers(n: int = 5, user_id: str = "") -> list[dict]:
         return []
 
 
-_my_stock_news_cache: dict = {}  # keyed by user_id → {"ts": float, "data": dict}
-_MY_STOCK_NEWS_TTL = 900  # 15 min
-
-
 @app.get("/api/my-stock-news")
 async def get_my_stock_news(request: Request, force: int = 0):
+    """Personalised feed: the user's top-viewed tickers' news, read from the
+    shared store via news_stock_links. Tickers whose last ingest is older than
+    the lazy TTL trigger a non-blocking background refresh."""
     global _my_stock_news_cache
     now = _time_mod.time()
     user_id = request.cookies.get("era_user_email", "") or "anon"
     cached = _my_stock_news_cache.get(user_id)
-    if not force and cached and now - cached["ts"] < _MY_STOCK_NEWS_TTL:
+    if not force and cached and now - cached["ts"] < _NEWS_MICRO_TTL:
         return JSONResponse(cached["data"])
 
     top_tickers = _get_top_viewed_tickers(5, user_id if user_id != "anon" else "")
     if not top_tickers:
-        return JSONResponse({"tickers": [], "news": {}})
+        return JSONResponse({"tickers": [], "news": {}, "flat_news": []})
 
-    async def _fetch_ticker(ticker):
-        try:
-            insights = await asyncio.to_thread(news_agent.run, ticker)
-            return ticker, [i.model_dump() for i in insights]
-        except Exception as e:
-            print(f"[my-stock-news] news_agent error for {ticker}: {e}", flush=True)
-            return ticker, []
+    symbols = [e["ticker"] for e in top_tickers]
+    ticker_order = {sym: i for i, sym in enumerate(symbols)}
 
-    pairs = await asyncio.gather(*[_fetch_ticker(e["ticker"]) for e in top_tickers])
-    result_news = {t: news for t, news in pairs}
+    # Non-blocking refresh for stale/missing tickers (lazy 6h TTL, batched).
+    import news_pipeline
+    stale = [s for s in symbols if news_pipeline.is_stale(s)]
+    if stale:
+        _kick_bg(news_pipeline.ingest_stocks, stale)
 
-    # Flatten all news with ticker info, sort by pub_date DESC (latest first),
-    # then by ticker order (most recently viewed first)
-    ticker_order = {e["ticker"]: i for i, e in enumerate(top_tickers)}
-    flat_news = []
-    for ticker, news_items in result_news.items():
-        for item in news_items:
-            item["ticker"] = ticker
-            flat_news.append(item)
+    # Read whatever is already stored for these symbols (instant; may be empty
+    # for a never-seen ticker until the background ingest lands).
+    result_news: dict = {s: [] for s in symbols}
+    try:
+        from db.engine import CacheSessionLocal
+        from db.models import NewsSummary, NewsStockLink
+        from sqlalchemy import select
+        with CacheSessionLocal() as s:
+            rows = s.execute(
+                select(NewsStockLink.symbol, NewsSummary)
+                .join(NewsSummary, NewsSummary.url_hash == NewsStockLink.url_hash)
+                .where(NewsStockLink.symbol.in_(symbols))
+                .order_by(NewsSummary.pub_date.desc(), NewsSummary.created_at.desc())
+                .limit(60)
+            ).all()
+        for sym, r in rows:
+            item = _news_item(r)
+            item["ticker"] = sym
+            result_news.setdefault(sym, []).append(item)
+    except Exception as e:
+        print(f"[my-stock-news] read error: {e}", flush=True)
 
+    flat_news = [it for items in result_news.values() for it in items]
     flat_news.sort(key=lambda x: (
-        x.get("pub_date", "") or "0000-00-00",          # newest first (will be reversed)
-        -ticker_order.get(x.get("ticker"), 999)         # most recently viewed ticker first (negated so reverse makes it ascending)
+        x.get("pub_date", "") or "0000-00-00",
+        -ticker_order.get(x.get("ticker"), 999),
     ), reverse=True)
 
-    # Keep both flat list and map structure for backward compatibility with frontend
     result = {
         "tickers": top_tickers,
         "news": result_news,
-        "flat_news": flat_news,  # new: all news sorted by date+recency
-        "fetched_at": int(now)
+        "flat_news": flat_news,
+        "fetched_at": int(now),
     }
     _my_stock_news_cache[user_id] = {"ts": now, "data": result}
     return JSONResponse(result)
 
 
-async def _fetch_rss_parallel(queries_with_categories, max_items=3):
-    """Fetch all RSS feeds concurrently."""
-    async def _one(query, category):
-        arts = await asyncio.to_thread(_fetch_market_rss, query, max_items)
-        for a in arts:
-            a["category"] = category
-        return arts
-
-    batches = await asyncio.gather(*[_one(q, c) for q, c in queries_with_categories], return_exceptions=True)
-    return [art for batch in batches if isinstance(batch, list) for art in batch]
-
-
 @app.get("/api/market-news")
 async def get_market_news():
-    global _market_news_cache
+    """India market news — thin read from the shared store (scope='market').
+    Kicks a non-blocking refresh if the market/global set is past its cadence."""
     now = _time_mod.time()
-    if _market_news_cache["data"] and now - _market_news_cache["ts"] < _MARKET_NEWS_TTL:
-        return JSONResponse(_market_news_cache["data"])
-
-    all_articles = await _fetch_rss_parallel(_MARKET_NEWS_QUERIES, max_items=3)
-
-    if not all_articles:
-        return JSONResponse({"items": [], "error": "No articles fetched"})
-
-    # Build indexed article list (1-based) for Haiku — newer articles have higher IDs
-    articles_text = "\n".join(
-        [f"{i+1}. [{a['category']}] {a['headline']} — {a['snippet']}"
-         for i, a in enumerate(all_articles)]
-    )
-
-    api_key = os.getenv("OPENAI_API_KEY") or os.getenv("ANTHROPIC_API_KEY")
-    if not api_key:
-        items = [
-            {"headline": a["headline"], "theme": a.get("category"), "impact": "neutral",
-             "timeframe": "immediate", "insight": a["headline"][:80],
-             "url": a.get("url", ""), "pub_date": a.get("pub_date", ""), "source": a.get("source", "")}
-            for a in all_articles[:8]
-        ]
-        return JSONResponse({"items": items})
-
-    try:
-        if os.getenv("OPENAI_API_KEY"):
-            import openai
-            client = openai.OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-            resp = client.chat.completions.create(
-                model="gpt-4o-mini",
-                messages=[{"role": "user", "content": f"{_MARKET_NEWS_PROMPT}\n\nArticles:\n{articles_text}"}],
-                max_tokens=1800,
-                temperature=0.2,
-            )
-            raw = resp.choices[0].message.content.strip()
-        else:
-            import anthropic as _ant
-            client = _ant.Anthropic(api_key=api_key)
-            resp = client.messages.create(
-                model="claude-haiku-4-5-20251001",
-                max_tokens=1800,
-                messages=[{"role": "user", "content": f"{_MARKET_NEWS_PROMPT}\n\nArticles:\n{articles_text}"}],
-            )
-            raw = resp.content[0].text.strip()
-        if raw.startswith("```"):
-            raw = "\n".join(raw.split("\n")[1:-1]).strip()
-        start, end = raw.find("["), raw.rfind("]")
-        if start != -1 and end > start:
-            raw = raw[start:end + 1]
-        parsed = _json_mod.loads(raw)
-
-        # Map article_id back to url / pub_date / source
-        for item in parsed:
-            aid = item.pop("article_id", None)
-            if aid and 1 <= aid <= len(all_articles):
-                src = all_articles[aid - 1]
-                item["url"]      = src.get("url", "")
-                item["pub_date"] = src.get("pub_date", "")
-                item["source"]   = src.get("source", "")
-            else:
-                # Fuzzy fallback by headline match
-                hl = item.get("headline", "")
-                item["url"] = ""; item["pub_date"] = ""; item["source"] = ""
-                for a in all_articles:
-                    words = set(hl.lower().split()[:5])
-                    if len(words & set(a["headline"].lower().split())) >= 3:
-                        item["url"]      = a.get("url", "")
-                        item["pub_date"] = a.get("pub_date", "")
-                        item["source"]   = a.get("source", "")
-                        break
-
-        result = {"items": parsed, "fetched_at": int(now)}
-        _market_news_cache = {"ts": now, "data": result}
-        return JSONResponse(result)
-    except Exception as e:
-        print(f"[market-news] Claude error: {e}", flush=True)
-        fallback = [
-            {"headline": a["headline"], "theme": a["category"], "impact": "neutral",
-             "timeframe": "immediate", "insight": a["headline"][:80],
-             "url": a.get("url", ""), "pub_date": a.get("pub_date", ""), "source": a.get("source", "")}
-            for a in all_articles[:8]
-        ]
-        return JSONResponse({"items": fallback, "error": str(e)})
-
-
-_global_news_cache: dict = {"ts": 0.0, "data": None}
-_GLOBAL_NEWS_TTL = 900  # 15 min
+    cached = _scope_news_cache.get("market")
+    if cached and now - cached["ts"] < _NEWS_MICRO_TTL:
+        return JSONResponse(cached["data"])
+    import news_pipeline
+    if news_pipeline.is_stale("__market__"):
+        _kick_bg(news_pipeline.ingest_market_global)
+    result = {"items": _read_scope_news("market", limit=12), "fetched_at": int(now)}
+    _scope_news_cache["market"] = {"ts": now, "data": result}
+    return JSONResponse(result)
 
 
 @app.get("/api/global-news")
 async def get_global_news(force: int = 0):
-    global _global_news_cache
+    """Global news relevant to Indian equities — thin read (scope='global')."""
     now = _time_mod.time()
-    if not force and _global_news_cache["data"] and now - _global_news_cache["ts"] < _GLOBAL_NEWS_TTL:
-        return JSONResponse(_global_news_cache["data"])
-
-    all_articles = await _fetch_rss_parallel(_GLOBAL_NEWS_QUERIES, max_items=3)
-
-    if not all_articles:
-        return JSONResponse({"items": [], "error": "No articles fetched"})
-
-    articles_text = "\n".join(
-        [f"{i+1}. [{a['category']}] {a['headline']} — {a['snippet']}"
-         for i, a in enumerate(all_articles)]
-    )
-
-    api_key = os.getenv("OPENAI_API_KEY") or os.getenv("ANTHROPIC_API_KEY")
-    if not api_key:
-        items = [
-            {"headline": a["headline"], "theme": a.get("category"), "impact": "neutral",
-             "timeframe": "immediate", "insight": a["headline"][:80],
-             "url": a.get("url", ""), "pub_date": a.get("pub_date", ""), "source": a.get("source", "")}
-            for a in all_articles[:6]
-        ]
-        return JSONResponse({"items": items})
-
-    try:
-        if os.getenv("OPENAI_API_KEY"):
-            import openai
-            client = openai.OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-            resp = client.chat.completions.create(
-                model="gpt-4o-mini",
-                messages=[{"role": "user", "content": f"{_GLOBAL_NEWS_PROMPT}\n\nArticles:\n{articles_text}"}],
-                max_tokens=1000,
-                temperature=0.2,
-            )
-            raw = resp.choices[0].message.content.strip()
-        else:
-            import anthropic as _ant
-            client = _ant.Anthropic(api_key=api_key)
-            resp = client.messages.create(
-                model="claude-haiku-4-5-20251001",
-                max_tokens=1000,
-                messages=[{"role": "user", "content": f"{_GLOBAL_NEWS_PROMPT}\n\nArticles:\n{articles_text}"}],
-            )
-            raw = resp.content[0].text.strip()
-        if raw.startswith("```"):
-            raw = "\n".join(raw.split("\n")[1:-1]).strip()
-        start, end = raw.find("["), raw.rfind("]")
-        if start != -1 and end > start:
-            raw = raw[start:end + 1]
-        parsed = _json_mod.loads(raw)
-
-        for item in parsed:
-            aid = item.pop("article_id", None)
-            if aid and 1 <= aid <= len(all_articles):
-                src = all_articles[aid - 1]
-                item["url"]      = src.get("url", "")
-                item["pub_date"] = src.get("pub_date", "")
-                item["source"]   = src.get("source", "")
-            else:
-                item["url"] = ""; item["pub_date"] = ""; item["source"] = ""
-                hl = item.get("headline", "")
-                for a in all_articles:
-                    words = set(hl.lower().split()[:5])
-                    if len(words & set(a["headline"].lower().split())) >= 3:
-                        item["url"]      = a.get("url", "")
-                        item["pub_date"] = a.get("pub_date", "")
-                        item["source"]   = a.get("source", "")
-                        break
-
-        result = {"items": parsed, "fetched_at": int(now)}
-        _global_news_cache = {"ts": now, "data": result}
-        return JSONResponse(result)
-    except Exception as e:
-        print(f"[global-news] Claude error: {e}", flush=True)
-        fallback = [
-            {"headline": a["headline"], "theme": a["category"], "impact": "neutral",
-             "timeframe": "immediate", "insight": a["headline"][:80],
-             "url": a.get("url", ""), "pub_date": a.get("pub_date", ""), "source": a.get("source", "")}
-            for a in all_articles[:6]
-        ]
-        return JSONResponse({"items": fallback, "error": str(e)})
+    cached = _scope_news_cache.get("global")
+    if not force and cached and now - cached["ts"] < _NEWS_MICRO_TTL:
+        return JSONResponse(cached["data"])
+    import news_pipeline
+    if news_pipeline.is_stale("__global__"):
+        _kick_bg(news_pipeline.ingest_market_global)
+    result = {"items": _read_scope_news("global", limit=10), "fetched_at": int(now)}
+    _scope_news_cache["global"] = {"ts": now, "data": result}
+    return JSONResponse(result)
 
 
 # Pre-warm news caches at startup (must come after all news endpoints are defined)
