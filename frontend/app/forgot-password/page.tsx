@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Script from "next/script";
+import { safeJson, friendlyMessage, toUserMessage } from "@/lib/http";
 
 /* ─────────────────────────────────────────────
    ANIMATED CANVAS — Institutional Chart Grid
@@ -266,9 +267,9 @@ export default function ForgotPasswordPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ contact, type: authType })
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || data.message || "Failed to send code");
-        
+        const data = await safeJson(res);
+        if (!res.ok) throw new Error(friendlyMessage(res.status, data, "Couldn't send the reset code. Please try again."));
+
         setStep(2);
       } else if (step === 2) {
         const res = await fetch("/api/auth/reset-password", {
@@ -276,14 +277,14 @@ export default function ForgotPasswordPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ contact, type: authType, token: otp, new_password: newPassword })
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || data.message || "Password reset failed");
-        
+        const data = await safeJson(res);
+        if (!res.ok) throw new Error(friendlyMessage(res.status, data, "That code didn't work or the reset failed. Please try again."));
+
         alert("Password reset successfully! Please log in.");
         router.push("/login");
       }
     } catch (err: any) {
-      alert(err.message);
+      alert(toUserMessage(err));
     } finally { setLoading(false); }
   };
 

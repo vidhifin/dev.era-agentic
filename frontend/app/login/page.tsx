@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import Script from "next/script";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { startAuthentication } from "@simplewebauthn/browser";
+import { safeJson, friendlyMessage, toUserMessage } from "@/lib/http";
 
 /* ─────────────────────────────────────────────
    ANIMATED CANVAS — Institutional Chart Grid
@@ -287,12 +288,12 @@ export default function LoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ phone }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || data.message || "Failed to resend OTP");
+      const data = await safeJson(res);
+      if (!res.ok) throw new Error(friendlyMessage(res.status, data, "Couldn't resend the code. Please try again."));
       setOtp("");
       setResendCooldown(60);
     } catch (err: any) {
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }
@@ -310,10 +311,11 @@ export default function LoginPage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ email, password }),
           });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.detail || data.message || "Invalid email or password");
+          const data = await safeJson(res);
+          if (!res.ok) throw new Error(friendlyMessage(res.status, data, "Invalid email or password."));
+          if (!data.token) throw new Error("We couldn't sign you in. Please try again.");
           localStorage.setItem("era_token", data.token);
-          localStorage.setItem("user", JSON.stringify(data.user));
+          localStorage.setItem("user", JSON.stringify(data.user || {}));
           router.push("/dashboard");
         } else {
           const res = await fetch("/api/auth/send-otp", {
@@ -321,8 +323,8 @@ export default function LoginPage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ phone }),
           });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.detail || data.message || "Failed to send OTP");
+          const data = await safeJson(res);
+          if (!res.ok) throw new Error(friendlyMessage(res.status, data, "Couldn't send the code. Please try again."));
           setResendCooldown(60);
           setStep(2);
         }
@@ -332,14 +334,15 @@ export default function LoginPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ phone, token: otp }),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || data.message || "Invalid OTP");
+        const data = await safeJson(res);
+        if (!res.ok) throw new Error(friendlyMessage(res.status, data, "That code didn't work. Please re-check it and try again."));
+        if (!data.token) throw new Error("We couldn't sign you in. Please try again.");
         localStorage.setItem("era_token", data.token);
-        localStorage.setItem("user", JSON.stringify(data.user));
+        localStorage.setItem("user", JSON.stringify(data.user || {}));
         router.push("/dashboard");
       }
     } catch (err: any) {
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }
@@ -360,10 +363,10 @@ export default function LoginPage() {
         body: JSON.stringify({ contact }),
       });
       if (!resp.ok) {
-        const d = await resp.json();
-        throw new Error(d.detail || "Failed to start biometric login (are you registered?)");
+        const d = await safeJson(resp);
+        throw new Error(friendlyMessage(resp.status, d, "Couldn't start biometric login. Are you registered on this device?"));
       }
-      const options = await resp.json();
+      const options = await safeJson(resp);
 
       let asseResp;
       try {
@@ -378,14 +381,15 @@ export default function LoginPage() {
         body: JSON.stringify({ contact, credential: asseResp }),
       });
       
-      const data = await verifyResp.json();
-      if (!verifyResp.ok) throw new Error(data.detail || "Invalid biometric signature");
+      const data = await safeJson(verifyResp);
+      if (!verifyResp.ok) throw new Error(friendlyMessage(verifyResp.status, data, "Biometric sign-in failed. Please try again."));
+      if (!data.token) throw new Error("We couldn't sign you in. Please try again.");
 
       localStorage.setItem("era_token", data.token);
-      localStorage.setItem("user", JSON.stringify(data.user));
+      localStorage.setItem("user", JSON.stringify(data.user || {}));
       router.push("/dashboard");
     } catch (err: any) {
-      setError(err.message);
+      setError(toUserMessage(err));
     } finally {
       setLoading(false);
     }
@@ -427,15 +431,16 @@ export default function LoginPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ code })
         })
-        .then(res => res.json().then(data => ({ ok: res.ok, data })))
-        .then(({ ok, data }) => {
-          if (!ok) throw new Error(data.detail || data.message || "Login failed");
+        .then(async res => ({ ok: res.ok, status: res.status, data: await safeJson(res) }))
+        .then(({ ok, status, data }) => {
+          if (!ok) throw new Error(friendlyMessage(status, data, "Sign-in failed. Please try again."));
+          if (!data.token) throw new Error("We couldn't sign you in. Please try again.");
           localStorage.setItem("era_token", data.token);
-          localStorage.setItem("user", JSON.stringify(data.user));
+          localStorage.setItem("user", JSON.stringify(data.user || {}));
           router.push("/dashboard");
         })
         .catch(err => {
-          setError(err.message);
+          setError(toUserMessage(err));
           setLoading(false);
         });
       }
