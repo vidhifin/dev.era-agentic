@@ -81,7 +81,10 @@ def get_db():
             os.environ["MOTHERDUCK_TOKEN"] = _MOTHERDUCK_TOKEN
             _tls.conn = duckdb.connect(DB_PATH)
         else:
-            _tls.conn = duckdb.connect(DB_PATH, read_only=False)
+            # read-only: the API server only reads india_market analytics (batch
+            # jobs do the writing). read-only also lets multiple processes share
+            # the same DuckDB file — required when dev + prod run on one host.
+            _tls.conn = duckdb.connect(DB_PATH, read_only=True)
     return _tls.conn
 
 
