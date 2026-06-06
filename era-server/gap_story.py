@@ -15,17 +15,15 @@ The LLM only ever sees the assembled EVIDENCE block and is forbidden from adding
 any fact not present in it. Output is strict JSON; numbers are passed verbatim.
 A balanced "risks" section is mandatory (decision support, never buy/sell advice).
 
-Cached per symbol in gap_story_cache.duckdb (a SEPARATE file → no era_docs lock
-contention with the read-only openers used by the Forward/macro tabs).
+Cached per symbol in the shared `gap_stories` Postgres table (see
+db.engine.resolve_cache_url) — shared across the dev+prod API processes.
 """
 
 import os
 import re
 import json
 import hashlib
-import threading
 from pathlib import Path
-from datetime import datetime
 
 import duckdb
 
@@ -63,7 +61,6 @@ except Exception:
 
 _HERE     = Path(__file__).parent
 _DOCS_DB  = _HERE.parent / "era_docs.duckdb"
-_CACHE_DB = _HERE / "gap_story_cache.duckdb"
 
 SONNET_MODEL   = "claude-sonnet-4-6"
 STORY_MODEL    = os.getenv("GAP_STORY_MODEL", "sonnet").lower()  # 'haiku' | 'sonnet'
@@ -80,29 +77,9 @@ _RETRIEVAL_QUERIES = [
     "industry outlook, market opportunity, demand drivers and government policy support",
 ]
 
-_cache_lock = threading.Lock()
-_cache_conn = None
-
-
 # ══════════════════════════════════════════════════════════════════════════════
-#  Cache (separate duckdb file)
+#  Cache (shared Postgres table — see db.engine.resolve_cache_url)
 # ══════════════════════════════════════════════════════════════════════════════
-def _cache():
-    global _cache_conn
-    if _cache_conn is None:
-        _cache_conn = duckdb.connect(str(_CACHE_DB))
-        _cache_conn.execute("""
-            CREATE TABLE IF NOT EXISTS gap_story (
-                symbol       VARCHAR PRIMARY KEY,
-                numbers_hash VARCHAR,
-                model        VARCHAR,
-                story_json   VARCHAR,
-                computed_at  TIMESTAMP DEFAULT current_timestamp
-            )
-        """)
-    return _cache_conn
-
-
 def _numbers_hash(numbers: dict) -> str:
     keys = ("iv_avg", "current_price", "capex_pct_latest", "rev_cagr", "implied_growth")
     blob = "|".join(f"{k}={numbers.get(k)}" for k in keys)
@@ -110,34 +87,58 @@ def _numbers_hash(numbers: dict) -> str:
 
 
 def _get_cached(symbol: str, numbers_hash: str):
-    with _cache_lock:
-        c = _cache()
-        rows = c.execute(
-            "SELECT story_json, computed_at, numbers_hash FROM gap_story WHERE symbol=?",
-            [symbol]).fetchall()
-    if not rows:
-        return None
-    story_json, computed_at, nh = rows[0]
+    """Return the cached story dict if a fresh, matching-hash row exists.
+
+    Freshness (TTL) is enforced in SQL so there is no timestamp parsing here.
+    Any DB error degrades to a cache miss — never propagates to the caller.
+    """
+    from sqlalchemy import select, func
+    from db.engine import CacheSessionLocal
+    from db.models import GapStory
     try:
-        age_days = (datetime.now() - computed_at).days if computed_at else 999
-    except Exception:
-        age_days = 999
-    if nh != numbers_hash or age_days > STORY_TTL_DAYS:
+        with CacheSessionLocal() as s:
+            row = s.execute(
+                select(GapStory.story_json).where(
+                    GapStory.symbol == symbol,
+                    GapStory.numbers_hash == numbers_hash,
+                    GapStory.computed_at
+                    > func.now() - func.make_interval(0, 0, 0, STORY_TTL_DAYS),
+                )
+            ).first()
+    except Exception as e:
+        print(f"[gap_story] cache get error: {e}", flush=True)
+        return None
+    if not row:
         return None
     try:
-        return json.loads(story_json)
+        return json.loads(row[0])
     except Exception:
         return None
 
 
 def _save_cached(symbol: str, numbers_hash: str, model: str, story: dict):
+    """Upsert the story for a symbol (one row per symbol, latest wins)."""
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+    from sqlalchemy import func
+    from db.engine import CacheSessionLocal
+    from db.models import GapStory
     try:
-        with _cache_lock:
-            _cache().execute(
-                "INSERT OR REPLACE INTO gap_story "
-                "(symbol, numbers_hash, model, story_json, computed_at) "
-                "VALUES (?, ?, ?, ?, current_timestamp)",
-                [symbol, numbers_hash, model, json.dumps(story)])
+        with CacheSessionLocal() as s:
+            stmt = pg_insert(GapStory).values(
+                symbol=symbol, numbers_hash=numbers_hash, model=model,
+                story_json=json.dumps(story),
+            )
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["symbol"],
+                set_={
+                    "numbers_hash": stmt.excluded.numbers_hash,
+                    "model": stmt.excluded.model,
+                    "story_json": stmt.excluded.story_json,
+                    "computed_at": func.now(),
+                },
+            )
+            s.execute(stmt)
+            s.commit()
     except Exception as e:
         print(f"[gap_story] cache save error: {e}", flush=True)
 

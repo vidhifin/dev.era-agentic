@@ -45,6 +45,26 @@ def resolve_url() -> str:
     return url
 
 
+def resolve_cache_url() -> str:
+    """URL for the SHARED LLM caches (news_summaries, gap_stories).
+
+    Deliberately independent of DB_TARGET so dev and prod resolve to the SAME
+    physical database — a summary computed in one env is reused by the other.
+
+    Resolution order:
+      1. CACHE_DATABASE_URL   (explicit dedicated cache DB) — wins
+      2. DATABASE_URL_PROD    (canonical shared store on the dev+prod box)
+      3. resolve_url()        (single-DB / local fallback)
+    """
+    explicit = os.getenv("CACHE_DATABASE_URL", "").strip()
+    if explicit:
+        return explicit
+    prod = os.getenv("DATABASE_URL_PROD", "").strip()
+    if prod:
+        return prod
+    return resolve_url()
+
+
 @lru_cache(maxsize=1)
 def get_engine() -> Engine:
     """Lazily create and cache the Engine on first use."""
@@ -80,3 +100,27 @@ def get_session():
         yield s
     finally:
         s.close()
+
+
+# ── Shared cache engine (news_summaries, gap_stories) ────────────────────────
+@lru_cache(maxsize=1)
+def get_cache_engine() -> Engine:
+    """Lazily create the engine for the shared LLM caches."""
+    return create_engine(
+        resolve_cache_url(),
+        pool_pre_ping=True,
+        pool_recycle=1800,
+        pool_size=3,
+        max_overflow=5,
+        future=True,
+    )
+
+
+@lru_cache(maxsize=1)
+def _cache_sessionmaker() -> sessionmaker:
+    return sessionmaker(bind=get_cache_engine(), expire_on_commit=False, future=True)
+
+
+def CacheSessionLocal() -> Session:
+    """Return a new Session bound to the shared cache database."""
+    return _cache_sessionmaker()()

@@ -34,11 +34,12 @@ backend over a Next.js app.
                                    ┌───────────────────────────────────┼───────────────────────┐
                                    ▼                                   ▼                         ▼
                        ┌────────────────────┐            ┌──────────────────────┐   ┌────────────────────────┐
-                       │  PostgreSQL (RDS)   │            │  DuckDB — analytics  │   │  DuckDB — RAG / caches  │
-                       │  APP / TXN DATA     │            │  india_market.duckdb │   │  era_docs.duckdb        │
-                       │  (SQLAlchemy +      │            │  in_guidance.duckdb  │   │  news_cache.duckdb      │
-                       │   Alembic)          │            │  (read-only, shared) │   │  gap_story_cache.duckdb │
-                       └────────────────────┘            └──────────────────────┘   └────────────────────────┘
+                       │  PostgreSQL (RDS)   │            │  DuckDB — analytics  │   │  DuckDB — RAG           │
+                       │  APP / TXN DATA +   │            │  india_market.duckdb │   │  era_docs.duckdb        │
+                       │  shared LLM caches  │            │  in_guidance.duckdb  │   │  (read-only)            │
+                       │  (SQLAlchemy +      │            │  (read-only, shared) │   │                         │
+                       │   Alembic)          │            └──────────────────────┘   └────────────────────────┘
+                       └────────────────────┘
 ```
 
 **Two environments, one box.** A single `r7g.large` EC2 host runs **dev** and **prod**
@@ -155,6 +156,14 @@ Managed via `era-server/db/` (`base.py`, `engine.py`, `models.py`) + Alembic
 | NSE calendar | `nse_events`, `scrape_meta` |
 | Macro | `macro_indicators`, `macro_narratives` |
 | Watchlist | `watchlists`, `watchlist_stocks` |
+| Shared LLM caches | `news_summaries`, `gap_stories` |
+
+> **Shared caches.** `news_summaries` (news-headline summaries) and `gap_stories`
+> ("why the gap?" narratives) are content-addressed caches of LLM output. They are
+> resolved via `db.engine.resolve_cache_url()` — independent of `DB_TARGET` — so dev
+> and prod share **one** physical cache (default: the prod DB, override with
+> `CACHE_DATABASE_URL`). They were previously read-write DuckDB files, which couldn't
+> be opened by both API processes at once.
 
 ### DuckDB — analytics & RAG (read-only, shared dev+prod)
 
@@ -162,9 +171,12 @@ Managed via `era-server/db/` (`base.py`, `engine.py`, `models.py`) + Alembic
 |---|---|---|
 | `india_market.duckdb` | Prices, financials, shareholding, corporate actions, sector benchmarks, index data | `companies`, `prices`, `financials`, `shareholding`, `corporate_actions`, `sector_benchmarks`, `index_prices`, `index_constituents`, `index_metadata` |
 | `era_docs.duckdb` | RAG store — embedded chunks of annual reports / concalls / uploads | doc chunks + embeddings + `query_log` |
-| `in_guidance.duckdb` | Management guidance extraction | guidance records |
-| `news_cache.duckdb` | Cached news summaries | news summaries |
-| `gap_story_cache.duckdb` | "Why the gap?" price-move explanations | gap stories |
+| `in_guidance.duckdb` | Management guidance / analyst estimates / broker reports (read-only batch data) | guidance records |
+
+> News summaries and "why the gap?" narratives used to live in read-write DuckDB
+> files (`news_cache.duckdb`, `gap_story_cache.duckdb`); they were migrated to the
+> shared Postgres tables `news_summaries` / `gap_stories` (see above) so both API
+> processes can write concurrently.
 
 > `india_market.duckdb` is the analytics core (~9.5M price rows, ~24.8k financial
 > records across 2,360 companies). It is built/maintained by the legacy

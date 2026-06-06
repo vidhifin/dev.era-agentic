@@ -9,8 +9,11 @@ from __future__ import annotations
 
 from typing import Optional
 
+from datetime import datetime
+
 from sqlalchemy import (
-    BigInteger, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func,
+    BigInteger, DateTime, Float, ForeignKey, Integer, String, Text,
+    UniqueConstraint, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -396,4 +399,34 @@ class WatchlistStock(Base):
     added_at: Mapped[float] = mapped_column(Float, nullable=False)  # unix epoch
     __table_args__ = (
         UniqueConstraint("watchlist_id", "symbol", name="uq_watchlist_symbol"),
+    )
+
+
+# ── Shared LLM caches (ported from news_cache.duckdb / gap_story_cache.duckdb) ─
+# These are content-addressed caches of LLM output, NOT per-user data. They were
+# read-write DuckDB files, which can't be opened by both the dev and prod API
+# processes at once (DuckDB allows one writer per file). On Postgres they support
+# concurrent writers and are deliberately SHARED across dev+prod (see
+# db.engine.resolve_cache_url) so a summary generated in one env serves both.
+class NewsSummary(Base):
+    __tablename__ = "news_summaries"
+    url_hash: Mapped[str] = mapped_column(String, primary_key=True)   # sha256(url)[:24]
+    article_url: Mapped[str] = mapped_column(String, nullable=False)
+    headline: Mapped[str] = mapped_column(String, default="", server_default="")
+    summary: Mapped[str] = mapped_column(Text, nullable=False)        # AI-generated
+    ticker: Mapped[str] = mapped_column(String, default="", server_default="")
+    sector: Mapped[str] = mapped_column(String, default="", server_default="")
+    model: Mapped[str] = mapped_column(String, default="", server_default="")
+    created_at: Mapped[Optional[str]] = mapped_column(String, server_default=func.now())
+    hit_count: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+
+
+class GapStory(Base):
+    __tablename__ = "gap_stories"
+    symbol: Mapped[str] = mapped_column(String, primary_key=True)
+    numbers_hash: Mapped[Optional[str]] = mapped_column(String)
+    model: Mapped[Optional[str]] = mapped_column(String)
+    story_json: Mapped[Optional[str]] = mapped_column(Text)
+    computed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
     )
