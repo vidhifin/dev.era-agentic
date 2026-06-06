@@ -20,6 +20,9 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(" ");
 
+  const fnum = (v: any) => (v == null || Number.isNaN(Number(v))) ? "—" : Number(v).toLocaleString(undefined, { maximumFractionDigits: 2 });
+  const pct = (v: any) => (v == null || Number.isNaN(Number(v))) ? "—" : Number(v).toFixed(1) + "%";
+
   useEffect(() => {
     async function fetchSectorData() {
       setLoading(true);
@@ -110,41 +113,53 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
           )}
         </TabsContent>
 
-        <TabsContent value="companies" className="space-y-6">
+        <TabsContent value="companies" className="space-y-4">
+          {companies?.score_note && (
+            <div className="text-xs text-muted-foreground bg-primary/5 border border-primary/10 rounded-lg p-3">{companies.score_note}</div>
+          )}
           <div className="glass-card rounded-xl overflow-hidden border-primary/10">
             <div className="p-4 bg-primary/5 font-semibold flex items-center gap-2 border-b border-primary/10">
               <Activity className="h-5 w-5 text-primary" />
-              Sector Constituents
+              Top Companies by Composite Score
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
                 <thead className="text-xs text-muted-foreground bg-primary/5 uppercase">
                   <tr>
-                    <th className="px-6 py-4">Symbol</th>
-                    <th className="px-6 py-4">Name</th>
-                    <th className="px-6 py-4 text-right">Market Cap (Cr)</th>
-                    <th className="px-6 py-4 text-right">P/E</th>
-                    <th className="px-6 py-4 text-right">Return 1Yr</th>
+                    <th className="px-4 py-3">#</th>
+                    <th className="px-4 py-3">Company</th>
+                    <th className="px-4 py-3 text-right">Score</th>
+                    <th className="px-4 py-3 text-right">Price</th>
+                    <th className="px-4 py-3 text-right">Mkt Cap (Cr)</th>
+                    <th className="px-4 py-3 text-right">ROE</th>
+                    <th className="px-4 py-3 text-right">PAT</th>
+                    <th className="px-4 py-3 text-right">Rev CAGR</th>
+                    <th className="px-4 py-3 text-right">D/E</th>
+                    <th className="px-4 py-3 text-right">P/E</th>
+                    <th className="px-4 py-3 text-right">EV/EBITDA</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-primary/5">
-                  {companies?.companies?.slice(0, 50).map((c: any) => (
+                  {companies?.companies?.map((c: any, i: number) => (
                     <tr key={c.symbol} className="hover:bg-primary/5 transition-colors group">
-                      <td className="px-6 py-4 font-semibold text-primary">
-                        <Link href={`/dashboard?symbol=${c.symbol}`}>{c.symbol}</Link>
+                      <td className="px-4 py-3 text-muted-foreground">{i + 1}</td>
+                      <td className="px-4 py-3">
+                        <Link href={`/?ticker=${encodeURIComponent(c.symbol)}`} className="font-semibold text-primary hover:underline">{c.symbol}</Link>
+                        <div className="text-xs text-muted-foreground truncate max-w-[180px]">{c.company_name}</div>
                       </td>
-                      <td className="px-6 py-4 font-medium text-foreground">{c.name}</td>
-                      <td className="px-6 py-4 text-right">₹{c.market_cap_cr?.toLocaleString()}</td>
-                      <td className="px-6 py-4 text-right">{c.pe?.toFixed(1) || "-"}x</td>
-                      <td className="px-6 py-4 text-right">
-                        <Badge variant="outline" className={c.return_1yr >= 0 ? "text-emerald-500 border-emerald-500/30" : "text-rose-500 border-rose-500/30"}>
-                          {c.return_1yr >= 0 ? "+" : ""}{c.return_1yr?.toFixed(1)}%
-                        </Badge>
-                      </td>
+                      <td className="px-4 py-3 text-right font-mono">{fnum(c.score)}</td>
+                      <td className="px-4 py-3 text-right font-mono">{c.price != null ? "₹" + fnum(c.price) : "—"}</td>
+                      <td className="px-4 py-3 text-right font-mono">{fnum(c.market_cap)}</td>
+                      <td className="px-4 py-3 text-right font-mono">{pct(c.roe)}</td>
+                      <td className="px-4 py-3 text-right font-mono">{pct(c.pat_margin)}</td>
+                      <td className="px-4 py-3 text-right font-mono">{pct(c.rev_cagr)}</td>
+                      <td className="px-4 py-3 text-right font-mono">{fnum(c.de_ratio)}</td>
+                      <td className="px-4 py-3 text-right font-mono">{c.pe != null ? fnum(c.pe) + "x" : "—"}</td>
+                      <td className="px-4 py-3 text-right font-mono">{c.ev_ebitda != null ? fnum(c.ev_ebitda) + "x" : "—"}</td>
                     </tr>
                   ))}
                   {(!companies?.companies || companies.companies.length === 0) && (
-                    <tr><td colSpan={5} className="px-6 py-8 text-center text-muted-foreground">No companies found in this sector.</td></tr>
+                    <tr><td colSpan={11} className="px-6 py-8 text-center text-muted-foreground">No companies found in this sector.</td></tr>
                   )}
                 </tbody>
               </table>
@@ -153,18 +168,30 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
         </TabsContent>
 
         <TabsContent value="macro" className="space-y-6">
-          {macro?.correlations ? (
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-              {Object.entries(macro.correlations).map(([key, val]: [string, any]) => (
-                <div key={key} className="glass-card rounded-xl p-6 text-center border-primary/10">
-                  <h4 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-2">{key}</h4>
-                  <div className={`text-4xl font-bold ${val >= 0 ? "text-emerald-500" : "text-rose-500"}`}>
-                    {val.toFixed(2)}
-                  </div>
-                  <p className="text-xs mt-2 opacity-70">30-Day Correlation</p>
+          {macro?.macro_correlations?.correlations && Object.keys(macro.macro_correlations.correlations).length ? (
+            <>
+              <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                {Object.entries(macro.macro_correlations.correlations).map(([label, val]: [string, any]) => {
+                  const r = typeof val === "number" ? val : val?.r;
+                  return (
+                    <div key={label} className="glass-card rounded-xl p-6 text-center border-primary/10">
+                      <h4 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-2">{label}</h4>
+                      <div className={`text-4xl font-bold ${Number(r) >= 0 ? "text-emerald-500" : "text-rose-500"}`}>
+                        {typeof r === "number" ? r.toFixed(2) : "—"}
+                      </div>
+                      {val?.interpretation && <p className="text-xs mt-2 opacity-70">{val.interpretation}</p>}
+                      {val?.n_days && <p className="text-[10px] mt-1 opacity-50">{val.n_days}-day daily returns</p>}
+                    </div>
+                  );
+                })}
+              </div>
+              {macro?.narration && (
+                <div className="glass-card rounded-xl p-6 border-primary/10">
+                  <h3 className="font-semibold mb-2 flex items-center gap-2"><Activity className="h-4 w-4 text-primary" /> Macro read</h3>
+                  <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">{macro.narration}</p>
                 </div>
-              ))}
-            </div>
+              )}
+            </>
           ) : (
             <div className="p-6 glass-card rounded-xl text-center text-muted-foreground">
               Not enough historical price data to compute macro correlations.

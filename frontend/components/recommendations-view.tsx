@@ -258,7 +258,10 @@ export function RecommendationsView() {
                       <SortHeader label="Reco Price" k="recommended_at_price" />
                       <SortHeader label="Price Now" k="price_now" />
                       <SortHeader label="Return" k="return_pct" />
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap">IV</th>
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap" title="Margin of safety vs intrinsic value">MOS</th>
                       <SortHeader label="Days" k="days_held" />
+                      <th className="px-4 py-3 font-semibold">Reason</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -277,7 +280,7 @@ export function RecommendationsView() {
                         >
                           <td className="px-4 py-3">
                             <Link
-                              href={`/dashboard?ticker=${encodeURIComponent(r.ticker)}`}
+                              href={`/?ticker=${encodeURIComponent(r.ticker)}`}
                               className="font-semibold text-primary hover:underline"
                             >
                               {r.ticker}
@@ -307,8 +310,20 @@ export function RecommendationsView() {
                           <td className={cn("px-4 py-3 font-mono font-bold", retColor)}>
                             {fmtPct(ret)}
                           </td>
+                          <td className="px-4 py-3 font-mono whitespace-nowrap">
+                            {r.iv_low != null && r.iv_high != null
+                              ? `₹${fmtNum(r.iv_low, 0)}–${fmtNum(r.iv_high, 0)}`
+                              : r.iv_estimate != null ? `₹${fmtNum(r.iv_estimate, 0)}` : "—"}
+                          </td>
+                          <td className={cn("px-4 py-3 font-mono", r.upside_to_iv == null ? "text-muted-foreground" : r.upside_to_iv >= 0 ? "text-primary" : "text-destructive")}>
+                            {fmtPct(r.upside_to_iv)}
+                          </td>
                           <td className="px-4 py-3 font-mono text-muted-foreground">
                             {r.days_held != null ? r.days_held : "—"}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-muted-foreground max-w-[280px]">
+                            {r.reason || "—"}
+                            {r.analyst_note ? <span className="block italic opacity-80 mt-0.5">{r.analyst_note}</span> : null}
                           </td>
                         </tr>
                       );

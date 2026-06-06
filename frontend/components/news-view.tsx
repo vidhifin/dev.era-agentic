@@ -39,8 +39,24 @@ interface NewsData {
 export function NewsView() {
   const [marketNews, setMarketNews] = useState<NewsData>({ items: [] });
   const [globalNews, setGlobalNews] = useState<NewsData>({ items: [] });
+  const [stockNews, setStockNews] = useState<NewsData>({ items: [] });
+  const [loadingStocks, setLoadingStocks] = useState(true);
   const [loading, setLoading] = useState<"market" | "global" | "both" | "none">("both");
   const [activeTab, setActiveTab] = useState("market");
+
+  const fetchStockNews = async () => {
+    setLoadingStocks(true);
+    try {
+      const res = await fetch(`${API}/api/my-stock-news`);
+      const data = await res.json();
+      const items = Array.isArray(data.flat_news) ? data.flat_news : [];
+      setStockNews({ items, error: items.length ? undefined : data.error });
+    } catch {
+      setStockNews({ items: [], error: "Failed to connect to the backend." });
+    } finally {
+      setLoadingStocks(false);
+    }
+  };
 
   const fetchNews = async (type: "market" | "global", force = false) => {
     setLoading(prev => prev === "both" ? "both" : type);
@@ -69,6 +85,7 @@ export function NewsView() {
   useEffect(() => {
     fetchNews("market");
     fetchNews("global");
+    fetchStockNews();
   }, []);
 
   const formatDate = (dateStr: string) => {
@@ -221,8 +238,8 @@ export function NewsView() {
         <Button 
           variant="outline" 
           size="sm" 
-          onClick={() => fetchNews(activeTab as "market" | "global", true)}
-          disabled={loading !== "none"}
+          onClick={() => activeTab === "stocks" ? fetchStockNews() : fetchNews(activeTab as "market" | "global", true)}
+          disabled={loading !== "none" || loadingStocks}
           className="w-fit"
         >
           <RefreshCw className={cn("mr-2 h-4 w-4", loading !== "none" ? "animate-spin" : "")} />
@@ -231,7 +248,7 @@ export function NewsView() {
       </div>
 
       <Tabs defaultValue="market" value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="mb-6 w-full max-w-sm grid grid-cols-2">
+        <TabsList className="mb-6 w-full max-w-xl grid grid-cols-3">
           <TabsTrigger value="market" className="flex items-center gap-2">
             <MapPin className="h-4 w-4" />
             Indian Market
@@ -240,14 +257,22 @@ export function NewsView() {
             <Globe className="h-4 w-4" />
             Global Macro
           </TabsTrigger>
+          <TabsTrigger value="stocks" className="flex items-center gap-2">
+            <TrendingUp className="h-4 w-4" />
+            Stocks &amp; Sectors
+          </TabsTrigger>
         </TabsList>
-        
+
         <TabsContent value="market" className="mt-0 outline-none">
           {renderNewsCards(marketNews, loading === "market" || loading === "both", "market")}
         </TabsContent>
-        
+
         <TabsContent value="global" className="mt-0 outline-none">
           {renderNewsCards(globalNews, loading === "global" || loading === "both", "global")}
+        </TabsContent>
+
+        <TabsContent value="stocks" className="mt-0 outline-none">
+          {renderNewsCards(stockNews, loadingStocks, "stocks")}
         </TabsContent>
       </Tabs>
     </div>
