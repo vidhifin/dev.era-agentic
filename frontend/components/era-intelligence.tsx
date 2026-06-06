@@ -11,6 +11,11 @@ function renderNote(text: string) {
   return text.split("\n").map((line, i) => {
     const t = line.trim();
     if (!t) return <br key={i} />;
+    if (/^#{1,4}\s/.test(t)) {
+      const lvl = (t.match(/^#+/)?.[0].length ?? 1);
+      const txt = t.replace(/^#{1,4}\s*/, "").replace(/\*\*/g, "");
+      return <h4 key={i} className={lvl <= 1 ? "font-bold text-base mt-1 mb-2" : "font-semibold text-sm mt-4 mb-1.5"}>{txt}</h4>;
+    }
     if (t.startsWith("**") && t.endsWith("**")) return <h4 key={i} className="font-semibold text-sm mt-4 mb-1.5">{t.replace(/\*\*/g, "")}</h4>;
     const bolded = t.replace(/\*\*(.+?)\*\*/g, "‹$1›");
     const parts = bolded.split(/‹|›/);
