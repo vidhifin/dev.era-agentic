@@ -11,7 +11,12 @@ import {
   TrendingDown,
   ListChecks,
   ArrowUpDown,
+  RefreshCw,
+  Trash2,
+  Loader2,
 } from "lucide-react";
+
+const API = process.env.NEXT_PUBLIC_API_URL || "";
 
 // ── Backend: GET /api/recommendations ────────────────────────────────────────
 interface Recommendation {
@@ -70,36 +75,46 @@ export function RecommendationsView() {
   const [error, setError] = useState<string | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>("recommended_date");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [refreshing, setRefreshing] = useState(false);
+
+  const load = async () => {
+    setError(null);
+    try {
+      const res = await api.get<RecommendationsResponse>("/api/recommendations");
+      if (!res || res.error) { setError(res?.error || "Recommendations unavailable"); return; }
+      setData(res);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Recommendations unavailable");
+    }
+  };
 
   useEffect(() => {
-    let active = true;
     setLoading(true);
-    setError(null);
-
-    api
-      .get<RecommendationsResponse>("/api/recommendations")
-      .then((res) => {
-        if (!active) return;
-        if (!res || res.error) {
-          setError(res?.error || "Recommendations unavailable");
-          return;
-        }
-        setData(res);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(
-          err instanceof ApiError ? err.message : "Recommendations unavailable"
-        );
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
+    load().finally(() => setLoading(false));
   }, []);
+
+  // Generate fresh weekly picks (FCF>0 + Graham + IV screen), then reload.
+  const refreshPicks = async () => {
+    setRefreshing(true); setError(null);
+    try {
+      await fetch(`${API}/api/recommendations/sync-picks?force=true`, { method: "POST" });
+      await load();
+    } catch {
+      setError("Couldn't refresh picks right now. Please try again.");
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const deleteRec = async (id: string) => {
+    if (typeof window !== "undefined" && !window.confirm("Remove this recommendation?")) return;
+    setData((d) => d ? { ...d, recommendations: d.recommendations.filter((r) => r.id !== id) } : d);
+    try {
+      await fetch(`${API}/api/recommendations/${encodeURIComponent(id)}`, { method: "DELETE" });
+    } catch {
+      await load(); // restore on failure
+    }
+  };
 
   const toggleSort = (key: SortKey) => {
     if (key === sortKey) {
@@ -187,14 +202,25 @@ export function RecommendationsView() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Lightbulb className="h-6 w-6 text-primary" />
-          Recommendations
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          ERA stock picks tracked against live prices
-        </p>
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div>
+          <h1 className="text-2xl font-bold flex items-center gap-2">
+            <Lightbulb className="h-6 w-6 text-primary" />
+            Recommendations
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            ERA stock picks tracked against live prices
+          </p>
+        </div>
+        <button
+          onClick={refreshPicks}
+          disabled={refreshing}
+          className="flex items-center gap-2 rounded-lg border border-border/60 bg-card/60 px-4 py-2 text-sm font-semibold hover:bg-secondary/40 disabled:opacity-50"
+        >
+          {refreshing
+            ? <><Loader2 className="h-4 w-4 animate-spin" /> Refreshing…</>
+            : <><RefreshCw className="h-4 w-4" /> Refresh Picks</>}
+        </button>
       </div>
 
       {error ? (
@@ -262,6 +288,7 @@ export function RecommendationsView() {
                       <th className="px-4 py-3 font-semibold whitespace-nowrap" title="Margin of safety vs intrinsic value">MOS</th>
                       <SortHeader label="Days" k="days_held" />
                       <th className="px-4 py-3 font-semibold">Reason</th>
+                      <th className="px-2 py-3"></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -324,6 +351,11 @@ export function RecommendationsView() {
                           <td className="px-4 py-3 text-xs text-muted-foreground max-w-[280px]">
                             {r.reason || "—"}
                             {r.analyst_note ? <span className="block italic opacity-80 mt-0.5">{r.analyst_note}</span> : null}
+                          </td>
+                          <td className="px-2 py-3 text-right">
+                            <button onClick={() => deleteRec(r.id)} className="text-muted-foreground hover:text-destructive" title="Remove">
+                              <Trash2 className="h-4 w-4" />
+                            </button>
                           </td>
                         </tr>
                       );

@@ -12,6 +12,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  ReferenceArea,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -151,6 +152,29 @@ export function MarketSignalsView() {
   const current = breadth?.current;
   const headline = current ? breadthLabel(current.pct_above) : null;
 
+  const ey = useMemo(() => {
+    const rows = (eySpread?.data || []).filter((r) => r.spread != null);
+    const sorted = [...rows].sort((a, b) => a.year - b.year);
+    return { latest: sorted[sorted.length - 1] || null, beat: rows.filter((r) => (r.spread as number) > 0).length, totalYears: rows.length };
+  }, [eySpread]);
+
+  const eyVerdict = (r: EySpreadRow | null) => {
+    if (!r || r.spread == null) return null;
+    const s = r.spread as number;
+    if (s >= 15) return { label: "Excellent year", color: "text-primary" };
+    if (s >= 5) return { label: "Good — equities won", color: "text-primary" };
+    if (s > 0) return { label: "Marginal — equities edged FDs", color: "text-yellow-500" };
+    if (r.total_return >= 0) return { label: "FDs beat equities", color: "text-yellow-500" };
+    return { label: "Bad year for equities", color: "text-destructive" };
+  };
+
+  const breadthTakeaway = (pct: number) => {
+    if (pct >= 75) return "Euphoria — most stocks are extended above their 200-DMA. Historically a time for caution, not fresh aggressive buying.";
+    if (pct >= 50) return "Bull market — the majority of stocks are in uptrends. Broad participation is healthy.";
+    if (pct >= 30) return "Caution — breadth is thinning; fewer stocks are holding their long-term trend.";
+    return "Bear territory — most stocks are below their 200-DMA. Historically closer to capitulation/value zones than tops.";
+  };
+
   return (
     <div className="space-y-6 animate-fade-in">
       <div>
@@ -228,9 +252,15 @@ export function MarketSignalsView() {
               </div>
             </div>
 
+            {current && (
+              <p className="mt-4 text-sm text-muted-foreground leading-relaxed">
+                {breadthTakeaway(current.pct_above)}
+              </p>
+            )}
+
             <div className="mt-6 rounded-lg border border-border/50 bg-secondary/20 p-4">
               <h4 className="mb-4 text-sm font-medium">
-                Breadth history (monthly, since 2015)
+                Breadth history (monthly, since 2015) — zones: Bear &lt;30 · Caution 30–50 · Bull 50–75 · Euphoria &gt;75
               </h4>
               <div className="h-[280px]">
                 {breadthHistory.length === 0 ? (
@@ -247,6 +277,10 @@ export function MarketSignalsView() {
                         </linearGradient>
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                      <ReferenceArea y1={75} y2={100} fill={POSITIVE} fillOpacity={0.06} />
+                      <ReferenceArea y1={50} y2={75} fill={POSITIVE} fillOpacity={0.03} />
+                      <ReferenceArea y1={30} y2={50} fill="oklch(0.8 0.12 90)" fillOpacity={0.05} />
+                      <ReferenceArea y1={0} y2={30} fill={NEGATIVE} fillOpacity={0.05} />
                       <XAxis
                         dataKey="date"
                         axisLine={false}
@@ -295,6 +329,34 @@ export function MarketSignalsView() {
             </p>
           </div>
         </div>
+
+        {!eyErr && !loading && ey.latest && (
+          <div className="mb-6 space-y-3">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-lg border border-border/50 bg-secondary/20 p-4">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">FY{ey.latest.year} Nifty price return</p>
+                <p className="mt-1 text-2xl font-bold font-mono">{ey.latest.price_return?.toFixed(1)}%</p>
+                <p className="text-[11px] text-muted-foreground mt-1">{Math.round(ey.latest.nifty_start)} → {Math.round(ey.latest.nifty_end)}</p>
+              </div>
+              <div className="rounded-lg border border-border/50 bg-secondary/20 p-4">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Dividend yield</p>
+                <p className="mt-1 text-2xl font-bold font-mono">{ey.latest.div_yield?.toFixed(2)}%</p>
+              </div>
+              <div className="rounded-lg border border-border/50 bg-secondary/20 p-4">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Total equity return</p>
+                <p className="mt-1 text-2xl font-bold font-mono text-primary">{ey.latest.total_return?.toFixed(1)}%</p>
+                <p className="text-[11px] text-muted-foreground mt-1">vs FD {ey.latest.fd_rate != null ? ey.latest.fd_rate.toFixed(1) + "%" : "—"}</p>
+              </div>
+              <div className="rounded-lg border border-border/50 bg-secondary/20 p-4">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">FY{ey.latest.year} verdict</p>
+                <p className={cn("mt-1 text-lg font-bold", eyVerdict(ey.latest)?.color)}>{eyVerdict(ey.latest)?.label}</p>
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Equities have beaten FDs in <span className="font-semibold text-foreground">{ey.beat} of {ey.totalYears}</span> fiscal years on record.
+            </p>
+          </div>
+        )}
 
         {eyErr ? (
           <div className="rounded-lg border border-border/50 bg-secondary/20 p-8 text-center text-sm text-muted-foreground">
