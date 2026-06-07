@@ -970,7 +970,8 @@ def _scrape_financials(symbol: str) -> dict:
                                 ["net profit", "profit after tax", "pat",
                                  "profit for the year", "profit for period"], i)
                             rec["ebitda"]     = _extract_value(row_data,
-                                ["operating profit", "ebitda", "ebit", "pbdit"], i)
+                                ["operating profit", "financing profit",
+                                 "ebitda", "ebit", "pbdit"], i)
                             rec["eps"]        = _extract_value(row_data,
                                 ["eps in rs", "eps", "earnings per share", "basic eps"], i)
                             # New valuation fields from P&L
@@ -1026,8 +1027,8 @@ def _scrape_financials(symbol: str) -> dict:
                                 elif res is not None:
                                     rec["equity"] = res   # reserves alone as proxy
                             rec["debt"]        = _extract_value(row_data,
-                                ["borrowings", "total debt", "long term borrowing",
-                                 "total borrowings"], i)
+                                ["borrowings", "borrowing", "total debt",
+                                 "long term borrowing", "total borrowings"], i)
                             # Cash equivalents from balance sheet
                             rec["cash_equivalents"] = _extract_value(row_data,
                                 ["cash equivalents", "cash and cash equivalents",
