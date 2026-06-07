@@ -13,6 +13,7 @@ import { PeerLens } from "@/components/peer-lens";
 import { ShareholdingChart } from "@/components/shareholding-chart";
 import { IndexComparisonChart } from "@/components/index-comparison-chart";
 import { SymbolSearch } from "@/components/symbol-search";
+import { api, ApiError } from "@/lib/api";
 import { useStockData } from "@/hooks/useStockData";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -234,11 +235,11 @@ function WeekRangeBar({
 // ---------------------------------------------------------------------------
 // Quick actions row
 // ---------------------------------------------------------------------------
-function QuickActions({ onAction }: { onAction: (msg: string) => void }) {
+function QuickActions({ onAction, onWatchlist }: { onAction: (msg: string) => void; onWatchlist: () => void }) {
   return (
     <div className="flex flex-wrap gap-3">
       <button
-        onClick={() => onAction("Watchlist feature coming soon")}
+        onClick={onWatchlist}
         className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card/60 hover:bg-primary/10 hover:border-primary/40 hover:text-primary px-4 py-2 text-sm font-medium transition-colors"
       >
         <BookmarkPlus className="h-4 w-4" />
@@ -323,6 +324,24 @@ function DashboardContent() {
     window.dispatchEvent(new Event("era:toggle-sidebar"));
   }, []);
 
+  // Add the active ticker to the user's default watchlist (create one if none yet).
+  const addToWatchlist = useCallback(async () => {
+    const sym = ticker;
+    try {
+      const lists = await api.get<{ id: string; is_default?: boolean }[]>("/api/watchlists");
+      let def = (Array.isArray(lists) && (lists.find((l) => l.is_default) || lists[0])) || null;
+      if (!def) {
+        def = await api.post<{ id: string }>("/api/watchlists", { name: "My Watchlist" });
+      }
+      await api.post(`/api/watchlists/${def.id}/stocks`, { symbol: sym });
+      showToast(`${sym} added to your watchlist`);
+      window.dispatchEvent(new Event("era:watchlists-changed"));
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) showToast(`${sym} is already in your watchlist`);
+      else showToast("Couldn't add to watchlist — please try again.");
+    }
+  }, [ticker, showToast]);
+
   return (
     <div className="min-h-screen bg-background">
       {/* Sidebar — fixed overlay, always rendered */}
@@ -397,7 +416,7 @@ function DashboardContent() {
             )}
 
             {/* Quick actions */}
-            <QuickActions onAction={showToast} />
+            <QuickActions onAction={showToast} onWatchlist={addToWatchlist} />
 
             {/* Latest quarter results strip */}
             {financialData?.quarterly?.length > 0 && (() => {
