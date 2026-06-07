@@ -230,8 +230,12 @@ def list_watchlists(
 
 
 @router.post("/api/watchlists")
-def create_watchlist(body: CreateWatchlist):
-    uid = body.user_id.strip() or "anon"
+def create_watchlist(
+    body: CreateWatchlist,
+    request: Request,
+    x_user_id: Optional[str] = Header(None),
+):
+    uid = _get_user_id(request, x_user_id, body.user_id)
     name = body.name.strip()[:60] or "Watchlist 1"
 
     with SessionLocal() as s:
