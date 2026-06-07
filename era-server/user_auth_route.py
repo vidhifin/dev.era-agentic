@@ -255,6 +255,50 @@ async def send_resend_email(email: str, otp: str):
     except Exception as e:
         log_auth(f"[Auth] Background Resend error: {e}", is_error=True)
 
+async def send_welcome_email(email: str, name: str = ""):
+    """One-time welcome email sent right after a NEW account is created.
+    Best-effort — never blocks or fails signup (runs as a background task)."""
+    if not email:
+        return
+    resend_key = os.getenv("RESEND_API_KEY")
+    if not resend_key:
+        log_auth(f"[Auth] RESEND_API_KEY not configured, skipping welcome email to {email}", is_error=True)
+        return
+
+    first = (name or "").strip().split(" ")[0] if name else "there"
+    app_url = os.getenv("APP_BASE_URL", "https://era-app.fintervue.com")
+    html_content = f"""
+    <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
+        <h2>Welcome to ERA, {first} 👋</h2>
+        <p>Your account is all set. ERA gives you research-grade analytics on
+        2,300+ NSE-listed companies — valuations, financials, promise-vs-delivery
+        scores, sector &amp; macro views, and an AI research assistant.</p>
+        <p style="margin:24px 0;">
+          <a href="{app_url}/dashboard"
+             style="background:#4285F4;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;">
+             Open your dashboard
+          </a>
+        </p>
+        <p style="color:#888;font-size:13px;">You're receiving this because you just created an ERA account.
+        ERA is a research tool, not investment advice.</p>
+    </div>
+    """
+    try:
+        async with httpx.AsyncClient() as client:
+            res = await client.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {resend_key}"},
+                json={
+                    "from": os.getenv("RESEND_FROM_EMAIL", "ERA Agentic <onboarding@resend.dev>"),
+                    "to": [email],
+                    "subject": "Welcome to ERA 🎉",
+                    "html": html_content,
+                },
+            )
+            log_auth(f"[Auth] Welcome email to {email}: {res.status_code}")
+    except Exception as e:
+        log_auth(f"[Auth] Welcome email error: {e}", is_error=True)
+
 # ----------------- Routes -----------------
 
 @router.post("/send-email-otp")
@@ -275,7 +319,7 @@ def send_email_otp(req: SignupRequest, background_tasks: BackgroundTasks):
     return {"message": "Email OTP sent successfully"}
 
 @router.post("/verify-email-otp")
-def verify_email_otp(req: VerifyEmailRequest, response: Response):
+def verify_email_otp(req: VerifyEmailRequest, response: Response, background_tasks: BackgroundTasks):
     if get_user_by_email(req.email):
         raise HTTPException(status_code=400, detail="Email already registered")
         
@@ -308,8 +352,11 @@ def verify_email_otp(req: VerifyEmailRequest, response: Response):
     except Exception as e:
         raise HTTPException(status_code=500, detail="Database error: " + str(e))
     
+    # Brand-new account → one-time welcome email (best-effort, non-blocking).
+    background_tasks.add_task(send_welcome_email, user["email"], user.get("name") or req.name)
+
     token = _issue_token(response, {"sub": user["id"], "email": user["email"]})
-    
+
     return {
         "message": "User created successfully",
         "token": token,
@@ -335,7 +382,7 @@ def login(req: LoginRequest, response: Response):
     }
 
 @router.post("/google-login")
-async def google_login(req: GithubLoginRequest, response: Response):
+async def google_login(req: GithubLoginRequest, response: Response, background_tasks: BackgroundTasks):
     client_id = os.getenv("GOOGLE_CLIENT_ID")
     client_secret = os.getenv("GOOGLE_CLIENT_SECRET")
     
@@ -382,6 +429,8 @@ async def google_login(req: GithubLoginRequest, response: Response):
         user_id = str(uuid.uuid4())
         create_user(user_id, name, email, None, "", now)
         user = get_user_by_email(email)
+        # First-time OAuth signup → one-time welcome email (best-effort).
+        background_tasks.add_task(send_welcome_email, email, name)
 
     # 4. Issue ERA Token
     token = _issue_token(response, {"sub": user["id"], "email": user["email"], "phone": user["phone"]})
@@ -393,7 +442,7 @@ async def google_login(req: GithubLoginRequest, response: Response):
     }
 
 @router.post("/github-login")
-async def github_login(req: GithubLoginRequest, response: Response):
+async def github_login(req: GithubLoginRequest, response: Response, background_tasks: BackgroundTasks):
     client_id = os.getenv("GITHUB_CLIENT_ID")
     client_secret = os.getenv("GITHUB_CLIENT_SECRET")
     
@@ -450,6 +499,8 @@ async def github_login(req: GithubLoginRequest, response: Response):
         user_id = str(uuid.uuid4())
         create_user(user_id, name, email, None, "", now)
         user = get_user_by_email(email)
+        # First-time OAuth signup → one-time welcome email (best-effort).
+        background_tasks.add_task(send_welcome_email, email, name)
 
     # 4. Issue ERA Token
     token = _issue_token(response, {"sub": user["id"], "email": user["email"], "phone": user["phone"]})
