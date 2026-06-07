@@ -8,6 +8,14 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { safeJson, friendlyMessage, toUserMessage } from "@/lib/http";
 
+// Where to send the user after login: honor ?next= but only for internal paths
+// (guards against open-redirect); default to the dashboard.
+function safeNext(): string {
+  if (typeof window === "undefined") return "/dashboard";
+  const n = new URLSearchParams(window.location.search).get("next");
+  return n && n.startsWith("/") && !n.startsWith("//") ? n : "/dashboard";
+}
+
 /* ─────────────────────────────────────────────
    ANIMATED CANVAS — Institutional Chart Grid
 ───────────────────────────────────────────── */
@@ -308,18 +316,19 @@ export default function LoginPage() {
         if (authType === "email") {
           const res = await fetch("/api/auth/login", {
             method: "POST",
+            credentials: "include",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ email, password }),
           });
           const data = await safeJson(res);
           if (!res.ok) throw new Error(friendlyMessage(res.status, data, "Invalid email or password."));
-          if (!data.token) throw new Error("We couldn't sign you in. Please try again.");
-          localStorage.setItem("era_token", data.token);
+          // Session is now held in the httpOnly cookie set by the backend.
           localStorage.setItem("user", JSON.stringify(data.user || {}));
-          router.push("/dashboard");
+          router.push(safeNext());
         } else {
           const res = await fetch("/api/auth/send-otp", {
             method: "POST",
+            credentials: "include",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ phone }),
           });
@@ -331,15 +340,14 @@ export default function LoginPage() {
       } else if (step === 2) {
         const res = await fetch("/api/auth/verify-otp", {
           method: "POST",
+          credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ phone, token: otp }),
         });
         const data = await safeJson(res);
         if (!res.ok) throw new Error(friendlyMessage(res.status, data, "That code didn't work. Please re-check it and try again."));
-        if (!data.token) throw new Error("We couldn't sign you in. Please try again.");
-        localStorage.setItem("era_token", data.token);
         localStorage.setItem("user", JSON.stringify(data.user || {}));
-        router.push("/dashboard");
+        router.push(safeNext());
       }
     } catch (err: any) {
       setError(toUserMessage(err));
@@ -359,6 +367,7 @@ export default function LoginPage() {
     try {
       const resp = await fetch("/api/auth/webauthn/login/options", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contact }),
       });
@@ -377,17 +386,15 @@ export default function LoginPage() {
 
       const verifyResp = await fetch("/api/auth/webauthn/login/verify", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contact, credential: asseResp }),
       });
-      
+
       const data = await safeJson(verifyResp);
       if (!verifyResp.ok) throw new Error(friendlyMessage(verifyResp.status, data, "Biometric sign-in failed. Please try again."));
-      if (!data.token) throw new Error("We couldn't sign you in. Please try again.");
-
-      localStorage.setItem("era_token", data.token);
       localStorage.setItem("user", JSON.stringify(data.user || {}));
-      router.push("/dashboard");
+      router.push(safeNext());
     } catch (err: any) {
       setError(toUserMessage(err));
     } finally {
@@ -428,16 +435,15 @@ export default function LoginPage() {
         
         fetch(endpoint, {
           method: "POST",
+          credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ code })
         })
         .then(async res => ({ ok: res.ok, status: res.status, data: await safeJson(res) }))
         .then(({ ok, status, data }) => {
           if (!ok) throw new Error(friendlyMessage(status, data, "Sign-in failed. Please try again."));
-          if (!data.token) throw new Error("We couldn't sign you in. Please try again.");
-          localStorage.setItem("era_token", data.token);
           localStorage.setItem("user", JSON.stringify(data.user || {}));
-          router.push("/dashboard");
+          router.push(safeNext());
         })
         .catch(err => {
           setError(toUserMessage(err));

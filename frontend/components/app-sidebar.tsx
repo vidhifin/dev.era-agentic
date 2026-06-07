@@ -125,12 +125,9 @@ export function AppSidebar() {
 
   useEffect(() => {
     const fetchUser = async () => {
-      const token = localStorage.getItem("era_token");
-      if (!token) return;
       try {
-        const res = await fetch("/api/auth/me", {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        // Auth is the httpOnly era_session cookie — sent automatically.
+        const res = await fetch("/api/auth/me", { credentials: "include" });
         if (res.ok) {
           setUserProfile(await res.json());
         } else {
@@ -142,8 +139,11 @@ export function AppSidebar() {
     fetchUser();
   }, []);
 
-  const handleLogout = (e: React.MouseEvent) => {
+  const handleLogout = async (e: React.MouseEvent) => {
     e.stopPropagation();
+    try {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    } catch { /* ignore */ }
     localStorage.removeItem("era_token");
     localStorage.removeItem("user");
     router.push("/");

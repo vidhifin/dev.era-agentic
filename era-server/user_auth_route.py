@@ -7,7 +7,7 @@ import datetime
 import base64
 import json
 import httpx
-from fastapi import APIRouter, HTTPException, status, BackgroundTasks, Depends, Request
+from fastapi import APIRouter, HTTPException, status, BackgroundTasks, Depends, Request, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, EmailStr
 from passlib.context import CryptContext
@@ -20,10 +20,62 @@ from authentication_database import (
 
 router = APIRouter(prefix="/api/auth", tags=["User Authentication"])
 
-# JWT Settings
-JWT_SECRET = os.getenv("JWT_SECRET", "super-secret-jwt-key-era-agentic-2026")
+# JWT Settings — the secret MUST come from the environment. Never fall back to a
+# committed default (that would let anyone forge tokens). Fail closed if unset.
+JWT_SECRET = os.getenv("JWT_SECRET")
+if not JWT_SECRET:
+    raise RuntimeError(
+        "JWT_SECRET is not set — refusing to start with an insecure default. "
+        "Set a strong random value (e.g. `openssl rand -hex 32`) in the environment."
+    )
 JWT_ALGORITHM = "HS256"
-security = HTTPBearer()
+TOKEN_TTL_SECONDS = 86400 * 2          # 2 days
+AUTH_COOKIE = "era_session"
+# Secure (HTTPS-only) cookie by default; only relax for local http via an explicit
+# opt-in. Never set AUTH_COOKIE_INSECURE in production.
+_COOKIE_SECURE = os.getenv("AUTH_COOKIE_INSECURE", "").lower() not in ("1", "true", "yes")
+
+# Bearer is OPTIONAL now: the web app authenticates via the httpOnly cookie; the
+# Chrome extension / API clients keep using Authorization: Bearer.
+security = HTTPBearer(auto_error=False)
+
+
+def _set_auth_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        key=AUTH_COOKIE, value=token, max_age=TOKEN_TTL_SECONDS,
+        httponly=True, secure=_COOKIE_SECURE, samesite="lax", path="/",
+    )
+
+
+def _clear_auth_cookie(response: Response) -> None:
+    response.delete_cookie(key=AUTH_COOKIE, path="/")
+
+
+def _issue_token(response: Response, claims: dict) -> str:
+    """Sign a JWT (fresh exp) and set it as the httpOnly session cookie."""
+    payload = {**claims, "exp": time.time() + TOKEN_TTL_SECONDS}
+    token = jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    _set_auth_cookie(response, token)
+    return token
+
+
+def _extract_token(request: Request, credentials) -> "str | None":
+    """Prefer the httpOnly session cookie; fall back to Authorization: Bearer."""
+    tok = request.cookies.get(AUTH_COOKIE)
+    if tok:
+        return tok
+    if credentials and getattr(credentials, "credentials", None):
+        return credentials.credentials
+    return None
+
+
+def _decode_token(token: str) -> dict:
+    try:
+        return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
 
 # Password Hashing
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -223,7 +275,7 @@ def send_email_otp(req: SignupRequest, background_tasks: BackgroundTasks):
     return {"message": "Email OTP sent successfully"}
 
 @router.post("/verify-email-otp")
-def verify_email_otp(req: VerifyEmailRequest):
+def verify_email_otp(req: VerifyEmailRequest, response: Response):
     if get_user_by_email(req.email):
         raise HTTPException(status_code=400, detail="Email already registered")
         
@@ -256,7 +308,7 @@ def verify_email_otp(req: VerifyEmailRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail="Database error: " + str(e))
     
-    token = jwt.encode({"sub": user["id"], "email": user["email"], "exp": now + 86400 * 2}, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    token = _issue_token(response, {"sub": user["id"], "email": user["email"]})
     
     return {
         "message": "User created successfully",
@@ -265,7 +317,7 @@ def verify_email_otp(req: VerifyEmailRequest):
     }
 
 @router.post("/login")
-def login(req: LoginRequest):
+def login(req: LoginRequest, response: Response):
     user = get_user_by_email(req.email)
     if not user:
         raise HTTPException(status_code=400, detail="Invalid email or password")
@@ -274,7 +326,7 @@ def login(req: LoginRequest):
         raise HTTPException(status_code=400, detail="Invalid email or password")
     
     now = time.time()
-    token = jwt.encode({"sub": user["id"], "email": user["email"], "phone": user["phone"], "exp": now + 86400 * 2}, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    token = _issue_token(response, {"sub": user["id"], "email": user["email"], "phone": user["phone"]})
     
     return {
         "message": "Login successful",
@@ -283,7 +335,7 @@ def login(req: LoginRequest):
     }
 
 @router.post("/google-login")
-async def google_login(req: GithubLoginRequest):
+async def google_login(req: GithubLoginRequest, response: Response):
     client_id = os.getenv("GOOGLE_CLIENT_ID")
     client_secret = os.getenv("GOOGLE_CLIENT_SECRET")
     
@@ -332,7 +384,7 @@ async def google_login(req: GithubLoginRequest):
         user = get_user_by_email(email)
 
     # 4. Issue ERA Token
-    token = jwt.encode({"sub": user["id"], "email": user["email"], "phone": user["phone"], "exp": now + 86400 * 2}, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    token = _issue_token(response, {"sub": user["id"], "email": user["email"], "phone": user["phone"]})
 
     return {
         "message": "Google Login successful",
@@ -341,7 +393,7 @@ async def google_login(req: GithubLoginRequest):
     }
 
 @router.post("/github-login")
-async def github_login(req: GithubLoginRequest):
+async def github_login(req: GithubLoginRequest, response: Response):
     client_id = os.getenv("GITHUB_CLIENT_ID")
     client_secret = os.getenv("GITHUB_CLIENT_SECRET")
     
@@ -400,7 +452,7 @@ async def github_login(req: GithubLoginRequest):
         user = get_user_by_email(email)
 
     # 4. Issue ERA Token
-    token = jwt.encode({"sub": user["id"], "email": user["email"], "phone": user["phone"], "exp": now + 86400 * 2}, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    token = _issue_token(response, {"sub": user["id"], "email": user["email"], "phone": user["phone"]})
 
     return {
         "message": "GitHub Login successful",
@@ -426,7 +478,7 @@ def send_otp(req: PhoneRequest, background_tasks: BackgroundTasks):
     return {"message": "OTP sent successfully"}
 
 @router.post("/verify-otp")
-def verify_otp(req: VerifyOTPRequest):
+def verify_otp(req: VerifyOTPRequest, response: Response):
     phone = req.phone
     if phone and not phone.startswith("+"):
         phone = "+91" + phone
@@ -458,7 +510,7 @@ def verify_otp(req: VerifyOTPRequest):
         create_user(user_id, "User " + phone[-4:], None, phone, "", now)
         user = get_user_by_phone(phone)
         
-    token = jwt.encode({"sub": user["id"], "phone": user["phone"], "exp": now + 86400 * 2}, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    token = _issue_token(response, {"sub": user["id"], "phone": user["phone"]})
     
     return {
         "message": "OTP verified successfully",
@@ -527,26 +579,27 @@ def reset_password(req: ResetPasswordRequest):
     return {"message": "Password reset successfully"}
 
 @router.get("/me")
-def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
-    token = credentials.credentials
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        user_id = payload.get("sub")
-        if not user_id:
-            raise HTTPException(status_code=401, detail="Invalid token")
-        user = get_user_by_id(user_id)
-        if not user:
-            raise HTTPException(status_code=401, detail="User not found")
-        
-        from authentication_database import get_webauthn_credentials_by_user
-        existing_creds = get_webauthn_credentials_by_user(user_id)
-        has_passkey = len(existing_creds) > 0
-        
-        return {"id": user["id"], "name": user["name"], "email": user["email"], "phone": user["phone"], "has_passkey": has_passkey, "created_at": None}
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=401, detail="Token expired")
-    except jwt.InvalidTokenError:
+def get_current_user(request: Request, credentials: HTTPAuthorizationCredentials = Depends(security)):
+    token = _extract_token(request, credentials)
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    payload = _decode_token(token)
+    user_id = payload.get("sub")
+    if not user_id:
         raise HTTPException(status_code=401, detail="Invalid token")
+    user = get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=401, detail="User not found")
+    from authentication_database import get_webauthn_credentials_by_user
+    has_passkey = len(get_webauthn_credentials_by_user(user_id)) > 0
+    return {"id": user["id"], "name": user["name"], "email": user["email"], "phone": user["phone"], "has_passkey": has_passkey, "created_at": None}
+
+
+@router.post("/logout")
+def logout(response: Response):
+    """Clear the session cookie. (Bearer clients just drop their token.)"""
+    _clear_auth_cookie(response)
+    return {"message": "Logged out"}
 
 
 class UpdateProfileRequest(BaseModel):
@@ -559,21 +612,18 @@ class ChangePasswordRequest(BaseModel):
     new_password: str
 
 
-def _require_auth(credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
-    token = credentials.credentials
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        user_id = payload.get("sub")
-        if not user_id:
-            raise HTTPException(status_code=401, detail="Invalid token")
-        user = get_user_by_id(user_id)
-        if not user:
-            raise HTTPException(status_code=401, detail="User not found")
-        return user
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=401, detail="Token expired")
-    except jwt.InvalidTokenError:
+def _require_auth(request: Request, credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
+    token = _extract_token(request, credentials)
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    payload = _decode_token(token)
+    user_id = payload.get("sub")
+    if not user_id:
         raise HTTPException(status_code=401, detail="Invalid token")
+    user = get_user_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=401, detail="User not found")
+    return user
 
 
 @router.put("/profile")
@@ -809,7 +859,7 @@ def get_webauthn_login_options(request: Request, req: WebAuthnLoginRequest):
 
 
 @router.post("/webauthn/login/verify")
-async def verify_webauthn_login(request: Request):
+async def verify_webauthn_login(request: Request, response: Response):
     try:
         data = await request.json()
         contact = data.get("contact", "").strip().lower()
@@ -857,7 +907,7 @@ async def verify_webauthn_login(request: Request):
         now = time.time()
         JWT_SECRET = os.getenv("JWT_SECRET", "super-secret-jwt-key-era-agentic-2026")
         JWT_ALGORITHM = "HS256"
-        token = jwt.encode({"sub": user["id"], "email": user.get("email"), "phone": user.get("phone"), "exp": now + 86400 * 2}, JWT_SECRET, algorithm=JWT_ALGORITHM)
+        token = _issue_token(response, {"sub": user["id"], "email": user.get("email"), "phone": user.get("phone")})
         
         return {"token": token, "user": {"id": user["id"], "name": user["name"], "email": user.get("email"), "phone": user.get("phone")}}
         

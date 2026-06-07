@@ -55,15 +55,11 @@ export function Navigation() {
 
   useEffect(() => {
     const fetchUser = async () => {
-      const token = localStorage.getItem("era_token");
-      if (!token) return;
       try {
-        const res = await fetch("/api/auth/me", {
-          headers: { "Authorization": `Bearer ${token}` }
-        });
+        // Auth is the httpOnly era_session cookie (sent automatically, same-origin).
+        const res = await fetch("/api/auth/me", { credentials: "include" });
         if (res.ok) {
-          const user = await res.json();
-          setUser(user);
+          setUser(await res.json());
         }
       } catch (e) {}
     };

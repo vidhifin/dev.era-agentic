@@ -22,9 +22,7 @@ const COOKIE_TYPES = [
     required: true,
     description: "These cookies are essential for the platform to function. They manage your session, authentication state, and security tokens. They cannot be disabled.",
     examples: [
-      { name: "era_session", purpose: "Maintains your authenticated session", expiry: "Session" },
-      { name: "era_token", purpose: "Stores your JWT authentication token", expiry: "48 hours" },
-      { name: "__csrf", purpose: "Protects against cross-site request forgery", expiry: "Session" },
+      { name: "era_session", purpose: "Secure (httpOnly) JWT that keeps you signed in", expiry: "48 hours" },
     ],
   },
   {

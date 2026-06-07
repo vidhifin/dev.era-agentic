@@ -27,8 +27,8 @@ const stagger: Variants = {
 // ─── Helpers ──────────────────────────────────────────────────────────────
 
 function authHeaders() {
-  const token = typeof window !== "undefined" ? localStorage.getItem("era_token") : null;
-  return { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
+  // Auth travels in the httpOnly era_session cookie (same-origin, sent automatically).
+  return { "Content-Type": "application/json" };
 }
 
 function pwStrength(pw: string): { score: number; label: string; color: string } {
@@ -503,9 +503,7 @@ function ProfileContent() {
   const backLabel = searchParams.get("from") === "home" ? "Home" : "Dashboard";
 
   useEffect(() => {
-    const token = localStorage.getItem("era_token");
-    if (!token) { router.push("/login"); return; }
-    fetch("/api/auth/me", { headers: { Authorization: `Bearer ${token}` } })
+    fetch("/api/auth/me", { credentials: "include" })
       .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
       .then((d) => { setUser(d); setLoading(false); })
       .catch(() => { router.push("/login"); });
@@ -591,7 +589,10 @@ function ProfileContent() {
     }
   }
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    } catch { /* ignore */ }
     localStorage.removeItem("era_token");
     localStorage.removeItem("user");
     router.push("/login");

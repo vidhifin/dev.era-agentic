@@ -323,25 +323,23 @@ export default function SignupPage() {
         if (authType === "email") {
           const res = await fetch("/api/auth/verify-email-otp", {
             method: "POST",
+            credentials: "include",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ name: form.name, email: form.email, password: form.password, token: otp }),
           });
           const data = await safeJson(res);
           if (!res.ok) throw new Error(friendly(res.status, data, "That code didn't work. Please re-check it and try again."));
-          if (!data.token) throw new Error("We couldn't complete sign-up. Please try again.");
-          localStorage.setItem("era_token", data.token);
           localStorage.setItem("user", JSON.stringify(data.user || {}));
           router.push("/dashboard");
         } else {
           const res = await fetch("/api/auth/verify-otp", {
             method: "POST",
+            credentials: "include",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ phone: form.phone, token: otp }),
           });
           const data = await safeJson(res);
           if (!res.ok) throw new Error(friendly(res.status, data, "That code didn't work. Please re-check it and try again."));
-          if (!data.token) throw new Error("We couldn't complete sign-up. Please try again.");
-          localStorage.setItem("era_token", data.token);
           localStorage.setItem("user", JSON.stringify(data.user || {}));
           router.push("/dashboard");
         }
@@ -380,13 +378,13 @@ export default function SignupPage() {
         const endpoint = state === "google" ? "/api/auth/google-login" : "/api/auth/github-login";
         fetch(endpoint, {
           method: "POST",
+          credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ code })
         })
         .then(res => res.json().then(data => ({ ok: res.ok, data })))
         .then(({ ok, data }) => {
           if (!ok) throw new Error(data.detail || data.message || "Login failed");
-          localStorage.setItem("era_token", data.token);
           localStorage.setItem("user", JSON.stringify(data.user));
           router.push("/dashboard");
         })

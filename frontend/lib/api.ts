@@ -2,8 +2,11 @@
 //
 // All calls use RELATIVE paths (e.g. "/api/stock/RELIANCE"); next.config.mjs
 // rewrites /api/* and /auth/* to the backend (BACKEND_URL), so there is no CORS
-// and no base URL to configure. The JWT (localStorage "era_token") is attached
-// as a Bearer token when present.
+// and no base URL to configure. Auth is carried by the httpOnly `era_session`
+// cookie (set by the backend at login) — every request uses credentials:"include"
+// so the cookie travels with it. A legacy localStorage Bearer is still attached if
+// present (back-compat), but the cookie is authoritative. On a 401 we clear local
+// user state and bounce to /login.
 
 const BASE = process.env.NEXT_PUBLIC_API_URL || ""; // empty → relative → proxy
 
@@ -30,6 +33,20 @@ function authHeaders(extra?: HeadersInit): HeadersInit {
   return h;
 }
 
+// On an expired/absent session, drop local user state and redirect to login
+// (preserving where the user was). Skip when already on an auth page to avoid loops.
+function handleUnauthorized(): void {
+  if (typeof window === "undefined") return;
+  const p = window.location.pathname;
+  if (p.startsWith("/login") || p.startsWith("/signup") || p.startsWith("/forgot-password")) return;
+  try {
+    localStorage.removeItem("era_token");
+    localStorage.removeItem("user");
+  } catch { /* ignore */ }
+  const next = encodeURIComponent(p + window.location.search);
+  window.location.href = `/login?next=${next}`;
+}
+
 async function parse<T>(res: Response): Promise<T> {
   const text = await res.text();
   let body: unknown = text;
@@ -37,6 +54,7 @@ async function parse<T>(res: Response): Promise<T> {
     try { body = JSON.parse(text); } catch { /* leave as text */ }
   }
   if (!res.ok) {
+    if (res.status === 401) handleUnauthorized();
     const b = body as Record<string, unknown> | string;
     const msg =
       typeof b === "object" && b
@@ -52,6 +70,7 @@ export const api = {
     const res = await fetch(BASE + path, {
       ...init,
       method: "GET",
+      credentials: "include",
       headers: authHeaders(init?.headers),
     });
     return parse<T>(res);
@@ -61,6 +80,7 @@ export const api = {
     const res = await fetch(BASE + path, {
       ...init,
       method: "POST",
+      credentials: "include",
       headers: authHeaders({ "Content-Type": "application/json", ...(init?.headers as Record<string, string>) }),
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
@@ -71,6 +91,7 @@ export const api = {
     const res = await fetch(BASE + path, {
       ...init,
       method: "PATCH",
+      credentials: "include",
       headers: authHeaders({ "Content-Type": "application/json", ...(init?.headers as Record<string, string>) }),
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
@@ -82,6 +103,7 @@ export const api = {
     const res = await fetch(BASE + path, {
       ...init,
       method: "POST",
+      credentials: "include",
       headers: authHeaders(init?.headers), // no Content-Type
       body: form,
     });
@@ -90,8 +112,11 @@ export const api = {
 
   // For non-JSON downloads (e.g. CSV/Excel export) — returns the raw Response.
   async getRaw(path: string, init?: RequestInit): Promise<Response> {
-    const res = await fetch(BASE + path, { ...init, method: "GET", headers: authHeaders(init?.headers) });
-    if (!res.ok) throw new ApiError(res.status, res.statusText, null);
+    const res = await fetch(BASE + path, { ...init, method: "GET", credentials: "include", headers: authHeaders(init?.headers) });
+    if (!res.ok) {
+      if (res.status === 401) handleUnauthorized();
+      throw new ApiError(res.status, res.statusText, null);
+    }
     return res;
   },
 };
