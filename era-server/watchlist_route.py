@@ -191,7 +191,7 @@ def _batch_quotes(symbols: list[str]) -> dict:
 # ── Pydantic bodies ────────────────────────────────────────────────────────────
 
 class CreateWatchlist(BaseModel):
-    user_id: str
+    user_id: str = ""   # optional — the authenticated user comes from the JWT
     name: str = "Watchlist 1"
 
 
