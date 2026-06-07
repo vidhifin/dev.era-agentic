@@ -110,27 +110,36 @@ export function AppSidebar() {
     });
   }, []);
 
-  useEffect(() => {
-    let mounted = true;
-    (async () => {
-      try {
-        const lists = await api.get<{ id: string; is_default?: boolean }[]>("/api/watchlists");
-        const def = (Array.isArray(lists) && (lists.find((l) => l.is_default) || lists[0])) || null;
-        if (def) {
-          const d = await api.get<{ stocks: { symbol: string }[] }>(`/api/watchlists/${def.id}/stocks`);
-          const syms = (d?.stocks || []).map((x) => x.symbol);
-          if (mounted && syms.length) { setWlStocks(syms); return; }
-        }
-      } catch { /* fall through to indices */ }
-      // No list, or the default is empty → show headline indices instead.
-      try {
-        const idx = await api.get<typeof indices>("/api/indices/summary");
-        if (mounted) setIndices(Array.isArray(idx) ? idx : []);
-      } catch { /* ignore */ }
-    })();
-    return () => { mounted = false; };
+  const loadWatchlist = useCallback(async () => {
+    try {
+      const lists = await api.get<{ id: string; is_default?: boolean }[]>("/api/watchlists");
+      const def = (Array.isArray(lists) && (lists.find((l) => l.is_default) || lists[0])) || null;
+      if (def) {
+        const d = await api.get<{ stocks: { symbol: string }[] }>(`/api/watchlists/${def.id}/stocks`);
+        const syms = (d?.stocks || []).map((x) => x.symbol);
+        setWlStocks(syms);
+        if (syms.length) return;   // have stocks → indices not needed
+      } else {
+        setWlStocks([]);
+      }
+    } catch {
+      setWlStocks([]);
+    }
+    // No list, or the default is empty → show headline indices instead.
+    try {
+      const idx = await api.get<typeof indices>("/api/indices/summary");
+      setIndices(Array.isArray(idx) ? idx : []);
+    } catch { /* ignore */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Load on mount + whenever the watchlist page signals a change (no refresh needed).
+  useEffect(() => {
+    loadWatchlist();
+    const onChange = () => loadWatchlist();
+    window.addEventListener("era:watchlists-changed", onChange);
+    return () => window.removeEventListener("era:watchlists-changed", onChange);
+  }, [loadWatchlist]);
 
   // ── Auth ─────────────────────────────────────────────────────────────────
   const [userProfile, setUserProfile] = useState<{ name?: string; email?: string; phone?: string } | null>(null);

@@ -96,10 +96,12 @@ export function SymbolSearch({
                 key={s.symbol}
                 value={`${s.symbol} ${s.name}`}
                 onSelect={() => pick(s.symbol)}
-                className="flex items-center gap-2 cursor-pointer"
+                className="group flex items-center gap-2 cursor-pointer"
               >
                 <span className="font-medium">{s.symbol}</span>
-                <span className="truncate text-xs text-muted-foreground">{s.name}</span>
+                <span className="truncate text-xs text-muted-foreground group-data-[selected=true]:text-accent-foreground/80">
+                  {s.name}
+                </span>
               </CommandItem>
             ))}
           </CommandList>

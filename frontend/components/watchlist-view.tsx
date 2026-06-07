@@ -53,6 +53,11 @@ function getUserId(): string {
   return anon;
 }
 
+// Tell the sidebar (and anyone else) to re-read watchlists without a page refresh.
+function notifyWatchlistsChanged() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("era:watchlists-changed"));
+}
+
 export function WatchlistView() {
   const [uid, setUid] = useState("");
   const [lists, setLists] = useState<WL[]>([]);
@@ -116,6 +121,7 @@ export function WatchlistView() {
       if (!res.ok) throw new Error(friendlyMessage(res.status, data, "Couldn't create that watchlist."));
       setNewName("");
       await loadLists(data.id);
+      notifyWatchlistsChanged();
     } catch (e: any) { setError(toUserMessage(e)); } finally { setBusy(false); }
   }
 
@@ -142,6 +148,7 @@ export function WatchlistView() {
       if (!res.ok) throw new Error(friendlyMessage(res.status, data, "Couldn't delete that watchlist."));
       const remaining = lists.filter((l) => l.id !== w.id);
       await loadLists(remaining[0]?.id);
+      notifyWatchlistsChanged();
     } catch (e: any) { setError(toUserMessage(e)); } finally { setBusy(false); }
   }
 
@@ -156,6 +163,7 @@ export function WatchlistView() {
       const data = await safeJson(res);
       if (!res.ok) throw new Error(friendlyMessage(res.status, data, `Couldn't add ${sym}.`));
       await loadStocks(activeId);
+      notifyWatchlistsChanged();
     } catch (e: any) { setError(toUserMessage(e)); } finally { setBusy(false); }
   }
 
@@ -167,6 +175,7 @@ export function WatchlistView() {
       const data = await safeJson(res);
       if (!res.ok) throw new Error(friendlyMessage(res.status, data, "Couldn't set as default."));
       await loadLists(activeId);
+      notifyWatchlistsChanged();
     } catch (e: any) { setError(toUserMessage(e)); } finally { setBusy(false); }
   }
 
@@ -176,6 +185,7 @@ export function WatchlistView() {
       const res = await fetch(`${API}/api/watchlists/${encodeURIComponent(activeId)}/stocks/${encodeURIComponent(sym)}?user_id=${encodeURIComponent(uid)}`, { method: "DELETE" });
       if (!res.ok) { const d = await safeJson(res); throw new Error(friendlyMessage(res.status, d, `Couldn't remove ${sym}.`)); }
       setStocks((s) => s.filter((x) => x.symbol !== sym));
+      notifyWatchlistsChanged();
     } catch (e: any) { setError(toUserMessage(e)); } finally { setBusy(false); }
   }
 
