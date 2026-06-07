@@ -15,6 +15,7 @@ Data source priority:
 import os
 import sys
 import io
+import json
 import tempfile
 import traceback
 from pathlib import Path
@@ -526,6 +527,97 @@ def _result_to_dict(r) -> dict:
 # ══════════════════════════════════════════════════════════════════════════════
 #  POST /api/valuation
 # ══════════════════════════════════════════════════════════════════════════════
+# ── Shared valuation cache (company-level; same for all users) ────────────────
+def _val_assumptions_key(req) -> str:
+    return "|".join([
+        f"{round(req.risk_free_rate, 3)}",
+        f"{round(req.equity_risk_prem, 3)}",
+        f"{round(req.terminal_growth, 3)}",
+        f"{1 if getattr(req, 'consolidated', True) else 0}",
+        (getattr(req, "override_type", "") or "auto"),
+    ])
+
+
+def _val_fin_stamp(sym: str) -> str:
+    """Latest year-quarter present in financials — changes when new results land,
+    auto-invalidating the cached valuation."""
+    try:
+        from db_connection import qry
+        rows = qry("SELECT year, quarter FROM financials WHERE symbol=? ORDER BY year DESC, quarter DESC LIMIT 1", [sym])
+        if rows and rows[0][0] is not None:
+            return f"{rows[0][0]}-{rows[0][1]}"
+    except Exception:
+        pass
+    return ""
+
+
+def _val_cache_read(sym: str, akey: str, stamp: str):
+    try:
+        from db.engine import CacheSessionLocal
+        from db.models import ValuationCache
+        from sqlalchemy import select
+        with CacheSessionLocal() as s:
+            row = s.execute(
+                select(ValuationCache.result_json, ValuationCache.fin_stamp)
+                .where(ValuationCache.symbol == sym, ValuationCache.assumptions_key == akey)
+            ).first()
+        if row and row[0] and (row[1] or "") == stamp:
+            return json.loads(row[0])
+    except Exception as e:
+        print(f"[valuation] cache read error: {e}", flush=True)
+    return None
+
+
+def _val_cache_write(sym: str, akey: str, stamp: str, result: dict):
+    try:
+        from db.engine import CacheSessionLocal
+        from db.models import ValuationCache
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+        from sqlalchemy import func as _func
+        vals = dict(
+            symbol=sym, assumptions_key=akey, result_json=json.dumps(result), fin_stamp=stamp,
+            name=result.get("company_name"), verdict=result.get("overall_verdict"),
+            iv=result.get("iv_avg"), upside=result.get("upside"),
+        )
+        with CacheSessionLocal() as s:
+            stmt = pg_insert(ValuationCache).values(**vals)
+            upd = {k: v for k, v in vals.items() if k not in ("symbol", "assumptions_key")}
+            upd["computed_at"] = _func.now()
+            stmt = stmt.on_conflict_do_update(index_elements=["symbol", "assumptions_key"], set_=upd)
+            s.execute(stmt)
+            s.commit()
+    except Exception as e:
+        print(f"[valuation] cache write error: {e}", flush=True)
+
+
+@router.get("/api/valuations/recent")
+def recent_valuations(limit: int = 12):
+    """Recently-computed companies (shared cache) for the Valuation 'recents' list."""
+    try:
+        from db.engine import CacheSessionLocal
+        from db.models import ValuationCache
+        from sqlalchemy import select
+        with CacheSessionLocal() as s:
+            rows = s.execute(
+                select(ValuationCache.symbol, ValuationCache.name, ValuationCache.verdict,
+                       ValuationCache.iv, ValuationCache.upside, ValuationCache.computed_at)
+                .order_by(ValuationCache.computed_at.desc()).limit(60)
+            ).all()
+        seen, out = set(), []
+        for sym, name, verdict, iv, upside, ts in rows:
+            if sym in seen:
+                continue
+            seen.add(sym)
+            out.append({"symbol": sym, "name": name, "verdict": verdict, "iv": iv,
+                        "upside": upside, "computed_at": ts.isoformat() if ts else None})
+            if len(out) >= limit:
+                break
+        return out
+    except Exception as e:
+        print(f"[valuation] recent error: {e}", flush=True)
+        return []
+
+
 @router.post("/api/valuation")
 async def run_valuation(req: ValuationRequest, _role: str = Depends(get_role)):
     """
@@ -539,6 +631,16 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(get_role)):
     ticker = req.ticker.upper().strip().replace(".NS", "").replace(".BO", "")
     if not ticker:
         return JSONResponse(status_code=400, content={"error": "ticker is required"})
+
+    # Shared cache: a company's valuation is identical for all users (only the AI
+    # chat is per-user). Serve instantly unless inputs changed or force-refresh.
+    _akey  = _val_assumptions_key(req)
+    _stamp = _val_fin_stamp(ticker)
+    if not getattr(req, "story_force", False):
+        _cached = _val_cache_read(ticker, _akey, _stamp)
+        if _cached is not None:
+            _cached["cached"] = True
+            return _cached
 
     import equity_analyst as ea
     ea.INDIA_RISK_FREE_RATE  = req.risk_free_rate
@@ -672,7 +774,7 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(get_role)):
     km   = raw.get("key_metrics", {})
     info = raw.get("company_info", {})
 
-    return {
+    result = {
         "ticker":       ticker,
         "company_name": info.get("name", ticker),
         "sector":       info.get("sector", ""),
@@ -727,6 +829,9 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(get_role)):
         "gap_analysis": gap_reasons,
         "gap_story":    gap_story or {},
     }
+
+    _val_cache_write(ticker, _akey, _stamp, result)
+    return result
 
 
 # ══════════════════════════════════════════════════════════════════════════════

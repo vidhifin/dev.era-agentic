@@ -478,6 +478,24 @@ class EraIntelNote(Base):
     )
 
 
+class ValuationCache(Base):
+    """Company valuation is the same for all users (only the AI chat is per-user),
+    so cache the computed result in the shared DB, keyed by symbol + assumptions.
+    Invalidated when the company's financials change (fin_stamp)."""
+    __tablename__ = "valuation_cache"
+    symbol: Mapped[str] = mapped_column(String, primary_key=True)
+    assumptions_key: Mapped[str] = mapped_column(String, primary_key=True)
+    result_json: Mapped[Optional[str]] = mapped_column(Text)
+    fin_stamp: Mapped[Optional[str]] = mapped_column(String)
+    name: Mapped[Optional[str]] = mapped_column(String)
+    verdict: Mapped[Optional[str]] = mapped_column(String)
+    iv: Mapped[Optional[float]] = mapped_column(Float)
+    upside: Mapped[Optional[float]] = mapped_column(Float)
+    computed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class GapStory(Base):
     __tablename__ = "gap_stories"
     symbol: Mapped[str] = mapped_column(String, primary_key=True)

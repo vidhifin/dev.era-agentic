@@ -6,9 +6,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { SectorBenchmarks } from "@/components/sector-benchmarks";
+import { SymbolSearch } from "@/components/symbol-search";
 import {
-  Calculator, TrendingUp, AlertTriangle, Download, Search, Loader2,
+  Calculator, TrendingUp, AlertTriangle, Download, Loader2, History,
 } from "lucide-react";
+
+// Module-level cache: keeps the last valuation across route changes within the
+// session, so leaving and returning to the page restores it (valuations are
+// also cached server-side, so a fresh load is instant anyway).
+let _lastValuation: { result: any; ticker: string; rfr: string; erp: string; tg: string } | null = null;
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip,
   ResponsiveContainer, ReferenceLine, Cell,
@@ -143,14 +149,33 @@ export function ValuationView() {
   const [result, setResult] = useState<any>(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [tab, setTab] = useState("overview");
+  const [recents, setRecents] = useState<any[]>([]);
+
+  const loadRecents = () =>
+    fetch(`${API}/api/valuations/recent`).then((r) => r.json()).then((d) => setRecents(Array.isArray(d) ? d : [])).catch(() => {});
+
+  // Restore the last valuation (in-session) + load the recents list on mount.
+  useEffect(() => {
+    if (_lastValuation && !result) {
+      setResult(_lastValuation.result);
+      setTicker(_lastValuation.ticker);
+      setRfr(_lastValuation.rfr); setErp(_lastValuation.erp); setTg(_lastValuation.tg);
+      const gs = _lastValuation.result?.gap_story;
+      if (gs && Object.keys(gs).length) setGap({ loading: false, data: gs });
+    }
+    loadRecents();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // lazily-fetched, tab-scoped data
   const [gap, setGap] = useState<{ loading: boolean; data: any | null }>({ loading: false, data: null });
   const [forward, setForward] = useState<{ loading: boolean; data: any | null }>({ loading: false, data: null });
   const [sotp, setSotp] = useState<{ loading: boolean; data: any | null }>({ loading: false, data: null });
 
-  const handleRunValuation = async () => {
-    if (!ticker) return;
+  const handleRunValuation = async (overrideTicker?: string) => {
+    const tk = (overrideTicker || ticker).toUpperCase().trim();
+    if (!tk) return;
+    if (overrideTicker) setTicker(tk);
     setIsSubmitting(true);
     setErrorMsg("");
     setResult(null);
@@ -163,7 +188,7 @@ export function ValuationView() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ticker: ticker.toUpperCase(),
+          ticker: tk,
           use_local_db: true,
           risk_free_rate: (parseFloat(rfr) || 7) / 100,
           equity_risk_prem: (parseFloat(erp) || 6.5) / 100,
@@ -173,6 +198,8 @@ export function ValuationView() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || data.detail || "Failed to fetch valuation");
       setResult(data);
+      _lastValuation = { result: data, ticker: tk, rfr, erp, tg };   // persist across page switches
+      loadRecents();
       // seed gap story if the response already carried one
       if (data.gap_story && Object.keys(data.gap_story).length) setGap({ loading: false, data: data.gap_story });
     } catch (e: any) {
@@ -245,13 +272,12 @@ export function ValuationView() {
 
       {/* Controls */}
       <div className="glass-card rounded-xl p-6 flex flex-wrap gap-4 items-end">
-        <div className="space-y-2 flex-1 min-w-[200px]">
+        <div className="space-y-2 flex-1 min-w-[220px]">
           <label className="text-xs font-semibold text-muted-foreground uppercase">NSE Ticker</label>
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input value={ticker} onChange={(e) => setTicker(e.target.value)} placeholder="e.g. HDFCBANK, CGPOWER"
-              className="pl-9 bg-secondary/50 uppercase" onKeyDown={(e) => e.key === "Enter" && handleRunValuation()} />
-          </div>
+          <SymbolSearch
+            placeholder={ticker ? `${ticker} — change stock…` : "Type to search a stock…"}
+            onSelect={(s) => handleRunValuation(s)}
+          />
         </div>
         <div className="space-y-2 w-28">
           <label className="text-xs font-semibold text-muted-foreground uppercase">RFR (%)</label>
@@ -265,13 +291,37 @@ export function ValuationView() {
           <label className="text-xs font-semibold text-muted-foreground uppercase">Term. Growth</label>
           <Input value={tg} onChange={(e) => setTg(e.target.value)} className="bg-secondary/50" type="number" />
         </div>
-        <Button onClick={handleRunValuation} disabled={!ticker || isSubmitting}
+        <Button onClick={() => handleRunValuation()} disabled={!ticker || isSubmitting}
           className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold px-8">
           {isSubmitting
             ? <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Running...</span>
             : <span className="flex items-center gap-2"><TrendingUp className="h-4 w-4" /> Run Valuation</span>}
         </Button>
       </div>
+
+      {/* Recent valuations — instant re-open (served from the shared cache) */}
+      {recents.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <History className="h-3.5 w-3.5" /> Recent
+          </span>
+          {recents.map((r) => (
+            <button
+              key={r.symbol}
+              onClick={() => handleRunValuation(r.symbol)}
+              title={r.name || r.symbol}
+              className="flex items-center gap-1.5 rounded-full border border-border/60 px-3 py-1 text-xs font-medium hover:bg-secondary/40 transition-colors"
+            >
+              <span className="font-semibold">{r.symbol}</span>
+              {r.upside != null && (
+                <span className={r.upside >= 0 ? "text-green-500" : "text-destructive"}>
+                  {r.upside >= 0 ? "+" : ""}{Math.round(r.upside)}%
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
 
       {errorMsg && (
         <div className="bg-destructive/10 text-destructive border border-destructive/20 rounded-xl p-4 flex items-center gap-3">
