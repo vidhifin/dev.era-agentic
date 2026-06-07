@@ -189,28 +189,23 @@ export function WatchlistView() {
     } catch (e: any) { setError(toUserMessage(e)); } finally { setBusy(false); }
   }
 
-  return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2"><Star className="h-6 w-6 text-primary" /> Watchlists</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">Track stocks with live fundamentals. Up to {MAX_WATCHLISTS} lists.</p>
-        </div>
-      </div>
+  const sortedLists = [...lists].sort((a, b) => (b.is_default ? 1 : 0) - (a.is_default ? 1 : 0));
 
+  return (
+    <div className="space-y-2">
       {error && (
-        <div className="flex items-start gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+        <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><p>{error}</p>
         </div>
       )}
 
-      {/* Watchlist pills + create */}
+      {/* Single compact toolbar: lists + create (left), add-stock (right) */}
       <div className="flex flex-wrap items-center gap-2">
         {loadingLists ? (
           <span className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</span>
         ) : (
-          [...lists].sort((a, b) => (b.is_default ? 1 : 0) - (a.is_default ? 1 : 0)).map((w) => (
-            <div key={w.id} className={cn("group flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm cursor-pointer transition-colors",
+          sortedLists.map((w) => (
+            <div key={w.id} className={cn("group flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm cursor-pointer transition-colors",
               w.id === activeId ? "border-primary/40 bg-primary/10 text-primary" : "border-border/60 hover:bg-secondary/40")}
               onClick={() => setActiveId(w.id)}>
               <button onClick={(e) => { e.stopPropagation(); setDefault(w); }}
@@ -227,67 +222,67 @@ export function WatchlistView() {
         {!loadingLists && lists.length < MAX_WATCHLISTS && (
           <div className="flex items-center gap-1">
             <input value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && createList()}
-              placeholder="New watchlist…" className="rounded-full border border-border/60 bg-card/60 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 w-40" />
-            <button onClick={createList} disabled={!newName.trim() || busy} className="rounded-full bg-primary text-primary-foreground p-1.5 disabled:opacity-50"><Plus className="h-4 w-4" /></button>
+              placeholder="New list…" className="rounded-md border border-dashed border-border/60 bg-transparent px-2.5 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 w-32" />
+            <button onClick={createList} disabled={!newName.trim() || busy} className="rounded-md bg-primary text-primary-foreground p-1 disabled:opacity-50"><Plus className="h-4 w-4" /></button>
+          </div>
+        )}
+        {activeId && (
+          <div className="ml-auto w-full sm:w-72">
+            <SymbolSearch onSelect={(sym) => addStock(sym)} placeholder="+ Add a stock — type to search…" />
           </div>
         )}
       </div>
 
       {/* Active watchlist */}
       {!loadingLists && lists.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 text-center text-muted-foreground">
-          <Star className="mb-3 h-10 w-10 text-primary/30" />
+        <div className="flex flex-col items-center justify-center py-16 text-center text-muted-foreground">
+          <Star className="mb-2 h-9 w-9 text-primary/30" />
           <p className="font-semibold">No watchlists yet</p>
-          <p className="mt-1 text-sm">Create your first watchlist above to start tracking stocks.</p>
+          <p className="mt-1 text-sm">Create one above to start tracking stocks.</p>
         </div>
       ) : activeId ? (
-        <div className="space-y-4">
-          {/* Add stock — type-to-search, select-only (real NSE symbols only) */}
-          <div className="max-w-sm">
-            <SymbolSearch onSelect={(sym) => addStock(sym)} placeholder="Add a stock — type to search…" />
+        loadingStocks ? (
+          <div className="flex items-center gap-2 text-muted-foreground p-10 justify-center"><Loader2 className="h-5 w-5 animate-spin" /> Loading stocks…</div>
+        ) : stocks.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
+            <p className="font-semibold">This watchlist is empty</p>
+            <p className="mt-1 text-sm">Use the search above to add a stock.</p>
           </div>
-
-          {loadingStocks ? (
-            <div className="flex items-center gap-2 text-muted-foreground p-10 justify-center"><Loader2 className="h-5 w-5 animate-spin" /> Loading stocks…</div>
-          ) : stocks.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center text-muted-foreground">
-              <p className="font-semibold">This watchlist is empty</p>
-              <p className="mt-1 text-sm">Add a symbol above to track it here.</p>
-            </div>
-          ) : (
-            <div className="glass-card rounded-2xl overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border/50 bg-card/60 text-xs uppercase tracking-wider text-muted-foreground">
-                      <th className="px-3 py-3 text-left">Stock</th>
-                      {COLS.map((c) => <th key={c.key} className="px-3 py-3 text-right whitespace-nowrap">{c.label}</th>)}
-                      <th className="px-2 py-3"></th>
+        ) : (
+          <div className="rounded-lg border border-border/50 overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border/50 bg-secondary/30 text-xs uppercase tracking-wider text-muted-foreground">
+                    <th className="px-3 py-2 text-right w-10">#</th>
+                    <th className="px-3 py-2 text-left">Stock</th>
+                    {COLS.map((c) => <th key={c.key} className="px-3 py-2 text-right whitespace-nowrap">{c.label}</th>)}
+                    <th className="px-2 py-2 w-8"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {stocks.map((s, i) => (
+                    <tr key={s.symbol} className="border-b border-border/20 last:border-0 hover:bg-primary/5">
+                      <td className="px-3 py-1.5 text-right text-xs text-muted-foreground tabular-nums">{i + 1}</td>
+                      <td className="px-3 py-1.5">
+                        <Link href={`/dashboard?ticker=${encodeURIComponent(s.symbol)}`} className="font-semibold text-primary hover:underline underline-offset-2">{s.symbol}</Link>
+                        <span className="ml-2 text-xs text-muted-foreground">{s.name}</span>
+                      </td>
+                      {COLS.map((c) => {
+                        const v = s[c.key];
+                        const cls = c.signed && typeof v === "number" ? (v >= 0 ? "text-green-500" : "text-destructive") : "";
+                        return <td key={c.key} className={cn("px-3 py-1.5 text-right font-mono whitespace-nowrap", cls)}>{(c.signed && typeof v === "number" && v > 0 ? "+" : "") + num(v, c.suffix)}</td>;
+                      })}
+                      <td className="px-2 py-1.5 text-right">
+                        <button onClick={() => removeStock(s.symbol)} className="text-muted-foreground/50 hover:text-destructive" title="Remove"><X className="h-3.5 w-3.5" /></button>
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {stocks.map((s) => (
-                      <tr key={s.symbol} className="border-b border-border/20 hover:bg-primary/5">
-                        <td className="px-3 py-3">
-                          <Link href={`/dashboard?ticker=${encodeURIComponent(s.symbol)}`} className="font-semibold text-primary hover:underline underline-offset-2">{s.symbol}</Link>
-                          <div className="text-xs text-muted-foreground truncate max-w-[200px]">{s.name}</div>
-                        </td>
-                        {COLS.map((c) => {
-                          const v = s[c.key];
-                          const cls = c.signed && typeof v === "number" ? (v >= 0 ? "text-green-500" : "text-destructive") : "";
-                          return <td key={c.key} className={cn("px-3 py-3 text-right font-mono whitespace-nowrap", cls)}>{(c.signed && typeof v === "number" && v > 0 ? "+" : "") + num(v, c.suffix)}</td>;
-                        })}
-                        <td className="px-2 py-3 text-right">
-                          <button onClick={() => removeStock(s.symbol)} className="text-muted-foreground hover:text-destructive" title="Remove"><X className="h-4 w-4" /></button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          )}
-        </div>
+          </div>
+        )
       ) : null}
     </div>
   );
