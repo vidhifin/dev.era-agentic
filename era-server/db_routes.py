@@ -137,6 +137,45 @@ def macro_available():
         return JSONResponse({"error": str(e)}, status_code=404)
 
 
+@router.get("/api/indices/summary")
+def indices_summary():
+    """Latest value + day % change for the headline indices (sidebar strip).
+    Nifty 50 / Sensex / India VIX from macro_data; Bank Nifty from index_prices."""
+    if not db_available():
+        return _no_db()
+
+    def _last_two_macro(metric):
+        try:
+            rows = qry("SELECT value FROM macro_data WHERE metric=? ORDER BY date DESC LIMIT 2", [metric])
+            return [float(r[0]) for r in rows if r[0] is not None]
+        except Exception:
+            return []
+
+    def _last_two_index(sym):
+        try:
+            rows = qry("SELECT close FROM index_prices WHERE index_symbol=? ORDER BY date DESC LIMIT 2", [sym])
+            return [float(r[0]) for r in rows if r[0] is not None]
+        except Exception:
+            return []
+
+    specs = [
+        ("NIFTY50",   "Nifty 50",   _last_two_macro, "nifty50"),
+        ("SENSEX",    "Sensex",     _last_two_macro, "bse_sensex"),
+        ("BANKNIFTY", "Bank Nifty", _last_two_index, "BANKNIFTY"),
+        ("INDIAVIX",  "India VIX",  _last_two_macro, "india_vix"),
+    ]
+    out = []
+    for code, name, fn, key in specs:
+        vals = fn(key)
+        if not vals:
+            continue
+        latest = vals[0]
+        prev   = vals[1] if len(vals) > 1 else None
+        change_pct = round((latest - prev) / prev * 100, 2) if (prev not in (None, 0)) else None
+        out.append({"symbol": code, "name": name, "value": round(latest, 2), "change_pct": change_pct})
+    return JSONResponse(out, headers={"Cache-Control": "public, max-age=300"})
+
+
 @router.get("/api/macro/scenario")
 def macro_scenario(target: str, conditions: str = "", from_date: str = "2007-01-01", to_date: str = ""):
     """

@@ -4,12 +4,13 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { safeJson, friendlyMessage, toUserMessage } from "@/lib/http";
-import { Star, Plus, Trash2, X, Loader2, Search, AlertTriangle, Pencil } from "lucide-react";
+import { SymbolSearch } from "@/components/symbol-search";
+import { Star, Plus, Trash2, X, Loader2, AlertTriangle, Pencil } from "lucide-react";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "";
 const MAX_WATCHLISTS = 5;
 
-interface WL { id: string; name: string; created_at: number; }
+interface WL { id: string; name: string; created_at: number; is_default?: boolean; }
 interface Stock {
   symbol: string; name?: string; cmp?: number; pe?: number; market_cap_cr?: number;
   div_yld?: number; np_qtr?: number; qtr_profit_var?: number; sales_qtr?: number;
@@ -61,7 +62,6 @@ export function WatchlistView() {
   const [loadingStocks, setLoadingStocks] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
-  const [symbol, setSymbol] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { setUid(getUserId()); }, []);
@@ -145,8 +145,8 @@ export function WatchlistView() {
     } catch (e: any) { setError(toUserMessage(e)); } finally { setBusy(false); }
   }
 
-  async function addStock() {
-    const sym = symbol.toUpperCase().trim();
+  async function addStock(symArg: string) {
+    const sym = (symArg || "").toUpperCase().trim();
     if (!sym || !activeId || busy) return;
     setBusy(true); setError(null);
     try {
@@ -155,8 +155,18 @@ export function WatchlistView() {
       });
       const data = await safeJson(res);
       if (!res.ok) throw new Error(friendlyMessage(res.status, data, `Couldn't add ${sym}.`));
-      setSymbol("");
       await loadStocks(activeId);
+    } catch (e: any) { setError(toUserMessage(e)); } finally { setBusy(false); }
+  }
+
+  async function setDefault(w: WL) {
+    if (w.is_default || busy) return;
+    setBusy(true); setError(null);
+    try {
+      const res = await fetch(`${API}/api/watchlists/${encodeURIComponent(w.id)}/default?user_id=${encodeURIComponent(uid)}`, { method: "POST" });
+      const data = await safeJson(res);
+      if (!res.ok) throw new Error(friendlyMessage(res.status, data, "Couldn't set as default."));
+      await loadLists(activeId);
     } catch (e: any) { setError(toUserMessage(e)); } finally { setBusy(false); }
   }
 
@@ -189,10 +199,15 @@ export function WatchlistView() {
         {loadingLists ? (
           <span className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</span>
         ) : (
-          lists.map((w) => (
-            <div key={w.id} className={cn("group flex items-center gap-1 rounded-full border px-3 py-1.5 text-sm cursor-pointer transition-colors",
+          [...lists].sort((a, b) => (b.is_default ? 1 : 0) - (a.is_default ? 1 : 0)).map((w) => (
+            <div key={w.id} className={cn("group flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm cursor-pointer transition-colors",
               w.id === activeId ? "border-primary/40 bg-primary/10 text-primary" : "border-border/60 hover:bg-secondary/40")}
               onClick={() => setActiveId(w.id)}>
+              <button onClick={(e) => { e.stopPropagation(); setDefault(w); }}
+                title={w.is_default ? "Default watchlist" : "Set as default"}
+                className={cn("transition-opacity", w.is_default ? "text-primary" : "opacity-0 group-hover:opacity-60 hover:!opacity-100")}>
+                <Star className={cn("h-3.5 w-3.5", w.is_default && "fill-primary")} />
+              </button>
               <span className="font-medium">{w.name}</span>
               <button onClick={(e) => { e.stopPropagation(); renameList(w); }} className="opacity-0 group-hover:opacity-60 hover:!opacity-100" title="Rename"><Pencil className="h-3 w-3" /></button>
               <button onClick={(e) => { e.stopPropagation(); deleteList(w); }} className="opacity-0 group-hover:opacity-60 hover:!opacity-100 hover:text-destructive" title="Delete"><Trash2 className="h-3 w-3" /></button>
@@ -217,12 +232,9 @@ export function WatchlistView() {
         </div>
       ) : activeId ? (
         <div className="space-y-4">
-          {/* Add stock */}
-          <div className="relative max-w-sm">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-            <input value={symbol} onChange={(e) => setSymbol(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addStock()}
-              placeholder="Add a symbol, e.g. RELIANCE" className="w-full rounded-xl border border-border/60 bg-card/80 pl-9 pr-24 py-2.5 text-sm uppercase focus:outline-none focus:ring-2 focus:ring-primary/30" />
-            <button onClick={addStock} disabled={!symbol.trim() || busy} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50">Add</button>
+          {/* Add stock — type-to-search, select-only (real NSE symbols only) */}
+          <div className="max-w-sm">
+            <SymbolSearch onSelect={(sym) => addStock(sym)} placeholder="Add a stock — type to search…" />
           </div>
 
           {loadingStocks ? (

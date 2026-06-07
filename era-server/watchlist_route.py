@@ -19,14 +19,16 @@ fallback to `user_id` query param. Frontend stores a UUID in localStorage and se
 it via the header / query param for anonymous users.
 """
 
+import os
 import time
 import uuid
+import jwt
 from typing import Optional
 
 from fastapi import APIRouter, Header, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from db.engine import SessionLocal
@@ -46,9 +48,20 @@ MAX_WATCHLISTS = 5
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
 def _get_user_id(request: Request, x_user_id: Optional[str] = None, user_id: Optional[str] = None) -> str:
-    # Email cookie takes priority — logged-in users must use their email as the key
-    # so watchlists are consistent across devices/browsers.
-    # Anonymous users fall back to the UUID sent via query param.
+    # Authenticated identity comes from the era_session JWT (set at login). We key
+    # watchlists by email so they're stable across devices and match legacy data.
+    tok = request.cookies.get("era_session", "")
+    if tok:
+        secret = os.getenv("JWT_SECRET")
+        if secret:
+            try:
+                payload = jwt.decode(tok, secret, algorithms=["HS256"])
+                uid = (payload.get("email") or payload.get("sub") or "").strip()
+                if uid:
+                    return uid
+            except Exception:
+                pass
+    # Legacy email cookie / anonymous fallbacks (query param or header UUID).
     uid = (
         request.cookies.get("era_user_email", "").strip().strip('"')
         or (user_id or "").strip().strip('"')
@@ -205,7 +218,15 @@ def list_watchlists(
         rows = s.scalars(
             select(Watchlist).where(Watchlist.user_id == uid).order_by(Watchlist.created_at)
         ).all()
-    return [{"id": r.id, "name": r.name, "created_at": r.created_at} for r in rows]
+    # Effective default: a flagged row if any, else the oldest list.
+    has_flag = any(r.is_default for r in rows)
+    return [
+        {
+            "id": r.id, "name": r.name, "created_at": r.created_at,
+            "is_default": bool(r.is_default) if has_flag else (i == 0),
+        }
+        for i, r in enumerate(rows)
+    ]
 
 
 @router.post("/api/watchlists")
@@ -231,9 +252,11 @@ def create_watchlist(body: CreateWatchlist):
 
         wl_id = str(uuid.uuid4())
         now   = time.time()
-        s.add(Watchlist(id=wl_id, user_id=uid, name=name, created_at=now))
+        # The user's first watchlist becomes their default.
+        is_default = (count == 0)
+        s.add(Watchlist(id=wl_id, user_id=uid, name=name, created_at=now, is_default=is_default))
         s.commit()
-    return {"id": wl_id, "name": name, "created_at": now}
+    return {"id": wl_id, "name": name, "created_at": now, "is_default": is_default}
 
 
 @router.patch("/api/watchlists/{wl_id}")
@@ -258,6 +281,27 @@ def rename_watchlist(
         wl.name = name
         s.commit()
     return {"ok": True, "name": name}
+
+
+@router.post("/api/watchlists/{wl_id}/default")
+def set_default_watchlist(
+    wl_id: str,
+    request: Request,
+    user_id: Optional[str] = Query(None),
+    x_user_id: Optional[str] = Header(None),
+):
+    uid = _get_user_id(request, x_user_id, user_id)
+    with SessionLocal() as s:
+        wl = s.get(Watchlist, wl_id)
+        if not wl:
+            return JSONResponse({"error": "Watchlist not found."}, status_code=404)
+        if wl.user_id != uid:
+            return JSONResponse({"error": "Forbidden."}, status_code=403)
+        # Exactly one default per user.
+        s.execute(update(Watchlist).where(Watchlist.user_id == uid).values(is_default=False))
+        wl.is_default = True
+        s.commit()
+    return {"ok": True, "id": wl_id}
 
 
 @router.delete("/api/watchlists/{wl_id}")
@@ -339,6 +383,15 @@ def add_stock(
     sym = body.symbol.upper().strip().replace(".NS", "").replace(".BO", "")
     if not sym:
         return JSONResponse({"error": "Symbol required."}, status_code=400)
+
+    # Only allow real NSE symbols (the picker is select-only, but enforce server-side
+    # too). Skip the check only if the analytics DB is unavailable.
+    if db_available():
+        try:
+            if not qry("SELECT 1 FROM companies WHERE symbol = ? LIMIT 1", [sym]):
+                return JSONResponse({"error": f"'{sym}' is not a valid NSE symbol."}, status_code=400)
+        except Exception:
+            pass
 
     with SessionLocal() as s:
         wl = s.get(Watchlist, wl_id)

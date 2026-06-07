@@ -12,6 +12,7 @@ import { AnalystFriend } from "@/components/analyst-friend";
 import { PeerLens } from "@/components/peer-lens";
 import { ShareholdingChart } from "@/components/shareholding-chart";
 import { IndexComparisonChart } from "@/components/index-comparison-chart";
+import { SymbolSearch } from "@/components/symbol-search";
 import { useStockData } from "@/hooks/useStockData";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -178,43 +179,13 @@ function TickerSearchBar({
   isMobile: boolean;
 }) {
   const router = useRouter();
-  const [value, setValue] = useState(currentTicker);
-
-  useEffect(() => {
-    setValue(currentTicker);
-  }, [currentTicker]);
-
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const symbol = value.trim().toUpperCase();
-    if (symbol) {
-      router.push(`/dashboard?ticker=${symbol}`);
-    }
-  };
-
   return (
-    <form
-      onSubmit={handleSubmit}
-      className={`flex items-center gap-2 ${isMobile ? "flex-1" : "w-72"}`}
-    >
-      <div className="relative flex-1">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
-        <input
-          type="text"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder="Search ticker… e.g. INFY"
-          className="w-full rounded-lg border border-border/60 bg-card/80 backdrop-blur-sm pl-9 pr-4 py-2 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 transition-shadow"
-          aria-label="Ticker symbol search"
-        />
-      </div>
-      <button
-        type="submit"
-        className="rounded-lg bg-primary/10 hover:bg-primary/20 text-primary px-3 py-2 text-sm font-medium transition-colors shrink-0"
-      >
-        Go
-      </button>
-    </form>
+    <div className={isMobile ? "flex-1" : "w-72"}>
+      <SymbolSearch
+        placeholder="Search ticker… e.g. INFY"
+        onSelect={(sym) => router.push(`/dashboard?ticker=${sym}`)}
+      />
+    </div>
   );
 }
 

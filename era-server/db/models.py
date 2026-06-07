@@ -12,7 +12,7 @@ from typing import Optional
 from datetime import datetime
 
 from sqlalchemy import (
-    BigInteger, DateTime, Float, ForeignKey, Integer, String, Text,
+    BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text,
     UniqueConstraint, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -387,6 +387,9 @@ class Watchlist(Base):
         String, nullable=False, default="Watchlist 1", server_default="Watchlist 1"
     )
     created_at: Mapped[float] = mapped_column(Float, nullable=False)  # unix epoch
+    is_default: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
 
 class WatchlistStock(Base):

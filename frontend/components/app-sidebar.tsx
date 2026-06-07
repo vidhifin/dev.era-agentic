@@ -6,13 +6,13 @@ import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import {
   LayoutDashboard,
-  Search,
   Filter,
   Layers,
   Bot,
   TrendingUp,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Star,
   Settings,
   Bell,
@@ -27,19 +27,13 @@ import {
   LogOut,
   X,
 } from "lucide-react";
-import { Input } from "@/components/ui/input";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import { ThemeToggle } from "@/components/theme-toggle";
-
-// Default watchlist tickers (static). Quotes are not available from the symbols
-// endpoint, so the sidebar links to each ticker's dashboard.
-const DEFAULT_WATCHLIST = ["TCS", "HDFCBANK", "INFY", "ICICIBANK", "BHARTIARTL"];
-
-type SymbolHit = { symbol: string; name: string };
+import { SymbolSearch } from "@/components/symbol-search";
 
 const navItems = [
   { name: "Dashboard",       href: "/dashboard",    icon: LayoutDashboard },
@@ -97,28 +91,46 @@ export function AppSidebar() {
     return () => { document.body.style.overflow = ""; };
   }, [mobileOpen]);
 
-  // ── Search ─────────────────────────────────────────────────────────────────
-  const [searchQuery, setSearchQuery] = useState("");
-  const [allSymbols, setAllSymbols] = useState<SymbolHit[]>([]);
   const router = useRouter();
 
-  // Load the full NSE symbol list once for client-side search.
-  useEffect(() => {
-    let mounted = true;
-    api
-      .get<SymbolHit[]>("/api/symbols")
-      .then((rows) => { if (mounted) setAllSymbols(rows); })
-      .catch(() => { /* search degrades gracefully to no results */ });
-    return () => { mounted = false; };
+  // ── Watchlist widget: the user's DEFAULT list, with an indices fallback ──────
+  const [wlStocks, setWlStocks] = useState<string[]>([]);
+  const [indices, setIndices] = useState<
+    { symbol: string; name: string; value: number; change_pct: number | null }[]
+  >([]);
+  const [wlOpen, setWlOpen] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    return localStorage.getItem("era_wl_open") !== "false";
+  });
+  const toggleWl = useCallback(() => {
+    setWlOpen((o) => {
+      const next = !o;
+      try { localStorage.setItem("era_wl_open", String(next)); } catch { /* ignore */ }
+      return next;
+    });
   }, []);
 
-  const searchResults = (() => {
-    const q = searchQuery.trim().toUpperCase();
-    if (!q) return [];
-    return allSymbols
-      .filter((s) => s.symbol.toUpperCase().includes(q) || (s.name || "").toUpperCase().includes(q))
-      .slice(0, 6);
-  })();
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const lists = await api.get<{ id: string; is_default?: boolean }[]>("/api/watchlists");
+        const def = (Array.isArray(lists) && (lists.find((l) => l.is_default) || lists[0])) || null;
+        if (def) {
+          const d = await api.get<{ stocks: { symbol: string }[] }>(`/api/watchlists/${def.id}/stocks`);
+          const syms = (d?.stocks || []).map((x) => x.symbol);
+          if (mounted && syms.length) { setWlStocks(syms); return; }
+        }
+      } catch { /* fall through to indices */ }
+      // No list, or the default is empty → show headline indices instead.
+      try {
+        const idx = await api.get<typeof indices>("/api/indices/summary");
+        if (mounted) setIndices(Array.isArray(idx) ? idx : []);
+      } catch { /* ignore */ }
+    })();
+    return () => { mounted = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ── Auth ─────────────────────────────────────────────────────────────────
   const [userProfile, setUserProfile] = useState<{ name?: string; email?: string; phone?: string } | null>(null);
@@ -183,33 +195,13 @@ export function AppSidebar() {
         )}
       </div>
 
-      {/* Search */}
+      {/* Search — keyboard-navigable, select-only stock picker */}
       {(!collapsed || isMobileDrawer) && (
         <div className="p-4 shrink-0">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Search NSE ticker…"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-9 bg-secondary/50 border-border/50 focus:border-primary/50 focus:ring-primary/20"
-            />
-            {searchResults.length > 0 && (
-              <div className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-lg border border-border/50 bg-popover shadow-float">
-                {searchResults.map((s) => (
-                  <Link
-                    key={s.symbol}
-                    href={`/dashboard?ticker=${s.symbol}`}
-                    onClick={() => setSearchQuery("")}
-                    className="flex flex-col px-3 py-2 transition-colors hover:bg-secondary/50"
-                  >
-                    <span className="text-sm font-medium">{s.symbol}</span>
-                    <span className="truncate text-xs text-muted-foreground">{s.name}</span>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </div>
+          <SymbolSearch
+            placeholder="Search NSE stock…"
+            onSelect={(sym) => router.push(`/dashboard?ticker=${sym}`)}
+          />
         </div>
       )}
 
@@ -248,26 +240,55 @@ export function AppSidebar() {
         })}
       </nav>
 
-      {/* Watchlist */}
+      {/* Watchlist — default list (collapsible + scrollable); indices fallback */}
       {(!collapsed || isMobileDrawer) && (
         <div className="border-t border-border/50 p-4 shrink-0">
-          <div className="mb-3 flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Watchlist
+          <button
+            onClick={toggleWl}
+            className="mb-2 flex w-full items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <span className="flex items-center gap-1.5">
+              <Star className="h-3.5 w-3.5 text-primary" /> {wlStocks.length ? "Watchlist" : "Indices"}
             </span>
-            <Star className="h-3.5 w-3.5 text-primary" />
-          </div>
-          <div className="space-y-1">
-            {DEFAULT_WATCHLIST.slice(0, 4).map((ticker) => (
-              <Link
-                key={ticker}
-                href={`/dashboard?ticker=${ticker}`}
-                className="flex items-center justify-between rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-secondary/50"
-              >
-                <span className="font-medium">{ticker}</span>
-              </Link>
-            ))}
-          </div>
+            <ChevronDown className={cn("h-4 w-4 transition-transform", !wlOpen && "-rotate-90")} />
+          </button>
+          {wlOpen && (
+            <div className="space-y-0.5 max-h-56 overflow-y-auto pr-1">
+              {wlStocks.length > 0 ? (
+                wlStocks.map((sym) => (
+                  <Link
+                    key={sym}
+                    href={`/dashboard?ticker=${sym}`}
+                    className="flex items-center rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-secondary/50"
+                  >
+                    <span className="font-medium">{sym}</span>
+                  </Link>
+                ))
+              ) : indices.length > 0 ? (
+                indices.map((ix) => (
+                  <Link
+                    key={ix.symbol}
+                    href="/macro"
+                    className="flex items-center justify-between rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-secondary/50"
+                  >
+                    <span className="font-medium">{ix.name}</span>
+                    <span className="flex items-baseline gap-1.5 font-mono text-xs">
+                      <span>{ix.value?.toLocaleString("en-IN")}</span>
+                      {ix.change_pct != null && (
+                        <span className={ix.change_pct >= 0 ? "text-green-500" : "text-destructive"}>
+                          {ix.change_pct >= 0 ? "+" : ""}{ix.change_pct}%
+                        </span>
+                      )}
+                    </span>
+                  </Link>
+                ))
+              ) : (
+                <p className="px-2 py-1.5 text-xs text-muted-foreground">
+                  No stocks yet — add some on the Watchlist page.
+                </p>
+              )}
+            </div>
+          )}
         </div>
       )}
 
