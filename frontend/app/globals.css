@@ -23,8 +23,8 @@
   --accent-foreground: oklch(0.99 0.01 250);
   --destructive: oklch(0.58 0.22 25);
   --destructive-foreground: oklch(0.99 0.01 25);
-  --border: oklch(0 0 0 / 0.06);            /* subtle translucent — depth, not clutter */
-  --input: oklch(0 0 0 / 0.10);
+  --border: oklch(0 0 0 / 0.16);            /* visible separators (was 0.06 — nearly invisible) */
+  --input: oklch(0 0 0 / 0.22);             /* clearer edges on textboxes/buttons */
   --ring: oklch(0.62 0.17 160 / 0.45);
 
   /* Fintech specific colors */
@@ -88,8 +88,8 @@
   --accent-foreground: oklch(0.98 0.01 250);
   --destructive: oklch(0.6 0.2 25);
   --destructive-foreground: oklch(0.98 0.01 25);
-  --border: oklch(0.22 0.01 165);
-  --input: oklch(0.18 0.01 165);
+  --border: oklch(0.30 0.01 165);
+  --input: oklch(0.30 0.01 165);
   --ring: oklch(0.55 0.22 250);
   --chart-1: oklch(0.72 0.19 160);
   --chart-2: oklch(0.55 0.22 250);
