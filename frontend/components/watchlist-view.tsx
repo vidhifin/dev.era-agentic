@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { safeJson, friendlyMessage, toUserMessage } from "@/lib/http";
 import { SymbolSearch } from "@/components/symbol-search";
-import { Star, Plus, Trash2, X, Loader2, AlertTriangle, Pencil } from "lucide-react";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { Star, Plus, Trash2, X, Loader2, AlertTriangle, Pencil, Filter, Download } from "lucide-react";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "";
 const MAX_WATCHLISTS = 5;
@@ -68,6 +69,8 @@ export function WatchlistView() {
   const [error, setError] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [filters, setFilters] = useState<Record<string, { min: string; max: string }>>({});
+  const [filterOpen, setFilterOpen] = useState(false);
 
   useEffect(() => { setUid(getUserId()); }, []);
 
@@ -191,6 +194,48 @@ export function WatchlistView() {
 
   const sortedLists = [...lists].sort((a, b) => (b.is_default ? 1 : 0) - (a.is_default ? 1 : 0));
 
+  // Client-side min/max filters over the loaded metrics.
+  const activeFilters = useMemo(
+    () => Object.values(filters).filter((f) => f && (f.min !== "" || f.max !== "")).length,
+    [filters]
+  );
+  const filteredStocks = useMemo(
+    () =>
+      stocks.filter((s) =>
+        COLS.every((c) => {
+          const f = filters[c.key as string];
+          if (!f) return true;
+          const raw = s[c.key];
+          const v = typeof raw === "number" ? raw : raw == null || raw === "" ? null : Number(raw);
+          if (f.min !== "" && (v == null || v < Number(f.min))) return false;
+          if (f.max !== "" && (v == null || v > Number(f.max))) return false;
+          return true;
+        })
+      ),
+    [stocks, filters]
+  );
+  const setFilter = (key: string, side: "min" | "max", val: string) =>
+    setFilters((f) => ({ ...f, [key]: { min: f[key]?.min ?? "", max: f[key]?.max ?? "", [side]: val } }));
+  const clearFilters = () => setFilters({});
+
+  function exportCsv() {
+    const esc = (x: any) => {
+      const t = String(x ?? "");
+      return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+    };
+    const header = ["Symbol", "Name", ...COLS.map((c) => c.label)];
+    const rows = filteredStocks.map((s) =>
+      [s.symbol, s.name ?? "", ...COLS.map((c) => s[c.key] ?? "")].map(esc).join(",")
+    );
+    const csv = [header.map(esc).join(","), ...rows].join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(lists.find((l) => l.id === activeId)?.name || "watchlist").replace(/\s+/g, "_")}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="space-y-2">
       {error && (
@@ -227,8 +272,46 @@ export function WatchlistView() {
           </div>
         )}
         {activeId && (
-          <div className="ml-auto w-full sm:w-72">
-            <SymbolSearch onSelect={(sym) => addStock(sym)} placeholder="+ Add a stock — type to search…" />
+          <div className="ml-auto flex w-full items-center gap-2 sm:w-auto">
+            <div className="flex-1 sm:w-60">
+              <SymbolSearch onSelect={(sym) => addStock(sym)} placeholder="+ Add a stock…" />
+            </div>
+            <Popover open={filterOpen} onOpenChange={setFilterOpen}>
+              <PopoverTrigger asChild>
+                <button className={cn("flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm transition-colors shrink-0",
+                  activeFilters ? "border-primary/40 bg-primary/10 text-primary" : "border-border/60 hover:bg-secondary/40")}>
+                  <Filter className="h-3.5 w-3.5" /> Filter{activeFilters ? ` (${activeFilters})` : ""}
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-80 p-0">
+                <div className="flex items-center justify-between border-b border-border/50 px-4 py-2.5">
+                  <span className="text-xs font-semibold uppercase tracking-wider">Filter stocks</span>
+                  <button onClick={clearFilters} className="text-xs font-medium text-primary hover:underline">Clear all</button>
+                </div>
+                <div className="max-h-80 space-y-3 overflow-y-auto p-4">
+                  {COLS.map((c) => (
+                    <div key={c.key}>
+                      <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{c.label}</label>
+                      <div className="mt-1 grid grid-cols-2 gap-2">
+                        <input type="number" inputMode="decimal" placeholder="Min" value={filters[c.key as string]?.min ?? ""}
+                          onChange={(e) => setFilter(c.key as string, "min", e.target.value)}
+                          className="rounded-md border border-border/60 bg-transparent px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
+                        <input type="number" inputMode="decimal" placeholder="Max" value={filters[c.key as string]?.max ?? ""}
+                          onChange={(e) => setFilter(c.key as string, "max", e.target.value)}
+                          className="rounded-md border border-border/60 bg-transparent px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="border-t border-border/50 p-3">
+                  <button onClick={() => setFilterOpen(false)} className="w-full rounded-md bg-primary py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">Done</button>
+                </div>
+              </PopoverContent>
+            </Popover>
+            <button onClick={exportCsv} disabled={!filteredStocks.length}
+              className="flex shrink-0 items-center gap-1.5 rounded-md border border-border/60 px-3 py-1.5 text-sm hover:bg-secondary/40 disabled:opacity-50">
+              <Download className="h-3.5 w-3.5" /> Export
+            </button>
           </div>
         )}
       </div>
@@ -248,6 +331,11 @@ export function WatchlistView() {
             <p className="font-semibold">This watchlist is empty</p>
             <p className="mt-1 text-sm">Use the search above to add a stock.</p>
           </div>
+        ) : filteredStocks.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
+            <p className="font-semibold">No stocks match the filters</p>
+            <button onClick={clearFilters} className="mt-2 text-sm font-medium text-primary hover:underline">Clear filters</button>
+          </div>
         ) : (
           <div className="rounded-lg border border-border/50 overflow-hidden">
             <div className="overflow-x-auto">
@@ -261,7 +349,7 @@ export function WatchlistView() {
                   </tr>
                 </thead>
                 <tbody>
-                  {stocks.map((s, i) => (
+                  {filteredStocks.map((s, i) => (
                     <tr key={s.symbol} className="border-b border-border/20 last:border-0 hover:bg-primary/5">
                       <td className="px-3 py-1.5 text-right text-xs text-muted-foreground tabular-nums">{i + 1}</td>
                       <td className="px-3 py-1.5">
