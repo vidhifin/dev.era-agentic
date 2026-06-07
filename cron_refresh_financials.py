@@ -39,6 +39,17 @@ PROTECT = [  # financial value columns we must never silently overwrite
     "free_cash_flow","dividend_payout_pct",
 ]
 
+def _material(o, n, tol=0.005):
+    """True if an o->n change is material enough to log (>0.5% or sign flip).
+    Note: reverts happen regardless — this only controls log noise."""
+    try:
+        o = float(o); n = float(n)
+        if o == 0: return abs(n) > 1e-6
+        if (o > 0) != (n > 0): return True
+        return abs(n - o) / abs(o) > tol
+    except (TypeError, ValueError):
+        return o != n
+
 def target_fy(today=None):
     d = today or datetime.date.today()
     # Indian FY ends 31 Mar; FY label = year of that March. Latest completed FY:
@@ -96,9 +107,14 @@ def main():
     if targets:
         im.build_financials(targets, force=True)
 
-    # 4. reconcile — revert any pre-existing non-null cell that changed
+    # 4. phantom guard FIRST — drop both-null rows the scrape may have re-created,
+    #    so transient empty FY rows don't get logged as NEW_YEAR churn.
     con = duckdb.connect(DB, read_only=False)
-    reverts = 0; new_rows = 0; fills = 0
+    con.execute("DELETE FROM financials WHERE period='annual' AND revenue IS NULL AND net_profit IS NULL")
+
+    # 5. reconcile — protect historical data: revert ANY pre-existing non-null cell
+    #    that changed (always), but only LOG material changes (>0.5%); skip rounding noise.
+    reverts = 0; noise = 0; new_rows = 0; fills = 0
     if targets:
         cols = ["symbol","year"] + PROTECT
         q = f"SELECT {','.join(cols)} FROM financials WHERE period='annual' AND symbol IN ({','.join(['?']*len(targets))})"
@@ -112,29 +128,27 @@ def main():
             for col in PROTECT:
                 o, n = oldvals[col], newvals[col]
                 if o is not None and n != o:
-                    # historical value changed -> revert to protect past data
+                    # historical value changed -> revert to protect past data (always)
                     con.execute(f"UPDATE financials SET {col}=? WHERE symbol=? AND year=? AND period='annual'", [o, key[0], key[1]])
-                    reverts += 1; log.append([key[0], key[1], f"REVERT:{col}", o, n])
+                    if _material(o, n):
+                        reverts += 1; log.append([key[0], key[1], f"REVERT:{col}", o, n])
+                    else:
+                        noise += 1   # rounding-level; reverted silently
                 elif o is None and n is not None:
                     fills += 1; log.append([key[0], key[1], f"FILL:{col}", "", n])
     con.close()
 
-    # 5. yfinance cash fill (SOURCE 2) — fill-null-only
+    # 6. yfinance cash fill (SOURCE 2) — fill-null-only, non-destructive
     if cash_targets:
         im.build_cash_from_yfinance(cash_targets)
-
-    # 6. phantom guard
-    con = duckdb.connect(DB, read_only=False)
-    con.execute("DELETE FROM financials WHERE period='annual' AND revenue IS NULL AND net_profit IS NULL")
-    con.close()
 
     # 7. change-log
     logpath = f"{bdir}/changelog_{ts}.csv"
     with open(logpath, "w", newline="") as f:
         w = csv.writer(f); w.writerow(["symbol","year","action","old","new"]); w.writerows(log)
-    print(f"DONE: new_year_rows={new_rows} cells_filled={fills} historical_reverts={reverts} | log={logpath}", flush=True)
+    print(f"DONE: new_year_rows={new_rows} cells_filled={fills} material_reverts={reverts} rounding_reverts_silent={noise} | log={logpath}", flush=True)
     if reverts:
-        print(f"  ⚠ {reverts} historical cells were about to be overwritten and were REVERTED — review {logpath}", flush=True)
+        print(f"  ⚠ {reverts} MATERIAL historical cells were about to be overwritten and were REVERTED — review {logpath}", flush=True)
 
 if __name__ == "__main__":
     main()
