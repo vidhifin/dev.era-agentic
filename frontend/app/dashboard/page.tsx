@@ -14,7 +14,61 @@ import { ShareholdingChart } from "@/components/shareholding-chart";
 import { IndexComparisonChart } from "@/components/index-comparison-chart";
 import { SymbolSearch } from "@/components/symbol-search";
 import { MarketOverview } from "@/components/market-overview";
+import { StatementTable, type RowDef } from "@/components/statement-table";
+import { DocumentQA } from "@/components/report-analysis-view";
 import { api, ApiError } from "@/lib/api";
+
+// ── Screener-style statement row configs (driven by /api/financials) ──────────
+const _div = (a: any, b: any): number | null =>
+  a != null && b != null && Number(b) !== 0 ? (Number(a) / Number(b)) : null;
+const _pct = (a: any, b: any): number | null => { const r = _div(a, b); return r == null ? null : r * 100; };
+
+const PL_ROWS: RowDef[] = [
+  { label: "Revenue", key: "revenue", bold: true },
+  { label: "Other income", key: "other_income" },
+  { label: "EBITDA", key: "ebitda" },
+  { label: "Depreciation", key: "depreciation_amortisation" },
+  { label: "Interest", key: "interest_expense" },
+  { label: "Profit before tax", key: "profit_before_tax" },
+  { label: "Tax", key: "tax_expense" },
+  { label: "Net profit", key: "net_profit", bold: true },
+  { label: "EPS", key: "eps", fmt: "rs" },
+  { label: "EBITDA margin", derive: (r) => _pct(r.ebitda, r.revenue), fmt: "pct", muted: true },
+  { label: "Net margin", derive: (r) => _pct(r.net_profit, r.revenue), fmt: "pct", muted: true },
+];
+const BS_ROWS: RowDef[] = [
+  { label: "Equity", key: "equity", bold: true },
+  { label: "Borrowings (debt)", key: "debt" },
+  { label: "Fixed assets", key: "fixed_assets" },
+  { label: "Investments", key: "investments_bs" },
+  { label: "Cash & equivalents", key: "cash_equivalents" },
+  { label: "Total liabilities", key: "liabilities" },
+  { label: "Total assets", key: "assets", bold: true },
+  { label: "Book value / share", key: "book_value_per_share", fmt: "rs" },
+];
+const CF_ROWS: RowDef[] = [
+  { label: "Operating cash flow", key: "operating_cash_flow" },
+  { label: "Investing cash flow", key: "investing_cf" },
+  { label: "Financing cash flow", key: "cash_from_financing" },
+  { label: "Net cash flow", key: "net_cash_flow", bold: true },
+  { label: "Capex", key: "capital_expenditure" },
+  { label: "Free cash flow", derive: (r) => r.free_cash_flow ?? _div(r.operating_cash_flow != null && r.capital_expenditure != null ? r.operating_cash_flow - r.capital_expenditure : null, 1), bold: true },
+];
+const RATIO_ROWS: RowDef[] = [
+  { label: "ROE", derive: (r) => _pct(r.net_profit, r.equity), fmt: "pct", bold: true },
+  { label: "ROCE", derive: (r) => _pct((r.profit_before_tax ?? 0) + (r.interest_expense ?? 0), (r.equity ?? 0) + (r.debt ?? 0)), fmt: "pct", bold: true },
+  { label: "Debt / Equity", derive: (r) => _div(r.debt, r.equity), fmt: "x" },
+  { label: "EBITDA margin", derive: (r) => _pct(r.ebitda, r.revenue), fmt: "pct" },
+  { label: "Net margin", derive: (r) => _pct(r.net_profit, r.revenue), fmt: "pct" },
+  { label: "Interest coverage", derive: (r) => _div((r.profit_before_tax ?? 0) + (r.interest_expense ?? 0), r.interest_expense), fmt: "x" },
+  { label: "Effective tax", derive: (r) => _pct(r.tax_expense, r.profit_before_tax), fmt: "pct" },
+  { label: "Dividend payout", key: "dividend_payout_pct", fmt: "pct" },
+];
+const QUARTER_ROWS: RowDef[] = [
+  { label: "Revenue", key: "revenue", bold: true },
+  { label: "Net profit", key: "net_profit", bold: true },
+  { label: "EPS", key: "eps", fmt: "rs" },
+];
 import { useStockData } from "@/hooks/useStockData";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -343,6 +397,17 @@ function DashboardContent() {
     }
   }, [ticker, showToast]);
 
+  // Full financial statements for the P&L / BS / CF / Ratios / Quarters tabs.
+  const [fin, setFin] = useState<{ annual: any[]; quarterly: any[] }>({ annual: [], quarterly: [] });
+  useEffect(() => {
+    if (!ticker) { setFin({ annual: [], quarterly: [] }); return; }
+    let alive = true;
+    api.get<{ success: boolean; annual: any[]; quarterly: any[] }>(`/api/financials/${encodeURIComponent(ticker)}`)
+      .then((d) => { if (alive && d?.success) setFin({ annual: d.annual || [], quarterly: d.quarterly || [] }); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [ticker]);
+
   return (
     <div className="min-h-screen bg-background">
       {/* Sidebar — fixed overlay, always rendered */}
@@ -512,51 +577,30 @@ function DashboardContent() {
               />
             </div>
 
-            {/* Tabs */}
+            {/* Tabs — Screener.in-style breakdown */}
             <Tabs defaultValue="overview" className="w-full">
-              <TabsList className="glass-card h-auto p-1 overflow-x-auto flex-nowrap w-full">
-                <TabsTrigger
-                  value="overview"
-                  className="flex items-center gap-1.5 shrink-0 data-[state=active]:bg-primary/20 data-[state=active]:text-primary"
-                >
-                  <LayoutDashboard className="h-4 w-4" />
-                  <span>Overview</span>
-                </TabsTrigger>
-                <TabsTrigger
-                  value="financials"
-                  className="flex items-center gap-1.5 shrink-0 data-[state=active]:bg-primary/20 data-[state=active]:text-primary"
-                >
-                  <BarChart3 className="h-4 w-4" />
-                  <span>Financials</span>
-                </TabsTrigger>
-                <TabsTrigger
-                  value="era-intel"
-                  className="flex items-center gap-1.5 shrink-0 data-[state=active]:bg-accent/20 data-[state=active]:text-accent"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  <span>ERA Intelligence</span>
-                </TabsTrigger>
-                <TabsTrigger
-                  value="analyst"
-                  className="flex items-center gap-1.5 shrink-0 data-[state=active]:bg-accent/20 data-[state=active]:text-accent"
-                >
-                  <Bot className="h-4 w-4" />
-                  <span>AI Analyst Friend</span>
-                </TabsTrigger>
-                <TabsTrigger
-                  value="peer"
-                  className="flex items-center gap-1.5 shrink-0 data-[state=active]:bg-primary/20 data-[state=active]:text-primary"
-                >
-                  <Eye className="h-4 w-4" />
-                  <span>Peer Lens</span>
-                </TabsTrigger>
-                <TabsTrigger
-                  value="sector"
-                  className="flex items-center gap-1.5 shrink-0 data-[state=active]:bg-primary/20 data-[state=active]:text-primary"
-                >
-                  <Layers className="h-4 w-4" />
-                  <span>Sector Analysis</span>
-                </TabsTrigger>
+              <TabsList className="glass-card h-auto p-1 overflow-x-auto flex-nowrap w-full justify-start">
+                {[
+                  ["overview", "Overview"],
+                  ["chart", "Chart"],
+                  ["analysis", "Analysis"],
+                  ["peers", "Peers"],
+                  ["quarters", "Quarters"],
+                  ["pnl", "Profit & Loss"],
+                  ["balance", "Balance Sheet"],
+                  ["cashflow", "Cash Flow"],
+                  ["ratios", "Ratios"],
+                  ["investors", "Investors"],
+                  ["documents", "Documents"],
+                ].map(([v, label]) => (
+                  <TabsTrigger
+                    key={v}
+                    value={v}
+                    className="shrink-0 text-sm data-[state=active]:bg-primary/20 data-[state=active]:text-primary"
+                  >
+                    {label}
+                  </TabsTrigger>
+                ))}
               </TabsList>
 
               <TabsContent value="overview" className="mt-6 space-y-6">
@@ -566,24 +610,47 @@ function DashboardContent() {
                 <FinancialTable data={financialData} />
               </TabsContent>
 
-              <TabsContent value="financials" className="mt-6">
-                <FinancialTable data={financialData} />
+              <TabsContent value="chart" className="mt-6 space-y-6">
+                <StockChart data={priceHistory} />
+                <IndexComparisonChart ticker={ticker} />
               </TabsContent>
 
-              <TabsContent value="era-intel" className="mt-6">
+              <TabsContent value="analysis" className="mt-6 space-y-6">
                 <EraIntelligence ticker={ticker} />
-              </TabsContent>
-
-              <TabsContent value="analyst" className="mt-6">
                 <AnalystFriend ticker={ticker} />
               </TabsContent>
 
-              <TabsContent value="peer" className="mt-6">
+              <TabsContent value="peers" className="mt-6 space-y-6">
                 <PeerLens ticker={ticker} />
+                <SectorBenchmarks ticker={ticker} />
               </TabsContent>
 
-              <TabsContent value="sector" className="mt-6">
-                <SectorBenchmarks ticker={ticker} />
+              <TabsContent value="quarters" className="mt-6">
+                <StatementTable periods={fin.quarterly} rows={QUARTER_ROWS} />
+              </TabsContent>
+
+              <TabsContent value="pnl" className="mt-6">
+                <StatementTable periods={fin.annual} rows={PL_ROWS} />
+              </TabsContent>
+
+              <TabsContent value="balance" className="mt-6">
+                <StatementTable periods={fin.annual} rows={BS_ROWS} />
+              </TabsContent>
+
+              <TabsContent value="cashflow" className="mt-6">
+                <StatementTable periods={fin.annual} rows={CF_ROWS} />
+              </TabsContent>
+
+              <TabsContent value="ratios" className="mt-6">
+                <StatementTable periods={fin.annual} rows={RATIO_ROWS} />
+              </TabsContent>
+
+              <TabsContent value="investors" className="mt-6">
+                <ShareholdingChart data={shareholding} />
+              </TabsContent>
+
+              <TabsContent value="documents" className="mt-6">
+                <DocumentQA ticker={ticker} />
               </TabsContent>
             </Tabs>
           </div>

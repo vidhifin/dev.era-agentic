@@ -381,7 +381,7 @@ export function ReportAnalysisView() {
 // ─────────────────────────────────────────────────────────────────────────────
 //  Document Q&A sub-view — RAG over era_docs.duckdb
 // ─────────────────────────────────────────────────────────────────────────────
-function DocumentQA({ ticker }: { ticker: string }) {
+export function DocumentQA({ ticker }: { ticker: string }) {
   const [status, setStatus] = useState<DocStatus | null>(null);
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);

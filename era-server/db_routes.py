@@ -1202,6 +1202,53 @@ def quarterly(ticker: str):
                             content={"success": False, "error": str(e)})
 
 
+_FIN_COLS = [
+    "year", "quarter", "revenue", "other_income", "ebitda", "depreciation_amortisation",
+    "interest_expense", "profit_before_tax", "tax_expense", "net_profit", "eps",
+    "equity", "debt", "assets", "liabilities", "fixed_assets", "investments_bs",
+    "cash_equivalents", "shares_outstanding", "book_value_per_share",
+    "operating_cash_flow", "investing_cf", "cash_from_financing", "capital_expenditure",
+    "free_cash_flow", "net_cash_flow", "dividend_payout_pct",
+]
+
+
+@router.get("/api/financials/{ticker}")
+def financials_full(ticker: str):
+    """Full annual + quarterly statements (every financials column) for the
+    Screener-style P&L / Balance Sheet / Cash Flow / Ratios / Quarters tabs."""
+    if not db_available():
+        return _no_db()
+    sym = ticker.upper().strip().replace(".NS", "").replace(".BO", "")
+    sel = ", ".join(_FIN_COLS)
+
+    def _fetch(where: str, order: str, limit: int = 0):
+        q = f"SELECT {sel} FROM financials WHERE symbol = ? AND {where} ORDER BY {order}"
+        if limit:
+            q += f" LIMIT {limit}"
+        rows = qry(q, [sym])
+        out = []
+        for r in rows:
+            d = {c: sf(v) for c, v in zip(_FIN_COLS, r)}
+            if d["year"] is None:
+                continue
+            d["year"] = int(d["year"])
+            d["quarter"] = int(d["quarter"]) if d["quarter"] is not None else 0
+            out.append(d)
+        return out
+
+    try:
+        annual = _fetch("quarter = 0", "year")
+        for d in annual:
+            d["label"] = f"FY{d['year']}"
+        quarterly = list(reversed(_fetch("quarter > 0", "year DESC, quarter DESC", 16)))
+        for d in quarterly:
+            d["label"] = f"Q{d['quarter']} FY{d['year']}"
+        return {"success": True, "symbol": sym, "annual": annual, "quarterly": quarterly}
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        return JSONResponse(status_code=500, content={"success": False, "error": str(e)})
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 #  PORTFOLIO HOLDINGS  (Zerodha + DuckDB enrichment)
 # ══════════════════════════════════════════════════════════════════════════════
