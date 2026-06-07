@@ -26,6 +26,11 @@ export function useStockData(ticker: string = "RELIANCE") {
   useEffect(() => {
     let isMounted = true;
     async function fetchData() {
+      if (!ticker) {
+        // No stock selected → market-overview view handles the UI; idle the hook.
+        setData({ stockData: EMPTY_STOCK, priceHistory: EMPTY_PRICE, financialData: EMPTY_FIN, shareholding: EMPTY_SH, isLoading: false, error: null });
+        return;
+      }
       setData(prev => ({ ...prev, isLoading: true, error: null }));
       try {
         const res = await fetch(`/api/stock/${ticker}`);

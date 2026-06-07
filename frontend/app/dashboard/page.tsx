@@ -13,6 +13,7 @@ import { PeerLens } from "@/components/peer-lens";
 import { ShareholdingChart } from "@/components/shareholding-chart";
 import { IndexComparisonChart } from "@/components/index-comparison-chart";
 import { SymbolSearch } from "@/components/symbol-search";
+import { MarketOverview } from "@/components/market-overview";
 import { api, ApiError } from "@/lib/api";
 import { useStockData } from "@/hooks/useStockData";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -315,7 +316,7 @@ function MobileBottomNav({ onMore }: { onMore: () => void }) {
 // ---------------------------------------------------------------------------
 function DashboardContent() {
   const searchParams = useSearchParams();
-  const ticker = searchParams.get("ticker") || "RELIANCE";
+  const ticker = searchParams.get("ticker") || "";
   const { stockData, priceHistory, financialData, shareholding, isLoading, error } = useStockData(ticker);
   const sidebarPadding = useSidebarWidth();
   const { message: toastMessage, show: showToast } = useToast();
@@ -387,7 +388,11 @@ function DashboardContent() {
         </div>
 
         {/* ── Page content ── */}
-        {isLoading ? (
+        {!ticker ? (
+          <div className="p-4 lg:p-6 pb-20 lg:pb-6">
+            <MarketOverview />
+          </div>
+        ) : isLoading ? (
           <LoadingSkeleton />
         ) : error ? (
           <ErrorState error={error} />
