@@ -76,7 +76,12 @@ export function EraIntelligence({ ticker = "" }: { ticker?: string }) {
             <Loader2 className="h-5 w-5 animate-spin" /> Synthesizing price, earnings, valuation, ownership & news…
           </div>
         ) : error ? (
-          <div className="flex items-center gap-3 text-destructive text-sm"><AlertTriangle className="h-4 w-4" />{error}</div>
+          <div className="flex flex-col items-start gap-2 text-sm">
+            <div className="flex items-center gap-2 text-destructive"><AlertTriangle className="h-4 w-4" />{error}</div>
+            <button onClick={load} className="rounded-lg border border-border/60 px-3 py-1.5 text-xs font-medium hover:bg-secondary/40 transition-colors">
+              Retry
+            </button>
+          </div>
         ) : note ? (
           <div className="prose-sm max-w-none">{renderNote(note)}</div>
         ) : (

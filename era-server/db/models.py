@@ -465,6 +465,19 @@ class NewsIngestLog(Base):
     )
 
 
+class EraIntelNote(Base):
+    """Day-cached ERA Intelligence equity note (one row per symbol, refreshed
+    daily). Lives in the shared cache DB so it survives restarts/deploys and is
+    shared across dev+prod — avoids re-running the ~20s build on every deploy."""
+    __tablename__ = "era_intel_notes"
+    symbol: Mapped[str] = mapped_column(String, primary_key=True)
+    gen_date: Mapped[Optional[str]] = mapped_column(String)   # "YYYY-MM-DD"
+    note: Mapped[Optional[str]] = mapped_column(Text)
+    created_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class GapStory(Base):
     __tablename__ = "gap_stories"
     symbol: Mapped[str] = mapped_column(String, primary_key=True)

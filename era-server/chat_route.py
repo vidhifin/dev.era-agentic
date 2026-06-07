@@ -2494,10 +2494,23 @@ def era_intelligence(ticker: str):
         return JSONResponse(status_code=400, content={"error": "ticker required"})
 
     today = datetime.now().strftime("%Y-%m-%d")
-    key   = f"__era_intel_{sym}_{today}__"
-    cached = cache_get(key)
-    if cached:
-        return cached
+
+    # Day-cached in the shared Postgres cache (survives restarts/deploys; shared
+    # across dev+prod), so the ~20s build runs at most once per stock per day.
+    try:
+        from db.engine import CacheSessionLocal
+        from db.models import EraIntelNote
+        from sqlalchemy import select
+        with CacheSessionLocal() as s:
+            row = s.execute(
+                select(EraIntelNote.note).where(
+                    EraIntelNote.symbol == sym, EraIntelNote.gen_date == today
+                )
+            ).first()
+        if row and row[0]:
+            return {"ticker": sym, "note": row[0], "generated_date": today}
+    except Exception as e:
+        print(f"[era-intelligence] cache read error: {e}", flush=True)
 
     api_key = os.getenv("ANTHROPIC_API_KEY")
     if not api_key:
@@ -2523,9 +2536,25 @@ def era_intelligence(ticker: str):
         print(f"[era-intelligence] LLM error for {sym}: {e}", flush=True)
         return JSONResponse(status_code=503, content={"error": "Couldn't generate the note right now."})
 
-    result = {"ticker": sym, "note": note, "generated_date": today}
-    cache_set(key, result, ttl=86400)   # day-keyed; new note tomorrow
-    return result
+    # Persist to the shared cache (best-effort — never fail the response on a
+    # cache write error).
+    try:
+        from db.engine import CacheSessionLocal
+        from db.models import EraIntelNote
+        from sqlalchemy.dialects.postgresql import insert as pg_insert
+        from sqlalchemy import func as _func
+        with CacheSessionLocal() as s:
+            stmt = pg_insert(EraIntelNote).values(symbol=sym, gen_date=today, note=note)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["symbol"],
+                set_={"gen_date": today, "note": note, "created_at": _func.now()},
+            )
+            s.execute(stmt)
+            s.commit()
+    except Exception as e:
+        print(f"[era-intelligence] cache write error: {e}", flush=True)
+
+    return {"ticker": sym, "note": note, "generated_date": today}
 
 
 class EndSessionRequest(BaseModel):
