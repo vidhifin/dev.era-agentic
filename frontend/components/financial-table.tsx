@@ -29,6 +29,13 @@ export function FinancialTable({ data: propsData }: { data?: any }) {
   const data = (activeTab === "annual" ? sourceData.annual : sourceData.quarterly) || [];
   const periodKey = activeTab === "annual" ? "year" : "quarter";
 
+  // Only show Cash Flow / Total Debt when at least one row actually has a value
+  // (otherwise the column is all zeros / blanks — hide it).
+  const hasValue = (key: string) =>
+    data.some((r: any) => r?.[key] != null && Number(r[key]) !== 0);
+  const showCashFlow = hasValue("cashFlow");
+  const showDebt = hasValue("debt");
+
   return (
     <div className="glass-card rounded-xl p-6 animate-fade-in-delay-2">
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -85,12 +92,16 @@ export function FinancialTable({ data: propsData }: { data?: any }) {
               <TableHead className="text-right font-semibold text-foreground">
                 Net Profit
               </TableHead>
-              <TableHead className="text-right font-semibold text-foreground">
-                Cash Flow
-              </TableHead>
-              <TableHead className="text-right font-semibold text-foreground">
-                Total Debt
-              </TableHead>
+              {showCashFlow && (
+                <TableHead className="text-right font-semibold text-foreground">
+                  Cash Flow
+                </TableHead>
+              )}
+              {showDebt && (
+                <TableHead className="text-right font-semibold text-foreground">
+                  Total Debt
+                </TableHead>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -155,12 +166,16 @@ export function FinancialTable({ data: propsData }: { data?: any }) {
                       )}
                     </div>
                   </TableCell>
-                  <TableCell className="text-right font-mono">
-                    {formatCurrency(row.cashFlow)}
-                  </TableCell>
-                  <TableCell className="text-right font-mono text-destructive/80">
-                    {formatCurrency(row.debt)}
-                  </TableCell>
+                  {showCashFlow && (
+                    <TableCell className="text-right font-mono">
+                      {formatCurrency(row.cashFlow)}
+                    </TableCell>
+                  )}
+                  {showDebt && (
+                    <TableCell className="text-right font-mono text-destructive/80">
+                      {formatCurrency(row.debt)}
+                    </TableCell>
+                  )}
                 </TableRow>
               );
             })}

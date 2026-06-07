@@ -5,6 +5,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  LabelList,
   Legend,
   ResponsiveContainer,
   Tooltip,
@@ -12,6 +13,49 @@ import {
   YAxis,
 } from "recharts";
 import { Users } from "lucide-react";
+
+// In-bar % label — only drawn when the segment is tall/wide enough to fit it.
+// White fill with a dark stroke behind it stays readable on every segment colour.
+function renderBarLabel(props: any) {
+  const { x, y, width, height, value } = props;
+  if (value == null || height < 16 || width < 24) return null;
+  return (
+    <text
+      x={x + width / 2}
+      y={y + height / 2}
+      textAnchor="middle"
+      dominantBaseline="central"
+      fontSize={11}
+      fontWeight={600}
+      fill="#ffffff"
+      stroke="rgba(0,0,0,0.35)"
+      strokeWidth={0.6}
+      paintOrder="stroke"
+    >
+      {Number(value).toFixed(1)}%
+    </text>
+  );
+}
+
+// Readable tooltip with an opaque card background (Tailwind tokens resolve here
+// regardless of the underlying colour format).
+function ShTooltip({ active, payload, label }: any) {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="rounded-lg border border-border bg-popover px-3 py-2 text-xs shadow-md">
+      <div className="mb-1 font-semibold text-foreground">{label}</div>
+      {payload.map((p: any) => (
+        <div key={p.dataKey} className="flex items-center justify-between gap-4">
+          <span className="flex items-center gap-1.5 text-muted-foreground">
+            <span className="inline-block h-2 w-2 rounded-sm" style={{ background: p.color }} />
+            {p.name}
+          </span>
+          <span className="font-mono font-medium text-foreground">{Number(p.value).toFixed(2)}%</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 interface ShareholdingRow {
   quarter_end: string;
@@ -86,18 +130,12 @@ export function ShareholdingChart({ data }: { data: ShareholdingRow[] }) {
             domain={[0, 100]}
             unit="%"
           />
-          <Tooltip
-            contentStyle={{
-              background: "hsl(var(--card))",
-              border: "1px solid hsl(var(--border))",
-              borderRadius: 12,
-              fontSize: 12,
-            }}
-            formatter={(v: number, name: string) => [`${Number(v).toFixed(2)}%`, name]}
-          />
+          <Tooltip cursor={{ fill: "hsl(0 0% 50% / 0.08)" }} content={<ShTooltip />} />
           <Legend wrapperStyle={{ fontSize: 12 }} />
           {SERIES.map((s) => (
-            <Bar key={s.key} dataKey={s.key} name={s.name} stackId="sh" fill={s.color} />
+            <Bar key={s.key} dataKey={s.key} name={s.name} stackId="sh" fill={s.color}>
+              <LabelList dataKey={s.key} content={renderBarLabel} />
+            </Bar>
           ))}
         </BarChart>
       </ResponsiveContainer>
