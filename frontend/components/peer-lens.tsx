@@ -118,7 +118,7 @@ export function PeerLens({ ticker = "RELIANCE" }: { ticker?: string }) {
                     <tr className={cn("border-b border-border/20 transition-colors", isCur ? "bg-primary/10" : "hover:bg-secondary/20")}>
                       <td className="px-3 py-3 text-muted-foreground">{r}</td>
                       <td className="px-3 py-3">
-                        <Link href={`/?ticker=${encodeURIComponent(p.symbol)}`} className={cn("font-semibold hover:underline underline-offset-2", isCur ? "text-primary" : "text-foreground")}>
+                        <Link href={`/dashboard?ticker=${encodeURIComponent(p.symbol)}`} className={cn("font-semibold hover:underline underline-offset-2", isCur ? "text-primary" : "text-foreground")}>
                           {p.symbol}
                         </Link>
                         <div className="text-xs text-muted-foreground truncate max-w-[180px]">{p.company_name}</div>

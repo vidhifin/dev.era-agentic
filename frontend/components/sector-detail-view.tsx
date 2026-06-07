@@ -191,7 +191,7 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
                     <tr key={c.symbol} className="hover:bg-primary/5 transition-colors group">
                       <td className="px-4 py-3 text-muted-foreground">{i + 1}</td>
                       <td className="px-4 py-3">
-                        <Link href={`/?ticker=${encodeURIComponent(c.symbol)}`} className="font-semibold text-primary hover:underline">{c.symbol}</Link>
+                        <Link href={`/dashboard?ticker=${encodeURIComponent(c.symbol)}`} className="font-semibold text-primary hover:underline">{c.symbol}</Link>
                         <div className="text-xs text-muted-foreground truncate max-w-[180px]">{c.company_name}</div>
                       </td>
                       <td className="px-4 py-3 text-right font-mono">{fnum(c.score)}</td>

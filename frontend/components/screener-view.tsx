@@ -226,7 +226,7 @@ export function ScreenerView() {
                             >
                               {isSymbol ? (
                                 <Link
-                                  href={`/?ticker=${encodeURIComponent(symbol)}`}
+                                  href={`/dashboard?ticker=${encodeURIComponent(symbol)}`}
                                   className="font-semibold text-primary hover:underline underline-offset-2"
                                 >
                                   {cell}

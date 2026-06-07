@@ -219,6 +219,25 @@ def send_plivo_sms(phone: str, otp: str):
     except Exception as exc:
         log_auth(f"[Auth] Plivo error: {exc}", is_error=True)
 
+def _email_layout(inner_html: str) -> str:
+    """Shared branded wrapper (header + footer) for all ERA transactional emails."""
+    return f"""
+    <div style="background:#f4f6fb;padding:32px 0;font-family:-apple-system,'Segoe UI',Roboto,sans-serif;">
+      <div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e6e9f0;">
+        <div style="background:#0f172a;padding:20px 28px;">
+          <span style="color:#ffffff;font-size:20px;font-weight:800;letter-spacing:-0.3px;">ERA<span style="color:#4285F4;"> AI</span></span>
+        </div>
+        <div style="padding:28px;color:#1f2937;font-size:15px;line-height:1.6;">
+          {inner_html}
+        </div>
+        <div style="padding:16px 28px;border-top:1px solid #eef1f6;color:#9aa3b2;font-size:12px;line-height:1.5;">
+          ERA — research-grade analytics for Indian equities. This is a research tool, not investment advice.
+        </div>
+      </div>
+    </div>
+    """
+
+
 async def send_resend_email(email: str, otp: str):
     resend_key = os.getenv("RESEND_API_KEY")
     if not resend_key:
@@ -230,14 +249,12 @@ async def send_resend_email(email: str, otp: str):
         print("="*50 + "\n")
         return
 
-    html_content = f"""
-    <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
-        <h2>Verify your ERA Dashboard account</h2>
-        <p>Your verification code is:</p>
-        <h1 style="color: #4285F4; letter-spacing: 5px;">{otp}</h1>
-        <p>This code will expire in 5 minutes. If you didn't request this, please ignore this email.</p>
-    </div>
-    """
+    html_content = _email_layout(f"""
+        <h2 style="margin:0 0 8px;font-size:18px;">Verify your email</h2>
+        <p style="margin:0 0 16px;color:#4b5563;">Enter this code to finish signing in to ERA:</p>
+        <div style="font-size:30px;font-weight:800;letter-spacing:8px;color:#0f172a;background:#f4f6fb;border-radius:10px;padding:14px 0;text-align:center;">{otp}</div>
+        <p style="margin:16px 0 0;color:#9aa3b2;font-size:13px;">This code expires in 5 minutes. If you didn't request it, you can safely ignore this email.</p>
+    """)
 
     try:
         async with httpx.AsyncClient() as client:
@@ -267,22 +284,19 @@ async def send_welcome_email(email: str, name: str = ""):
 
     first = (name or "").strip().split(" ")[0] if name else "there"
     app_url = os.getenv("APP_BASE_URL", "https://era-app.fintervue.com")
-    html_content = f"""
-    <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
-        <h2>Welcome to ERA, {first} 👋</h2>
-        <p>Your account is all set. ERA gives you research-grade analytics on
-        2,300+ NSE-listed companies — valuations, financials, promise-vs-delivery
-        scores, sector &amp; macro views, and an AI research assistant.</p>
+    html_content = _email_layout(f"""
+        <h2 style="margin:0 0 8px;font-size:18px;">Welcome to ERA, {first} 👋</h2>
+        <p style="margin:0 0 16px;color:#4b5563;">Your account is all set. ERA gives you research-grade analytics on
+        2,300+ NSE-listed companies — valuations, financials, promise-vs-delivery scores,
+        sector &amp; macro views, and an AI research assistant.</p>
         <p style="margin:24px 0;">
           <a href="{app_url}/dashboard"
-             style="background:#4285F4;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;">
+             style="background:#4285F4;color:#ffffff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;">
              Open your dashboard
           </a>
         </p>
-        <p style="color:#888;font-size:13px;">You're receiving this because you just created an ERA account.
-        ERA is a research tool, not investment advice.</p>
-    </div>
-    """
+        <p style="margin:0;color:#9aa3b2;font-size:13px;">You're receiving this because you just created an ERA account.</p>
+    """)
     try:
         async with httpx.AsyncClient() as client:
             res = await client.post(

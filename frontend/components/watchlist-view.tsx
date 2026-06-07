@@ -247,7 +247,7 @@ export function WatchlistView() {
                     {stocks.map((s) => (
                       <tr key={s.symbol} className="border-b border-border/20 hover:bg-primary/5">
                         <td className="px-3 py-3">
-                          <Link href={`/?ticker=${encodeURIComponent(s.symbol)}`} className="font-semibold text-primary hover:underline underline-offset-2">{s.symbol}</Link>
+                          <Link href={`/dashboard?ticker=${encodeURIComponent(s.symbol)}`} className="font-semibold text-primary hover:underline underline-offset-2">{s.symbol}</Link>
                           <div className="text-xs text-muted-foreground truncate max-w-[200px]">{s.name}</div>
                         </td>
                         {COLS.map((c) => {

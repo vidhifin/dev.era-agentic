@@ -307,7 +307,7 @@ export function RecommendationsView() {
                         >
                           <td className="px-4 py-3">
                             <Link
-                              href={`/?ticker=${encodeURIComponent(r.ticker)}`}
+                              href={`/dashboard?ticker=${encodeURIComponent(r.ticker)}`}
                               className="font-semibold text-primary hover:underline"
                             >
                               {r.ticker}
