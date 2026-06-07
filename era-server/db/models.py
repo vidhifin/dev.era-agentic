@@ -30,6 +30,10 @@ class User(Base):
     phone: Mapped[Optional[str]] = mapped_column(String, unique=True, index=True)
     password_hash: Mapped[Optional[str]] = mapped_column(String)
     created_at: Mapped[Optional[float]] = mapped_column(Float)
+    # Access role: 'customer' (default) or 'admin'. Admins get privileged
+    # features (e.g. uploading/ingesting Ticker documents). Extensible — add
+    # more roles here as the admin surface grows.
+    role: Mapped[str] = mapped_column(String, nullable=False, server_default="customer", default="customer")
 
 
 class OtpCode(Base):

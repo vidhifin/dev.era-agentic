@@ -657,7 +657,9 @@ def get_current_user(request: Request, credentials: HTTPAuthorizationCredentials
         raise HTTPException(status_code=401, detail="User not found")
     from authentication_database import get_webauthn_credentials_by_user
     has_passkey = len(get_webauthn_credentials_by_user(user_id)) > 0
-    return {"id": user["id"], "name": user["name"], "email": user["email"], "phone": user["phone"], "has_passkey": has_passkey, "created_at": None}
+    return {"id": user["id"], "name": user["name"], "email": user["email"], "phone": user["phone"],
+            "role": user.get("role", "customer"), "is_admin": user.get("role") == "admin",
+            "has_passkey": has_passkey, "created_at": None}
 
 
 @router.post("/logout")
@@ -688,6 +690,18 @@ def _require_auth(request: Request, credentials: HTTPAuthorizationCredentials = 
     user = get_user_by_id(user_id)
     if not user:
         raise HTTPException(status_code=401, detail="User not found")
+    return user
+
+
+def require_admin(request: Request, credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
+    """FastAPI dependency: 401 if unauthenticated, 403 if not an admin.
+
+    Reusable across routers for any admin-only feature (the role is read fresh
+    from the DB, so promoting/demoting a user takes effect without re-login).
+    """
+    user = _require_auth(request, credentials)
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
     return user
 
 

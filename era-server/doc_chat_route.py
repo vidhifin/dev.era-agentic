@@ -27,8 +27,9 @@ import duckdb
 import anthropic
 import tiktoken
 from dotenv import load_dotenv
-from fastapi import APIRouter, File, Form, UploadFile, HTTPException
+from fastapi import APIRouter, File, Form, UploadFile, HTTPException, Depends
 from fastapi.responses import JSONResponse
+from user_auth_route import require_admin
 from pydantic import BaseModel
 from openai import OpenAI
 
@@ -868,6 +869,7 @@ async def upload_document(  # async is fine here — heavy work happens in _stor
     doc_type: str        = Form(default="user_upload"),
     label:    str        = Form(default=""),
     file:     UploadFile = File(...),
+    _admin:   dict       = Depends(require_admin),   # admin-only feature
 ):
     """
     Upload a PDF, audio, or video file and index it into era_docs.duckdb.
@@ -977,7 +979,7 @@ class IngestUrlRequest(BaseModel):
 
 
 @router.post("/api/doc-chat/ingest-url")
-def ingest_url(req: IngestUrlRequest):
+def ingest_url(req: IngestUrlRequest, _admin: dict = Depends(require_admin)):  # admin-only
     """
     Ingest a video/audio URL into era_docs.duckdb.
 

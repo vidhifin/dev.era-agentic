@@ -19,7 +19,8 @@ def init_auth_db():
 
 def _user_dict(u: User):
     return {"id": u.id, "name": u.name, "email": u.email,
-            "phone": u.phone, "password_hash": u.password_hash}
+            "phone": u.phone, "password_hash": u.password_hash,
+            "role": getattr(u, "role", None) or "customer"}
 
 
 def get_user_by_email(email: str):
@@ -51,6 +52,19 @@ def update_user_name(user_id: str, name: str):
     with SessionLocal() as s:
         s.execute(update(User).where(User.id == user_id).values(name=name))
         s.commit()
+
+
+VALID_ROLES = ("customer", "admin")
+
+
+def set_user_role(email: str, role: str) -> bool:
+    """Set a user's access role by email. Returns True if a row was updated."""
+    if role not in VALID_ROLES:
+        raise ValueError(f"role must be one of {VALID_ROLES}, got {role!r}")
+    with SessionLocal() as s:
+        res = s.execute(update(User).where(User.email == email).values(role=role))
+        s.commit()
+        return res.rowcount > 0
 
 
 def update_user_phone(user_id: str, phone: str):

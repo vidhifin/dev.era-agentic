@@ -396,6 +396,17 @@ export function DocumentQA({ ticker }: { ticker: string }) {
   const [url, setUrl] = useState("");
   const [ingesting, setIngesting] = useState(false);
 
+  // Only admins may add documents (upload / ingest URL). The server enforces
+  // this too (403) — this just hides the controls for customers.
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    api.get<{ is_admin?: boolean }>("/api/auth/me")
+      .then((u) => { if (alive) setIsAdmin(!!u?.is_admin); })
+      .catch(() => { if (alive) setIsAdmin(false); });
+    return () => { alive = false; };
+  }, []);
+
   const sym = ticker.trim().toUpperCase();
 
   const loadStatus = async (s: string) => {
@@ -592,7 +603,8 @@ export function DocumentQA({ ticker }: { ticker: string }) {
         </div>
       )}
 
-      {/* Add documents */}
+      {/* Add documents — admin-only (server also enforces with 403) */}
+      {isAdmin && (
       <div className="grid md:grid-cols-2 gap-4">
         <div className="glass-card rounded-xl p-4 space-y-3">
           <h4 className="text-sm font-semibold flex items-center gap-2">
@@ -644,8 +656,9 @@ export function DocumentQA({ ticker }: { ticker: string }) {
           <p className="text-[11px] text-muted-foreground">YouTube uses a free transcript API; other URLs are downloaded and transcribed.</p>
         </div>
       </div>
+      )}
 
-      {uploadMsg && (
+      {isAdmin && uploadMsg && (
         <div className="glass-card rounded-xl p-3 text-sm text-muted-foreground">{uploadMsg}</div>
       )}
     </div>
