@@ -969,7 +969,10 @@ async def upload_document(  # async is fine here — heavy work happens in _stor
 class IngestUrlRequest(BaseModel):
     symbol:   str
     url:      str
-    doc_type: str = "concall"
+    # Default to user_upload: a manually-pasted URL is user-provided content and
+    # should not impersonate an official scraped concall. Real concalls are tagged
+    # by the auto-scrape pipeline, not this manual endpoint.
+    doc_type: str = "user_upload"
     label:    str = ""
 
 

@@ -466,7 +466,10 @@ export function DocumentQA({ ticker }: { ticker: string }) {
       const r = await api.post<{ chunks?: number; label?: string }>("/api/doc-chat/ingest-url", {
         symbol: sym,
         url: u,
-        doc_type: "concall",
+        // User-pasted media URLs are user-provided content — tag them as such so
+        // they don't masquerade as official scraped concalls (which sort/retrieve
+        // with higher trust). Genuine concalls come from the auto-scrape pipeline.
+        doc_type: "user_upload",
       });
       setUploadMsg(`Ingested “${r.label || u}”${r.chunks ? ` — ${r.chunks} chunks added.` : "."}`);
       setUrl("");
