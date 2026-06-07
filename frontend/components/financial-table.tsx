@@ -33,6 +33,7 @@ export function FinancialTable({ data: propsData }: { data?: any }) {
   // (otherwise the column is all zeros / blanks — hide it).
   const hasValue = (key: string) =>
     data.some((r: any) => r?.[key] != null && Number(r[key]) !== 0);
+  const showEbitda = hasValue("ebitda");
   const showCashFlow = hasValue("cashFlow");
   const showDebt = hasValue("debt");
 
@@ -86,9 +87,11 @@ export function FinancialTable({ data: propsData }: { data?: any }) {
               <TableHead className="text-right font-semibold text-foreground">
                 Revenue
               </TableHead>
-              <TableHead className="text-right font-semibold text-foreground">
-                EBITDA
-              </TableHead>
+              {showEbitda && (
+                <TableHead className="text-right font-semibold text-foreground">
+                  EBITDA
+                </TableHead>
+              )}
               <TableHead className="text-right font-semibold text-foreground">
                 Net Profit
               </TableHead>
@@ -144,9 +147,11 @@ export function FinancialTable({ data: propsData }: { data?: any }) {
                       )}
                     </div>
                   </TableCell>
-                  <TableCell className="text-right font-mono">
-                    {formatCurrency(row.ebitda)}
-                  </TableCell>
+                  {showEbitda && (
+                    <TableCell className="text-right font-mono">
+                      {formatCurrency(row.ebitda)}
+                    </TableCell>
+                  )}
                   <TableCell className="text-right font-mono">
                     <div className="flex items-center justify-end gap-2">
                       {formatCurrency(row.netProfit)}
