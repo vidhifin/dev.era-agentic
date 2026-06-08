@@ -526,8 +526,14 @@ class LocalDBFetcher:
                 "Cash from Investing":  cash_investing,  # signed from Screener
                 "Cash from Financing":  fin_cf,
                 "Net Cash Flow":        ncf_est,         # Screener's own or computed
-                "Free Cash Flow":       fcf,             # Screener's own or OCF−CapEx
-                "Capital Expenditure":  capex_true,      # reconstructed: ΔFixedAssets + Depreciation
+                "Free Cash Flow":       fcf,             # Screener's own (scraped as-is)
+                # Capital Expenditure = Screener "Fixed assets purchased" (gross PP&E,
+                # == Yahoo CapEx) from the capital_expenditure column. Falls back to the
+                # ΔFixedAssets+D&A reconstruction only for rows not yet backfilled.
+                "Capital Expenditure":  [
+                    (cx if cx is not None else ct)
+                    for cx, ct in zip(capex, capex_true)
+                ],
             }
         }
 
