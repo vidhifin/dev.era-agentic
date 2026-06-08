@@ -238,7 +238,7 @@ def _extract_promises(symbol: str, chunks: list[dict], promise_year: int) -> lis
 
     resp = client.messages.create(
         model=HAIKU_MODEL,
-        max_tokens=1200,
+        max_tokens=4096,
         messages=[{"role": "user", "content": prompt}],
     )
     in_tok  = resp.usage.input_tokens
