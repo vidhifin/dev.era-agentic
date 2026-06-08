@@ -12,6 +12,7 @@ Routes:
 
 import os
 import sys
+import re
 import time
 import threading
 from datetime import datetime, timedelta
@@ -1565,23 +1566,64 @@ def _get_indexed_symbols() -> list[str]:
     return _INDEXED_SYMBOLS_CACHE
 
 
+_INDEXED_NAMES_CACHE: dict = {}   # symbol → company_name (lowercased)
+_INDEXED_NAMES_TS: float = 0.0
+_NAME_GENERIC = {"limited", "ltd", "the", "india", "indian", "co", "company",
+                 "corporation", "corp", "and", "of"}
+
+
+def _indexed_symbol_names() -> dict:
+    """{symbol: company_name} for symbols with ingested docs (cached 5 min)."""
+    global _INDEXED_NAMES_CACHE, _INDEXED_NAMES_TS
+    now = time.time()
+    if now - _INDEXED_NAMES_TS < _DOC_CACHE_TTL and _INDEXED_NAMES_CACHE:
+        return _INDEXED_NAMES_CACHE
+    out: dict = {}
+    syms = _get_indexed_symbols()
+    if syms:
+        try:
+            for sym in syms:
+                row = qry("SELECT company_name FROM companies WHERE symbol=?", [sym]) if db_available() else None
+                out[sym] = (row[0][0] if row and row[0][0] else sym)
+        except Exception as e:
+            print(f"[DocRAG] indexed names error: {e}", flush=True)
+            out = {s: s for s in syms}
+    if out:
+        _INDEXED_NAMES_CACHE, _INDEXED_NAMES_TS = out, now
+    return _INDEXED_NAMES_CACHE
+
+
+def _name_tokens(name: str) -> list[str]:
+    toks = re.sub(r"[^a-z0-9 ]", " ", (name or "").lower()).split()
+    return [t for t in toks if t not in _NAME_GENERIC and len(t) > 2]
+
+
 def _resolve_doc_ticker(message: str, context_ticker: str) -> str:
     """
-    Return the best ticker to use for DocRAG:
-    - If context_ticker has indexed docs → use it directly.
-    - Otherwise scan the message for any indexed symbol name/ticker and return the first match.
-    - Returns "" if nothing found.
+    Best ticker for DocRAG:
+    - context_ticker if it has indexed docs.
+    - else the indexed company whose NAME tokens best match the message. Requires the
+      brand (first name token) or the ticker to appear as a whole word, so we don't
+      miss "Infosys"→INFY / "HDFC Bank"→HDFCBANK nor false-match "Bajaj Finance"→INA.
     """
     if context_ticker and _ticker_has_docs(context_ticker):
         return context_ticker
-    symbols = _get_indexed_symbols()
-    if not symbols:
+    names = _indexed_symbol_names()
+    if not names:
         return ""
-    m = message.upper()
-    for sym in symbols:
-        if sym in m:
-            return sym
-    return ""
+    words = set(re.sub(r"[^a-z0-9 ]", " ", (message or "").lower()).split())
+    if not words:
+        return ""
+    best, best_score = "", 0
+    for sym, name in names.items():
+        toks = _name_tokens(name)
+        brand_ok = (toks and toks[0] in words) or (sym.lower() in words)
+        if not brand_ok:
+            continue
+        score = sum(1 for t in toks if t in words) + (1 if sym.lower() in words else 0)
+        if score > best_score:
+            best, best_score = sym, score
+    return best
 
 
 def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str]]:

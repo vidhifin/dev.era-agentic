@@ -592,7 +592,8 @@ function DashboardContent() {
                   <div className="flex flex-wrap gap-3">
                     <Chip label="Revenue" val={latest.revenue} growth={gr(latest.revenue, prevY?.revenue)} />
                     <Chip label="Net Profit" val={latest.netProfit} growth={gr(latest.netProfit, prevY?.netProfit)} />
-                    <Chip label="EBITDA" val={latest.ebitda} growth={gr(latest.ebitda, prevY?.ebitda)} />
+                    {/* EBITDA is not available per-quarter in the DB — only show it when present */}
+                    {latest.ebitda ? <Chip label="EBITDA" val={latest.ebitda} growth={gr(latest.ebitda, prevY?.ebitda)} /> : null}
                     <Chip label="Revenue QoQ" val={latest.revenue} growth={gr(latest.revenue, prevQ?.revenue)} />
                   </div>
                 </div>
