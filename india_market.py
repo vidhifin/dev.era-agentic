@@ -764,8 +764,14 @@ def _parse_year_from_header(hdr: str):
 def _classify_table(row_data: dict) -> str:
     """Determine table type from its row labels."""
     labels = " ".join(row_data.keys())
-    if any(k in labels for k in ("sales", "net sales", "revenue from operations",
-                                  "total revenue", "revenue")):
+    # Require BOTH a revenue-like row AND a P&L-signal row so that KPI/segment
+    # tables (e.g. "Number of showrooms (Sales outlets)") that merely contain the
+    # word "sales" are NOT misread as the P&L and allowed to overwrite real data.
+    has_rev = any(k in labels for k in ("sales", "net sales", "revenue from operations",
+                                         "total revenue", "revenue"))
+    has_pl  = any(k in labels for k in ("net profit", "profit before tax", "operating profit",
+                                        "profit after tax", "expenses", "eps", "pbdit"))
+    if has_rev and has_pl:
         return "pl_or_quarterly"
     if any(k in labels for k in ("total assets", "share capital", "reserves",
                                   "borrowings", "equity share")):
