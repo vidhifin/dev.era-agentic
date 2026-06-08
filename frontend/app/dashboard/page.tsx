@@ -680,7 +680,7 @@ function DashboardContent() {
             <div className="space-y-12 pt-6">
               <section id="sec-overview" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-6">
                 <SectionHeading>Overview</SectionHeading>
-                <StockChart data={priceHistory} />
+                <StockChart data={priceHistory} name={ticker} />
                 <IndexComparisonChart ticker={ticker} />
                 <ShareholdingChart data={shareholding} />
                 {/* Proper financials from /api/financials (same source as Valuation) */}
@@ -695,7 +695,7 @@ function DashboardContent() {
 
               <section id="sec-chart" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-6">
                 <SectionHeading>Chart</SectionHeading>
-                <StockChart data={priceHistory} />
+                <StockChart data={priceHistory} name={ticker} />
                 <IndexComparisonChart ticker={ticker} />
               </section>
 

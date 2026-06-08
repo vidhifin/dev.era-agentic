@@ -126,6 +126,10 @@ export function useStockData(ticker: string = "RELIANCE") {
                 newPriceHistory.push({
                     date: result.dates[i], // Full YYYY-MM-DD date
                     price: px,
+                    open: result.open?.[i] ?? null,
+                    high: result.high?.[i] ?? null,
+                    low: result.low?.[i] ?? null,
+                    volume: result.volume?.[i] ?? null,
                     eps: eps,
                     pe: eps > 0 ? parseFloat((px / eps).toFixed(1)) : 0
                 });
