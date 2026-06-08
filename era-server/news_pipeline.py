@@ -48,7 +48,7 @@ BATCH_SIZE      = 25      # articles per LLM call
 RECENT_WINDOW   = 400     # recent titles compared for near-dup detection
 JACCARD_THRESH  = 0.8
 MAX_AGE_DAYS    = 30
-RSS_PER_QUERY   = 3
+RSS_PER_QUERY   = 6
 
 _NOISE = ["live update", "stock price today", "share price", "intraday",
           "nse bse", "today's price", "price target", "trading halt"]
@@ -67,10 +67,15 @@ MARKET_QUERIES = [
 ]
 GLOBAL_QUERIES = [
     ("US Federal Reserve interest rate decision", "fed"),
-    ("S&P 500 Dow Jones Wall Street markets", "global_markets"),
+    ("US inflation CPI jobs payrolls economy", "macro"),
+    ("S&P 500 Dow Jones Nasdaq Wall Street markets", "global_markets"),
+    ("US tech stocks Nvidia Apple Microsoft AI", "global_markets"),
     ("crude oil Brent WTI OPEC price", "commodities"),
-    ("US dollar index DXY rupee INR", "currency"),
-    ("China economy exports trade", "china"),
+    ("gold silver price safe haven", "commodities"),
+    ("US dollar index DXY rupee INR exchange rate", "currency"),
+    ("China economy exports trade stimulus", "china"),
+    ("global geopolitics tariffs supply chain trade war", "macro"),
+    ("emerging markets Asia equity foreign investment flows", "flows"),
 ]
 
 _STOPWORDS = {

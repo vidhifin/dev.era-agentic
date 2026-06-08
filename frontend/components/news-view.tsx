@@ -36,23 +36,39 @@ interface NewsData {
   error?: string;
 }
 
+interface SectorBlock {
+  sector: string;
+  icon: string;
+  impact: string;
+  summary: string;
+  items: NewsItem[];
+  count: number;
+}
+
 export function NewsView() {
   const [marketNews, setMarketNews] = useState<NewsData>({ items: [] });
   const [globalNews, setGlobalNews] = useState<NewsData>({ items: [] });
   const [stockNews, setStockNews] = useState<NewsData>({ items: [] });
+  const [sectorNews, setSectorNews] = useState<SectorBlock[]>([]);
   const [loadingStocks, setLoadingStocks] = useState(true);
   const [loading, setLoading] = useState<"market" | "global" | "both" | "none">("both");
   const [activeTab, setActiveTab] = useState("market");
 
-  const fetchStockNews = async () => {
+  const fetchStockNews = async (force = false) => {
     setLoadingStocks(true);
     try {
-      const res = await fetch(`${API}/api/my-stock-news`);
-      const data = await res.json();
-      const items = Array.isArray(data.flat_news) ? data.flat_news : [];
-      setStockNews({ items, error: items.length ? undefined : data.error });
+      const [myRes, secRes] = await Promise.all([
+        fetch(`${API}/api/my-stock-news${force ? "?force=1" : ""}`),
+        fetch(`${API}/api/sector-news${force ? "?force=1" : ""}`),
+      ]);
+      const myData = await myRes.json();
+      const items = Array.isArray(myData.flat_news) ? myData.flat_news : [];
+      setStockNews({ items, error: items.length ? undefined : myData.error });
+      const secData = await secRes.json();
+      setSectorNews(Array.isArray(secData.sectors) ? secData.sectors : []);
     } catch {
       setStockNews({ items: [], error: "Failed to connect to the backend." });
+      setSectorNews([]);
     } finally {
       setLoadingStocks(false);
     }
@@ -222,6 +238,92 @@ export function NewsView() {
     );
   };
 
+  const dotColor = (impact: string) =>
+    impact === "positive" ? "bg-green-500" : impact === "negative" ? "bg-red-500" : "bg-gray-400";
+
+  const compactNewsRow = (it: NewsItem, i: number, accent = "border-green-500/50") => (
+    <a
+      key={i}
+      href={it.url || "#"}
+      target={it.url ? "_blank" : undefined}
+      rel="noopener noreferrer"
+      className={cn("block rounded-lg border-l-2 bg-background/40 px-3 py-2 transition-colors", accent,
+        it.url ? "hover:bg-secondary/50 cursor-pointer" : "")}
+    >
+      <div className="flex items-center gap-2 text-[11px] text-muted-foreground mb-0.5">
+        <span className={cn("h-1.5 w-1.5 rounded-full", dotColor(it.impact))} />
+        <span className="font-medium text-foreground/60">{(it as any).ticker || it.source || "News"}</span>
+        <span>·</span>
+        <span>{formatDate(it.pub_date)}</span>
+        {it.url && <ExternalLink className="h-3 w-3 ml-auto opacity-60" />}
+      </div>
+      <p className="text-sm font-medium leading-snug line-clamp-2">{it.headline}</p>
+      {it.insight && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{it.insight}</p>}
+    </a>
+  );
+
+  const renderSectorBlock = (b: SectorBlock) => (
+    <div key={b.sector} className="glass-card rounded-xl p-4 space-y-3">
+      <div className="flex items-center gap-2">
+        <span className="text-lg leading-none">{b.icon}</span>
+        <span className="font-semibold text-sm">{b.sector}</span>
+        <span className={cn("ml-auto h-2.5 w-2.5 rounded-full", dotColor(b.impact))} title={`Sentiment: ${b.impact}`} />
+      </div>
+      {b.summary && (
+        <div className="rounded-lg border-l-2 border-primary/60 bg-secondary/30 px-3 py-2 text-xs text-muted-foreground leading-relaxed">
+          {b.summary}
+        </div>
+      )}
+      <div className="space-y-2">{b.items.map((it, i) => compactNewsRow(it, i))}</div>
+    </div>
+  );
+
+  const renderStocksAndSectors = () => {
+    if (loadingStocks) {
+      return (
+        <div className="grid gap-6 lg:grid-cols-2">
+          {[0, 1].map((c) => (
+            <div key={c} className="space-y-3">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="glass-card rounded-xl p-4 h-32 animate-pulse" />
+              ))}
+            </div>
+          ))}
+        </div>
+      );
+    }
+    return (
+      <div className="grid gap-6 lg:grid-cols-2">
+        {/* Your Stocks */}
+        <div className="space-y-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+            <TrendingUp className="h-4 w-4" /> Your Stocks
+          </h3>
+          {stockNews.items.length === 0 ? (
+            <div className="glass-card rounded-xl p-6 text-sm text-muted-foreground text-center">
+              No stock views yet — browse some stocks in the Markets tab first.
+            </div>
+          ) : (
+            <div className="space-y-2">{stockNews.items.slice(0, 25).map((it, i) => compactNewsRow(it, i, "border-primary/50"))}</div>
+          )}
+        </div>
+        {/* Sector Pulse */}
+        <div className="space-y-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+            <Globe className="h-4 w-4" /> Sector Pulse
+          </h3>
+          {sectorNews.length === 0 ? (
+            <div className="glass-card rounded-xl p-6 text-sm text-muted-foreground text-center">
+              Sector news is being gathered — check back shortly.
+            </div>
+          ) : (
+            <div className="space-y-4">{sectorNews.map(renderSectorBlock)}</div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6 animate-fade-in">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -238,7 +340,7 @@ export function NewsView() {
         <Button 
           variant="outline" 
           size="sm" 
-          onClick={() => activeTab === "stocks" ? fetchStockNews() : fetchNews(activeTab as "market" | "global", true)}
+          onClick={() => activeTab === "stocks" ? fetchStockNews(true) : fetchNews(activeTab as "market" | "global", true)}
           disabled={loading !== "none" || loadingStocks}
           className="w-fit"
         >
@@ -272,7 +374,7 @@ export function NewsView() {
         </TabsContent>
 
         <TabsContent value="stocks" className="mt-0 outline-none">
-          {renderNewsCards(stockNews, loadingStocks, "stocks")}
+          {renderStocksAndSectors()}
         </TabsContent>
       </Tabs>
     </div>

@@ -614,6 +614,110 @@ async def get_global_news(force: int = 0):
     return JSONResponse(result)
 
 
+# ── Sector Pulse: group the unified stock-news feed by sector ──────────────────
+_SECTOR_ICON_MAP = [
+    (("pharma", "health", "drug", "hospital", "biotech", "life scien"), "💊"),
+    (("bank", "financ", "nbfc", "insurance", "capital market"), "🏦"),
+    (("metal", "mining", "steel", "iron", "alumin", "zinc"), "⛏️"),
+    (("information technology", "software", " it ", "tech"), "💻"),
+    (("auto", "automobile", "vehicle", "tyre"), "🚗"),
+    (("oil", "gas", "energy", "petroleum", "power", "coal", "utilit"), "⚡"),
+    (("fmcg", "consumer", "food", "beverage", "retail"), "🛒"),
+    (("cement", "construction", "infra", "realty", "real estate"), "🏗️"),
+    (("chemical", "fertil"), "🧪"),
+    (("telecom", "communication", "media", "entertainment"), "📡"),
+    (("textile", "apparel", "garment"), "🧵"),
+    (("agri", "agro", "sugar"), "🌾"),
+]
+
+
+def _sector_icon(sector: str) -> str:
+    s = f" {(sector or '').lower()} "
+    for kws, ic in _SECTOR_ICON_MAP:
+        if any(k in s for k in kws):
+            return ic
+    return "📊"
+
+
+_sector_map_cache: dict = {"ts": 0.0, "map": {}}
+
+
+def _symbol_sector_map() -> dict:
+    """symbol → sector from the companies table (cached 1h)."""
+    now = _time_mod.time()
+    if _sector_map_cache["map"] and now - _sector_map_cache["ts"] < 3600:
+        return _sector_map_cache["map"]
+    m: dict = {}
+    try:
+        for sym, sec in qry("SELECT symbol, sector FROM companies WHERE sector IS NOT NULL"):
+            if sym and sec:
+                m[sym] = sec
+    except Exception as e:
+        print(f"[sector-news] sector map error: {e}", flush=True)
+    if m:
+        _sector_map_cache.update(ts=now, map=m)
+    return m or _sector_map_cache["map"]
+
+
+@app.get("/api/sector-news")
+async def get_sector_news(force: int = 0):
+    """Sector Pulse — groups the freshest stock-scope news by the company's sector.
+    Each sector block: aggregate impact, a one-line pulse, and its top articles."""
+    now = _time_mod.time()
+    cached = _scope_news_cache.get("sector")
+    if not force and cached and now - cached["ts"] < _NEWS_MICRO_TTL:
+        return JSONResponse(cached["data"])
+
+    sec_map = _symbol_sector_map()
+    sectors: dict = {}     # sector -> {"items": {url_hash: item}, "impacts": []}
+    try:
+        from db.engine import CacheSessionLocal
+        from db.models import NewsSummary, NewsStockLink
+        from sqlalchemy import select
+        with CacheSessionLocal() as s:
+            rows = s.execute(
+                select(NewsStockLink.symbol, NewsSummary)
+                .join(NewsSummary, NewsSummary.url_hash == NewsStockLink.url_hash)
+                .where(NewsSummary.scope == "stock")
+                .order_by(NewsSummary.pub_date.desc(), NewsSummary.created_at.desc())
+                .limit(400)
+            ).all()
+        for sym, r in rows:
+            sector = sec_map.get(sym) or get_sector(sym, None)
+            if not sector:
+                continue
+            bucket = sectors.setdefault(sector, {"items": {}, "impacts": []})
+            uh = r.url_hash
+            if uh not in bucket["items"]:
+                item = _news_item(r)
+                item["ticker"] = sym
+                bucket["items"][uh] = item
+                bucket["impacts"].append((r.impact or "neutral").lower())
+    except Exception as e:
+        print(f"[sector-news] read error: {e}", flush=True)
+
+    blocks = []
+    for sector, b in sectors.items():
+        items = sorted(b["items"].values(), key=lambda x: x.get("pub_date", "") or "", reverse=True)
+        if not items:
+            continue
+        pos = b["impacts"].count("positive")
+        neg = b["impacts"].count("negative")
+        impact = "positive" if pos > neg else "negative" if neg > pos else "neutral"
+        blocks.append({
+            "sector": sector,
+            "icon": _sector_icon(sector),
+            "impact": impact,
+            "summary": items[0].get("insight", ""),   # pulse = freshest article's takeaway
+            "items": items[:4],
+            "count": len(items),
+        })
+    blocks.sort(key=lambda x: x["count"], reverse=True)
+    result = {"sectors": blocks[:8], "fetched_at": int(now)}
+    _scope_news_cache["sector"] = {"ts": now, "data": result}
+    return JSONResponse(result)
+
+
 # Pre-warm news caches at startup (must come after all news endpoints are defined)
 _warm_news_caches()
 
