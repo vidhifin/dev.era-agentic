@@ -375,8 +375,11 @@ def _score_promise(symbol: str, promise: dict, actual_chunks: list[dict],
                 "haiku_in_tokens": in_tok, "haiku_out_tokens": out_tok}
 
 
-# ── initialise cache table on import ─────────────────────────────────────────
-_ensure_cache_table()
+# ── initialise cache table on import (skipped for read-only parallel workers,
+#    which set PROMISE_SKIP_ENSURE to avoid grabbing a read-write lock on import) ─
+import os as _os
+if not _os.environ.get("PROMISE_SKIP_ENSURE"):
+    _ensure_cache_table()
 
 # ── main route ────────────────────────────────────────────────────────────────
 
