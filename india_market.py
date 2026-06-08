@@ -1331,13 +1331,38 @@ def build_cash_from_yfinance(symbols: list):
         "cash and short term investments",
     ]
 
+    # Resolve exchange + bse_code so BSE-only names use .BO (not .NS).
+    # The old code hardcoded sym+".NS", which never resolves a BSE-only
+    # ticker → every BSE row stayed NULL. Pick the suffix per exchange.
+    _meta = {}
+    try:
+        _c = get_db()
+        for _s, _ex, _bc in _c.execute(
+                "SELECT symbol, exchange, bse_code FROM companies").fetchall():
+            _meta[_s] = (_ex or "NSE", _bc)
+        _c.close()
+    except Exception:
+        pass
+
     for sym in pbar:
         try:
-            tk = yf.Ticker(sym + ".NS")
+            _ex, _bc = _meta.get(sym, ("NSE", None))
+            if _ex == "BSE":
+                cands = ([f"{_bc}.BO"] if _bc else []) + [f"{sym}.BO", f"{sym}.NS"]
+            else:
+                cands = [f"{sym}.NS"]
 
             # ── Multi-year cash from balance sheet ─────────────────────────
             try:
-                bs = tk.balance_sheet
+                bs = None
+                for _tkr in cands:
+                    try:
+                        _b = yf.Ticker(_tkr).balance_sheet
+                        if _b is not None and not _b.empty:
+                            bs = _b
+                            break
+                    except Exception:
+                        continue
                 if bs is None or bs.empty:
                     skipped += 1
                     time.sleep(0.3)
@@ -1399,6 +1424,100 @@ def build_cash_from_yfinance(symbols: list):
             errors += 1
 
     print(f"\n   ✅  Cash fill done — {filled:,} year-records filled, "
+          f"{skipped:,} skipped, {errors:,} errors.\n", flush=True)
+
+
+def build_cash_from_screener(symbols: list):
+    """
+    Fill NULL cash_equivalents from Screener's 'Other Assets' schedule endpoint.
+
+    Screener hides 'Cash Equivalents' inside the collapsed 'Other Assets +' group,
+    so it is NOT in the page HTML — but this AJAX endpoint returns it:
+        /api/company/{id}/schedules/?parent=Other+Assets&section=balance-sheet[&consolidated=true]
+    Works for NSE and BSE (BSE companies use their bse_code as the Screener slug),
+    so it closes the BSE cash gap that yfinance .BO cannot.
+
+    Non-destructive: only fills annual rows where cash_equivalents IS NULL.
+    Uses the same consolidated/standalone basis as the page that resolved the id.
+    """
+    meta = {}
+    try:
+        c = get_db()
+        for s, ex, bc in c.execute(
+                "SELECT symbol, exchange, bse_code FROM companies").fetchall():
+            meta[s] = (ex or "NSE", bc)
+        c.close()
+    except Exception:
+        pass
+
+    ajx = {**_SCR_HDR, "X-Requested-With": "XMLHttpRequest"}
+    CASH_KEYS = ("cash equivalents", "cash and cash equivalents",
+                 "cash & equivalents", "cash & bank balances", "cash and bank")
+
+    print(f"\n💰  Screener cash schedule — {len(symbols):,} symbols…", flush=True)
+    filled = skipped = errors = 0
+    pbar = tqdm(symbols, unit="co", ncols=80)
+    for sym in pbar:
+        try:
+            ex, bc = meta.get(sym, ("NSE", None))
+            slug = str(bc) if (ex == "BSE" and bc) else sym
+
+            # Resolve Screener's numeric company id from the page (prefer consolidated)
+            cid = None; used_cons = True; purl = None
+            for cons in (True, False):
+                purl = f"https://www.screener.in/company/{slug}/" + ("consolidated/" if cons else "")
+                pr = req.get(purl, headers=_SCR_HDR, timeout=20)
+                if not pr.ok:
+                    continue
+                m = re.search(r"/api/company/(\d+)/", pr.text)
+                if m:
+                    cid = m.group(1); used_cons = cons; break
+            if not cid:
+                skipped += 1; time.sleep(0.4); continue
+
+            surl = (f"https://www.screener.in/api/company/{cid}/schedules/"
+                    f"?parent=Other+Assets&section=balance-sheet"
+                    + ("&consolidated=true" if used_cons else ""))
+            sr = req.get(surl, headers={**ajx, "Referer": purl}, timeout=20)
+            if not sr.ok:
+                skipped += 1; time.sleep(0.4); continue
+
+            data = sr.json()
+            cashrow = None
+            for k, v in data.items():
+                if str(k).strip().lower() in CASH_KEYS:
+                    cashrow = v; break
+            if not cashrow:
+                skipped += 1; time.sleep(0.4); continue
+
+            con = get_db(); updates = 0
+            for hdr, val in cashrow.items():
+                yr = _parse_year_from_header(hdr)
+                if yr is None:
+                    continue
+                try:
+                    cval = _sf(float(str(val).replace(",", "").strip()))
+                except (TypeError, ValueError):
+                    continue
+                if cval is None:
+                    continue
+                con.execute("""
+                    UPDATE financials SET cash_equivalents=?
+                    WHERE symbol=? AND period='annual' AND year=?
+                      AND cash_equivalents IS NULL
+                """, [cval, sym, yr])
+                updates += 1
+            con.close()
+            if updates:
+                filled += updates
+            else:
+                skipped += 1
+            pbar.set_postfix(filled=filled, skip=skipped, err=errors)
+            time.sleep(0.5)
+        except Exception:
+            errors += 1
+
+    print(f"\n   ✅  Screener cash done — {filled:,} year-cells written, "
           f"{skipped:,} skipped, {errors:,} errors.\n", flush=True)
 
 
