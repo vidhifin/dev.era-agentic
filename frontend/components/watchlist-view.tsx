@@ -71,6 +71,14 @@ export function WatchlistView() {
   const [busy, setBusy] = useState(false);
   const [filters, setFilters] = useState<Record<string, { min: string; max: string }>>({});
   const [filterOpen, setFilterOpen] = useState(false);
+  const [sortKey, setSortKey] = useState<keyof Stock | "">("");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  // Click a header to sort: 1st click → descending, 2nd → ascending.
+  const handleSort = (key: keyof Stock) => {
+    if (sortKey === key) setSortDir((d) => (d === "desc" ? "asc" : "desc"));
+    else { setSortKey(key); setSortDir("desc"); }
+  };
 
   useEffect(() => { setUid(getUserId()); }, []);
 
@@ -214,6 +222,24 @@ export function WatchlistView() {
       ),
     [stocks, filters]
   );
+
+  const sortedStocks = useMemo(() => {
+    if (!sortKey) return filteredStocks;
+    const arr = [...filteredStocks];
+    arr.sort((a, b) => {
+      const av = a[sortKey], bv = b[sortKey];
+      const aNull = av == null || av === "";
+      const bNull = bv == null || bv === "";
+      if (aNull && bNull) return 0;
+      if (aNull) return 1;            // nulls always last
+      if (bNull) return -1;
+      const an = typeof av === "number" ? av : Number(av);
+      const bn = typeof bv === "number" ? bv : Number(bv);
+      const r = !isNaN(an) && !isNaN(bn) ? an - bn : String(av).localeCompare(String(bv));
+      return sortDir === "asc" ? r : -r;
+    });
+    return arr;
+  }, [filteredStocks, sortKey, sortDir]);
   const setFilter = (key: string, side: "min" | "max", val: string) =>
     setFilters((f) => ({ ...f, [key]: { min: f[key]?.min ?? "", max: f[key]?.max ?? "", [side]: val } }));
   const clearFilters = () => setFilters({});
@@ -224,7 +250,7 @@ export function WatchlistView() {
       return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
     };
     const header = ["Symbol", "Name", ...COLS.map((c) => c.label)];
-    const rows = filteredStocks.map((s) =>
+    const rows = sortedStocks.map((s) =>
       [s.symbol, s.name ?? "", ...COLS.map((c) => s[c.key] ?? "")].map(esc).join(",")
     );
     const csv = [header.map(esc).join(","), ...rows].join("\n");
@@ -343,13 +369,23 @@ export function WatchlistView() {
                 <thead>
                   <tr className="border-b border-border/50 bg-secondary/30 text-xs uppercase tracking-wider text-muted-foreground">
                     <th className="px-3 py-2 text-right w-10">#</th>
-                    <th className="px-3 py-2 text-left">Stock</th>
-                    {COLS.map((c) => <th key={c.key} className="px-3 py-2 text-right whitespace-nowrap">{c.label}</th>)}
+                    <th className="px-3 py-2 text-left">
+                      <button onClick={() => handleSort("symbol")} className="inline-flex items-center gap-1 hover:text-foreground transition-colors uppercase">
+                        Stock <span className="text-[9px]">{sortKey === "symbol" ? (sortDir === "asc" ? "▲" : "▼") : "↕"}</span>
+                      </button>
+                    </th>
+                    {COLS.map((c) => (
+                      <th key={c.key} className="px-3 py-2 text-right whitespace-nowrap">
+                        <button onClick={() => handleSort(c.key)} className="inline-flex items-center gap-1 hover:text-foreground transition-colors uppercase ml-auto">
+                          {c.label} <span className="text-[9px]">{sortKey === c.key ? (sortDir === "asc" ? "▲" : "▼") : "↕"}</span>
+                        </button>
+                      </th>
+                    ))}
                     <th className="px-2 py-2 w-8"></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredStocks.map((s, i) => (
+                  {sortedStocks.map((s, i) => (
                     <tr key={s.symbol} className="border-b border-border/20 last:border-0 hover:bg-primary/5">
                       <td className="px-3 py-1.5 text-right text-xs text-muted-foreground tabular-nums">{i + 1}</td>
                       <td className="px-3 py-1.5">

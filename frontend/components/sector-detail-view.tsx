@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Markdown } from "@/components/markdown";
+import { cn } from "@/lib/utils";
 
 interface SectorDetailProps {
   sectorSlug: string;
@@ -16,6 +17,27 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [calFilter, setCalFilter] = useState("");
+  const [cmpSel, setCmpSel] = useState<string[]>([]);
+  const [cmpData, setCmpData] = useState<any>(null);
+  const [cmpLoading, setCmpLoading] = useState(false);
+
+  const runCompare = async (syms: string[]) => {
+    setCmpLoading(true);
+    try {
+      const q = syms.length ? `?symbols=${encodeURIComponent(syms.join(","))}` : "";
+      const res = await fetch(`/api/sector-hub/${sectorSlug}/compare${q}`);
+      setCmpData(res.ok ? await res.json() : null);
+    } catch { setCmpData(null); }
+    finally { setCmpLoading(false); }
+  };
+
+  const toggleCmp = (sym: string) => {
+    setCmpSel((prev) => {
+      const next = prev.includes(sym) ? prev.filter((s) => s !== sym) : prev.length >= 5 ? prev : [...prev, sym];
+      runCompare(next);
+      return next;
+    });
+  };
 
   const formattedSectorName = sectorSlug
     .split("_")
@@ -73,6 +95,13 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
     fetchSectorData();
   }, [sectorSlug]);
 
+  // Seed the Compare picker with the sector's default (top) companies once loaded.
+  useEffect(() => {
+    const syms = ((data?.compare?.companies as any[]) || []).map((c) => c.symbol).filter(Boolean).slice(0, 4);
+    setCmpSel(syms);
+    setCmpData(null);
+  }, [data]);
+
   if (loading) {
     return (
       <div className="space-y-6 animate-pulse">
@@ -97,7 +126,43 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
   }
 
   const { companies, compare, outlook, macro, calendar } = data;
-  const cmpCompanies: any[] = (compare?.companies || []).slice(0, 6);
+  const cmpCompanies: any[] = ((cmpData?.companies as any[]) || compare?.companies || []).slice(0, 6);
+  // Pool of selectable companies for the custom compare picker (the sector's companies).
+  const cmpPool: { symbol: string; name?: string }[] = (companies?.companies || compare?.companies || [])
+    .map((c: any) => ({ symbol: c.symbol, name: c.company_name }))
+    .filter((c: any) => c.symbol);
+  const macroIndicators: any[] = outlook?.macro_indicators || macro?.macro_indicators || [];
+
+  const renderMacroOutlook = () => {
+    if (!macroIndicators.length) return null;
+    const arrow = (d: string) => d === "up" ? <TrendingUp className="h-3.5 w-3.5 text-emerald-500" />
+      : d === "down" ? <TrendingDown className="h-3.5 w-3.5 text-rose-500" />
+      : <span className="h-3.5 w-3.5 text-muted-foreground">→</span>;
+    return (
+      <div className="glass-card rounded-xl p-5 border-primary/10">
+        <h3 className="font-semibold mb-1 flex items-center gap-2"><Activity className="h-4 w-4 text-primary" /> India Macro Outlook</h3>
+        <p className="text-xs text-muted-foreground mb-4">Key macro indicators for the Indian economy</p>
+        <div className="grid gap-3 grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {macroIndicators.map((m: any, i: number) => (
+            <div key={i} className="rounded-lg border border-border/50 bg-secondary/20 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground truncate">{m.label}</p>
+                {arrow(m.direction)}
+              </div>
+              <p className="mt-1 text-lg font-bold font-mono">
+                {m.value != null ? Number(m.value).toLocaleString(undefined, { maximumFractionDigits: 2 }) : "—"}
+                <span className="text-xs font-normal text-muted-foreground ml-0.5">{m.unit || ""}</span>
+              </p>
+              {m.period && <p className="text-[10px] text-muted-foreground mt-0.5 truncate" title={m.period}>{m.period}</p>}
+            </div>
+          ))}
+        </div>
+        {macroIndicators[0]?.source && (
+          <p className="text-[10px] text-muted-foreground mt-3">Source: {macroIndicators[0].source}</p>
+        )}
+      </div>
+    );
+  };
   const aggregates = outlook?.aggregates || null;
   const upcoming: any[] = (calendar?.upcoming_events || []).filter((e: any) => {
     const q = calFilter.trim().toLowerCase();
@@ -159,6 +224,7 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
                 : <p className="text-muted-foreground leading-relaxed text-lg">AI is currently analyzing the latest news and earnings for this sector...</p>}
             </div>
           )}
+          {renderMacroOutlook()}
         </TabsContent>
 
         <TabsContent value="companies" className="space-y-4">
@@ -216,44 +282,75 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
         </TabsContent>
 
         <TabsContent value="macro" className="space-y-6">
+          {/* Correlations (when there's enough price history) */}
           {macro?.macro_correlations?.correlations && Object.keys(macro.macro_correlations.correlations).length ? (
-            <>
-              <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-                {Object.entries(macro.macro_correlations.correlations).map(([label, val]: [string, any]) => {
-                  const r = typeof val === "number" ? val : val?.r;
-                  return (
-                    <div key={label} className="glass-card rounded-xl p-6 text-center border-primary/10">
-                      <h4 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-2">{label}</h4>
-                      <div className={`text-4xl font-bold ${Number(r) >= 0 ? "text-emerald-500" : "text-rose-500"}`}>
-                        {typeof r === "number" ? r.toFixed(2) : "—"}
-                      </div>
-                      {val?.interpretation && <p className="text-xs mt-2 opacity-70">{val.interpretation}</p>}
-                      {val?.n_days && <p className="text-[10px] mt-1 opacity-50">{val.n_days}-day daily returns</p>}
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              {Object.entries(macro.macro_correlations.correlations).map(([label, val]: [string, any]) => {
+                const r = typeof val === "number" ? val : val?.r;
+                return (
+                  <div key={label} className="glass-card rounded-xl p-6 text-center border-primary/10">
+                    <h4 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-2">{label}</h4>
+                    <div className={`text-4xl font-bold ${Number(r) >= 0 ? "text-emerald-500" : "text-rose-500"}`}>
+                      {typeof r === "number" ? r.toFixed(2) : "—"}
                     </div>
-                  );
-                })}
-              </div>
-              {macro?.narration && (
-                <div className="glass-card rounded-xl p-6 border-primary/10">
-                  <h3 className="font-semibold mb-2 flex items-center gap-2"><Activity className="h-4 w-4 text-primary" /> Macro read</h3>
-                  <div className="text-sm text-muted-foreground"><Markdown>{macro.narration}</Markdown></div>
-                </div>
-              )}
-            </>
+                    {val?.interpretation && <p className="text-xs mt-2 opacity-70">{val.interpretation}</p>}
+                    {val?.n_days && <p className="text-[10px] mt-1 opacity-50">{val.n_days}-day daily returns</p>}
+                  </div>
+                );
+              })}
+            </div>
           ) : (
             <div className="p-6 glass-card rounded-xl text-center text-muted-foreground">
-              Not enough historical price data to compute macro correlations.
+              Not enough historical price data to compute sector–macro correlations.
             </div>
           )}
+
+          {/* Macro Analysis (ERA Research) — always shown when available */}
+          {macro?.narration && (
+            <div className="glass-card rounded-xl p-6 border-primary/10">
+              <h3 className="font-semibold mb-2 flex items-center gap-2"><BookOpen className="h-4 w-4 text-primary" /> Macro Analysis (ERA Research)</h3>
+              <div className="text-sm text-muted-foreground"><Markdown>{macro.narration}</Markdown></div>
+            </div>
+          )}
+
+          {/* India Macro Outlook */}
+          {renderMacroOutlook()}
         </TabsContent>
 
         <TabsContent value="compare" className="space-y-4">
+          {/* Custom company picker — choose up to 5 companies in this sector to compare */}
+          <div className="glass-card rounded-xl p-4 border-primary/10 space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Choose companies to compare (up to 5)</p>
+              <span className="text-[11px] text-muted-foreground">{cmpSel.length}/5 selected{cmpLoading ? " · loading…" : ""}</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+              {cmpPool.map((c) => {
+                const on = cmpSel.includes(c.symbol);
+                const disabled = !on && cmpSel.length >= 5;
+                return (
+                  <button
+                    key={c.symbol}
+                    onClick={() => toggleCmp(c.symbol)}
+                    disabled={disabled}
+                    title={c.name || c.symbol}
+                    className={cn("rounded-full px-3 py-1 text-xs font-medium border transition-colors",
+                      on ? "bg-primary/20 border-primary/40 text-primary"
+                        : disabled ? "border-border/40 text-muted-foreground/40 cursor-not-allowed"
+                          : "border-border/60 text-muted-foreground hover:bg-primary/10 hover:text-primary")}
+                  >
+                    {c.symbol}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           {cmpCompanies.length === 0 ? (
-            <div className="p-6 glass-card rounded-xl text-center text-muted-foreground">No comparison data available for this sector.</div>
+            <div className="p-6 glass-card rounded-xl text-center text-muted-foreground">Select companies above to compare.</div>
           ) : (
             <div className="glass-card rounded-xl overflow-hidden border-primary/10">
               <div className="p-4 bg-primary/5 font-semibold border-b border-primary/10 text-sm text-muted-foreground">
-                Top {cmpCompanies.length} by market cap · green = best, amber = weakest per metric
+                Comparing {cmpCompanies.length} {cmpData ? "selected" : "top"} companies · green = best, amber = weakest per metric
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
