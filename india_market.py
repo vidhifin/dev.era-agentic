@@ -1555,6 +1555,128 @@ def build_cash_from_screener(symbols: list):
           f"{skipped:,} skipped, {errors:,} errors.\n", flush=True)
 
 
+def build_capex_from_screener(symbols: list, meta: dict = None,
+                              out_file: str = "capex.jsonl",
+                              done_file: str = "capex_done.txt"):
+    """
+    Scrape Screener's REAL capex line — 'Fixed assets purchased' inside the
+    'Cash from Investing Activity' schedule (/api/company/{id}/schedules/) — and
+    APPEND results to a JSONL file (no DB writes), so era-api can stay UP during
+    the long throttled run. A separate quick loader applies the JSONL to the DB.
+
+    Replaces the old wrong capex sources (|investing CF| proxy, year-shifted
+    yfinance capex, ΔFixedAssets+D&A reconstruction). Screener 'Fixed assets
+    purchased' == Yahoo 'Capital Expenditure' (gross PP&E), stored positive ₹ Cr.
+
+    Resilient: keep-alive Session, exponential backoff on 429/5xx, and a done-file
+    so re-runs resume (Screener rate-limits per IP → converges over passes).
+    Pass `meta` (symbol→(exchange, bse_code)) built from a read-only connection so
+    no write lock is taken; if None it falls back to get_db().
+    """
+    import os, random, json
+    sess = req.Session()
+    ajx = {**_SCR_HDR, "X-Requested-With": "XMLHttpRequest"}
+    CAPEX_KEYS = ("fixed assets purchased", "purchase of fixed assets",
+                  "purchase of property", "addition to fixed assets",
+                  "capital expenditure", "purchase of ppe")
+
+    if meta is None:
+        meta = {}
+        try:
+            c = get_db()
+            for s, ex, bc in c.execute(
+                    "SELECT symbol, exchange, bse_code FROM companies").fetchall():
+                meta[s] = (ex or "NSE", bc)
+            c.close()
+        except Exception:
+            pass
+
+    done = set()
+    if done_file and os.path.exists(done_file):
+        done = set(open(done_file).read().split())
+    todo = [s for s in symbols if s not in done]
+    print(f"\n🏗️   Screener capex schedule — {len(todo):,} to do "
+          f"({len(done):,} already done)…", flush=True)
+
+    def _get(url, headers, tries=4):
+        delay = 1.0
+        for _ in range(tries):
+            try:
+                r = sess.get(url, headers=headers, timeout=25)
+                if r.status_code == 200:
+                    return r
+                if r.status_code in (429, 502, 503):
+                    time.sleep(delay + random.random()); delay *= 2; continue
+                return None
+            except Exception:
+                time.sleep(delay + random.random()); delay *= 2
+        return None
+
+    filled = skipped = errors = 0
+    pbar = tqdm(todo, unit="co", ncols=80)
+    ofh = open(out_file, "a")
+    dfh = open(done_file, "a") if done_file else None
+    for sym in pbar:
+        try:
+            ex, bc = meta.get(sym, ("NSE", None))
+            slug = str(bc) if (ex == "BSE" and bc) else sym
+            cid = None; used_cons = True; purl = None
+            for cons in (True, False):
+                purl = f"https://www.screener.in/company/{slug}/" + ("consolidated/" if cons else "")
+                pr = _get(purl, _SCR_HDR)
+                if pr is None:
+                    continue
+                m = re.search(r"/api/company/(\d+)/", pr.text)
+                if m:
+                    cid = m.group(1); used_cons = cons; break
+            if not cid:
+                skipped += 1
+            else:
+                surl = (f"https://www.screener.in/api/company/{cid}/schedules/"
+                        f"?parent=Cash+from+Investing+Activity&section=cash-flow"
+                        + ("&consolidated=true" if used_cons else ""))
+                sr = _get(surl, {**ajx, "Referer": purl})
+                row = None
+                if sr is not None:
+                    try:
+                        data = sr.json()
+                        for k, v in data.items():
+                            if any(ck in str(k).strip().lower() for ck in CAPEX_KEYS):
+                                row = v; break
+                    except Exception:
+                        pass
+                if not row:
+                    skipped += 1
+                else:
+                    n = 0
+                    for hdr, val in row.items():
+                        yr = _parse_year_from_header(hdr)
+                        if yr is None:
+                            continue
+                        try:
+                            cx = _sf(abs(float(str(val).replace(",", "").strip())))
+                        except (TypeError, ValueError):
+                            continue
+                        if cx is None:
+                            continue
+                        ofh.write(json.dumps({"symbol": sym, "year": yr,
+                                              "capex": cx}) + "\n")
+                        n += 1
+                    ofh.flush()
+                    filled += n
+            if dfh:
+                dfh.write(sym + "\n"); dfh.flush()
+            pbar.set_postfix(filled=filled, skip=skipped, err=errors)
+            time.sleep(0.5 + random.random() * 0.5)
+        except Exception:
+            errors += 1
+    ofh.close()
+    if dfh:
+        dfh.close()
+    print(f"\n   ✅  Screener capex done — {filled:,} year-cells written, "
+          f"{skipped:,} skipped, {errors:,} errors.\n", flush=True)
+
+
 def build_sectors(symbols: list):
     """
     Populate sector & industry in the companies table via yfinance.
