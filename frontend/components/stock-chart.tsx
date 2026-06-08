@@ -94,9 +94,9 @@ const LegendDot = ({ color, label }: { color: string; label: string }) => (
 export function StockChart({ data, name = "Price" }: { data?: any[]; name?: string }) {
   const [activeRange, setActiveRange] = useState<Range>("1Y");
 
-  const { chartData, ticks, fmtTick } = useMemo(() => {
+  const { chartData, ticks, fmtTick, priceDomain, peDomain } = useMemo(() => {
     const raw = data || [];
-    if (!raw.length) return { chartData: [] as any[], ticks: [] as string[], fmtTick: (v: string) => v };
+    if (!raw.length) return { chartData: [] as any[], ticks: [] as string[], fmtTick: (v: string) => v, priceDomain: ["auto", "auto"] as any, peDomain: ["auto", "auto"] as any };
 
     const sorted = [...raw].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     const lastDate = new Date(sorted[sorted.length - 1].date);
@@ -127,7 +127,20 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
       return dt.toLocaleDateString("en-US", { month: "short", year: "2-digit" });
     };
 
-    return { chartData: sampled, ticks: computeTicks(sampled, activeRange), fmtTick: fmt };
+    // Proportional Y-domains so short ranges (e.g. 1W) aren't flattened by a fixed
+    // ±50 pad. Pad = 8% of the value span (with sane floors), rounded to 2 dp.
+    const domainFor = (vals: number[], floorAtZero: boolean): any => {
+      const v = vals.filter((n) => typeof n === "number" && !isNaN(n));
+      if (!v.length) return ["auto", "auto"];
+      const lo = Math.min(...v), hi = Math.max(...v);
+      const pad = Math.max((hi - lo) * 0.08, Math.abs(hi) * 0.01, 0.5);
+      const min = floorAtZero ? Math.max(0, lo - pad) : lo - pad;
+      return [Math.floor((min) * 100) / 100, Math.ceil((hi + pad) * 100) / 100];
+    };
+    const priceDomain = domainFor(sampled.map((d) => d.price), false);
+    const peDomain = domainFor(sampled.map((d) => d.pe).filter((x: any) => x != null) as number[], true);
+
+    return { chartData: sampled, ticks: computeTicks(sampled, activeRange), fmtTick: fmt, priceDomain, peDomain };
   }, [data, activeRange]);
 
   const hasEps = chartData.some((d) => d.eps != null);
@@ -186,7 +199,8 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
               tickLine={false}
               tick={{ fill: "#8b5cf6", fontSize: 11 }}
               tickFormatter={(v) => `${v}x`}
-              domain={["dataMin - 2", "dataMax + 2"]}
+              domain={peDomain}
+              allowDecimals={false}
             />
             <YAxis
               yAxisId="price"
@@ -196,7 +210,7 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
               tickLine={false}
               tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
               tickFormatter={(v) => `₹${Number(v).toLocaleString("en-IN")}`}
-              domain={["dataMin - 50", "dataMax + 50"]}
+              domain={priceDomain}
             />
             <Tooltip content={<ChartTooltip />} cursor={{ stroke: "var(--border)", strokeWidth: 1 }} />
             <Area
@@ -239,10 +253,10 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
                 width={48}
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "var(--chart-2)", fontSize: 11 }}
-                tickFormatter={(v) => `₹${v}`}
+                tick={{ fill: "var(--chart-2)", fontSize: 10 }}
+                tickFormatter={(v) => `₹${Math.round(v)}`}
                 domain={[0, "dataMax + 5"]}
-                label={{ value: "EPS", position: "insideTopLeft", fontSize: 10, fill: "var(--muted-foreground)", dy: -2 }}
+                tickCount={3}
               />
               <YAxis yAxisId="spacer" orientation="right" width={60} hide />
               <XAxis

@@ -49,6 +49,7 @@ export function NewsView() {
   const [marketNews, setMarketNews] = useState<NewsData>({ items: [] });
   const [globalNews, setGlobalNews] = useState<NewsData>({ items: [] });
   const [stockNews, setStockNews] = useState<NewsData>({ items: [] });
+  const [stockBlocks, setStockBlocks] = useState<{ ticker: string; items: NewsItem[] }[]>([]);
   const [sectorNews, setSectorNews] = useState<SectorBlock[]>([]);
   const [loadingStocks, setLoadingStocks] = useState(true);
   const [loading, setLoading] = useState<"market" | "global" | "both" | "none">("both");
@@ -64,10 +65,18 @@ export function NewsView() {
       const myData = await myRes.json();
       const items = Array.isArray(myData.flat_news) ? myData.flat_news : [];
       setStockNews({ items, error: items.length ? undefined : myData.error });
+      // Group per ticker (mirror sector blocks) so both columns share one card rhythm.
+      const order: string[] = Array.isArray(myData.tickers) ? myData.tickers.map((t: any) => t.ticker) : [];
+      const byTicker = myData.news || {};
+      const blocks = order
+        .map((sym) => ({ ticker: sym, items: (byTicker[sym] || []).slice(0, 4) }))
+        .filter((b) => b.items.length);
+      setStockBlocks(blocks);
       const secData = await secRes.json();
       setSectorNews(Array.isArray(secData.sectors) ? secData.sectors : []);
     } catch {
       setStockNews({ items: [], error: "Failed to connect to the backend." });
+      setStockBlocks([]);
       setSectorNews([]);
     } finally {
       setLoadingStocks(false);
@@ -278,6 +287,16 @@ export function NewsView() {
     </div>
   );
 
+  const renderTickerBlock = (b: { ticker: string; items: NewsItem[] }) => (
+    <div key={b.ticker} className="glass-card rounded-xl p-4 space-y-3">
+      <div className="flex items-center gap-2">
+        <span className="flex h-6 items-center rounded-md bg-primary/15 px-2 text-xs font-bold text-primary">{b.ticker}</span>
+        <span className="text-xs text-muted-foreground">{b.items.length} update{b.items.length > 1 ? "s" : ""}</span>
+      </div>
+      <div className="space-y-2">{b.items.map((it, i) => compactNewsRow(it, i, "border-primary/50"))}</div>
+    </div>
+  );
+
   const renderStocksAndSectors = () => {
     if (loadingStocks) {
       return (
@@ -299,12 +318,12 @@ export function NewsView() {
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
             <TrendingUp className="h-4 w-4" /> Your Stocks
           </h3>
-          {stockNews.items.length === 0 ? (
+          {stockBlocks.length === 0 ? (
             <div className="glass-card rounded-xl p-6 text-sm text-muted-foreground text-center">
               No stock views yet — browse some stocks in the Markets tab first.
             </div>
           ) : (
-            <div className="space-y-2">{stockNews.items.slice(0, 25).map((it, i) => compactNewsRow(it, i, "border-primary/50"))}</div>
+            <div className="space-y-4">{stockBlocks.map(renderTickerBlock)}</div>
           )}
         </div>
         {/* Sector Pulse */}

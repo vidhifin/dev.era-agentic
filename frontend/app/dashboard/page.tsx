@@ -16,6 +16,7 @@ import { MarketOverview } from "@/components/market-overview";
 import { StatementTable, type RowDef } from "@/components/statement-table";
 import { DocumentQA } from "@/components/report-analysis-view";
 import { api, ApiError } from "@/lib/api";
+import { fmtCrore } from "@/lib/format";
 
 // ── Screener-style statement row configs (driven by /api/financials) ──────────
 const _div = (a: any, b: any): number | null =>
@@ -580,7 +581,7 @@ function DashboardContent() {
                 <div className="rounded-lg border border-border/50 bg-secondary/20 px-4 py-2.5">
                   <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-base font-bold font-mono">{val != null ? "₹" + Number(val).toLocaleString("en-IN") + " Cr" : "—"}</span>
+                    <span className="text-base font-bold font-mono">{fmtCrore(val)}</span>
                     {growth != null && <span className={"text-xs font-mono " + (growth >= 0 ? "text-green-500" : "text-destructive")}>{growth >= 0 ? "+" : ""}{growth.toFixed(1)}%</span>}
                   </div>
                 </div>

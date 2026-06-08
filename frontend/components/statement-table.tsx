@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "@/lib/utils";
+import { fmtCrore } from "@/lib/format";
 
 export type Fmt = "cr" | "pct" | "x" | "rs" | "num";
 
@@ -20,11 +21,7 @@ function fmtVal(v: number | null | undefined, fmt: Fmt = "cr"): string {
   if (fmt === "x") return `${n.toFixed(2)}×`;
   if (fmt === "rs") return `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
   if (fmt === "num") return n.toLocaleString("en-IN", { maximumFractionDigits: 0 });
-  // cr — compact ₹ crore
-  const sign = n < 0 ? "-" : "";
-  const a = Math.abs(n);
-  if (a >= 100000) return `${sign}₹${(a / 100000).toFixed(2)}L Cr`;
-  return `${sign}₹${a.toLocaleString("en-IN", { maximumFractionDigits: 0 })} Cr`;
+  return fmtCrore(n);   // cr — shared compact ₹ crore formatter
 }
 
 /** Screener-style statement: row labels down the left, one column per period. */

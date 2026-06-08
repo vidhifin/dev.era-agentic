@@ -41,15 +41,15 @@ export function MetricsCard({
       )}
       style={{ animationDelay: `${delay * 100}ms` }}
     >
-      <div className="flex items-start justify-between">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="truncate text-xs font-medium uppercase tracking-wider text-muted-foreground">
             {title}
           </span>
           {tooltip && (
             <TooltipProvider>
               <Tooltip>
-                <TooltipTrigger>
+                <TooltipTrigger className="shrink-0">
                   <Info className="h-3 w-3 text-muted-foreground/50" />
                 </TooltipTrigger>
                 <TooltipContent>
@@ -59,7 +59,7 @@ export function MetricsCard({
             </TooltipProvider>
           )}
         </div>
-        {icon && <div className="text-primary/60">{icon}</div>}
+        {icon && <div className="shrink-0 text-primary/60">{icon}</div>}
       </div>
       
       <div className="mt-2 flex items-baseline gap-2">

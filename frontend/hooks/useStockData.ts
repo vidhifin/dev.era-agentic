@@ -1,17 +1,13 @@
 import { useState, useEffect } from "react";
+import { fmtCrore } from "@/lib/format";
 
 const EMPTY_STOCK = null as any;
 const EMPTY_PRICE: any[] = [];
 const EMPTY_FIN = { annual: [] as any[], quarterly: [] as any[] };
 const EMPTY_SH: any[] = [];
 
-// Format a ₹-crore figure compactly (e.g. 125000 → "₹1.25L Cr", 4200 → "₹4,200 Cr").
-function fmtCr(v: number | null | undefined): string {
-  if (v == null || isNaN(Number(v))) return "-";
-  const n = Number(v);
-  if (Math.abs(n) >= 100000) return `₹${(n / 100000).toFixed(2)}L Cr`;
-  return `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 0 })} Cr`;
-}
+// Shared compact ₹-crore formatter (keeps card/table/chip numbers consistent).
+const fmtCr = fmtCrore;
 
 export function useStockData(ticker: string = "RELIANCE") {
   const [data, setData] = useState({
