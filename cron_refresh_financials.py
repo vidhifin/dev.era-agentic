@@ -37,6 +37,7 @@ PROTECT = [  # financial value columns we must never silently overwrite
     "book_value_per_share","other_income","interest_expense","fixed_assets",
     "investments_bs","investing_cf","cash_from_financing","net_cash_flow",
     "free_cash_flow","dividend_payout_pct","operating_profit","ebit",
+    "equity_capital","reserves","cwip",
 ]
 
 def _material(o, n, tol=0.005):
