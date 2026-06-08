@@ -162,7 +162,7 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
       {/* Legend */}
       <div className="mb-3 flex flex-wrap items-center gap-4">
         <LegendDot color="var(--chart-1)" label={name} />
-        {hasPe && <LegendDot color="var(--chart-3)" label="P/E (trailing)" />}
+        {hasPe && <LegendDot color="#8b5cf6" label="P/E (trailing)" />}
         {hasEps && <LegendDot color="var(--chart-2)" label="Annual EPS" />}
       </div>
 
@@ -184,7 +184,7 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
               width={48}
               axisLine={false}
               tickLine={false}
-              tick={{ fill: "var(--chart-3)", fontSize: 11 }}
+              tick={{ fill: "#8b5cf6", fontSize: 11 }}
               tickFormatter={(v) => `${v}x`}
               domain={["dataMin - 2", "dataMax + 2"]}
             />
@@ -212,7 +212,7 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
               yAxisId="pe"
               type="monotone"
               dataKey="pe"
-              stroke="var(--chart-3)"
+              stroke="#8b5cf6"
               strokeWidth={1.75}
               dot={false}
               connectNulls
