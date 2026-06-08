@@ -228,6 +228,8 @@ def migrate_financials_schema():
         ("profit_before_tax",         "DOUBLE"),
         ("tax_expense",               "DOUBLE"),
         ("book_value_per_share",      "DOUBLE"),
+        ("operating_profit",          "DOUBLE"),
+        ("ebit",                      "DOUBLE"),
     ]
     added = []
     for col, dtype in new_cols:
@@ -862,6 +864,8 @@ def _blank_annual_rec(symbol: str, yr: int) -> dict:
         "revenue":    None,
         "net_profit": None,
         "ebitda":     None,
+        "operating_profit": None,
+        "ebit":       None,
         "eps":        None,
         "assets":     None,
         "liabilities":None,
@@ -1121,6 +1125,7 @@ def _scrape_financials(symbol: str) -> dict:
                                     ["net profit", "profit after tax", "pat",
                                      "profit for"], i),
                                 "ebitda":     None,
+                                "operating_profit": None, "ebit": None,
                                 "eps":        _extract_value(row_data,
                                     ["eps in rs", "eps", "earnings per share", "basic eps"], i),
                                 "assets": None, "liabilities": None,
@@ -1136,12 +1141,37 @@ def _scrape_financials(symbol: str) -> dict:
                                 result["quarterly"].append(rec_q)
 
                 # ── Post-processing: derived fields ───────────────────────────
+                # Detect financial companies once (banks/NBFC/insurance report
+                # "Financing Profit" instead of Operating Profit; EBITDA/EBIT are
+                # not meaningful for them, so we leave their figures untouched).
+                _sec = f"{result.get('sector') or ''} {result.get('industry') or ''}".lower()
+                _is_fin = any(k in _sec for k in
+                              ("bank", "financ", "nbfc", "insurance",
+                               "capital market", "broking", "asset management"))
                 for yr, rec in annual_by_year.items():
                     # tax_expense = PBT − PAT  (both in ₹ Cr)
                     pbt = rec.get("profit_before_tax")
                     pat = rec.get("net_profit")
                     if pbt is not None and pat is not None:
                         rec["tax_expense"] = _sf(pbt - pat)
+
+                    # EBITDA / EBIT correction.
+                    # `ebitda` currently holds Screener's "Operating Profit"
+                    # (Sales − Expenses, i.e. BEFORE depreciation & other income).
+                    # Re-map to the standard / Yahoo-matched convention:
+                    #   operating_profit = Sales − Expenses   (Screener "Operating Profit")
+                    #   EBITDA           = operating_profit + Other Income   (≈ Yahoo EBITDA)
+                    #   EBIT             = EBITDA − Depreciation & Amortisation
+                    op = rec.get("ebitda")            # = Screener Operating Profit
+                    rec["operating_profit"] = op
+                    if op is not None and not _is_fin:
+                        oi = rec.get("other_income") or 0.0
+                        rec["ebitda"] = _sf(op + oi)
+                        da = rec.get("depreciation_amortisation")
+                        if da is not None:
+                            rec["ebit"] = _sf(rec["ebitda"] - da)
+                    # Financial companies: keep `ebitda` as Financing Profit,
+                    # operating_profit mirrors it, EBIT stays None (not applicable).
 
                     # shares_outstanding derived from EPS × Net Profit
                     # EPS (₹/share), net_profit (₹ Cr = × 1e7 ₹)
@@ -1191,12 +1221,15 @@ def save_financials(symbol: str, data: dict):
          book_value_per_share,
          other_income, interest_expense, fixed_assets, investments_bs,
          investing_cf, cash_from_financing,
-         net_cash_flow, free_cash_flow, dividend_payout_pct)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+         net_cash_flow, free_cash_flow, dividend_payout_pct,
+         operating_profit, ebit)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT (symbol, period, year, quarter) DO UPDATE SET
             revenue      = COALESCE(EXCLUDED.revenue,      financials.revenue),
             net_profit   = COALESCE(EXCLUDED.net_profit,   financials.net_profit),
             ebitda       = COALESCE(EXCLUDED.ebitda,       financials.ebitda),
+            operating_profit = COALESCE(EXCLUDED.operating_profit, financials.operating_profit),
+            ebit         = COALESCE(EXCLUDED.ebit,         financials.ebit),
             eps          = COALESCE(EXCLUDED.eps,          financials.eps),
             assets       = COALESCE(EXCLUDED.assets,       financials.assets),
             liabilities  = COALESCE(EXCLUDED.liabilities,  financials.liabilities),
@@ -1230,7 +1263,8 @@ def save_financials(symbol: str, data: dict):
            r.get("fixed_assets"), r.get("investments_bs"),
            r.get("investing_cf"), r.get("cash_from_financing"),
            r.get("net_cash_flow"), r.get("free_cash_flow"),
-           r.get("dividend_payout_pct"))
+           r.get("dividend_payout_pct"),
+           r.get("operating_profit"), r.get("ebit"))
           for r in all_records])
     con.close()
     return len(all_records)
