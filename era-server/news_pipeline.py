@@ -135,10 +135,16 @@ def _jaccard(a: set, b: set) -> float:
 
 # ── RSS fetching ────────────────────────────────────────────────────────────────
 def _fetch_rss(query: str, category: str, scope: str, max_items: int = RSS_PER_QUERY,
-               query_symbol: str = "") -> list[dict]:
+               query_symbol: str = "", edition: str = "IN") -> list[dict]:
     import feedparser
     cutoff = datetime.now(timezone.utc) - timedelta(days=MAX_AGE_DAYS)
-    url = f"https://news.google.com/rss/search?q={requests.utils.quote(query)}&hl=en-IN&gl=IN&ceid=IN:en"
+    # Global news uses the US edition so genuinely-global stories surface (the IN
+    # edition skews India-centric and starves the Global Macro feed).
+    if edition == "US":
+        loc = "hl=en-US&gl=US&ceid=US:en"
+    else:
+        loc = "hl=en-IN&gl=IN&ceid=IN:en"
+    url = f"https://news.google.com/rss/search?q={requests.utils.quote(query)}&{loc}"
     out: list[dict] = []
     try:
         resp = requests.get(url, timeout=8, headers={"User-Agent": "Mozilla/5.0 (ERA news)"})
@@ -411,7 +417,7 @@ def ingest_market_global() -> dict:
     for q, cat in MARKET_QUERIES:
         arts += _fetch_rss(q, cat, "market")
     for q, cat in GLOBAL_QUERIES:
-        arts += _fetch_rss(q, cat, "global")
+        arts += _fetch_rss(q, cat, "global", edition="US")
     return ingest(arts, log_entries=[("__market__", "market"), ("__global__", "global")])
 
 
