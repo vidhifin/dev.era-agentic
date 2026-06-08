@@ -535,10 +535,13 @@ function DashboardContent() {
           <div className="p-4 lg:p-6 pb-20 lg:pb-6">
             <MarketOverview />
           </div>
-        ) : isLoading ? (
-          <LoadingSkeleton />
         ) : error ? (
           <ErrorState error={error} />
+        ) : isLoading || !stockData ? (
+          // `!stockData` guard: on first client-nav from the market-home, the hook
+          // state is briefly {stockData:null, isLoading:false} for the new ticker —
+          // without this guard the stock view renders and crashes on stockData.ticker.
+          <LoadingSkeleton />
         ) : (
           <div className="p-4 lg:p-6 pb-20 lg:pb-6 space-y-4">
             {/* Stock Header */}

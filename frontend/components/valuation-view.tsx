@@ -341,8 +341,8 @@ export function ValuationView() {
           </div>
 
           <Tabs value={tab} onValueChange={setTab}>
-            <TabsList className="flex flex-wrap h-auto justify-start gap-1">
-              {tabs.map((t) => <TabsTrigger key={t.id} value={t.id} className="text-xs sm:text-sm">{t.label}</TabsTrigger>)}
+            <TabsList className="flex flex-nowrap h-auto justify-start gap-1 overflow-x-auto no-scrollbar w-full">
+              {tabs.map((t) => <TabsTrigger key={t.id} value={t.id} className="text-xs sm:text-sm shrink-0 whitespace-nowrap">{t.label}</TabsTrigger>)}
             </TabsList>
 
             {/* OVERVIEW */}

@@ -5,6 +5,7 @@ import { ArrowLeft, Building2, TrendingUp, TrendingDown, BookOpen, Activity, Cal
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Markdown } from "@/components/markdown";
 
 interface SectorDetailProps {
   sectorSlug: string;
@@ -153,9 +154,9 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
                 <BookOpen className="h-6 w-6 text-primary" />
                 <h2 className="text-2xl font-semibold">AI Sector Outlook</h2>
               </div>
-              <p className="text-muted-foreground leading-relaxed whitespace-pre-wrap text-lg">
-                {outlook?.outlook || "AI is currently analyzing the latest news and earnings for this sector..."}
-              </p>
+              {outlook?.outlook
+                ? <div className="text-muted-foreground text-lg"><Markdown>{outlook.outlook}</Markdown></div>
+                : <p className="text-muted-foreground leading-relaxed text-lg">AI is currently analyzing the latest news and earnings for this sector...</p>}
             </div>
           )}
         </TabsContent>
@@ -235,7 +236,7 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
               {macro?.narration && (
                 <div className="glass-card rounded-xl p-6 border-primary/10">
                   <h3 className="font-semibold mb-2 flex items-center gap-2"><Activity className="h-4 w-4 text-primary" /> Macro read</h3>
-                  <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">{macro.narration}</p>
+                  <div className="text-sm text-muted-foreground"><Markdown>{macro.narration}</Markdown></div>
                 </div>
               )}
             </>

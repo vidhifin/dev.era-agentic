@@ -6,6 +6,7 @@ import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Markdown } from "@/components/markdown";
 import {
   ScrollText,
   Search,
@@ -569,7 +570,7 @@ export function DocumentQA({ ticker }: { ticker: string }) {
       {answer && (
         <div className="space-y-4 animate-fade-in-up">
           <div className="glass-card rounded-xl p-5">
-            <p className="text-sm leading-relaxed whitespace-pre-wrap">{answer.answer}</p>
+            <Markdown>{answer.answer}</Markdown>
           </div>
           {answer.sources?.length > 0 && (
             <div className="space-y-2">

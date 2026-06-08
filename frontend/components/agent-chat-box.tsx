@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Markdown } from "@/components/markdown";
 import {
   Bot,
   User,
@@ -164,25 +165,9 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
                         : "bg-secondary/50 border border-border/50 rounded-bl-md"
                   )}
                 >
-                  <div className="whitespace-pre-wrap leading-relaxed">
-                    {msg.message.split("\n").map((line, i) => {
-                      if (line.startsWith("**") && line.endsWith("**")) {
-                        return (
-                          <p key={i} className="font-semibold mt-2 mb-1">
-                            {line.replace(/\*\*/g, "")}
-                          </p>
-                        );
-                      }
-                      if (line.match(/^\d+\./)) {
-                        return (
-                          <p key={i} className="ml-4 text-muted-foreground">
-                            {line}
-                          </p>
-                        );
-                      }
-                      return line ? <p key={i}>{line}</p> : <br key={i} />;
-                    })}
-                  </div>
+                  {msg.role === "assistant" && !msg.error
+                    ? <Markdown>{msg.message}</Markdown>
+                    : <div className="whitespace-pre-wrap leading-relaxed">{msg.message}</div>}
                 </div>
                 {msg.role === "user" && (
                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/20 text-primary">

@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Bot, User, Send, Loader2, Download, Mail, Sparkles, AlertTriangle } from "lucide-react";
+import { Markdown } from "@/components/markdown";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "";
 
@@ -126,11 +127,13 @@ export function AnalystFriend({ ticker = "" }: { ticker?: string }) {
           {messages.map((m, i) => (
             <div key={i} className={cn("flex gap-3", m.role === "user" ? "justify-end" : "justify-start")}>
               {m.role === "assistant" && <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/20 text-accent"><Bot className="h-4 w-4" /></div>}
-              <div className={cn("max-w-[80%] rounded-2xl px-4 py-3 text-sm whitespace-pre-wrap leading-relaxed",
+              <div className={cn("max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed",
                 m.role === "user" ? "bg-primary text-primary-foreground rounded-br-md"
                   : m.error ? "bg-destructive/10 border border-destructive/30 text-destructive rounded-bl-md"
                     : "bg-secondary/50 border border-border/50 rounded-bl-md")}>
-                {m.text}
+                {m.role === "assistant" && !m.error
+                  ? <Markdown>{m.text}</Markdown>
+                  : <span className="whitespace-pre-wrap">{m.text}</span>}
               </div>
               {m.role === "user" && <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/20 text-primary"><User className="h-4 w-4" /></div>}
             </div>

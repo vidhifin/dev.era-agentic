@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AgentChatBox } from "@/components/agent-chat-box";
 import { Sparkles, Loader2, AlertTriangle, CalendarClock } from "lucide-react";
+import { Markdown } from "@/components/markdown";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "";
 
@@ -83,7 +84,7 @@ export function EraIntelligence({ ticker = "" }: { ticker?: string }) {
             </button>
           </div>
         ) : note ? (
-          <div className="prose-sm max-w-none">{renderNote(note)}</div>
+          <div className="max-w-none"><Markdown>{note}</Markdown></div>
         ) : (
           <p className="text-sm text-muted-foreground">No note yet.</p>
         )}

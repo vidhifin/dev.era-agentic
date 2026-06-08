@@ -284,6 +284,8 @@ screener AS (
         ROUND(pl.current_price / NULLIF(fl.eps, 0), 2)             AS pe,
         ROUND(fl.debt / NULLIF(fl.equity, 0), 2)                   AS de_ratio,
         ROUND(pl.current_price / NULLIF(fl.book_value_per_share, 0), 2) AS pb,
+        -- Dividend yield % ≈ DPS / price = (payout% × EPS) / price
+        ROUND(fl.dividend_payout_pct * fl.eps / NULLIF(pl.current_price, 0), 2) AS dividend_yield,
         ROUND(fl.net_profit  / NULLIF(fl.revenue, 0) * 100, 2)    AS pat_margin,
         ROUND(fl.ebitda      / NULLIF(fl.revenue, 0) * 100, 2)    AS ebitda_margin,
         ROUND(fl.net_profit  / NULLIF(fl.equity, 0)  * 100, 2)    AS roe,
@@ -320,6 +322,22 @@ screener AS (
     WHERE fl.eps > 0 AND pl.current_price > 0
 )
 """
+
+# Valid screener output columns — probed once from the CTE (LIMIT 0) and cached.
+_VALID_COLS_CACHE: set = set()
+
+
+def _valid_cols(conn) -> set:
+    global _VALID_COLS_CACHE
+    if _VALID_COLS_CACHE:
+        return _VALID_COLS_CACHE
+    try:
+        cur = conn.execute(f"{_CTE}\nSELECT * FROM screener LIMIT 0")
+        _VALID_COLS_CACHE = {d[0] for d in cur.description}
+    except Exception as e:
+        print(f"[screen] valid-cols probe failed: {e}", flush=True)
+    return _VALID_COLS_CACHE
+
 
 # ── Claude Haiku system prompt ────────────────────────────────────────────────
 _SYSTEM = """DuckDB SQL generator for an Indian NSE stock screener (~2,000 companies).
@@ -424,7 +442,7 @@ Price:      price, high_52w, low_52w, pct_from_52w_high
 Returns:    return_1y_pct(%), return_3y_pct(%), return_5y_pct(%), return_10y_pct(%)
 EPS:        eps, eps_3yr_avg, eps_5yr_avg, eps_7yr_avg
 Financials: revenue, net_profit, ebitda, debt, equity, assets, cash, ocf, fcf, capex, bvps, shares_cr, market_cap_cr
-Ratios:     pe, de_ratio, pb, pat_margin(%), ebitda_margin(%), roe(%), roce(%), fcf_to_pat(%), peg_ratio
+Ratios:     pe, de_ratio, pb, dividend_yield(%), pat_margin(%), ebitda_margin(%), roe(%), roce(%), fcf_to_pat(%), peg_ratio
 Growth YoY: eps_growth(%), rev_growth(%), pat_growth(%)
 
 ═══ EXAMPLE WHERE CLAUSES ═══
@@ -493,6 +511,12 @@ async def nl_screen(body: ScreenRequest):
     for must in ("symbol", "company_name", "sector", "price"):
         if must not in cols:
             cols.insert(0, must)
+
+    # Drop any display column the model invented that isn't a real screener column
+    # (prevents Binder errors like the old dividend_yield crash).
+    valid = _valid_cols(get_db())
+    if valid:
+        cols = [c for c in cols if c in valid] or ["symbol", "company_name", "sector", "price"]
 
     cols_sql = ", ".join(cols)
     sql  = f"{_CTE}\nSELECT {cols_sql}\nFROM screener"
