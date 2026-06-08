@@ -105,13 +105,14 @@ class LocalDBFetcher:
     Mapping from DB columns → Screener.in table rows:
       profit_loss rows:
         'Sales'             ← revenue
-        'Expenses'          ← revenue - ebitda  (derived)
-        'Operating Profit'  ← ebitda  (= EBITDA)
-        'OPM %'             ← ebitda / revenue * 100
-        'Other Income'      ← N/A (not in DB)
-        'Interest'          ← N/A (not in DB)
+        'Expenses'          ← revenue - operating_profit  (derived)
+        'Operating Profit'  ← operating_profit  (Sales − Expenses)
+        'OPM %'             ← operating_profit / revenue * 100
+        'EBITDA (₹ Cr)'     ← ebitda  (= operating_profit + other_income, Yahoo-matched)
+        'Other Income'      ← other_income
+        'Interest'          ← interest_expense
         'Depreciation'      ← depreciation_amortisation
-        'EBIT'              ← ebitda - depreciation_amortisation  (derived)
+        'EBIT'              ← ebit  (= EBITDA − depreciation_amortisation)
         'Profit before tax' ← profit_before_tax
         'Tax %'             ← tax_expense / profit_before_tax * 100
         'Net Profit'        ← net_profit
@@ -355,7 +356,9 @@ class LocalDBFetcher:
                    {c('investing_cf',               fin_cols)},
                    {c('net_cash_flow',              fin_cols)},
                    {c('free_cash_flow',             fin_cols)},
-                   {c('dividend_payout_pct',        fin_cols)}
+                   {c('dividend_payout_pct',        fin_cols)},
+                   {c('operating_profit',           fin_cols)},
+                   {c('ebit',                       fin_cols)}
             FROM financials
             WHERE symbol = ? AND period = 'annual'
             ORDER BY year ASC
@@ -395,6 +398,16 @@ class LocalDBFetcher:
         ncf_db      = col(22)   # net_cash_flow from Screener
         fcf_db      = col(23)   # free_cash_flow from Screener
         div_payout  = col(24)   # dividend payout %
+        op_profit   = col(25)   # operating_profit (Sales − Expenses = Screener "Operating Profit")
+        ebit_col    = col(26)   # ebit (= EBITDA − D&A), Yahoo-matched
+
+        # Back-compat: pre-migration rows have NULL operating_profit. There the
+        # `ebitda` column still holds the old Operating-Profit value, so fall back
+        # to it (these rows also have ebitda == operating_profit, so it's exact).
+        op_profit = [
+            (o if o is not None else e)
+            for o, e in zip(op_profit, ebitda)
+        ]
 
         # Derived series (with None safety)
         def safe_div(a, b, scale=1.0):
@@ -402,19 +415,22 @@ class LocalDBFetcher:
                 return None
             return _sf(a / b * scale)
 
-        opm_pct  = [safe_div(e, r, 100) for e, r in zip(ebitda, rev)]
+        # OPM % and Expenses are based on Operating Profit (Sales − Expenses),
+        # NOT EBITDA. (ebitda column now = Operating Profit + Other Income.)
+        opm_pct  = [safe_div(o, r, 100) for o, r in zip(op_profit, rev)]
         tax_pct  = [safe_div(t, p, 100) for t, p in zip(tax_e, pbt)]
-        # Expenses = Sales − Operating Profit (EBITDA); only when both are non-null.
-        # For banks/NBFCs, ebitda is null → Expenses is null (avoids Expenses = Revenue bug).
+        # Expenses = Sales − Operating Profit; only when both are non-null.
+        # For banks/NBFCs, op_profit is null → Expenses is null (avoids Expenses = Revenue bug).
         expenses = [
-            (_sf(r - e) if (r is not None and e is not None) else None)
-            for r, e in zip(rev, ebitda)
+            (_sf(r - o) if (r is not None and o is not None) else None)
+            for r, o in zip(rev, op_profit)
         ]
-        # EBIT = Operating Profit − Depreciation; only when ebitda is present.
-        # For banks, ebitda is null → EBIT is null (avoids EBIT = −Depreciation bug).
+        # EBIT = EBITDA − Depreciation (Yahoo-matched). Prefer the migrated `ebit`
+        # column; fall back to (ebitda − D&A) for any unmigrated row.
         ebit = [
-            (_sf(e - (d or 0)) if e is not None else None)
-            for e, d in zip(ebitda, dep)
+            (b if b is not None
+             else (_sf(e - (d or 0)) if e is not None else None))
+            for b, e, d in zip(ebit_col, ebitda, dep)
         ]
         # Cash from Investing: use Screener's signed value when available,
         # fall back to -capex (abs proxy, negated) for older records
@@ -458,12 +474,13 @@ class LocalDBFetcher:
             "rows": {
                 "Sales":             rev,
                 "Expenses":          expenses,      # derived: Sales − Operating Profit (null for banks)
-                "Operating Profit":  ebitda,        # EBITDA / Financing Profit for banks
+                "Operating Profit":  op_profit,     # Sales − Expenses (Financing Profit for banks)
                 "OPM %":             opm_pct,
+                "EBITDA (₹ Cr)":     ebitda,        # = Operating Profit + Other Income (Yahoo-matched)
                 "Other Income":      oth_inc,       # from DB
                 "Interest":          int_exp,       # from DB
                 "Depreciation":      dep,
-                "EBIT":              ebit,          # null for banks (ebitda null)
+                "EBIT":              ebit,          # = EBITDA − D&A (null for banks)
                 "Profit before tax": pbt,
                 "Tax %":             tax_pct,
                 "Net Profit":        pat,
