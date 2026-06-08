@@ -5,7 +5,6 @@ import { MacroTicker } from "@/components/macro-ticker";
 import { StockHeader } from "@/components/stock-header";
 import { MetricsCard } from "@/components/metrics-card";
 import { StockChart } from "@/components/stock-chart";
-import { FinancialTable } from "@/components/financial-table";
 import { SectorBenchmarks } from "@/components/sector-benchmarks";
 import { EraIntelligence } from "@/components/era-intelligence";
 import { AnalystFriend } from "@/components/analyst-friend";
@@ -69,8 +68,53 @@ const QUARTER_ROWS: RowDef[] = [
   { label: "Net profit", key: "net_profit", bold: true },
   { label: "EPS", key: "eps", fmt: "rs" },
 ];
+
+// Single-page section navigation (replaces the old tab set). All sections render
+// on one scrollable page; the nav sticks to the top, click scrolls to a section,
+// and the active item tracks the scroll position (scroll-spy).
+const SECTIONS: { id: string; label: string }[] = [
+  { id: "overview", label: "Overview" },
+  { id: "chart", label: "Chart" },
+  { id: "analysis", label: "Analysis" },
+  { id: "peers", label: "Peers" },
+  { id: "quarters", label: "Quarters" },
+  { id: "pnl", label: "Profit & Loss" },
+  { id: "balance", label: "Balance Sheet" },
+  { id: "cashflow", label: "Cash Flow" },
+  { id: "ratios", label: "Ratios" },
+  { id: "investors", label: "Investors" },
+  { id: "documents", label: "Documents" },
+];
+
+// Mounts its children only once they scroll near the viewport, then keeps them
+// mounted. Used for heavy sections (Analysis fires an LLM note, Peers/Documents
+// hit several endpoints) so they don't all load at once on page open.
+function MountOnView({ minHeight = 360, children }: { minHeight?: number; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (shown) return;
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      (entries) => { if (entries.some((e) => e.isIntersecting)) { setShown(true); io.disconnect(); } },
+      { rootMargin: "300px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [shown]);
+  return (
+    <div ref={ref} style={shown ? undefined : { minHeight }}>
+      {shown ? children : null}
+    </div>
+  );
+}
+
+function SectionHeading({ children }: { children: ReactNode }) {
+  return <h2 className="text-lg font-semibold tracking-tight mb-4">{children}</h2>;
+}
 import { useStockData } from "@/hooks/useStockData";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
 import {
   Wallet,
   TrendingUp,
@@ -98,7 +142,7 @@ import {
 } from "lucide-react";
 
 import { Suspense, useState, useEffect, useRef, useCallback } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 
 // ---------------------------------------------------------------------------
@@ -408,6 +452,40 @@ function DashboardContent() {
     return () => { alive = false; };
   }, [ticker]);
 
+  // ── Section scroll-spy (single-page layout) ──────────────────────────────
+  const [activeSection, setActiveSection] = useState("overview");
+  const clickScrollingRef = useRef(false);
+
+  const goToSection = useCallback((id: string) => {
+    const el = document.getElementById(`sec-${id}`);
+    if (!el) return;
+    clickScrollingRef.current = true;        // pause spy while the smooth-scroll runs
+    setActiveSection(id);
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    window.setTimeout(() => { clickScrollingRef.current = false; }, 800);
+  }, []);
+
+  useEffect(() => {
+    if (!ticker) return;
+    let raf = 0;
+    const onScroll = () => {
+      if (clickScrollingRef.current) return;
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const offset = 150;                   // ~ sticky bars height
+        let current = SECTIONS[0].id;
+        for (const s of SECTIONS) {
+          const el = document.getElementById(`sec-${s.id}`);
+          if (el && el.getBoundingClientRect().top <= offset) current = s.id;
+        }
+        setActiveSection(current);
+      });
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+    return () => { window.removeEventListener("scroll", onScroll); cancelAnimationFrame(raf); };
+  }, [ticker]);
+
   return (
     <div className="min-h-screen bg-background">
       {/* Sidebar — fixed overlay, always rendered */}
@@ -577,82 +655,107 @@ function DashboardContent() {
               />
             </div>
 
-            {/* Tabs — Screener.in-style breakdown */}
-            <Tabs defaultValue="overview" className="w-full">
-              <TabsList className="glass-card h-auto p-1 overflow-x-auto flex-nowrap w-full justify-start">
-                {[
-                  ["overview", "Overview"],
-                  ["chart", "Chart"],
-                  ["analysis", "Analysis"],
-                  ["peers", "Peers"],
-                  ["quarters", "Quarters"],
-                  ["pnl", "Profit & Loss"],
-                  ["balance", "Balance Sheet"],
-                  ["cashflow", "Cash Flow"],
-                  ["ratios", "Ratios"],
-                  ["investors", "Investors"],
-                  ["documents", "Documents"],
-                ].map(([v, label]) => (
-                  <TabsTrigger
-                    key={v}
-                    value={v}
-                    className="shrink-0 text-sm data-[state=active]:bg-primary/20 data-[state=active]:text-primary"
+            {/* ── Sticky section nav (scroll-spy) ── */}
+            <div className="sticky top-14 lg:top-11 z-30 -mx-4 lg:-mx-6 px-4 lg:px-6 bg-background/90 backdrop-blur-md border-b border-border/40">
+              <div className="flex gap-1 overflow-x-auto py-2 no-scrollbar">
+                {SECTIONS.map((s) => (
+                  <button
+                    key={s.id}
+                    onClick={() => goToSection(s.id)}
+                    aria-current={activeSection === s.id ? "true" : undefined}
+                    className={cn(
+                      "shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors",
+                      activeSection === s.id
+                        ? "bg-primary/20 text-primary"
+                        : "text-muted-foreground hover:text-foreground hover:bg-muted/50",
+                    )}
                   >
-                    {label}
-                  </TabsTrigger>
+                    {s.label}
+                  </button>
                 ))}
-              </TabsList>
+              </div>
+            </div>
 
-              <TabsContent value="overview" className="mt-6 space-y-6">
+            {/* ── Stacked sections (all rendered; scroll-spy highlights the nav) ── */}
+            <div className="space-y-12 pt-6">
+              <section id="sec-overview" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-6">
+                <SectionHeading>Overview</SectionHeading>
                 <StockChart data={priceHistory} />
                 <IndexComparisonChart ticker={ticker} />
                 <ShareholdingChart data={shareholding} />
-                <FinancialTable data={financialData} />
-              </TabsContent>
+                {/* Proper financials from /api/financials (same source as Valuation) */}
+                <div className="glass-card rounded-xl p-6 space-y-4">
+                  <div>
+                    <h3 className="text-lg font-semibold">Financial Results</h3>
+                    <p className="text-sm text-muted-foreground">Annual profit &amp; loss (₹ crore)</p>
+                  </div>
+                  <StatementTable periods={fin.annual} rows={PL_ROWS} />
+                </div>
+              </section>
 
-              <TabsContent value="chart" className="mt-6 space-y-6">
+              <section id="sec-chart" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-6">
+                <SectionHeading>Chart</SectionHeading>
                 <StockChart data={priceHistory} />
                 <IndexComparisonChart ticker={ticker} />
-              </TabsContent>
+              </section>
 
-              <TabsContent value="analysis" className="mt-6 space-y-6">
-                <EraIntelligence ticker={ticker} />
-                <AnalystFriend ticker={ticker} />
-              </TabsContent>
+              <section id="sec-analysis" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-6">
+                <SectionHeading>Analysis</SectionHeading>
+                <MountOnView minHeight={420}>
+                  <div className="space-y-6">
+                    <EraIntelligence ticker={ticker} />
+                    <AnalystFriend ticker={ticker} />
+                  </div>
+                </MountOnView>
+              </section>
 
-              <TabsContent value="peers" className="mt-6 space-y-6">
-                <PeerLens ticker={ticker} />
-                <SectorBenchmarks ticker={ticker} />
-              </TabsContent>
+              <section id="sec-peers" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-6">
+                <SectionHeading>Peers</SectionHeading>
+                <MountOnView minHeight={420}>
+                  <div className="space-y-6">
+                    <PeerLens ticker={ticker} />
+                    <SectorBenchmarks ticker={ticker} />
+                  </div>
+                </MountOnView>
+              </section>
 
-              <TabsContent value="quarters" className="mt-6">
+              <section id="sec-quarters" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4">
+                <SectionHeading>Quarters</SectionHeading>
                 <StatementTable periods={fin.quarterly} rows={QUARTER_ROWS} />
-              </TabsContent>
+              </section>
 
-              <TabsContent value="pnl" className="mt-6">
+              <section id="sec-pnl" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4">
+                <SectionHeading>Profit &amp; Loss</SectionHeading>
                 <StatementTable periods={fin.annual} rows={PL_ROWS} />
-              </TabsContent>
+              </section>
 
-              <TabsContent value="balance" className="mt-6">
+              <section id="sec-balance" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4">
+                <SectionHeading>Balance Sheet</SectionHeading>
                 <StatementTable periods={fin.annual} rows={BS_ROWS} />
-              </TabsContent>
+              </section>
 
-              <TabsContent value="cashflow" className="mt-6">
+              <section id="sec-cashflow" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4">
+                <SectionHeading>Cash Flow</SectionHeading>
                 <StatementTable periods={fin.annual} rows={CF_ROWS} />
-              </TabsContent>
+              </section>
 
-              <TabsContent value="ratios" className="mt-6">
+              <section id="sec-ratios" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4">
+                <SectionHeading>Ratios</SectionHeading>
                 <StatementTable periods={fin.annual} rows={RATIO_ROWS} />
-              </TabsContent>
+              </section>
 
-              <TabsContent value="investors" className="mt-6">
+              <section id="sec-investors" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4">
+                <SectionHeading>Investors</SectionHeading>
                 <ShareholdingChart data={shareholding} />
-              </TabsContent>
+              </section>
 
-              <TabsContent value="documents" className="mt-6">
-                <DocumentQA ticker={ticker} />
-              </TabsContent>
-            </Tabs>
+              <section id="sec-documents" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4">
+                <SectionHeading>Documents</SectionHeading>
+                <MountOnView minHeight={320}>
+                  <DocumentQA ticker={ticker} />
+                </MountOnView>
+              </section>
+            </div>
           </div>
         )}
       </main>

@@ -70,7 +70,10 @@ export function useStockData(ticker: string = "RELIANCE") {
           changePercent: changePercent,
           volume: result.volume && result.volume.length > 0 ? result.volume[result.volume.length - 1].toLocaleString() : "0",
           avgVolume: "0",
-          marketCap: latestYear && latestYear.shares_outstanding ? `₹${((latestYear.shares_outstanding * currentPrice) / 10000000).toFixed(2)}L Cr` : "-",
+          // shares_outstanding × price = market cap in ₹; ÷1e7 → ₹ crore, then compact-format.
+          marketCap: latestYear && latestYear.shares_outstanding
+            ? fmtCr((latestYear.shares_outstanding * currentPrice) / 10000000)
+            : "-",
           pe: latestYear && latestYear.eps > 0 ? (currentPrice / latestYear.eps).toFixed(1) : "-",
           eps: latestYear ? latestYear.eps : "-",
           bookValue: latestYear ? latestYear.book_value_per_share : "-",
@@ -97,10 +100,27 @@ export function useStockData(ticker: string = "RELIANCE") {
         // Price History (Monthly aggregation or just taking last 12 data points)
         // For simplicity, we just use the earnings array and map it to price history if needed,
         // or just use the last few prices
+        // EPS is annual — map each price date to the EPS of the most recent fiscal
+        // year published as of that date (a step function), so the EPS bars and the
+        // P/E line reflect changing earnings over time instead of one flat value.
+        const earningsSeries = Array.isArray(result.earnings)
+          ? [...result.earnings]
+              .filter((e: any) => e && e.date && e.eps != null)
+              .sort((a: any, b: any) => String(a.date).localeCompare(String(b.date)))
+          : [];
+        const epsAsOf = (dateStr: string): number => {
+          let v = 0;
+          for (const e of earningsSeries) {
+            if (String(e.date) <= dateStr) v = Number(e.eps) || 0;
+            else break;
+          }
+          return v;
+        };
+
         const newPriceHistory = [];
         if (result.dates && result.dates.length > 0) {
             for (let i = 0; i < result.dates.length; i++) {
-                const eps = result.earnings && result.earnings.length > 0 ? result.earnings[result.earnings.length-1].eps : 0;
+                const eps = epsAsOf(result.dates[i]);
                 // Split/bonus-adjusted close so the trend line and P/E aren't distorted by corporate actions.
                 const px = result.adjclose && result.adjclose[i] != null ? result.adjclose[i] : result.close[i];
                 newPriceHistory.push({

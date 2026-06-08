@@ -37,8 +37,8 @@ export function StatementTable({ periods, rows }: { periods: any[]; rows: RowDef
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-border/50 bg-secondary/30 text-xs uppercase tracking-wider text-muted-foreground">
-              <th className="px-3 py-2 text-left sticky left-0 bg-secondary/30 z-10">Item</th>
+            <tr className="border-b border-border/50 bg-secondary text-xs uppercase tracking-wider text-muted-foreground">
+              <th className="px-3 py-2 text-left sticky left-0 bg-secondary z-20 border-r border-border/40">Item</th>
               {periods.map((p, i) => (
                 <th key={i} className="px-3 py-2 text-right whitespace-nowrap">{p.label}</th>
               ))}
@@ -47,7 +47,7 @@ export function StatementTable({ periods, rows }: { periods: any[]; rows: RowDef
           <tbody>
             {rows.map((row) => (
               <tr key={row.label} className="border-b border-border/20 last:border-0 hover:bg-primary/5">
-                <td className={cn("px-3 py-1.5 text-left whitespace-nowrap sticky left-0 bg-card z-10",
+                <td className={cn("px-3 py-1.5 text-left whitespace-nowrap sticky left-0 bg-card z-20 border-r border-border/40",
                   row.bold && "font-semibold", row.muted && "text-muted-foreground")}>
                   {row.label}
                 </td>
