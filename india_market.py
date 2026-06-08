@@ -228,6 +228,11 @@ def migrate_financials_schema():
         ("profit_before_tax",         "DOUBLE"),
         ("tax_expense",               "DOUBLE"),
         ("book_value_per_share",      "DOUBLE"),
+        ("operating_profit",          "DOUBLE"),
+        ("ebit",                      "DOUBLE"),
+        ("equity_capital",            "DOUBLE"),
+        ("reserves",                  "DOUBLE"),
+        ("cwip",                      "DOUBLE"),
     ]
     added = []
     for col, dtype in new_cols:
@@ -764,8 +769,14 @@ def _parse_year_from_header(hdr: str):
 def _classify_table(row_data: dict) -> str:
     """Determine table type from its row labels."""
     labels = " ".join(row_data.keys())
-    if any(k in labels for k in ("sales", "net sales", "revenue from operations",
-                                  "total revenue", "revenue")):
+    # Require BOTH a revenue-like row AND a P&L-signal row so that KPI/segment
+    # tables (e.g. "Number of showrooms (Sales outlets)") that merely contain the
+    # word "sales" are NOT misread as the P&L and allowed to overwrite real data.
+    has_rev = any(k in labels for k in ("sales", "net sales", "revenue from operations",
+                                         "total revenue", "revenue"))
+    has_pl  = any(k in labels for k in ("net profit", "profit before tax", "operating profit",
+                                        "profit after tax", "expenses", "eps", "pbdit"))
+    if has_rev and has_pl:
         return "pl_or_quarterly"
     if any(k in labels for k in ("total assets", "share capital", "reserves",
                                   "borrowings", "equity share")):
@@ -856,6 +867,8 @@ def _blank_annual_rec(symbol: str, yr: int) -> dict:
         "revenue":    None,
         "net_profit": None,
         "ebitda":     None,
+        "operating_profit": None,
+        "ebit":       None,
         "eps":        None,
         "assets":     None,
         "liabilities":None,
@@ -875,6 +888,9 @@ def _blank_annual_rec(symbol: str, yr: int) -> dict:
         "interest_expense":          None,
         "fixed_assets":              None,
         "investments_bs":            None,
+        "equity_capital":            None,
+        "reserves":                  None,
+        "cwip":                      None,
         "investing_cf":              None,
         "cash_from_financing":       None,
         "net_cash_flow":             None,
@@ -970,7 +986,8 @@ def _scrape_financials(symbol: str) -> dict:
                                 ["net profit", "profit after tax", "pat",
                                  "profit for the year", "profit for period"], i)
                             rec["ebitda"]     = _extract_value(row_data,
-                                ["operating profit", "ebitda", "ebit", "pbdit"], i)
+                                ["operating profit", "financing profit",
+                                 "ebitda", "ebit", "pbdit"], i)
                             rec["eps"]        = _extract_value(row_data,
                                 ["eps in rs", "eps", "earnings per share", "basic eps"], i)
                             # New valuation fields from P&L
@@ -1026,8 +1043,8 @@ def _scrape_financials(symbol: str) -> dict:
                                 elif res is not None:
                                     rec["equity"] = res   # reserves alone as proxy
                             rec["debt"]        = _extract_value(row_data,
-                                ["borrowings", "total debt", "long term borrowing",
-                                 "total borrowings"], i)
+                                ["borrowings", "borrowing", "total debt",
+                                 "long term borrowing", "total borrowings"], i)
                             # Cash equivalents from balance sheet
                             rec["cash_equivalents"] = _extract_value(row_data,
                                 ["cash equivalents", "cash and cash equivalents",
@@ -1040,6 +1057,23 @@ def _scrape_financials(symbol: str) -> dict:
                             rec["investments_bs"] = _extract_value(row_data,
                                 ["investments", "non current investments",
                                  "non-current investments"], i)
+                            # Equity Capital / Reserves / CWIP — Screener top-level BS rows.
+                            rec["equity_capital"] = _extract_value(row_data,
+                                ["equity capital", "share capital",
+                                 "equity share capital", "paid up capital"], i)
+                            rec["reserves"] = _extract_value(row_data,
+                                ["reserves", "reserves and surplus",
+                                 "reserves & surplus"], i)
+                            rec["cwip"] = _extract_value(row_data,
+                                ["cwip", "capital work in progress",
+                                 "capital work-in-progress", "work in progress"], i)
+                            # Correct total equity = Equity Capital + Reserves
+                            # (fixes the old bug where equity == Reserves only because
+                            #  "Equity Capital" was not in the share-capital label list).
+                            if rec["equity_capital"] is not None and rec["reserves"] is not None:
+                                rec["equity"] = _sf(rec["equity_capital"] + rec["reserves"])
+                            elif rec["equity"] is None and rec["reserves"] is not None:
+                                rec["equity"] = rec["reserves"]
 
                     # ── Cash Flow ─────────────────────────────────────────────
                     elif len(annual_hdrs) >= 3 and ttype == "cf" \
@@ -1114,6 +1148,7 @@ def _scrape_financials(symbol: str) -> dict:
                                     ["net profit", "profit after tax", "pat",
                                      "profit for"], i),
                                 "ebitda":     None,
+                                "operating_profit": None, "ebit": None,
                                 "eps":        _extract_value(row_data,
                                     ["eps in rs", "eps", "earnings per share", "basic eps"], i),
                                 "assets": None, "liabilities": None,
@@ -1129,12 +1164,37 @@ def _scrape_financials(symbol: str) -> dict:
                                 result["quarterly"].append(rec_q)
 
                 # ── Post-processing: derived fields ───────────────────────────
+                # Detect financial companies once (banks/NBFC/insurance report
+                # "Financing Profit" instead of Operating Profit; EBITDA/EBIT are
+                # not meaningful for them, so we leave their figures untouched).
+                _sec = f"{result.get('sector') or ''} {result.get('industry') or ''}".lower()
+                _is_fin = any(k in _sec for k in
+                              ("bank", "financ", "nbfc", "insurance",
+                               "capital market", "broking", "asset management"))
                 for yr, rec in annual_by_year.items():
                     # tax_expense = PBT − PAT  (both in ₹ Cr)
                     pbt = rec.get("profit_before_tax")
                     pat = rec.get("net_profit")
                     if pbt is not None and pat is not None:
                         rec["tax_expense"] = _sf(pbt - pat)
+
+                    # EBITDA / EBIT correction.
+                    # `ebitda` currently holds Screener's "Operating Profit"
+                    # (Sales − Expenses, i.e. BEFORE depreciation & other income).
+                    # Re-map to the standard / Yahoo-matched convention:
+                    #   operating_profit = Sales − Expenses   (Screener "Operating Profit")
+                    #   EBITDA           = operating_profit + Other Income   (≈ Yahoo EBITDA)
+                    #   EBIT             = EBITDA − Depreciation & Amortisation
+                    op = rec.get("ebitda")            # = Screener Operating Profit
+                    rec["operating_profit"] = op
+                    if op is not None and not _is_fin:
+                        oi = rec.get("other_income") or 0.0
+                        rec["ebitda"] = _sf(op + oi)
+                        da = rec.get("depreciation_amortisation")
+                        if da is not None:
+                            rec["ebit"] = _sf(rec["ebitda"] - da)
+                    # Financial companies: keep `ebitda` as Financing Profit,
+                    # operating_profit mirrors it, EBIT stays None (not applicable).
 
                     # shares_outstanding derived from EPS × Net Profit
                     # EPS (₹/share), net_profit (₹ Cr = × 1e7 ₹)
@@ -1184,12 +1244,18 @@ def save_financials(symbol: str, data: dict):
          book_value_per_share,
          other_income, interest_expense, fixed_assets, investments_bs,
          investing_cf, cash_from_financing,
-         net_cash_flow, free_cash_flow, dividend_payout_pct)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+         net_cash_flow, free_cash_flow, dividend_payout_pct,
+         operating_profit, ebit, equity_capital, reserves, cwip)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT (symbol, period, year, quarter) DO UPDATE SET
             revenue      = COALESCE(EXCLUDED.revenue,      financials.revenue),
+            equity_capital = COALESCE(EXCLUDED.equity_capital, financials.equity_capital),
+            reserves     = COALESCE(EXCLUDED.reserves,     financials.reserves),
+            cwip         = COALESCE(EXCLUDED.cwip,         financials.cwip),
             net_profit   = COALESCE(EXCLUDED.net_profit,   financials.net_profit),
             ebitda       = COALESCE(EXCLUDED.ebitda,       financials.ebitda),
+            operating_profit = COALESCE(EXCLUDED.operating_profit, financials.operating_profit),
+            ebit         = COALESCE(EXCLUDED.ebit,         financials.ebit),
             eps          = COALESCE(EXCLUDED.eps,          financials.eps),
             assets       = COALESCE(EXCLUDED.assets,       financials.assets),
             liabilities  = COALESCE(EXCLUDED.liabilities,  financials.liabilities),
@@ -1223,7 +1289,9 @@ def save_financials(symbol: str, data: dict):
            r.get("fixed_assets"), r.get("investments_bs"),
            r.get("investing_cf"), r.get("cash_from_financing"),
            r.get("net_cash_flow"), r.get("free_cash_flow"),
-           r.get("dividend_payout_pct"))
+           r.get("dividend_payout_pct"),
+           r.get("operating_profit"), r.get("ebit"),
+           r.get("equity_capital"), r.get("reserves"), r.get("cwip"))
           for r in all_records])
     con.close()
     return len(all_records)
@@ -1324,13 +1392,38 @@ def build_cash_from_yfinance(symbols: list):
         "cash and short term investments",
     ]
 
+    # Resolve exchange + bse_code so BSE-only names use .BO (not .NS).
+    # The old code hardcoded sym+".NS", which never resolves a BSE-only
+    # ticker → every BSE row stayed NULL. Pick the suffix per exchange.
+    _meta = {}
+    try:
+        _c = get_db()
+        for _s, _ex, _bc in _c.execute(
+                "SELECT symbol, exchange, bse_code FROM companies").fetchall():
+            _meta[_s] = (_ex or "NSE", _bc)
+        _c.close()
+    except Exception:
+        pass
+
     for sym in pbar:
         try:
-            tk = yf.Ticker(sym + ".NS")
+            _ex, _bc = _meta.get(sym, ("NSE", None))
+            if _ex == "BSE":
+                cands = ([f"{_bc}.BO"] if _bc else []) + [f"{sym}.BO", f"{sym}.NS"]
+            else:
+                cands = [f"{sym}.NS"]
 
             # ── Multi-year cash from balance sheet ─────────────────────────
             try:
-                bs = tk.balance_sheet
+                bs = None
+                for _tkr in cands:
+                    try:
+                        _b = yf.Ticker(_tkr).balance_sheet
+                        if _b is not None and not _b.empty:
+                            bs = _b
+                            break
+                    except Exception:
+                        continue
                 if bs is None or bs.empty:
                     skipped += 1
                     time.sleep(0.3)
@@ -1392,6 +1485,372 @@ def build_cash_from_yfinance(symbols: list):
             errors += 1
 
     print(f"\n   ✅  Cash fill done — {filled:,} year-records filled, "
+          f"{skipped:,} skipped, {errors:,} errors.\n", flush=True)
+
+
+def build_cash_from_screener(symbols: list):
+    """
+    Fill NULL cash_equivalents from Screener's 'Other Assets' schedule endpoint.
+
+    Screener hides 'Cash Equivalents' inside the collapsed 'Other Assets +' group,
+    so it is NOT in the page HTML — but this AJAX endpoint returns it:
+        /api/company/{id}/schedules/?parent=Other+Assets&section=balance-sheet[&consolidated=true]
+    Works for NSE and BSE (BSE companies use their bse_code as the Screener slug),
+    so it closes the BSE cash gap that yfinance .BO cannot.
+
+    Non-destructive: only fills annual rows where cash_equivalents IS NULL.
+    Uses the same consolidated/standalone basis as the page that resolved the id.
+    """
+    meta = {}
+    try:
+        c = get_db()
+        for s, ex, bc in c.execute(
+                "SELECT symbol, exchange, bse_code FROM companies").fetchall():
+            meta[s] = (ex or "NSE", bc)
+        c.close()
+    except Exception:
+        pass
+
+    ajx = {**_SCR_HDR, "X-Requested-With": "XMLHttpRequest"}
+    CASH_KEYS = ("cash equivalents", "cash and cash equivalents",
+                 "cash & equivalents", "cash & bank balances", "cash and bank")
+
+    print(f"\n💰  Screener cash schedule — {len(symbols):,} symbols…", flush=True)
+    filled = skipped = errors = 0
+    pbar = tqdm(symbols, unit="co", ncols=80)
+    for sym in pbar:
+        try:
+            ex, bc = meta.get(sym, ("NSE", None))
+            slug = str(bc) if (ex == "BSE" and bc) else sym
+
+            # Resolve Screener's numeric company id from the page (prefer consolidated)
+            cid = None; used_cons = True; purl = None
+            for cons in (True, False):
+                purl = f"https://www.screener.in/company/{slug}/" + ("consolidated/" if cons else "")
+                pr = req.get(purl, headers=_SCR_HDR, timeout=20)
+                if not pr.ok:
+                    continue
+                m = re.search(r"/api/company/(\d+)/", pr.text)
+                if m:
+                    cid = m.group(1); used_cons = cons; break
+            if not cid:
+                skipped += 1; time.sleep(0.4); continue
+
+            surl = (f"https://www.screener.in/api/company/{cid}/schedules/"
+                    f"?parent=Other+Assets&section=balance-sheet"
+                    + ("&consolidated=true" if used_cons else ""))
+            sr = req.get(surl, headers={**ajx, "Referer": purl}, timeout=20)
+            if not sr.ok:
+                skipped += 1; time.sleep(0.4); continue
+
+            data = sr.json()
+            cashrow = None
+            for k, v in data.items():
+                if str(k).strip().lower() in CASH_KEYS:
+                    cashrow = v; break
+            if not cashrow:
+                skipped += 1; time.sleep(0.4); continue
+
+            con = get_db(); updates = 0
+            for hdr, val in cashrow.items():
+                yr = _parse_year_from_header(hdr)
+                if yr is None:
+                    continue
+                try:
+                    cval = _sf(float(str(val).replace(",", "").strip()))
+                except (TypeError, ValueError):
+                    continue
+                if cval is None:
+                    continue
+                con.execute("""
+                    UPDATE financials SET cash_equivalents=?
+                    WHERE symbol=? AND period='annual' AND year=?
+                      AND cash_equivalents IS NULL
+                """, [cval, sym, yr])
+                updates += 1
+            con.close()
+            if updates:
+                filled += updates
+            else:
+                skipped += 1
+            pbar.set_postfix(filled=filled, skip=skipped, err=errors)
+            time.sleep(0.5)
+        except Exception:
+            errors += 1
+
+    print(f"\n   ✅  Screener cash done — {filled:,} year-cells written, "
+          f"{skipped:,} skipped, {errors:,} errors.\n", flush=True)
+
+
+def build_capex_from_screener(symbols: list, meta: dict = None,
+                              out_file: str = "capex.jsonl",
+                              done_file: str = "capex_done.txt"):
+    """
+    Scrape Screener's REAL capex line — 'Fixed assets purchased' inside the
+    'Cash from Investing Activity' schedule (/api/company/{id}/schedules/) — and
+    APPEND results to a JSONL file (no DB writes), so era-api can stay UP during
+    the long throttled run. A separate quick loader applies the JSONL to the DB.
+
+    Replaces the old wrong capex sources (|investing CF| proxy, year-shifted
+    yfinance capex, ΔFixedAssets+D&A reconstruction). Screener 'Fixed assets
+    purchased' == Yahoo 'Capital Expenditure' (gross PP&E), stored positive ₹ Cr.
+
+    Resilient: keep-alive Session, exponential backoff on 429/5xx, and a done-file
+    so re-runs resume (Screener rate-limits per IP → converges over passes).
+    Pass `meta` (symbol→(exchange, bse_code)) built from a read-only connection so
+    no write lock is taken; if None it falls back to get_db().
+    """
+    import os, random, json
+    sess = req.Session()
+    ajx = {**_SCR_HDR, "X-Requested-With": "XMLHttpRequest"}
+    CAPEX_KEYS = ("fixed assets purchased", "purchase of fixed assets",
+                  "purchase of property", "addition to fixed assets",
+                  "capital expenditure", "purchase of ppe")
+
+    if meta is None:
+        meta = {}
+        try:
+            c = get_db()
+            for s, ex, bc in c.execute(
+                    "SELECT symbol, exchange, bse_code FROM companies").fetchall():
+                meta[s] = (ex or "NSE", bc)
+            c.close()
+        except Exception:
+            pass
+
+    done = set()
+    if done_file and os.path.exists(done_file):
+        done = set(open(done_file).read().split())
+    todo = [s for s in symbols if s not in done]
+    print(f"\n🏗️   Screener capex schedule — {len(todo):,} to do "
+          f"({len(done):,} already done)…", flush=True)
+
+    def _get(url, headers, tries=4):
+        delay = 1.0
+        for _ in range(tries):
+            try:
+                r = sess.get(url, headers=headers, timeout=25)
+                if r.status_code == 200:
+                    return r
+                if r.status_code in (429, 502, 503):
+                    time.sleep(delay + random.random()); delay *= 2; continue
+                return None
+            except Exception:
+                time.sleep(delay + random.random()); delay *= 2
+        return None
+
+    filled = skipped = errors = 0
+    pbar = tqdm(todo, unit="co", ncols=80)
+    ofh = open(out_file, "a")
+    dfh = open(done_file, "a") if done_file else None
+    for sym in pbar:
+        try:
+            ex, bc = meta.get(sym, ("NSE", None))
+            slug = str(bc) if (ex == "BSE" and bc) else sym
+            cid = None; used_cons = True; purl = None
+            for cons in (True, False):
+                purl = f"https://www.screener.in/company/{slug}/" + ("consolidated/" if cons else "")
+                pr = _get(purl, _SCR_HDR)
+                if pr is None:
+                    continue
+                m = re.search(r"/api/company/(\d+)/", pr.text)
+                if m:
+                    cid = m.group(1); used_cons = cons; break
+            if not cid:
+                skipped += 1
+            else:
+                surl = (f"https://www.screener.in/api/company/{cid}/schedules/"
+                        f"?parent=Cash+from+Investing+Activity&section=cash-flow"
+                        + ("&consolidated=true" if used_cons else ""))
+                sr = _get(surl, {**ajx, "Referer": purl})
+                row = None
+                if sr is not None:
+                    try:
+                        data = sr.json()
+                        for k, v in data.items():
+                            if any(ck in str(k).strip().lower() for ck in CAPEX_KEYS):
+                                row = v; break
+                    except Exception:
+                        pass
+                if not row:
+                    skipped += 1
+                else:
+                    n = 0
+                    for hdr, val in row.items():
+                        yr = _parse_year_from_header(hdr)
+                        if yr is None:
+                            continue
+                        try:
+                            cx = _sf(abs(float(str(val).replace(",", "").strip())))
+                        except (TypeError, ValueError):
+                            continue
+                        if cx is None:
+                            continue
+                        ofh.write(json.dumps({"symbol": sym, "year": yr,
+                                              "capex": cx}) + "\n")
+                        n += 1
+                    ofh.flush()
+                    filled += n
+            if dfh:
+                dfh.write(sym + "\n"); dfh.flush()
+            pbar.set_postfix(filled=filled, skip=skipped, err=errors)
+            time.sleep(0.5 + random.random() * 0.5)
+        except Exception:
+            errors += 1
+    ofh.close()
+    if dfh:
+        dfh.close()
+    print(f"\n   ✅  Screener capex done — {filled:,} year-cells written, "
+          f"{skipped:,} skipped, {errors:,} errors.\n", flush=True)
+
+
+def build_balance_sheet_from_screener(symbols: list, meta: dict = None,
+                                      out_file: str = "balancesheet.jsonl",
+                                      done_file: str = "bs_done.txt"):
+    """
+    Scrape the Balance-Sheet line items Screener shows that we don't store cleanly:
+      - equity_capital  ← BS 'Equity Capital' row (page HTML)
+      - reserves        ← BS 'Reserves' row       (page HTML)
+      - cwip            ← BS 'CWIP' row            (page HTML)
+      - cash            ← 'Other Assets' schedule → 'Cash Equivalents' (AJAX)
+    Writes results to a JSONL file (no DB lock → era-api stays UP). A separate
+    loader applies them. Resilient: keep-alive Session, exponential backoff,
+    done-file resume. Pass `meta` (symbol→(exchange,bse_code)) from a read-only
+    connection so no write lock is taken.
+    """
+    import os, random, json
+    sess = req.Session()
+    ajx = {**_SCR_HDR, "X-Requested-With": "XMLHttpRequest"}
+    CASH_KEYS = ("cash equivalents", "cash and cash equivalents",
+                 "cash & equivalents", "cash & bank balances", "cash and bank")
+
+    if meta is None:
+        meta = {}
+        try:
+            c = get_db()
+            for s, ex, bc in c.execute(
+                    "SELECT symbol, exchange, bse_code FROM companies").fetchall():
+                meta[s] = (ex or "NSE", bc)
+            c.close()
+        except Exception:
+            pass
+
+    done = set()
+    if done_file and os.path.exists(done_file):
+        done = set(open(done_file).read().split())
+    todo = [s for s in symbols if s not in done]
+    print(f"\n🏦  Screener balance-sheet schedule — {len(todo):,} to do "
+          f"({len(done):,} already done)…", flush=True)
+
+    def _get(url, headers, tries=4):
+        delay = 1.0
+        for _ in range(tries):
+            try:
+                r = sess.get(url, headers=headers, timeout=25)
+                if r.status_code == 200:
+                    return r
+                if r.status_code in (429, 502, 503):
+                    time.sleep(delay + random.random()); delay *= 2; continue
+                return None
+            except Exception:
+                time.sleep(delay + random.random()); delay *= 2
+        return None
+
+    filled = skipped = errors = 0
+    pbar = tqdm(todo, unit="co", ncols=80)
+    ofh = open(out_file, "a")
+    dfh = open(done_file, "a") if done_file else None
+    for sym in pbar:
+        try:
+            ex, bc = meta.get(sym, ("NSE", None))
+            slug = str(bc) if (ex == "BSE" and bc) else sym
+
+            # Fetch page (prefer consolidated), parse BS rows + get company id
+            cid = None; used_cons = True; purl = None; soup = None
+            for cons in (True, False):
+                purl = f"https://www.screener.in/company/{slug}/" + ("consolidated/" if cons else "")
+                pr = _get(purl, _SCR_HDR)
+                if pr is None:
+                    continue
+                m = re.search(r"/api/company/(\d+)/", pr.text)
+                if m:
+                    cid = m.group(1); used_cons = cons
+                    soup = BeautifulSoup(pr.text, "lxml")
+                    break
+            if soup is None:
+                skipped += 1
+                if dfh: dfh.write(sym + "\n"); dfh.flush()
+                time.sleep(0.4 + random.random() * 0.4)
+                continue
+
+            # Per-year accumulator
+            byyear = {}
+            for table in soup.find_all("table"):
+                headers, row_data = _parse_table_by_rows(table)
+                if _classify_table(row_data) != "bs":
+                    continue
+                for i, hdr in enumerate(headers):
+                    yr = _parse_year_from_header(hdr)
+                    if yr is None:
+                        continue
+                    d = byyear.setdefault(yr, {})
+                    ec = _extract_value(row_data, ["equity capital", "share capital",
+                                                   "equity share capital", "paid up capital"], i)
+                    rs = _extract_value(row_data, ["reserves", "reserves and surplus",
+                                                   "reserves & surplus"], i)
+                    cw = _extract_value(row_data, ["cwip", "capital work in progress",
+                                                   "capital work-in-progress", "work in progress"], i)
+                    if ec is not None: d["equity_capital"] = ec
+                    if rs is not None: d["reserves"] = rs
+                    if cw is not None: d["cwip"] = cw
+
+            # Cash from the 'Other Assets' schedule
+            surl = (f"https://www.screener.in/api/company/{cid}/schedules/"
+                    f"?parent=Other+Assets&section=balance-sheet"
+                    + ("&consolidated=true" if used_cons else ""))
+            sr = _get(surl, {**ajx, "Referer": purl})
+            if sr is not None:
+                try:
+                    data = sr.json()
+                    cashrow = None
+                    for k, v in data.items():
+                        if str(k).strip().lower() in CASH_KEYS:
+                            cashrow = v; break
+                    if cashrow:
+                        for hdr, val in cashrow.items():
+                            yr = _parse_year_from_header(hdr)
+                            if yr is None:
+                                continue
+                            try:
+                                cv = _sf(float(str(val).replace(",", "").strip()))
+                            except (TypeError, ValueError):
+                                continue
+                            if cv is not None:
+                                byyear.setdefault(yr, {})["cash"] = cv
+                except Exception:
+                    pass
+
+            n = 0
+            for yr, d in byyear.items():
+                if not d:
+                    continue
+                rec = {"symbol": sym, "year": yr}
+                rec.update(d)
+                ofh.write(json.dumps(rec) + "\n"); n += 1
+            ofh.flush()
+            if n:
+                filled += n
+            else:
+                skipped += 1
+            if dfh: dfh.write(sym + "\n"); dfh.flush()
+            pbar.set_postfix(filled=filled, skip=skipped, err=errors)
+            time.sleep(0.5 + random.random() * 0.5)
+        except Exception:
+            errors += 1
+    ofh.close()
+    if dfh:
+        dfh.close()
+    print(f"\n   ✅  Screener balance-sheet done — {filled:,} year-rows written, "
           f"{skipped:,} skipped, {errors:,} errors.\n", flush=True)
 
 

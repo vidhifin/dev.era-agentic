@@ -5993,7 +5993,7 @@ function _inr(v, decimals=0) {
   const n = Number(v);
   if (Math.abs(n) >= 100000) return '₹' + (n/1000).toFixed(1) + 'K Cr';
   if (Math.abs(n) >= 1000)   return '₹' + n.toLocaleString('en-IN',{maximumFractionDigits:0}) + ' Cr';
-  return '₹' + n.toFixed(decimals);
+  return '₹' + n.toFixed(decimals) + ' Cr';
 }
 
 function _cagr(values, n) {
@@ -6339,9 +6339,8 @@ function _renderValFinancials(d) {
     : '';
 
   const cfNote = `<div style="background:#f0f9ff;border:1px solid #bae6fd;border-radius:7px;padding:8px 14px;font-size:.76rem;color:#0369a1;margin-bottom:14px;">
-    ℹ <b>Cash from Investing</b> = −CapEx proxy (Screener.in total investing activities).
-    <b>Net Cash Flow</b> = OCF + Investing + Financing.
-    <b>Free Cash Flow</b> = OCF − CapEx.
+    ℹ All rows sourced directly from Screener.in. <b>Capital Expenditure</b> = "Fixed assets purchased"
+    (gross PP&amp;E additions). <b>Free Cash Flow</b> is Screener's reported figure.
   </div>`;
 
   // ── Financial company detection (Banks, NBFCs, Insurance, Asset Mgmt) ──────
@@ -6387,35 +6386,43 @@ function _renderValFinancials(d) {
           orderedRows[displayKey] = srcRows[k];
         }
       });
-      // Second pass: append any remaining rows not in ROW_ORDER
+      // Second pass: append any remaining rows not in ROW_ORDER,
+      // but DROP EBITDA/EBIT-type rows — not applicable to financial companies
+      // (Screener uses Financing Profit instead; an EBIT row here is meaningless).
+      const FIN_SKIP = /ebit|ebitda/i;
       Object.entries(srcRows).forEach(function([k, v]) {
         const displayKey = RENAME_MAP[k] || k;
+        if (FIN_SKIP.test(displayKey)) return;
         if (orderedRows[displayKey] === undefined) {
           orderedRows[displayKey] = v;
         }
       });
       enrichedPL = { headers: pl.headers, rows: orderedRows };
     } else if (pl.rows['Operating Profit']) {
-      // ── Standard path: inject explicit EBITDA rows for non-financial cos ──
-      // "Operating Profit" in Screener.in = EBITDA (before D&A, Interest, Tax).
-      const opRows    = pl.rows['Operating Profit'];
-      const salesRows = pl.rows['Sales'] || pl.rows['Revenue'] || [];
-      const ebitdaMargRows = opRows.map((op, i) => {
+      // ── Standard path (non-financial) ──
+      // EBITDA now comes from the backend as its own row ('EBITDA (₹ Cr)' =
+      // Operating Profit + Other Income, Yahoo-matched). It is DISTINCT from
+      // Operating Profit. Older backends omit it → fall back to Operating Profit
+      // so the row still renders, but normally we use the backend value.
+      const salesRows  = pl.rows['Sales'] || pl.rows['Revenue'] || [];
+      const ebitdaRows = pl.rows['EBITDA (₹ Cr)'] || pl.rows['Operating Profit'];
+      const ebitdaMargRows = ebitdaRows.map((v, i) => {
         const s = salesRows[i];
-        return (op != null && s != null && s > 0) ? parseFloat((op / s * 100).toFixed(1)) : null;
+        return (v != null && s != null && s > 0) ? parseFloat((v / s * 100).toFixed(1)) : null;
       });
       const clonedRows = {};
       let inserted = false;
       for (const [key, vals] of Object.entries(pl.rows)) {
+        if (key === 'EBITDA (₹ Cr)') continue;   // re-inserted in canonical position below
         clonedRows[key] = vals;
         if ((key === 'OPM %' || (!inserted && key === 'Operating Profit')) && !inserted) {
-          clonedRows['EBITDA (₹ Cr)']  = opRows;
+          clonedRows['EBITDA (₹ Cr)']  = ebitdaRows;
           clonedRows['EBITDA Margin %'] = ebitdaMargRows;
           inserted = true;
         }
       }
       if (!inserted) {
-        clonedRows['EBITDA (₹ Cr)']  = opRows;
+        clonedRows['EBITDA (₹ Cr)']  = ebitdaRows;
         clonedRows['EBITDA Margin %'] = ebitdaMargRows;
       }
       enrichedPL = { headers: pl.headers, rows: clonedRows };
