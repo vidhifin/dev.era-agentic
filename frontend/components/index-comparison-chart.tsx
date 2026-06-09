@@ -140,27 +140,31 @@ export function IndexComparisonChart({ ticker }: { ticker: string }) {
         </div>
       </div>
       <ResponsiveContainer width="100%" height={280}>
-        <LineChart data={chartData} margin={{ top: 4, right: 8, left: -8, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.3} />
+        <LineChart data={chartData} margin={{ top: 4, right: 28, left: -8, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.3} />
           <XAxis
             dataKey="date"
-            tick={{ fontSize: 11 }}
-            stroke="hsl(var(--muted-foreground))"
+            tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+            axisLine={{ stroke: "var(--border)" }}
+            tickLine={false}
             minTickGap={48}
             tickFormatter={(d: string) => (d || "").slice(0, 7)}
           />
-          <YAxis tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" width={44} />
+          <YAxis tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} axisLine={false} tickLine={false} width={44} />
           <Tooltip
-            contentStyle={{
-              background: "hsl(var(--card))",
-              border: "1px solid hsl(var(--border))",
-              borderRadius: 12,
-              fontSize: 12,
+            cursor={{ stroke: "var(--border)", strokeWidth: 1 }}
+            content={({ active, payload, label }: any) => {
+              if (!active || !payload?.length) return null;
+              const get = (k: string) => payload.find((p: any) => p.dataKey === k)?.value;
+              const s = get("stock"); const idx = get("index");
+              return (
+                <div className="rounded-lg border border-border bg-popover/95 px-3 py-2 text-xs shadow-lg backdrop-blur-sm">
+                  <p className="font-semibold text-popover-foreground mb-1">{label}</p>
+                  <p className="flex items-center gap-2 text-popover-foreground"><span className="h-2 w-2 rounded-full" style={{ background: "#6366f1" }} />{data.symbol}: <span className="font-mono font-semibold ml-auto">{s != null ? Number(s).toFixed(1) : "—"}</span></p>
+                  <p className="flex items-center gap-2 text-popover-foreground"><span className="h-2 w-2 rounded-full" style={{ background: "#94a3b8" }} />{data.index_name}: <span className="font-mono font-semibold ml-auto">{idx != null ? Number(idx).toFixed(1) : "—"}</span></p>
+                </div>
+              );
             }}
-            formatter={(v: number, name: string) => [
-              v != null ? Number(v).toFixed(1) : "—",
-              name === "stock" ? data.symbol : data.index_name,
-            ]}
           />
           <Line
             type="monotone"

@@ -190,7 +190,11 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
               </linearGradient>
             </defs>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-            <XAxis dataKey="date" ticks={ticks} tickFormatter={fmtTick} hide />
+            <XAxis
+              dataKey="date" ticks={ticks} tickFormatter={fmtTick} hide={hasEps}
+              axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+              interval={0} minTickGap={10}
+            />
             <YAxis
               yAxisId="pe"
               orientation="left"
@@ -258,7 +262,9 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
                 domain={[0, "dataMax + 5"]}
                 tickCount={3}
               />
-              <YAxis yAxisId="spacer" orientation="right" width={60} hide />
+              {/* invisible spacer — reserves the same right width as the main chart's
+                  price axis so the strip aligns AND the last x-label isn't clipped */}
+              <YAxis yAxisId="spacer" orientation="right" width={60} axisLine={false} tickLine={false} tick={false} />
               <XAxis
                 dataKey="date"
                 ticks={ticks}
