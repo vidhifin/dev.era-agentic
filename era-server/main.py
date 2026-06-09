@@ -464,6 +464,7 @@ def _kick_bg(fn, *args):
 def _news_item(r) -> dict:
     """Map a NewsSummary row → the NewsItem shape the frontend expects."""
     return {
+        "url_hash":  r.url_hash,
         "headline":  r.headline or "",
         "theme":     r.theme or "other",
         "impact":    r.impact or "neutral",
@@ -472,7 +473,58 @@ def _news_item(r) -> dict:
         "url":       r.article_url or "",
         "pub_date":  r.pub_date or "",
         "source":    r.source or "",
+        "image_url": getattr(r, "image_url", None) or "",
     }
+
+
+@app.get("/api/news/detail/{url_hash}")
+async def get_news_detail(url_hash: str):
+    """Full news detail with a lazily-generated, cached long-form analysis."""
+    from db.engine import CacheSessionLocal
+    from db.models import NewsSummary
+    from sqlalchemy import select, update as _sa_update
+    try:
+        with CacheSessionLocal() as s:
+            r = s.get(NewsSummary, url_hash)
+            if not r:
+                return JSONResponse({"error": "not found"}, status_code=404)
+            long_summary = r.long_summary
+            if not long_summary:
+                import news_pipeline
+                try:
+                    long_summary = news_pipeline.generate_long_summary(
+                        r.headline or "", r.summary or r.insight or "",
+                        impact=r.impact or "neutral", theme=r.theme or "",
+                        source=r.source or "", date=r.pub_date or "",
+                    )
+                except Exception as e:
+                    print(f"[news-detail] long summary gen failed: {e}", flush=True)
+                    long_summary = ""
+                if long_summary:
+                    s.execute(
+                        _sa_update(NewsSummary).where(NewsSummary.url_hash == url_hash)
+                        .values(long_summary=long_summary, long_summary_at=str(int(_time_mod.time())))
+                    )
+                    s.commit()
+            return JSONResponse({
+                "url_hash":   r.url_hash,
+                "headline":   r.headline or "",
+                "summary":    r.summary or "",
+                "insight":    r.insight or "",
+                "long_summary": long_summary or "",
+                "impact":     r.impact or "neutral",
+                "theme":      r.theme or "",
+                "timeframe":  r.timeframe or "",
+                "source":     r.source or "",
+                "pub_date":   r.pub_date or "",
+                "url":        r.article_url or "",
+                "image_url":  getattr(r, "image_url", None) or "",
+                "ticker":     r.ticker or "",
+                "tags":       r.tags or [],
+            })
+    except Exception as e:
+        print(f"[news-detail] error: {e}", flush=True)
+        return JSONResponse({"error": "failed"}, status_code=500)
 
 
 def _read_scope_news(scope: str, limit: int = 12) -> list[dict]:

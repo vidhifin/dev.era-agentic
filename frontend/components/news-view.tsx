@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { NewsDetailModal } from "@/components/news-detail-modal";
 
 const API = "";
 
@@ -29,6 +30,8 @@ interface NewsItem {
   url: string;
   pub_date: string;
   source: string;
+  url_hash?: string;
+  image_url?: string;
 }
 
 interface NewsData {
@@ -54,6 +57,9 @@ export function NewsView() {
   const [loadingStocks, setLoadingStocks] = useState(true);
   const [loading, setLoading] = useState<"market" | "global" | "both" | "none">("both");
   const [activeTab, setActiveTab] = useState("stocks");
+  // News detail overlay: the list being browsed + the open index.
+  const [detail, setDetail] = useState<{ items: NewsItem[]; index: number } | null>(null);
+  const openDetail = (items: NewsItem[], index: number) => setDetail({ items, index });
 
   const fetchStockNews = async (force = false) => {
     setLoadingStocks(true);
@@ -197,15 +203,11 @@ export function NewsView() {
     return (
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {newsData.items.map((item, i) => (
-          <a 
-            key={i} 
-            href={item.url || "#"} 
-            target={item.url ? "_blank" : undefined}
-            rel="noopener noreferrer"
-            className={cn(
-              "glass-card rounded-xl p-5 flex flex-col h-full transition-all duration-300",
-              item.url ? "hover:border-primary/50 hover:bg-secondary/40 hover:-translate-y-1 cursor-pointer" : ""
-            )}
+          <button
+            key={i}
+            type="button"
+            onClick={() => openDetail(newsData.items, i)}
+            className="glass-card rounded-xl p-5 flex flex-col h-full text-left transition-all duration-300 hover:border-primary/50 hover:bg-secondary/40 hover:-translate-y-1 cursor-pointer"
             style={{ animationDelay: `${i * 100}ms` }}
           >
             <div className="flex justify-between items-start mb-3">
@@ -237,11 +239,11 @@ export function NewsView() {
                 </span>
               </div>
               
-              {item.url && (
-                <ExternalLink className="h-3 w-3 opacity-50 hover:opacity-100 transition-opacity" />
-              )}
+              <span className="flex items-center gap-1 text-primary opacity-80">
+                Read more <ExternalLink className="h-3 w-3" />
+              </span>
             </div>
-          </a>
+          </button>
         ))}
       </div>
     );
@@ -250,25 +252,23 @@ export function NewsView() {
   const dotColor = (impact: string) =>
     impact === "positive" ? "bg-green-500" : impact === "negative" ? "bg-red-500" : "bg-gray-400";
 
-  const compactNewsRow = (it: NewsItem, i: number, accent = "border-green-500/50") => (
-    <a
+  const compactNewsRow = (it: NewsItem, i: number, list: NewsItem[], accent = "border-green-500/50") => (
+    <button
       key={i}
-      href={it.url || "#"}
-      target={it.url ? "_blank" : undefined}
-      rel="noopener noreferrer"
-      className={cn("block rounded-lg border-l-2 bg-background/40 px-3 py-2 transition-colors", accent,
-        it.url ? "hover:bg-secondary/50 cursor-pointer" : "")}
+      type="button"
+      onClick={() => openDetail(list, i)}
+      className={cn("block w-full text-left rounded-lg border-l-2 bg-background/40 px-3 py-2 transition-colors hover:bg-secondary/50 cursor-pointer", accent)}
     >
       <div className="flex items-center gap-2 text-[11px] text-muted-foreground mb-0.5">
         <span className={cn("h-1.5 w-1.5 rounded-full", dotColor(it.impact))} />
         <span className="font-medium text-foreground/60">{(it as any).ticker || it.source || "News"}</span>
         <span>·</span>
         <span>{formatDate(it.pub_date)}</span>
-        {it.url && <ExternalLink className="h-3 w-3 ml-auto opacity-60" />}
+        <ExternalLink className="h-3 w-3 ml-auto opacity-60" />
       </div>
       <p className="text-sm font-medium leading-snug line-clamp-2">{it.headline}</p>
       {it.insight && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{it.insight}</p>}
-    </a>
+    </button>
   );
 
   const renderSectorBlock = (b: SectorBlock) => (
@@ -283,7 +283,7 @@ export function NewsView() {
           {b.summary}
         </div>
       )}
-      <div className="space-y-2">{b.items.map((it, i) => compactNewsRow(it, i))}</div>
+      <div className="space-y-2">{b.items.map((it, i) => compactNewsRow(it, i, b.items))}</div>
     </div>
   );
 
@@ -293,7 +293,7 @@ export function NewsView() {
         <span className="flex h-6 items-center rounded-md bg-primary/15 px-2 text-xs font-bold text-primary">{b.ticker}</span>
         <span className="text-xs text-muted-foreground">{b.items.length} update{b.items.length > 1 ? "s" : ""}</span>
       </div>
-      <div className="space-y-2">{b.items.map((it, i) => compactNewsRow(it, i, "border-primary/50"))}</div>
+      <div className="space-y-2">{b.items.map((it, i) => compactNewsRow(it, i, b.items, "border-primary/50"))}</div>
     </div>
   );
 
@@ -369,7 +369,7 @@ export function NewsView() {
       </div>
 
       <Tabs defaultValue="stocks" value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="mb-6 w-full max-w-xl grid grid-cols-3">
+        <TabsList className="mb-6 w-full grid grid-cols-3">
           <TabsTrigger value="market" className="flex items-center gap-2">
             <MapPin className="h-4 w-4" />
             Indian Market
@@ -396,6 +396,15 @@ export function NewsView() {
           {renderStocksAndSectors()}
         </TabsContent>
       </Tabs>
+
+      {detail && (
+        <NewsDetailModal
+          items={detail.items}
+          index={detail.index}
+          onClose={() => setDetail(null)}
+          onIndex={(i) => setDetail((d) => (d ? { ...d, index: i } : d))}
+        />
+      )}
     </div>
   );
 }

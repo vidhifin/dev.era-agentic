@@ -436,6 +436,9 @@ class NewsSummary(Base):
     pub_date: Mapped[Optional[str]] = mapped_column(String)        # "YYYY-MM-DD" or display date
     tags: Mapped[Optional[list]] = mapped_column(JSONB)            # free-form entities/topics
     title_key: Mapped[Optional[str]] = mapped_column(String, index=True)  # normalized headline (dedup)
+    image_url: Mapped[Optional[str]] = mapped_column(String)        # article image (from RSS media), if any
+    long_summary: Mapped[Optional[str]] = mapped_column(Text)       # lazily-generated detailed analysis (cached)
+    long_summary_at: Mapped[Optional[str]] = mapped_column(String)  # when long_summary was generated
 
 
 class NewsStockLink(Base):

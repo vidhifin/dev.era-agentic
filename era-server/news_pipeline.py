@@ -170,11 +170,25 @@ def _fetch_rss(query: str, category: str, scope: str, max_items: int = RSS_PER_Q
             link = entry.get("link", "")
             if not link:
                 continue
+            # Best-effort article image from RSS media (Google News rarely has one;
+            # captured for free now so the detail page can use it when present).
+            image_url = ""
+            try:
+                mc = entry.get("media_content") or entry.get("media_thumbnail") or []
+                if mc and isinstance(mc, list) and mc[0].get("url"):
+                    image_url = mc[0]["url"]
+                elif entry.get("enclosures"):
+                    for enc in entry["enclosures"]:
+                        if str(enc.get("type", "")).startswith("image"):
+                            image_url = enc.get("href") or enc.get("url") or ""
+                            break
+            except Exception:
+                pass
             out.append({
                 "url": link, "url_hash": _url_hash(link), "headline": hl,
                 "snippet": entry.get("summary", "")[:200], "source": source,
                 "pub_date": pub_str, "scope": scope, "category": category,
-                "query_symbol": query_symbol,
+                "query_symbol": query_symbol, "image_url": image_url,
             })
             if len(out) >= max_items:
                 break
@@ -216,6 +230,44 @@ def _call_llm(prompt: str, max_tokens: int = 2200) -> str:
         )
         return r.content[0].text or ""
     raise RuntimeError("No LLM API key (OPENAI_API_KEY / ANTHROPIC_API_KEY)")
+
+
+_LONG_SUMMARY_PROMPT = """You are a senior equity research analyst writing for Indian
+retail investors. Given a news headline and snippet, write a detailed but factual
+markdown analysis (450-650 words). Use these sections exactly:
+
+## Overview
+2-3 sentences on what happened.
+
+## Context & Background
+Relevant background, the companies/sector involved, and why this is happening.
+
+## Why the impact is {impact}
+Explain clearly WHY the market impact is {impact} for the relevant Indian equities —
+the transmission mechanism (margins, demand, regulation, sentiment, valuation, etc.).
+
+## What to Watch
+2-4 concrete things investors should monitor next.
+
+Rules: be specific but DO NOT invent precise figures (prices, %, dates) that aren't
+in the input — speak qualitatively when unsure. No preamble, no disclaimer. Markdown only.
+
+ARTICLE
+Headline: {headline}
+Snippet: {snippet}
+Theme: {theme} | Impact: {impact} | Source: {source} | Date: {date}
+"""
+
+
+def generate_long_summary(headline: str, snippet: str, impact: str = "neutral",
+                          theme: str = "", source: str = "", date: str = "") -> str:
+    """Lazily produce a detailed (multi-section) analysis for the news detail page."""
+    prompt = _LONG_SUMMARY_PROMPT.format(
+        headline=headline or "", snippet=(snippet or "")[:600],
+        impact=(impact or "neutral"), theme=theme or "general",
+        source=source or "", date=date or "",
+    )
+    return (_call_llm(prompt, max_tokens=1600) or "").strip()
 
 
 def _analyze_batch(batch: list[dict]) -> dict[int, dict]:
@@ -392,7 +444,7 @@ def ingest(articles: list[dict], log_entries: list[tuple[str, str]] | None = Non
                         impact=a.get("impact"), timeframe=a.get("timeframe"),
                         insight=a.get("insight"), scope=art["scope"],
                         pub_date=art.get("pub_date", ""), tags=a.get("tags") or [],
-                        title_key=art.get("title_key"),
+                        title_key=art.get("title_key"), image_url=art.get("image_url") or None,
                     ).on_conflict_do_nothing(index_elements=["url_hash"])
                 )
                 for sym in art["_symbols"]:
