@@ -34,24 +34,56 @@ const _cagr = (rows: any[], key: string, years: number): number | null => {
 
 const PL_ROWS: RowDef[] = [
   { label: "Revenue", key: "revenue", bold: true },
+  { label: "Operating profit", key: "operating_profit" },
   { label: "Other income", key: "other_income" },
   { label: "EBITDA", key: "ebitda" },
   { label: "Depreciation", key: "depreciation_amortisation" },
+  { label: "EBIT", key: "ebit" },
   { label: "Interest", key: "interest_expense" },
   { label: "Profit before tax", key: "profit_before_tax" },
   { label: "Tax", key: "tax_expense" },
   { label: "Net profit", key: "net_profit", bold: true },
   { label: "EPS", key: "eps", fmt: "rs" },
+  { label: "OPM %", derive: (r) => _pct(r.operating_profit, r.revenue), fmt: "pct", muted: true },
   { label: "EBITDA margin", derive: (r) => _pct(r.ebitda, r.revenue), fmt: "pct", muted: true },
   { label: "Net margin", derive: (r) => _pct(r.net_profit, r.revenue), fmt: "pct", muted: true },
 ];
+// Banks / NBFCs / insurers report "Financing Profit" (not Operating Profit), and
+// EBITDA / EBIT / D&A-based margins aren't meaningful for them — so omit those
+// rows and relabel, mirroring the main-branch P&L (commit 0c9b64e, FIN_SKIP).
+const _FIN_SECTORS = new Set(["Banks", "Finance", "Insurance"]);
+const PL_ROWS_FIN: RowDef[] = [
+  { label: "Revenue", key: "revenue", bold: true },
+  { label: "Interest", key: "interest_expense" },
+  { label: "Financing profit", key: "operating_profit" },
+  { label: "Other income", key: "other_income" },
+  { label: "Depreciation", key: "depreciation_amortisation" },
+  { label: "Profit before tax", key: "profit_before_tax" },
+  { label: "Tax", key: "tax_expense" },
+  { label: "Net profit", key: "net_profit", bold: true },
+  { label: "EPS", key: "eps", fmt: "rs" },
+  { label: "Financing margin", derive: (r) => _pct(r.operating_profit, r.revenue), fmt: "pct", muted: true },
+  { label: "Net margin", derive: (r) => _pct(r.net_profit, r.revenue), fmt: "pct", muted: true },
+];
+const plRows = (sector?: string): RowDef[] =>
+  sector && _FIN_SECTORS.has(sector) ? PL_ROWS_FIN : PL_ROWS;
 const BS_ROWS: RowDef[] = [
-  { label: "Equity", key: "equity", bold: true },
+  { label: "Equity capital", key: "equity_capital" },
+  { label: "Reserves", key: "reserves" },
   { label: "Borrowings (debt)", key: "debt" },
+  // Other Liabilities = Total Liabilities − Equity (capital+reserves) − Borrowings
+  { label: "Other liabilities", derive: (r) =>
+      r.liabilities != null && r.equity != null && r.debt != null
+        ? Number(r.liabilities) - Number(r.equity) - Number(r.debt) : null },
+  { label: "Total liabilities", key: "liabilities", bold: true },
   { label: "Fixed assets", key: "fixed_assets" },
+  { label: "CWIP", key: "cwip" },
   { label: "Investments", key: "investments_bs" },
+  // Other Assets = Total Assets − Fixed Assets − CWIP − Investments
+  { label: "Other assets", derive: (r) =>
+      r.assets != null
+        ? Number(r.assets) - (Number(r.fixed_assets) || 0) - (Number(r.cwip) || 0) - (Number(r.investments_bs) || 0) : null },
   { label: "Cash & equivalents", key: "cash_equivalents" },
-  { label: "Total liabilities", key: "liabilities" },
   { label: "Total assets", key: "assets", bold: true },
   { label: "Book value / share", key: "book_value_per_share", fmt: "rs" },
 ];
@@ -753,7 +785,7 @@ function DashboardContent() {
                       ))}
                     </div>
                   )}
-                  <StatementTable periods={fin.annual} rows={PL_ROWS} />
+                  <StatementTable periods={fin.annual} rows={plRows(stockData.sector)} />
                 </div>
               </section>
 
@@ -790,7 +822,7 @@ function DashboardContent() {
 
               <section id="sec-pnl" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4">
                 <SectionHeading>Profit &amp; Loss</SectionHeading>
-                <StatementTable periods={fin.annual} rows={PL_ROWS} />
+                <StatementTable periods={fin.annual} rows={plRows(stockData.sector)} />
               </section>
 
               <section id="sec-balance" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4">

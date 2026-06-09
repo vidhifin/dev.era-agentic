@@ -1207,10 +1207,12 @@ def quarterly(ticker: str):
 
 
 _FIN_COLS = [
-    "year", "quarter", "revenue", "other_income", "ebitda", "depreciation_amortisation",
-    "interest_expense", "profit_before_tax", "tax_expense", "net_profit", "eps",
-    "equity", "debt", "assets", "liabilities", "fixed_assets", "investments_bs",
-    "cash_equivalents", "shares_outstanding", "book_value_per_share",
+    "year", "quarter", "revenue", "other_income", "operating_profit", "ebitda", "ebit",
+    "depreciation_amortisation", "interest_expense", "profit_before_tax", "tax_expense",
+    "net_profit", "eps",
+    "equity", "equity_capital", "reserves", "debt", "assets", "liabilities",
+    "fixed_assets", "cwip", "investments_bs", "cash_equivalents", "shares_outstanding",
+    "book_value_per_share",
     "operating_cash_flow", "investing_cf", "cash_from_financing", "capital_expenditure",
     "free_cash_flow", "net_cash_flow", "dividend_payout_pct",
 ]
