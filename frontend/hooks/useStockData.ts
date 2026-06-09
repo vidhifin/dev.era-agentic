@@ -29,7 +29,7 @@ export function useStockData(ticker: string = "RELIANCE") {
       }
       setData(prev => ({ ...prev, isLoading: true, error: null }));
       try {
-        const res = await fetch(`/api/stock/${ticker}`);
+        const res = await fetch(`/api/stock/${encodeURIComponent(ticker)}`);
         const result = await res.json();
 
         if (!result.success) {
@@ -138,7 +138,7 @@ export function useStockData(ticker: string = "RELIANCE") {
         // Quarterly financials live at a separate endpoint (/api/stock has only annual).
         let quarterlyRows: any[] = [];
         try {
-          const qres = await fetch(`/api/quarterly/${ticker}`);
+          const qres = await fetch(`/api/quarterly/${encodeURIComponent(ticker)}`);
           const qjson = await qres.json();
           if (qjson?.success && Array.isArray(qjson.quarterly)) {
             quarterlyRows = qjson.quarterly.map((d: any) => ({

@@ -110,6 +110,10 @@ export function SymbolSearch({
                 key={s.symbol}
                 value={`${s.symbol} ${s.name}`}
                 onSelect={() => pick(s.symbol)}
+                // cmdk's onSelect is unreliable on mouse-click when shouldFilter=false;
+                // fire on mousedown too. preventDefault keeps input focus so the
+                // outside-click handler doesn't close the list before this runs.
+                onMouseDown={(e) => { e.preventDefault(); pick(s.symbol); }}
                 className="group flex items-center gap-2 cursor-pointer"
               >
                 <span className="font-medium">{s.symbol}</span>
