@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
+import { useCountUp } from "@/hooks/useCountUp";
 import { Badge } from "@/components/ui/badge";
 import { TrendingUp, TrendingDown, Activity, Clock } from "lucide-react";
 
@@ -15,6 +16,7 @@ interface StockHeaderProps {
   volume: string;
   dayHigh: number;
   dayLow: number;
+  exchange?: string;
 }
 
 export function StockHeader({
@@ -27,8 +29,10 @@ export function StockHeader({
   volume,
   dayHigh,
   dayLow,
+  exchange = "NSE",
 }: StockHeaderProps) {
   const isPositive = change >= 0;
+  const animatedPrice = useCountUp(price);
   const [currentTime, setCurrentTime] = useState<string | null>(null);
 
   useEffect(() => {
@@ -46,7 +50,8 @@ export function StockHeader({
   }, []);
 
   return (
-    <div className="glass-card rounded-xl p-6 animate-fade-in">
+    <div key={ticker} className="glass-card rounded-xl p-6 animate-fade-in relative scan-on-load">
+      <span className="lock-frame" aria-hidden="true" />
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         {/* Left section - Stock info */}
         <div className="flex items-start gap-4">
@@ -55,12 +60,12 @@ export function StockHeader({
           </div>
           <div>
             <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-bold tracking-tight">{ticker}</h1>
+              <h1 className="text-2xl font-bold tracking-tight glitch-once">{ticker}</h1>
               <Badge
                 variant="outline"
                 className="border-border/50 text-muted-foreground text-xs"
               >
-                NSE
+                {exchange}
               </Badge>
               <div className="flex items-center gap-1">
                 <div className="h-2 w-2 rounded-full bg-primary animate-pulse-glow" />
@@ -75,7 +80,7 @@ export function StockHeader({
         {/* Center section - Price */}
         <div className="flex items-baseline gap-4">
           <span className="text-4xl font-bold tracking-tight font-mono">
-            ₹{price.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+            ₹{animatedPrice.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
           </span>
           <div
             className={cn(
@@ -92,7 +97,7 @@ export function StockHeader({
             )}
             <span className="font-semibold font-mono">
               {isPositive ? "+" : ""}
-              {change.toFixed(2)} ({changePercent.toFixed(2)}%)
+              {change.toFixed(1)} ({changePercent.toFixed(2)}%)
             </span>
           </div>
         </div>
@@ -110,7 +115,7 @@ export function StockHeader({
             <p className="text-xs text-muted-foreground">Day Range</p>
             <div className="flex items-center gap-2">
               <span className="font-mono text-destructive/80">
-                ₹{dayLow.toLocaleString("en-IN")}
+                ₹{dayLow.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
               </span>
               <div className="relative h-1.5 w-20 rounded-full bg-secondary">
                 <div
@@ -127,7 +132,7 @@ export function StockHeader({
                 />
               </div>
               <span className="font-mono text-primary/80">
-                ₹{dayHigh.toLocaleString("en-IN")}
+                ₹{dayHigh.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
               </span>
             </div>
           </div>

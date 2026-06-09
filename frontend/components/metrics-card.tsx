@@ -35,7 +35,7 @@ export function MetricsCard({
   return (
     <div
       className={cn(
-        "glass-card rounded-xl p-4 transition-all duration-300 hover:border-primary/30",
+        "glass-card rounded-xl p-4 transition-all duration-300 hover:border-primary/30 lock-hover",
         `animate-fade-in-delay-${delay}`,
         className
       )}

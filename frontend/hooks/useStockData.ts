@@ -70,6 +70,9 @@ export function useStockData(ticker: string = "RELIANCE") {
           marketCap: latestYear && latestYear.shares_outstanding
             ? fmtCr((latestYear.shares_outstanding * currentPrice) / 10000000)
             : "-",
+          // AMFI market-cap category (Large / Mid / Small / Micro) from companies table
+          capCategory: result.cap_category || null,
+          exchange: result.exchange || "NSE",
           pe: latestYear && latestYear.eps > 0 ? (currentPrice / latestYear.eps).toFixed(1) : "-",
           eps: latestYear ? latestYear.eps : "-",
           bookValue: latestYear ? latestYear.book_value_per_share : "-",

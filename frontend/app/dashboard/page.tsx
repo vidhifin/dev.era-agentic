@@ -320,7 +320,7 @@ function WeekRangeBar({
       <span className="text-xs text-muted-foreground font-medium shrink-0 w-20">52W Low</span>
       <div className="flex flex-1 items-center gap-3">
         <span className="text-sm font-mono text-destructive/80 shrink-0">
-          ₹{low52.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+          ₹{low52.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
         </span>
         <div className="relative flex-1 h-2 rounded-full bg-secondary">
           <div
@@ -334,7 +334,7 @@ function WeekRangeBar({
           />
         </div>
         <span className="text-sm font-mono text-primary/80 shrink-0">
-          ₹{high52.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+          ₹{high52.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
         </span>
       </div>
       <span className="text-xs text-muted-foreground font-medium shrink-0 w-20 text-right">52W High</span>
@@ -592,6 +592,7 @@ function DashboardContent() {
               volume={stockData.volume}
               dayHigh={stockData.dayHigh}
               dayLow={stockData.dayLow}
+              exchange={stockData.exchange}
             />
 
             {/* 52-week range bar */}
@@ -641,9 +642,11 @@ function DashboardContent() {
               <MetricsCard
                 title="Market Cap"
                 value={stockData.marketCap || "N/A"}
-                subtitle="Large Cap"
+                subtitle={stockData.capCategory
+                  ? `${stockData.capCategory}${/cap/i.test(stockData.capCategory) ? "" : " Cap"}`
+                  : "—"}
                 icon={<Wallet className="h-4 w-4" />}
-                tooltip="Total market value of outstanding shares"
+                tooltip="Total market value of outstanding shares · AMFI cap category"
                 delay={0}
               />
               <MetricsCard

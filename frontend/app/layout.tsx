@@ -1,15 +1,18 @@
 import type { Metadata, Viewport } from 'next'
-import { Inter, Geist_Mono } from 'next/font/google'
+import { Jost, Geist_Mono } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import { ThemeProvider } from '@/components/theme-provider'
 import './globals.css'
 
-const inter = Inter({ 
+// Jost = open-source geometric sans modelled on Futura (free; Futura itself is
+// a commercial typeface we can't embed). Exposed as --font-jost and used for the
+// primary sans + large display numbers across the app.
+const jost = Jost({
   subsets: ["latin"],
-  variable: '--font-inter'
+  variable: '--font-jost'
 });
 
-const geistMono = Geist_Mono({ 
+const geistMono = Geist_Mono({
   subsets: ["latin"],
   variable: '--font-geist-mono'
 });
@@ -68,7 +71,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={`${inter.variable} ${geistMono.variable} font-sans antialiased bg-background`}>
+      <body className={`${jost.variable} ${geistMono.variable} font-sans antialiased bg-background`}>
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{

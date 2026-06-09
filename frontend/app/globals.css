@@ -107,8 +107,9 @@
 }
 
 @theme inline {
-  --font-sans: 'Inter', 'Inter Fallback', system-ui, sans-serif;
-  --font-mono: 'Geist Mono', 'Geist Mono Fallback', monospace;
+  /* Jost = open-source Futura-style geometric sans (Futura itself is commercial). */
+  --font-sans: var(--font-jost), 'Inter Fallback', system-ui, sans-serif;
+  --font-mono: var(--font-jost), 'Geist Mono Fallback', monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -157,6 +158,43 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* Jost is proportional; keep digits column-aligned in tables/metrics. */
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+}
+
+/* POI-style interface animations — GPU-only (transform/opacity), one-shot. */
+@keyframes lock-in { from { opacity: 0; transform: scale(1.12); } to { opacity: 1; transform: scale(1); } }
+@keyframes scan-sweep { 0% { transform: translateY(0); opacity: 0; } 12% { opacity: 0.7; } 100% { transform: translateY(100%); opacity: 0; } }
+@keyframes glitch-x { 0%, 100% { opacity: 1; transform: translateX(0); } 20% { opacity: 0.55; transform: translateX(-1px); } 45% { opacity: 0.9; transform: translateX(1px); } }
+
+.scan-on-load { position: relative; overflow: hidden; }
+.scan-on-load::after {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px;
+  background: var(--primary); opacity: 0.6; pointer-events: none;
+  animation: scan-sweep 1.1s ease-in-out 0.2s 1 both;
+}
+.lock-frame { position: absolute; inset: 8px; pointer-events: none; animation: lock-in 0.45s ease-out both; }
+.lock-frame::before, .lock-frame::after {
+  content: ""; position: absolute; width: 16px; height: 16px; border: 2px solid var(--primary);
+}
+.lock-frame::before { top: 0; left: 0; border-right: 0; border-bottom: 0; }
+.lock-frame::after  { bottom: 0; right: 0; border-left: 0; border-top: 0; }
+.glitch-once { animation: glitch-x 0.25s steps(2) 1; }
+
+.lock-hover { position: relative; }
+.lock-hover::before, .lock-hover::after {
+  content: ""; position: absolute; width: 12px; height: 12px; border: 2px solid var(--primary);
+  opacity: 0; transition: opacity 0.2s ease; pointer-events: none;
+}
+.lock-hover::before { top: 6px; left: 6px; border-right: 0; border-bottom: 0; }
+.lock-hover::after  { bottom: 6px; right: 6px; border-left: 0; border-top: 0; }
+.lock-hover:hover::before, .lock-hover:hover::after { opacity: 0.8; }
+
+@media (prefers-reduced-motion: reduce) {
+  .scan-on-load::after, .lock-frame, .lock-frame::before, .lock-frame::after, .glitch-once { animation: none; }
 }
 
 /* Premium glassmorphism effect */
