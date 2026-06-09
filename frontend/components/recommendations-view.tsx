@@ -202,16 +202,7 @@ export function RecommendationsView() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2">
-            <Lightbulb className="h-6 w-6 text-primary" />
-            Recommendations
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            ERA stock picks tracked against live prices
-          </p>
-        </div>
+      <div className="flex items-start justify-end gap-4 flex-wrap">
         <button
           onClick={refreshPicks}
           disabled={refreshing}

@@ -204,16 +204,6 @@ export function MarketSignalsView() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Activity className="h-6 w-6 text-primary" />
-          Market Signals
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          NSE breadth &middot; Equity vs FD earnings-yield spread
-        </p>
-      </div>
-
       {/* ── Breadth ─────────────────────────────────────────────────────────── */}
       <div className="glass-card rounded-xl p-6 animate-fade-in-delay-2">
         <div className="mb-6 flex items-center gap-2">

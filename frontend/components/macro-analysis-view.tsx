@@ -134,11 +134,6 @@ export function MacroAnalysisView() {
 
   return (
     <div className="space-y-6 animate-fade-in">
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2"><TrendingUp className="h-6 w-6 text-primary" /> Macro Explorer</h1>
-        <p className="text-sm text-muted-foreground mt-1">Overlay macro series, or test how markets behaved under specific macro regimes.</p>
-      </div>
-
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
         {indCards.map((c) => (
           <div key={c.key} className="glass-card rounded-xl p-4">

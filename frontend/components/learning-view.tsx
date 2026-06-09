@@ -75,18 +75,7 @@ export function LearningView() {
 
   // ── Grid ──
   return (
-    <div className="space-y-8 animate-fade-in">
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <GraduationCap className="h-6 w-6 text-primary" />
-          ERA Learning Hub
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          In-depth, plain-English guides on financial statements, valuation and the
-          philosophy behind disciplined investing.
-        </p>
-      </div>
-
+    <div className="space-y-6 animate-fade-in">
       {/* Category filter */}
       <div className="flex flex-wrap gap-2">
         {cats.map((c) => (

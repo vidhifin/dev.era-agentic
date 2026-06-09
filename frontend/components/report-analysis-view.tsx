@@ -164,18 +164,7 @@ export function ReportAnalysisView() {
   const rate = summary?.delivery_rate_pct;
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <ScrollText className="h-6 w-6 text-primary" />
-          Report Analysis
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Score management promises vs. delivery, or ask questions over a company&rsquo;s
-          filings and concalls.
-        </p>
-      </div>
-
+    <div className="space-y-5 animate-fade-in">
       {/* Shared ticker input — type-to-search picker (consistent across the site) */}
       <div className="glass-card rounded-xl p-4 flex flex-wrap gap-3 items-end">
         <div className="space-y-1.5 flex-1 min-w-[200px]">
@@ -406,6 +395,10 @@ export function DocumentQA({ ticker }: { ticker: string }) {
     return () => { alive = false; };
   }, []);
 
+  // Indexed document listing (shown on demand).
+  const [docs, setDocs] = useState<any[]>([]);
+  const [showDocs, setShowDocs] = useState(false);
+
   const sym = ticker.trim().toUpperCase();
 
   const loadStatus = async (s: string) => {
@@ -420,8 +413,17 @@ export function DocumentQA({ ticker }: { ticker: string }) {
     }
   };
 
+  const loadDocs = async (s: string) => {
+    if (!s) { setDocs([]); return; }
+    try {
+      const d = await api.get<{ documents?: any[] }>(`/api/doc-chat/documents?symbol=${encodeURIComponent(s)}`);
+      setDocs(Array.isArray(d?.documents) ? d.documents : []);
+    } catch { setDocs([]); }
+  };
+
   useEffect(() => {
     loadStatus(sym);
+    loadDocs(sym);
     setAnswer(null);
     setErr("");
   }, [sym]);
@@ -504,32 +506,68 @@ export function DocumentQA({ ticker }: { ticker: string }) {
   }
 
   return (
-    <div className="space-y-5">
-      {/* Status banner */}
-      <div className="glass-card rounded-xl p-4 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-sm">
-          <FileText className="h-4 w-4 text-primary" />
-          {status?.has_docs ? (
-            <span>
-              <span className="font-semibold">{sym}</span> · {status.doc_count} document
-              {status.doc_count === 1 ? "" : "s"} indexed ({status.chunk_count} chunks)
-            </span>
-          ) : (
-            <span className="text-muted-foreground">
-              No documents indexed for <span className="font-semibold text-foreground">{sym}</span> yet
-              — upload a PDF or ingest a concall URL below.
-            </span>
-          )}
+    <div className="space-y-6">
+      {/* ── DOCUMENTS section ───────────────────────────────────────────────── */}
+      <section className="space-y-3">
+        <div className="glass-card rounded-xl p-4 flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2 text-sm">
+            <FileText className="h-4 w-4 text-primary" />
+            {status?.has_docs ? (
+              <span>
+                <span className="font-semibold">{sym}</span> · {status.doc_count} document
+                {status.doc_count === 1 ? "" : "s"} indexed ({status.chunk_count} chunks)
+              </span>
+            ) : (
+              <span className="text-muted-foreground">
+                No documents indexed for <span className="font-semibold text-foreground">{sym}</span> yet.
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {docs.length > 0 && (
+              <button
+                onClick={() => setShowDocs((v) => !v)}
+                className="text-xs font-medium rounded-lg border border-border/60 px-3 py-1.5 hover:bg-secondary/40"
+              >
+                {showDocs ? "Hide documents" : `View documents (${docs.length})`}
+              </button>
+            )}
+            <button onClick={() => { loadStatus(sym); loadDocs(sym); }} className="text-muted-foreground hover:text-foreground" title="Refresh">
+              <RefreshCw className="h-4 w-4" />
+            </button>
+          </div>
         </div>
-        <button
-          onClick={() => loadStatus(sym)}
-          className="text-muted-foreground hover:text-foreground"
-          title="Refresh status"
-        >
-          <RefreshCw className="h-4 w-4" />
-        </button>
-      </div>
 
+        {/* Document listing (on demand) */}
+        {showDocs && docs.length > 0 && (
+          <div className="glass-card rounded-xl divide-y divide-border/40">
+            {docs.map((d, i) => (
+              <div key={d.doc_id || i} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                <div className="min-w-0">
+                  <p className="font-medium truncate">{d.label || d.filename || d.doc_id}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {(d.doc_type || "doc").replace(/_/g, " ")}
+                    {d.fiscal_year ? ` · FY${d.fiscal_year}` : ""}
+                    {d.pages ? ` · ${d.pages}p` : ""}
+                    {d.chunks ? ` · ${d.chunks} chunks` : ""}
+                  </p>
+                </div>
+                {d.url && (
+                  <a href={d.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline text-xs shrink-0 flex items-center gap-1">
+                    open <Link2 className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* ── Q&A section ─────────────────────────────────────────────────────── */}
+      <section className="space-y-3">
+        <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+          <MessageSquare className="h-4 w-4" /> Ask the documents
+        </h4>
       {/* Ask box */}
       <div className="glass-card rounded-xl p-4 space-y-3">
         <div className="flex gap-2">
@@ -610,9 +648,14 @@ export function DocumentQA({ ticker }: { ticker: string }) {
           )}
         </div>
       )}
+      </section>
 
-      {/* Add documents — admin-only (server also enforces with 403) */}
+      {/* ── MANAGE DOCUMENTS section — admin-only (server also enforces with 403) ── */}
       {isAdmin && (
+      <section className="space-y-3">
+        <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+          <Upload className="h-4 w-4" /> Manage documents
+        </h4>
       <div className="grid md:grid-cols-2 gap-4">
         <div className="glass-card rounded-xl p-4 space-y-3">
           <h4 className="text-sm font-semibold flex items-center gap-2">
@@ -664,10 +707,10 @@ export function DocumentQA({ ticker }: { ticker: string }) {
           <p className="text-[11px] text-muted-foreground">YouTube uses a free transcript API; other URLs are downloaded and transcribed.</p>
         </div>
       </div>
-      )}
-
-      {isAdmin && uploadMsg && (
+      {uploadMsg && (
         <div className="glass-card rounded-xl p-3 text-sm text-muted-foreground">{uploadMsg}</div>
+      )}
+      </section>
       )}
     </div>
   );

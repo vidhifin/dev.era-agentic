@@ -260,15 +260,7 @@ export function ValuationView() {
   ] : [];
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Calculator className="h-6 w-6 text-primary" /> Equity Valuation Engine
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Multi-model intrinsic value · DCF · multiples · SOTP · reverse-DCF · grounded gap narrative
-        </p>
-      </div>
+    <div className="space-y-5 animate-fade-in">
 
       {/* Controls */}
       <div className="glass-card rounded-xl p-6 flex flex-wrap gap-4 items-end">

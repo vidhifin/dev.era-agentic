@@ -344,21 +344,11 @@ export function NewsView() {
   };
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2">
-            <Newspaper className="h-6 w-6 text-primary" />
-            Live Market News
-          </h1>
-          <p className="text-muted-foreground mt-1">
-            Real-time insights synthesized by AI
-          </p>
-        </div>
-        
-        <Button 
-          variant="outline" 
-          size="sm" 
+    <div className="space-y-5 animate-fade-in">
+      <div className="flex justify-end">
+        <Button
+          variant="outline"
+          size="sm"
           onClick={() => activeTab === "stocks" ? fetchStockNews(true) : fetchNews(activeTab as "market" | "global", true)}
           disabled={loading !== "none" || loadingStocks}
           className="w-fit"
