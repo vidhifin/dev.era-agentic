@@ -107,3 +107,4 @@ era_docs_tmp/
 era-server/era_user.db-shm
 era-server/era_user.db-wal
 era-server/era_user.db-journal
+frontend/package-lock.json
