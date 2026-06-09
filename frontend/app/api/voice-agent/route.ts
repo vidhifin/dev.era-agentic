@@ -1,7 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
 import OpenAI from 'openai'
 
-const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
+// This route handler is request-only — never statically evaluated at build.
+export const dynamic = 'force-dynamic'
+
+// Lazy singleton: the OpenAI client is created on the first request, NOT at
+// module load. Next evaluates this module during "collect page data" at build
+// time; instantiating the client at module scope made the build hard-require
+// OPENAI_API_KEY and fail without it. Lazy-init removes that build dependency.
+let _client: OpenAI | null = null
+function getClient(): OpenAI {
+  if (!_client) _client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
+  return _client
+}
 
 const ERA_SYSTEM_PROMPT = `You are ERA, the elite AI voice assistant embedded inside the ERA AI Quantitative Finance Platform — an institutional-grade Indian equity research and analytics tool used by serious investors and analysts.
 
@@ -71,7 +82,14 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const completion = await client.chat.completions.create({
+    if (!process.env.OPENAI_API_KEY) {
+      return NextResponse.json(
+        { spoken_response: 'The voice assistant is not configured right now.' },
+        { status: 200 }
+      )
+    }
+
+    const completion = await getClient().chat.completions.create({
       model: 'gpt-4o-mini',
       response_format: { type: 'json_object' },
       messages: [
