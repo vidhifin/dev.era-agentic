@@ -13,6 +13,9 @@ DB_PATH="$REPO_DIR/india_market.duckdb"
 PYTHON="$REPO_DIR/venv/bin/python3"
 LOG_FILE="$REPO_DIR/server_update.log"
 S3_BUCKET="s3://era-market-db"
+# pm2 app(s) holding a DuckDB read-lock that must be stopped before writing.
+# New server runs two API procs (dev+prod) sharing one DB; old box used "era-api".
+PM2_APPS="era-api-dev era-api-prod"
 
 echo "" >> "$LOG_FILE"
 echo "════════════════════════════════════════" >> "$LOG_FILE"
@@ -54,7 +57,7 @@ cd "$REPO_DIR" || exit 1
 # in-process scheduler threads can delay shutdown well past a fixed 2s, which
 # otherwise causes "Conflicting lock" failures on the price write below.
 echo "$(date '+%Y-%m-%d %H:%M:%S')  Stopping ERA server…" >> "$LOG_FILE"
-pm2 stop era-api >> "$LOG_FILE" 2>&1
+pm2 stop $PM2_APPS >> "$LOG_FILE" 2>&1
 if command -v fuser >/dev/null 2>&1; then
     for _i in $(seq 1 15); do
         fuser "$DB_PATH" >/dev/null 2>&1 || break
@@ -75,7 +78,7 @@ echo "$(date '+%Y-%m-%d %H:%M:%S')  [1b] Recomputing sector benchmarks..." >> "$
 
 # Always restart ERA server
 echo "$(date '+%Y-%m-%d %H:%M:%S')  Restarting ERA server…" >> "$LOG_FILE"
-pm2 restart era-api >> "$LOG_FILE" 2>&1 || pm2 start era-api >> "$LOG_FILE" 2>&1
+pm2 restart $PM2_APPS >> "$LOG_FILE" 2>&1
 
 if [ $PRICE_CODE -eq 0 ]; then
     echo "$(date '+%Y-%m-%d %H:%M:%S')  [1/3] Price gap fill done ✅" >> "$LOG_FILE"
