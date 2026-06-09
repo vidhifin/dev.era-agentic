@@ -53,7 +53,7 @@ export function NewsView() {
   const [sectorNews, setSectorNews] = useState<SectorBlock[]>([]);
   const [loadingStocks, setLoadingStocks] = useState(true);
   const [loading, setLoading] = useState<"market" | "global" | "both" | "none">("both");
-  const [activeTab, setActiveTab] = useState("market");
+  const [activeTab, setActiveTab] = useState("stocks");
 
   const fetchStockNews = async (force = false) => {
     setLoadingStocks(true);
@@ -368,7 +368,7 @@ export function NewsView() {
         </Button>
       </div>
 
-      <Tabs defaultValue="market" value={activeTab} onValueChange={setActiveTab} className="w-full">
+      <Tabs defaultValue="stocks" value={activeTab} onValueChange={setActiveTab} className="w-full">
         <TabsList className="mb-6 w-full max-w-xl grid grid-cols-3">
           <TabsTrigger value="market" className="flex items-center gap-2">
             <MapPin className="h-4 w-4" />

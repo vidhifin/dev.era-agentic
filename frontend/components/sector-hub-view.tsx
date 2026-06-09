@@ -12,6 +12,7 @@ import {
   Tooltip,
   Cell,
   CartesianGrid,
+  LabelList,
 } from "recharts";
 import { TrendingUp, TrendingDown, Building2, ArrowRight, Library, Activity, Sparkles } from "lucide-react";
 import { useEffect, useState, useRef } from "react";
@@ -242,6 +243,12 @@ export function SectorHubView() {
                     className="drop-shadow-[0_4px_12px_rgba(0,0,0,0.15)] hover:opacity-80 transition-opacity"
                   />
                 ))}
+                <LabelList
+                  dataKey="ytdReturn"
+                  position="right"
+                  formatter={(v: number) => `${v >= 0 ? "+" : ""}${Number(v).toFixed(1)}%`}
+                  style={{ fill: "var(--foreground)", fontSize: 11, fontWeight: 700, fontFamily: "var(--font-mono)" }}
+                />
               </Bar>
             </BarChart>
           </ResponsiveContainer>

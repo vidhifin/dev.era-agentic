@@ -290,10 +290,11 @@ function TickerSearchBar({
 }) {
   const router = useRouter();
   return (
-    <div className={isMobile ? "flex-1" : "w-72"}>
+    <div className={isMobile ? "flex-1" : "w-full"}>
       <SymbolSearch
-        placeholder="Search ticker… e.g. INFY"
+        placeholder="Search any NSE stock — e.g. INFY, RELIANCE, HDFC Bank…"
         onSelect={(sym) => router.push(`/dashboard?ticker=${sym}`)}
+        inputClassName={isMobile ? undefined : "h-12 text-base"}
       />
     </div>
   );
@@ -531,12 +532,8 @@ function DashboardContent() {
           <TickerSearchBar currentTicker={ticker} isMobile={true} />
         </div>
 
-        {/* ── Desktop sticky search / action bar ── */}
-        <div className="hidden lg:flex sticky top-0 z-20 items-center justify-between gap-4 px-6 py-3 border-b border-border/30 bg-background/80 backdrop-blur-md">
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground font-medium">Viewing:</span>
-            <span className="text-sm font-semibold text-primary">{ticker}</span>
-          </div>
+        {/* ── Desktop sticky search bar — full-width, prominent ── */}
+        <div className="hidden lg:block sticky top-0 z-20 px-6 py-4 border-b border-border/30 bg-background/80 backdrop-blur-md">
           <TickerSearchBar currentTicker={ticker} isMobile={false} />
         </div>
 

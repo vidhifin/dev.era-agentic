@@ -182,12 +182,12 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
       </div>
 
       <Tabs defaultValue="overview" className="space-y-6">
-        <TabsList className="bg-primary/5 p-1 rounded-xl flex-wrap h-auto">
-          <TabsTrigger value="overview" className="rounded-lg">Overview</TabsTrigger>
-          <TabsTrigger value="companies" className="rounded-lg">Top Companies</TabsTrigger>
-          <TabsTrigger value="compare" className="rounded-lg">Compare</TabsTrigger>
-          <TabsTrigger value="macro" className="rounded-lg">Macro Correlations</TabsTrigger>
-          <TabsTrigger value="calendar" className="rounded-lg">Calendar</TabsTrigger>
+        <TabsList className="bg-primary/5 p-1 rounded-xl h-auto w-full flex overflow-x-auto no-scrollbar">
+          <TabsTrigger value="overview" className="rounded-lg flex-1 whitespace-nowrap">Overview</TabsTrigger>
+          <TabsTrigger value="companies" className="rounded-lg flex-1 whitespace-nowrap">Top Companies</TabsTrigger>
+          <TabsTrigger value="compare" className="rounded-lg flex-1 whitespace-nowrap">Compare</TabsTrigger>
+          <TabsTrigger value="macro" className="rounded-lg flex-1 whitespace-nowrap">Macro Correlations</TabsTrigger>
+          <TabsTrigger value="calendar" className="rounded-lg flex-1 whitespace-nowrap">Calendar</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="space-y-6">
@@ -215,13 +215,13 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
           ) : (
             <div className="glass-card rounded-xl p-8 relative overflow-hidden border-primary/20 shadow-lg">
               <div className="absolute top-0 left-0 w-1 h-full bg-primary" />
-              <div className="flex items-center gap-3 mb-4">
-                <BookOpen className="h-6 w-6 text-primary" />
-                <h2 className="text-2xl font-semibold">AI Sector Outlook</h2>
+              <div className="flex items-center gap-2 mb-3">
+                <BookOpen className="h-4 w-4 text-primary" />
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">AI Sector Outlook</h2>
               </div>
               {outlook?.outlook
-                ? <div className="text-muted-foreground text-lg"><Markdown>{outlook.outlook}</Markdown></div>
-                : <p className="text-muted-foreground leading-relaxed text-lg">AI is currently analyzing the latest news and earnings for this sector...</p>}
+                ? <div className="text-foreground/90 text-base leading-relaxed"><Markdown>{outlook.outlook}</Markdown></div>
+                : <p className="text-muted-foreground leading-relaxed text-base">AI is currently analyzing the latest news and earnings for this sector...</p>}
             </div>
           )}
           {renderMacroOutlook()}

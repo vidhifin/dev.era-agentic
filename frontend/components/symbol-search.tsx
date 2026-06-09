@@ -35,12 +35,14 @@ export function SymbolSearch({
   autoFocus = false,
   clearOnSelect = true,
   className,
+  inputClassName,
 }: {
   onSelect: (symbol: string) => void;
   placeholder?: string;
   autoFocus?: boolean;
   clearOnSelect?: boolean;
   className?: string;
+  inputClassName?: string;
 }) {
   const [all, setAll] = useState<Sym[]>([]);
   const [q, setQ] = useState("");
@@ -86,7 +88,7 @@ export function SymbolSearch({
           onFocus={() => setOpen(true)}
           placeholder={placeholder}
           autoFocus={autoFocus}
-          className="h-10"
+          className={cn("h-10", inputClassName)}
         />
         {open && query && (
           <CommandList className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-xl border border-border/60 bg-popover shadow-float">

@@ -130,9 +130,12 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
   };
 
   return (
-    <div className="glass-card rounded-xl overflow-hidden animate-fade-in-delay-3 h-[600px] flex flex-col lg:flex-row">
+    <div className={cn(
+      "glass-card rounded-xl overflow-hidden animate-fade-in-delay-3 flex flex-col lg:flex-row transition-[height] duration-300",
+      messages.length > 0 ? "h-[80vh] min-h-[560px]" : "h-[600px]",
+    )}>
       {/* Chat Section */}
-      <div className="flex-1 flex flex-col border-r border-border/50">
+      <div className={cn("flex-1 flex flex-col", sources.length > 0 && "lg:border-r border-border/50")}>
         {/* Header */}
         <div className="flex items-center gap-3 border-b border-border/50 p-4">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/20 text-accent">
@@ -267,23 +270,17 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
         </div>
       </div>
 
-      {/* Sources Panel */}
-      <div className="w-full lg:w-72 border-t lg:border-t-0 border-border/50 bg-secondary/20">
-        <div className="p-4 border-b border-border/50">
-          <h4 className="font-semibold text-sm flex items-center gap-2">
-            <FileText className="h-4 w-4 text-accent" />
-            Referenced Sources
-          </h4>
-          <p className="text-xs text-muted-foreground mt-1">
-            Documents used for analysis
-          </p>
-        </div>
-        <div className="h-[calc(100%-80px)] overflow-y-auto p-4">
-          {sources.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              Sources will appear here after ERA answers.
-            </p>
-          ) : (
+      {/* Sources Panel — only shown when there are referenced documents */}
+      {sources.length > 0 && (
+        <div className="w-full lg:w-72 border-t lg:border-t-0 border-border/50 bg-secondary/20">
+          <div className="p-4 border-b border-border/50">
+            <h4 className="font-semibold text-sm flex items-center gap-2">
+              <FileText className="h-4 w-4 text-accent" />
+              Referenced Sources
+            </h4>
+            <p className="text-xs text-muted-foreground mt-1">Documents used for analysis</p>
+          </div>
+          <div className="h-[calc(100%-80px)] overflow-y-auto p-4">
             <div className="flex flex-wrap gap-2">
               {sources.map((source, index) => (
                 <Badge
@@ -295,9 +292,9 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
                 </Badge>
               ))}
             </div>
-          )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

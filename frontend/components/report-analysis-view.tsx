@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Markdown } from "@/components/markdown";
+import { SymbolSearch } from "@/components/symbol-search";
 import {
   ScrollText,
   Search,
@@ -175,28 +176,25 @@ export function ReportAnalysisView() {
         </p>
       </div>
 
-      {/* Shared ticker input */}
+      {/* Shared ticker input — type-to-search picker (consistent across the site) */}
       <div className="glass-card rounded-xl p-4 flex flex-wrap gap-3 items-end">
         <div className="space-y-1.5 flex-1 min-w-[200px]">
           <label className="text-xs font-semibold text-muted-foreground uppercase">NSE Ticker</label>
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              value={ticker}
-              onChange={(e) => setTicker(e.target.value)}
-              placeholder="e.g. RELIANCE, INFY"
-              className="pl-9 bg-secondary/50 uppercase"
-            />
-          </div>
+          {ticker && <p className="text-xs text-muted-foreground">Selected: <span className="font-semibold text-primary">{ticker}</span></p>}
+          <SymbolSearch
+            placeholder="Search NSE stock — e.g. RELIANCE, INFY, HDFC Bank…"
+            clearOnSelect={false}
+            onSelect={(sym) => setTicker(sym)}
+          />
         </div>
       </div>
 
       <Tabs defaultValue="promise" className="w-full">
-        <TabsList>
-          <TabsTrigger value="promise" className="flex items-center gap-1.5">
+        <TabsList className="w-full flex">
+          <TabsTrigger value="promise" className="flex items-center justify-center gap-1.5 flex-1">
             <Target className="h-4 w-4" /> Promise Score
           </TabsTrigger>
-          <TabsTrigger value="docchat" className="flex items-center gap-1.5">
+          <TabsTrigger value="docchat" className="flex items-center justify-center gap-1.5 flex-1">
             <MessageSquare className="h-4 w-4" /> Document Q&amp;A
           </TabsTrigger>
         </TabsList>
@@ -596,7 +594,16 @@ export function DocumentQA({ ticker }: { ticker: string }) {
                       </a>
                     )}
                   </div>
-                  <p className="text-muted-foreground line-clamp-3">{s.excerpt}</p>
+                  {s.excerpt && (
+                    <details className="group">
+                      <summary className="cursor-pointer select-none text-[11px] text-muted-foreground/80 hover:text-foreground list-none flex items-center gap-1">
+                        <span className="transition-transform group-open:rotate-90">▸</span> View source excerpt
+                      </summary>
+                      <p className="mt-1.5 max-h-40 overflow-y-auto rounded-md bg-secondary/30 p-2 font-mono text-[10px] leading-relaxed text-muted-foreground/90 break-words whitespace-pre-wrap">
+                        {s.excerpt}
+                      </p>
+                    </details>
+                  )}
                 </div>
               ))}
             </div>
