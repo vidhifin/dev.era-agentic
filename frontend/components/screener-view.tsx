@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import {
-  Search, BarChart3, Loader2, AlertTriangle, Sparkles,
+  Search, BarChart3, Loader2, AlertTriangle, Sparkles, Download,
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { InvestmentDiscovery } from "@/components/investment-discovery";
@@ -83,6 +83,27 @@ export function ScreenerView() {
     ? result.columns.findIndex((c) => SYMBOL_KEYS.has(c.toLowerCase()))
     : -1;
 
+  // Export the current screen result to a CSV (opens directly in Excel).
+  function downloadCsv() {
+    if (!result || !result.rows.length) return;
+    const esc = (v: unknown) => {
+      const s = v == null ? "" : String(v);
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const header = result.columns.map((c) => esc(prettyHeader(c))).join(",");
+    const body = result.rows.map((r) => r.map(esc).join(",")).join("\n");
+    const csv = "﻿" + header + "\n" + body;   // BOM → Excel reads UTF-8 cleanly
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `era-screener-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="space-y-5">
 
@@ -94,6 +115,16 @@ export function ScreenerView() {
             Ask in plain English &mdash; ERA translates it into a live query.
           </p>
         </div>
+        {result && !error && result.total > 0 && (
+          <button
+            type="button"
+            onClick={downloadCsv}
+            className="inline-flex items-center gap-1.5 self-start rounded-lg border border-border/60 bg-card/60 px-3 py-1.5 text-xs font-semibold text-foreground transition-all hover:border-primary/40 hover:bg-primary/5 sm:self-auto"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export CSV
+          </button>
+        )}
       </div>
 
       {/* ── Natural-language search ── */}

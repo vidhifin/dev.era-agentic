@@ -61,14 +61,26 @@ export function SymbolSearch({
   }, []);
 
   const query = q.trim().toUpperCase();
+  // Relevance score: ticker SYMBOL matches rank above company-name matches,
+  // with exact > prefix > substring. (Fixes "RELIANCE" surfacing BANKBEES —
+  // a Reliance Mutual Fund — above RELIANCE itself.)
+  function score(s: Sym): number {
+    const sym = (s.symbol || "").toUpperCase();
+    const name = (s.name || "").toUpperCase();
+    if (sym === query) return 0;
+    if (sym.startsWith(query)) return 1;
+    if (sym.includes(query)) return 2;
+    if (name.startsWith(query)) return 3;
+    if (name.includes(query)) return 4;
+    return 99;
+  }
   const hits = query
     ? all
-        .filter(
-          (s) =>
-            s.symbol.toUpperCase().includes(query) ||
-            (s.name || "").toUpperCase().includes(query)
-        )
+        .map((s) => ({ s, sc: score(s) }))
+        .filter((x) => x.sc < 99)
+        .sort((a, b) => a.sc - b.sc || a.s.symbol.localeCompare(b.s.symbol))
         .slice(0, 20)
+        .map((x) => x.s)
     : [];
 
   function pick(sym: string) {

@@ -8,6 +8,7 @@ import {
   Tooltip as RTooltip, ResponsiveContainer, Cell, Legend,
 } from "recharts";
 import { Loader2, TrendingUp, Sparkles, AlertTriangle, LineChart as LineIcon, FlaskConical } from "lucide-react";
+import { SymbolSearch } from "@/components/symbol-search";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "";
 
@@ -68,6 +69,18 @@ export function MacroAnalysisView() {
   const [explorer, setExplorer] = useState<Record<string, { date: string; value: number }[]>>({});
   const [explLoading, setExplLoading] = useState(true);
 
+  // Stock overlays — any company's price can be added to the comparison chart.
+  const [stockSel, setStockSel] = useState<string[]>([]);
+  const [stockSeries, setStockSeries] = useState<Record<string, { date: string; value: number }[]>>({});
+
+  // Prefill with the stock currently selected on the dashboard (if any).
+  useEffect(() => {
+    try {
+      const last = localStorage.getItem("era_last_ticker");
+      if (last) setStockSel([last]);
+    } catch { /* ignore */ }
+  }, []);
+
   const [target, setTarget] = useState("nifty50");
   const [conds, setConds] = useState<{ metric: string; level: string }[]>([{ metric: "india_repo_rate_pct", level: "high" }]);
   const [scenario, setScenario] = useState<any>(null);
@@ -90,17 +103,49 @@ export function MacroAnalysisView() {
       .finally(() => setExplLoading(false));
   }, [selected, range]);
 
+  // Fetch price history for any overlaid stocks, windowed to the selected range.
+  useEffect(() => {
+    if (!stockSel.length) { setStockSeries({}); return; }
+    let alive = true;
+    const from = fromDate(range);
+    Promise.all(stockSel.map(async (sym) => {
+      try {
+        const r = await fetch(`${API}/api/stock/${encodeURIComponent(sym)}`);
+        const d = await r.json();
+        if (!d?.success || !Array.isArray(d.dates)) return [sym, []] as const;
+        const out: { date: string; value: number }[] = [];
+        for (let i = 0; i < d.dates.length; i++) {
+          const date = d.dates[i];
+          if (date < from) continue;
+          const px = d.adjclose && d.adjclose[i] != null ? d.adjclose[i] : (d.close ? d.close[i] : null);
+          if (px != null) out.push({ date, value: Number(px) });
+        }
+        return [sym, out] as const;
+      } catch { return [sym, []] as const; }
+    })).then((entries) => { if (alive) setStockSeries(Object.fromEntries(entries)); });
+    return () => { alive = false; };
+  }, [stockSel, range]);
+
   const chartData = useMemo(() => {
     const byDate: Record<string, any> = {};
-    for (const key of selected) {
-      const pts = explorer[key] || [];
+    const addSeries = (key: string, pts: { date: string; value: number }[]) => {
       const v0 = normalize && pts.length ? pts[0].value : 1;
       for (const p of pts) {
-        (byDate[p.date] ||= { date: p.date })[key] = normalize ? (v0 ? (p.value / v0) * 100 : null) : p.value;
+        (byDate[p.date] ||= { date: p.date })[key] =
+          normalize ? (v0 ? (p.value / v0) * 100 : null) : p.value;
       }
-    }
+    };
+    for (const key of selected) addSeries(key, explorer[key] || []);
+    for (const sym of stockSel) addSeries(`STOCK:${sym}`, stockSeries[sym] || []);
     return Object.values(byDate).sort((a: any, b: any) => a.date.localeCompare(b.date));
-  }, [explorer, selected, normalize]);
+  }, [explorer, selected, normalize, stockSel, stockSeries]);
+
+  // All rendered series keys (macro metrics + stock overlays) + a label resolver.
+  const allKeys = useMemo(
+    () => [...selected, ...stockSel.map((s) => `STOCK:${s}`)],
+    [selected, stockSel],
+  );
+  const keyLabel = (k: string) => (k.startsWith("STOCK:") ? k.slice(6) : (LABELS[k] || k));
 
   const toggleMetric = (k: string) =>
     setSelected((s) => s.includes(k) ? s.filter((x) => x !== k) : s.length >= 10 ? s : [...s, k]);
@@ -168,6 +213,27 @@ export function MacroAnalysisView() {
                 </div>
               ))}
             </div>
+
+            {/* Stock overlays — current dashboard stock is prefilled; add any company */}
+            <div className="space-y-1.5 pt-2 border-t border-border/40">
+              <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Stocks &mdash; overlay any company&rsquo;s price</p>
+              <div className="flex flex-wrap items-center gap-2">
+                {stockSel.map((s) => (
+                  <span key={s} className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+                    {s}
+                    <button onClick={() => setStockSel((xs) => xs.filter((x) => x !== s))} className="leading-none hover:text-destructive" aria-label={`Remove ${s}`}>✕</button>
+                  </span>
+                ))}
+                <div className="w-56">
+                  <SymbolSearch
+                    placeholder="Add a stock…"
+                    onSelect={(sym) => setStockSel((xs) => (xs.includes(sym) ? xs : [...xs, sym]))}
+                    inputClassName="h-8 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-border/40">
               <div className="flex gap-1">
                 {RANGES.map((r) => (
@@ -197,9 +263,9 @@ export function MacroAnalysisView() {
                     <XAxis dataKey="date" minTickGap={50} axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 10 }} />
                     <YAxis axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 10 }} width={48} />
                     <RTooltip contentStyle={{ backgroundColor: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px", fontSize: 12 }}
-                      formatter={(v: number, name: string) => [fnum(v), LABELS[name] || name]} />
-                    <Legend formatter={(v) => LABELS[v as string] || v} wrapperStyle={{ fontSize: 11 }} />
-                    {selected.map((k, i) => (
+                      formatter={(v: number, name: string) => [fnum(v), keyLabel(name)]} />
+                    <Legend formatter={(v) => keyLabel(v as string)} wrapperStyle={{ fontSize: 11 }} />
+                    {allKeys.map((k, i) => (
                       <Line key={k} type="monotone" dataKey={k} stroke={COLORS[i % COLORS.length]} dot={false} strokeWidth={1.8} connectNulls />
                     ))}
                   </LineChart>

@@ -345,9 +345,16 @@ function WeekRangeBar({
 // ---------------------------------------------------------------------------
 // Quick actions row
 // ---------------------------------------------------------------------------
-function QuickActions({ onAction, onWatchlist }: { onAction: (msg: string) => void; onWatchlist: () => void }) {
+function QuickActions({ onAction, onWatchlist, onMarketOverview }: { onAction: (msg: string) => void; onWatchlist: () => void; onMarketOverview: () => void }) {
   return (
     <div className="flex flex-wrap gap-3">
+      <button
+        onClick={onMarketOverview}
+        className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card/60 hover:bg-muted/40 px-4 py-2 text-sm font-medium transition-colors"
+      >
+        <LayoutDashboard className="h-4 w-4" />
+        Market Overview
+      </button>
       <button
         onClick={onWatchlist}
         className="flex items-center gap-1.5 rounded-full border border-border/60 bg-card/60 hover:bg-primary/10 hover:border-primary/40 hover:text-primary px-4 py-2 text-sm font-medium transition-colors"
@@ -425,7 +432,30 @@ function MobileBottomNav({ onMore }: { onMore: () => void }) {
 // ---------------------------------------------------------------------------
 function DashboardContent() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const ticker = searchParams.get("ticker") || "";
+
+  // Persist the selected ticker so switching to another tab and returning to the
+  // dashboard restores the stock view instead of flushing back to Market Overview.
+  const didRestore = useRef(false);
+  useEffect(() => {
+    if (ticker) {
+      try { localStorage.setItem("era_last_ticker", ticker); } catch {}
+      didRestore.current = true;
+    } else if (!didRestore.current) {
+      didRestore.current = true;
+      let last = "";
+      try { last = localStorage.getItem("era_last_ticker") || ""; } catch {}
+      if (last) router.replace(`/dashboard?ticker=${encodeURIComponent(last)}`);
+    }
+  }, [ticker, router]);
+
+  // Explicit return to the market home (clears the remembered ticker).
+  const goMarketOverview = useCallback(() => {
+    try { localStorage.removeItem("era_last_ticker"); } catch {}
+    router.push("/dashboard");
+  }, [router]);
+
   const { stockData, priceHistory, financialData, shareholding, isLoading, error } = useStockData(ticker);
   const sidebarPadding = useSidebarWidth();
   const { message: toastMessage, show: showToast } = useToast();
@@ -574,7 +604,7 @@ function DashboardContent() {
             )}
 
             {/* Quick actions */}
-            <QuickActions onAction={showToast} onWatchlist={addToWatchlist} />
+            <QuickActions onAction={showToast} onWatchlist={addToWatchlist} onMarketOverview={goMarketOverview} />
 
             {/* Latest quarter results strip */}
             {financialData?.quarterly?.length > 0 && (() => {
