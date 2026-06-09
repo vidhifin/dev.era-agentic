@@ -264,6 +264,7 @@ screener AS (
         c.company_name,
         COALESCE(c.sector,   'N/A')  AS sector,
         COALESCE(c.industry, 'N/A')  AS industry,
+        c.cap_category,
         ROUND(pl.current_price, 2)   AS price,
         fl.eps,
         eh.eps_3yr_avg, eh.eps_5yr_avg, eh.eps_7yr_avg,
@@ -429,6 +430,14 @@ telecom → sector = 'Telecommunication'
 hotel / airline / restaurant / travel → sector = 'Consumer Services'
 defence / defense / engineering machinery → sector = 'Capital Goods'
 
+═══ MARKET-CAP SIZE (use the official AMFI cap_category column — NOT market_cap_cr ranges) ═══
+cap_category holds the AMFI classification, exactly one of: 'Large Cap', 'Mid Cap', 'Small Cap' (may be NULL if unclassified).
+large cap / largecap / large-cap → cap_category = 'Large Cap'
+mid cap   / midcap   / mid-cap    → cap_category = 'Mid Cap'
+small cap / smallcap / small-cap  → cap_category = 'Small Cap'
+ALWAYS use cap_category for cap-size queries. NEVER translate cap size into a market_cap_cr BETWEEN range.
+Example: "mid cap FMCG" → sector = 'Fast Moving Consumer Goods' AND cap_category = 'Mid Cap'
+
 ═══ PSU vs PRIVATE BANKS (sector='Banks' for both — use symbol IN list) ═══
 PSU banks:     symbol IN ('SBIN','BANKBARODA','BANKINDIA','CANBK','PNB','UNIONBANK','IOB','MAHABANK','CENTRALBK','UCO','INDIANB')
 Private banks: symbol IN ('HDFCBANK','ICICIBANK','KOTAKBANK','AXISBANK','INDUSINDBK','BANDHANBNK','FEDERALBNK','IDFCFIRSTB','YESBANK','RBLBANK','CUB','DCBBANK','KARNATAKA','AUBANK','CAPITALSFB','CSBBANK')
@@ -437,7 +446,7 @@ Private banks: symbol IN ('HDFCBANK','ICICIBANK','KOTAKBANK','AXISBANK','INDUSIN
 pe≈22  roe≈14  eps_growth≈12  pat_margin≈15  de_ratio≈0.4
 
 ═══ COLUMNS REFERENCE (₹ Crores unless noted) ═══
-Identity:   symbol, company_name, sector, industry
+Identity:   symbol, company_name, sector, industry, cap_category ('Large Cap'/'Mid Cap'/'Small Cap', AMFI official)
 Price:      price, high_52w, low_52w, pct_from_52w_high
 Returns:    return_1y_pct(%), return_3y_pct(%), return_5y_pct(%), return_10y_pct(%)
 EPS:        eps, eps_3yr_avg, eps_5yr_avg, eps_7yr_avg
