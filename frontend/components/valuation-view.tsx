@@ -265,7 +265,7 @@ export function ValuationView() {
       {/* Controls */}
       <div className="glass-card rounded-xl p-6 flex flex-wrap gap-4 items-end">
         <div className="space-y-2 flex-1 min-w-[220px]">
-          <label className="text-xs font-semibold text-muted-foreground uppercase">NSE Ticker</label>
+          <label className="text-xs font-semibold text-muted-foreground uppercase">NSE/BSE Ticker</label>
           <SymbolSearch
             placeholder={ticker ? `${ticker} — change stock…` : "Type to search a stock…"}
             onSelect={(s) => handleRunValuation(s)}

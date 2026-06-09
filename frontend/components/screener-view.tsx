@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { InvestmentDiscovery } from "@/components/investment-discovery";
+import { Button } from "@/components/ui/button";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -116,14 +117,15 @@ export function ScreenerView() {
           </p>
         </div>
         {result && !error && result.total > 0 && (
-          <button
+          <Button
             type="button"
+            variant="outline"
             onClick={downloadCsv}
-            className="inline-flex items-center gap-1.5 self-start rounded-lg border border-border/60 bg-card/60 px-3 py-1.5 text-xs font-semibold text-foreground transition-all hover:border-primary/40 hover:bg-primary/5 sm:self-auto"
+            className="gap-2 self-start sm:self-auto shadow-sm"
           >
-            <Download className="h-3.5 w-3.5" />
-            Export CSV
-          </button>
+            <Download className="h-4 w-4" />
+            Download CSV
+          </Button>
         )}
       </div>
 

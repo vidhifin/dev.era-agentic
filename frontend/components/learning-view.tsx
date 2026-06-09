@@ -14,7 +14,7 @@ import { LEARN_ARTICLES, LEARN_CAT, type LearnArticle } from "@/lib/learn-articl
 const FAQS: { q: string; a: string }[] = [
   {
     q: "What tickers does ERA support?",
-    a: "ERA covers NSE-listed Indian equities. Enter the NSE symbol (for example RELIANCE, HDFCBANK or TCS) in any analysis tool.",
+    a: "ERA covers NSE/BSE-listed Indian equities. Enter the NSE/BSE symbol (for example RELIANCE, HDFCBANK or TCS) in any analysis tool.",
   },
   {
     q: "How accurate is the intrinsic value?",

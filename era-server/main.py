@@ -59,6 +59,8 @@ from sotp_segments_route        import router as sotp_segments_router
 from sector_hub_route           import router as sector_hub_router
 from macro_analysis_route       import router as macro_analysis_route
 from watchlist_route            import router as watchlist_router
+from blog_route                 import router as blog_router
+from options_screener_route     import router as options_screener_router
 from db_connection              import db_available, qry, get_sector
 
 # ── Original agents ───────────────────────────────────────────────────────────
@@ -200,8 +202,8 @@ app.include_router(sotp_segments_router)
 app.include_router(sector_hub_router)
 app.include_router(macro_analysis_route)
 app.include_router(watchlist_router)
-
-
+app.include_router(blog_router)
+app.include_router(options_screener_router)
 
 
 
@@ -298,6 +300,53 @@ def _migrate_broker_tokens():
         print(f"[broker] Migration skipped: {e}", flush=True)
 
 _migrate_broker_tokens()
+
+
+# ── Automated Blog Generator (Runs every 12 hours) ───────────────────────────
+def _start_auto_blog_generator():
+    """Runs the SEO blog pipeline as a background daemon process twice a day."""
+    import threading
+    import time
+    import subprocess
+    
+    def _run():
+        # Wait 10 minutes on boot before the first run so we don't slow down startup
+        time.sleep(600)
+        
+        # 12 hours in seconds
+        interval = 12 * 60 * 60
+        
+        blog_dir = _ERA_SERVER_DIR / "blog_generator"
+        script_path = "seo_blog_agent.py"
+        
+        while True:
+            try:
+                print(f"[AutoBlog] Starting scheduled blog generation at {time.strftime('%Y-%m-%d %H:%M:%S')}...", flush=True)
+                
+                # We use python explicitly; Windows uses python, Linux might need python3
+                # but standard environments link python.
+                result = subprocess.run(
+                    ["python", script_path],
+                    cwd=str(blog_dir),
+                    capture_output=True,
+                    text=True
+                )
+                
+                if result.returncode == 0:
+                    print(f"[AutoBlog] Successfully generated and published blog.\n{result.stdout.splitlines()[-1]}", flush=True)
+                else:
+                    print(f"[AutoBlog] Script failed with code {result.returncode}.\nError:\n{result.stderr}", flush=True)
+            except Exception as e:
+                print(f"[AutoBlog] Fatal error executing blog pipeline: {e}", flush=True)
+                
+            # Sleep for 12 hours before running again
+            time.sleep(interval)
+
+    if (_ERA_SERVER_DIR / "blog_generator" / "seo_blog_agent.py").exists():
+        threading.Thread(target=_run, daemon=True).start()
+        print("[AutoBlog] Daemon started. First blog will generate in 10 minutes.", flush=True)
+
+_start_auto_blog_generator()
 
 
 @app.get("/analytics")

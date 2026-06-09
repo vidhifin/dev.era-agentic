@@ -208,7 +208,7 @@ export function AppSidebar() {
       {(!collapsed || isMobileDrawer) && (
         <div className="p-4 shrink-0">
           <SymbolSearch
-            placeholder="Search NSE stock…"
+            placeholder="Search NSE/BSE stock…"
             onSelect={(sym) => router.push(`/dashboard?ticker=${sym}`)}
           />
         </div>

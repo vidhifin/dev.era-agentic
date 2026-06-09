@@ -63,6 +63,7 @@ config/secrets*
 **/.env
 .env
 era-server/.env
+.env.production
 
 # ── IDE ──────────────────────────────────────────────────────────
 .vscode/

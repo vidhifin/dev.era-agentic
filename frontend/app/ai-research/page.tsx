@@ -7,7 +7,7 @@ import { Bot, Sparkles, FileText, Mic, FileSearch, Zap } from "lucide-react";
 
 const CAPABILITIES = [
   { icon: FileSearch, label: "Document RAG",    desc: "Earnings calls, annual reports, DRHP" },
-  { icon: FileText,  label: "Financial Q&A",    desc: "Ask anything about any NSE stock"     },
+  { icon: FileText,  label: "Financial Q&A",    desc: "Ask anything about any NSE/BSE stock"     },
   { icon: Zap,       label: "Signal Explainer",  desc: "Why ERA flagged a trade setup"         },
   { icon: Mic,       label: "Voice Queries",     desc: "Speak your research question (beta)"   },
 ];

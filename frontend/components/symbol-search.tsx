@@ -31,7 +31,7 @@ function loadSymbols(): Promise<Sym[]> {
  */
 export function SymbolSearch({
   onSelect,
-  placeholder = "Search NSE stock…",
+  placeholder = "Search NSE/BSE stock…",
   autoFocus = false,
   clearOnSelect = true,
   className,

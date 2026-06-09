@@ -412,7 +412,7 @@ async def google_login(req: GithubLoginRequest, response: Response, background_t
                 "client_secret": client_secret,
                 "code": req.code,
                 "grant_type": "authorization_code",
-                "redirect_uri": "http://localhost:3000/login"
+                "redirect_uri": f"{os.getenv('FRONTEND_URL', 'http://localhost:3000')}/login"
             }
         )
         token_data = token_res.json()
@@ -798,7 +798,8 @@ from webauthn.helpers.structs import (
     AuthenticatorSelectionCriteria,
     UserVerificationRequirement,
     AuthenticatorAttachment,
-    PublicKeyCredentialDescriptor
+    PublicKeyCredentialDescriptor,
+    ResidentKeyRequirement
 )
 from authentication_database import (
     save_webauthn_credential,
@@ -849,7 +850,8 @@ def get_webauthn_register_options(request: Request, user: dict = Depends(_requir
             exclude_credentials=exclude_credentials,
             authenticator_selection=AuthenticatorSelectionCriteria(
                 authenticator_attachment=AuthenticatorAttachment.PLATFORM, # Force FaceID/TouchID/Windows Hello
-                user_verification=UserVerificationRequirement.REQUIRED
+                user_verification=UserVerificationRequirement.REQUIRED,
+                resident_key=ResidentKeyRequirement.REQUIRED
             )
         )
         
@@ -898,28 +900,30 @@ async def verify_webauthn_register(request: Request, user: dict = Depends(_requi
 
 
 class WebAuthnLoginRequest(BaseModel):
-    contact: str  # email or phone
+    contact: str = ""
 
 @router.post("/webauthn/login/options")
 def get_webauthn_login_options(request: Request, req: WebAuthnLoginRequest):
     rp_id, _origin = _rp_params(request)
-    contact = req.contact.strip().lower()
+    contact = req.contact.strip().lower() if req.contact else ""
     
-    user = get_user_by_email(contact)
-    if not user:
-        user = get_user_by_phone(contact)
-        
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-        
-    existing_creds = get_webauthn_credentials_by_user(user["id"])
-    if not existing_creds:
-        raise HTTPException(status_code=400, detail="No biometric credentials registered for this account")
-        
-    allow_credentials = [
-        PublicKeyCredentialDescriptor(id=base64url_to_bytes(c["credential_id"]))
-        for c in existing_creds
-    ]
+    allow_credentials = None
+    if contact:
+        user = get_user_by_email(contact)
+        if not user:
+            user = get_user_by_phone(contact)
+            
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+            
+        existing_creds = get_webauthn_credentials_by_user(user["id"])
+        if not existing_creds:
+            raise HTTPException(status_code=400, detail="No biometric credentials registered for this account")
+            
+        allow_credentials = [
+            PublicKeyCredentialDescriptor(id=base64url_to_bytes(c["credential_id"]))
+            for c in existing_creds
+        ]
     
     try:
         options = generate_authentication_options(
@@ -928,11 +932,12 @@ def get_webauthn_login_options(request: Request, req: WebAuthnLoginRequest):
             user_verification=UserVerificationRequirement.REQUIRED
         )
         
-        # Store raw challenge bytes
-        _webauthn_challenges[contact] = options.challenge
+        session_id = str(uuid.uuid4())
+        _webauthn_challenges[session_id] = options.challenge
         
-        options_json = options_to_json(options)
-        return json.loads(options_json)
+        options_dict = json.loads(options_to_json(options))
+        options_dict["session_id"] = session_id
+        return options_dict
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -941,28 +946,25 @@ def get_webauthn_login_options(request: Request, req: WebAuthnLoginRequest):
 async def verify_webauthn_login(request: Request, response: Response):
     try:
         data = await request.json()
-        contact = data.get("contact", "").strip().lower()
+        session_id = data.get("session_id")
         credential_body = data.get("credential")
         
-        if not contact or not credential_body:
-            raise HTTPException(status_code=400, detail="Missing contact or credential")
+        if not session_id or not credential_body:
+            raise HTTPException(status_code=400, detail="Missing session_id or credential")
             
-        expected_challenge = _webauthn_challenges.get(contact)
+        expected_challenge = _webauthn_challenges.get(session_id)
         if not expected_challenge:
             raise HTTPException(status_code=400, detail="Challenge not found or expired")
-            
-        user = get_user_by_email(contact)
-        if not user:
-            user = get_user_by_phone(contact)
-            
-        if not user:
-            raise HTTPException(status_code=404, detail="User not found")
             
         credential_id = credential_body.get("id")
         
         stored_cred = get_webauthn_credential(credential_id)
-        if not stored_cred or stored_cred["user_id"] != user["id"]:
+        if not stored_cred:
             raise HTTPException(status_code=400, detail="Invalid credential")
+            
+        user = get_user_by_id(stored_cred["user_id"])
+        if not user:
+            raise HTTPException(status_code=404, detail="User associated with credential not found")
             
         rp_id, origin = _rp_params(request)
         verification = verify_authentication_response(
@@ -976,7 +978,7 @@ async def verify_webauthn_login(request: Request, response: Response):
         )
         
         # Clean up challenge
-        del _webauthn_challenges[contact]
+        del _webauthn_challenges[session_id]
         
         update_webauthn_sign_count(credential_id, verification.new_sign_count)
         

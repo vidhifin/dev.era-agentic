@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { Jost, Geist_Mono } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import { ThemeProvider } from '@/components/theme-provider'
+import { VoiceAgent } from '@/components/voice-agent'
 import './globals.css'
 
 // Jost = open-source geometric sans modelled on Futura (free; Futura itself is
@@ -92,6 +93,7 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           {children}
+          <VoiceAgent />
           {process.env.NODE_ENV === 'production' && <Analytics />}
         </ThemeProvider>
       </body>

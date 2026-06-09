@@ -1,0 +1,31 @@
+{
+  "site_name": "ERA AI",
+  "site_description": "India's premier institutional quantitative finance platform.",
+  "target_audience": "Indian investors, traders, and quantitative analysts",
+  "content_angle": "Expert institutional analysis and data-driven insights on the Indian stock market",
+  "trend_queries": [
+    "India stock market 2025 what to buy",
+    "AI trading algorithms Indian retail investors",
+    "Nifty 50 target prediction 2025 analysis",
+    "quantitative trading India how to start algo trading",
+    "machine learning stock prediction India",
+    "SEBI regulations 2025 algo trading",
+    "F&O trading strategies India 2025",
+    "NSE BSE investment opportunities 2025"
+  ],
+  "cover_images": [
+    "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?auto=format&fit=crop&q=80&w=1920",
+    "https://images.unsplash.com/photo-1642543492481-44e81e3914a7?auto=format&fit=crop&q=80&w=1920",
+    "https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&q=80&w=1920",
+    "https://images.unsplash.com/photo-1559526324-593bc073d938?auto=format&fit=crop&q=80&w=1920",
+    "https://images.unsplash.com/photo-1590283603385-17ffb3a7f29f?auto=format&fit=crop&q=80&w=1920",
+    "https://images.unsplash.com/photo-1504607798333-52a30db54a5d?auto=format&fit=crop&q=80&w=1920"
+  ],
+  "author_name": "ERA Research Team",
+  "author_role": "Quantitative Analyst",
+  "author_initials": "ER",
+  "default_category": "Market Intelligence",
+  "schedule_times_ist": ["10:00", "17:00"],
+  "gemini_model": "gemini-3.1-flash-lite",
+  "min_word_count": 800
+}

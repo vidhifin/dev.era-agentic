@@ -358,28 +358,26 @@ export default function LoginPage() {
 
   const handleBiometricLogin = async () => {
     setError(null);
-    const contact = authType === "email" ? email : phone;
-    if (!contact) {
-      setError("Please enter your email or phone number first");
-      return;
-    }
     setLoading(true);
     try {
       const resp = await fetch("/api/auth/webauthn/login/options", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contact }),
+        body: JSON.stringify({}),
       });
       if (!resp.ok) {
         const d = await safeJson(resp);
         throw new Error(friendlyMessage(resp.status, d, "Couldn't start biometric login. Are you registered on this device?"));
       }
-      const options = await safeJson(resp);
+      
+      const data = await safeJson(resp);
+      const sessionId = data.session_id;
+      delete data.session_id;
 
       let asseResp;
       try {
-        asseResp = await startAuthentication({ optionsJSON: options });
+        asseResp = await startAuthentication({ optionsJSON: data });
       } catch (error: any) {
         throw new Error(error.name === "NotAllowedError" ? "Biometric login cancelled." : "Authentication failed.");
       }
@@ -388,12 +386,12 @@ export default function LoginPage() {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contact, credential: asseResp }),
+        body: JSON.stringify({ session_id: sessionId, credential: asseResp }),
       });
 
-      const data = await safeJson(verifyResp);
-      if (!verifyResp.ok) throw new Error(friendlyMessage(verifyResp.status, data, "Biometric sign-in failed. Please try again."));
-      localStorage.setItem("user", JSON.stringify(data.user || {}));
+      const verifyData = await safeJson(verifyResp);
+      if (!verifyResp.ok) throw new Error(friendlyMessage(verifyResp.status, verifyData, "Biometric sign-in failed. Please try again."));
+      localStorage.setItem("user", JSON.stringify(verifyData.user || {}));
       router.push(safeNext());
     } catch (err: any) {
       setError(toUserMessage(err));
@@ -564,6 +562,31 @@ export default function LoginPage() {
                 </p>
               </div>
 
+              {step === 1 && (
+                <>
+                  {/* Top Level Passkey / Biometrics */}
+                  <button type="button" className="social-btn" onClick={handleBiometricLogin} disabled={loading} style={{ marginBottom: "24px", background: "var(--card)", border: "1px solid oklch(0.72 0.19 160 / 0.5)", color: "oklch(0.72 0.19 160)", fontWeight: 700, padding: "16px", boxShadow: "0 4px 14px oklch(0.72 0.19 160 / 0.15)" }}>
+                    {loading ? (
+                      <span style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ animation: "spin 1s linear infinite" }}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+                        Authenticating...
+                      </span>
+                    ) : (
+                      <>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                        Sign in with Passkey
+                      </>
+                    )}
+                  </button>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: "12px", margin: "0 0 24px 0" }}>
+                    <div className="divider" style={{ flex: 1 }} />
+                    <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.1em" }}>or use email/phone</span>
+                    <div className="divider" style={{ flex: 1 }} />
+                  </div>
+                </>
+              )}
+
               {step === 1 ? (
                 <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
                   {/* Auth Type Toggle */}
@@ -727,11 +750,7 @@ export default function LoginPage() {
                 <div className="divider" style={{ flex: 1 }} />
               </div>
 
-              {/* Passkey / Biometrics */}
-              <button type="button" className="social-btn" onClick={handleBiometricLogin} style={{ marginBottom: "10px", background: "var(--card)", border: "1px solid oklch(0.72 0.19 160 / 0.3)" }}>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
-                Sign in with Passkey (Face ID / Touch ID)
-              </button>
+
 
               {/* Social */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>

@@ -168,10 +168,10 @@ export function ReportAnalysisView() {
       {/* Shared ticker input — type-to-search picker (consistent across the site) */}
       <div className="glass-card rounded-xl p-4 flex flex-wrap gap-3 items-end">
         <div className="space-y-1.5 flex-1 min-w-[200px]">
-          <label className="text-xs font-semibold text-muted-foreground uppercase">NSE Ticker</label>
+          <label className="text-xs font-semibold text-muted-foreground uppercase">NSE/BSE Ticker</label>
           {ticker && <p className="text-xs text-muted-foreground">Selected: <span className="font-semibold text-primary">{ticker}</span></p>}
           <SymbolSearch
-            placeholder="Search NSE stock — e.g. RELIANCE, INFY, HDFC Bank…"
+            placeholder="Search NSE/BSE stock — e.g. RELIANCE, INFY, HDFC Bank…"
             clearOnSelect={false}
             onSelect={(sym) => setTicker(sym)}
           />
@@ -256,7 +256,7 @@ export function ReportAnalysisView() {
             <div className="glass-card rounded-xl p-10 flex flex-col items-center justify-center gap-3 text-center">
               <FileQuestion className="h-10 w-10 text-muted-foreground" />
               <p className="text-sm text-muted-foreground max-w-md">
-                Enter an NSE ticker to see how the company performed against its own stated
+                Enter an NSE/BSE ticker to see how the company performed against its own stated
                 targets and guidance.
               </p>
             </div>
@@ -498,7 +498,7 @@ export function DocumentQA({ ticker }: { ticker: string }) {
       <div className="glass-card rounded-xl p-10 flex flex-col items-center justify-center gap-3 text-center">
         <FileText className="h-10 w-10 text-muted-foreground" />
         <p className="text-sm text-muted-foreground max-w-md">
-          Enter an NSE ticker above to chat with that company&rsquo;s annual reports, concall
+          Enter an NSE/BSE ticker above to chat with that company&rsquo;s annual reports, concall
           transcripts and filings.
         </p>
       </div>

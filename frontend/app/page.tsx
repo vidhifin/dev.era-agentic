@@ -76,11 +76,13 @@ export function Navigation() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex h-16 items-center justify-between">
           {/* Logo (shared single-source-of-truth mark) */}
-          <BrandLogo />
+          <Link href="/" className="hover:opacity-80 transition-opacity">
+            <BrandLogo />
+          </Link>
 
           {/* Desktop Nav Links */}
           <div className="hidden items-center gap-8 md:flex">
-            {["Features", "How it Works", "Pricing", "FAQ"].map((item) => (
+            {["Features", "How it Works", "Pricing", "Blog", "FAQ"].map((item) => (
               <Link
                 key={item}
                 href={`/${item.toLowerCase().replace(/ /g, "-")}`}
@@ -155,7 +157,7 @@ export function Navigation() {
           className="border-t border-border/50 bg-background/95 backdrop-blur-xl md:hidden"
         >
           <div className="space-y-4 px-4 py-6">
-            {["Features", "How it Works", "Pricing", "FAQ"].map((item) => (
+            {["Features", "How it Works", "Pricing", "Blog", "FAQ"].map((item) => (
               <Link
                 key={item}
                 href={`/${item.toLowerCase().replace(/ /g, "-")}`}
@@ -1195,10 +1197,10 @@ function ComparisonSection() {
 // Stats Section
 function StatsSection() {
   const stats = [
-    { value: "10,000+", label: "Assets Analyzed" },
-    { value: "Real-Time", label: "Data Processing" },
-    { value: "99.9%", label: "Uptime SLA" },
-    { value: "Advanced", label: "ML Models" },
+    { value: "2,364", label: "NSE Stocks Tracked" },
+    { value: "9.5M+", label: "Daily Price Records" },
+    { value: "10 Years", label: "Fundamentals History" },
+    { value: "Since 1996", label: "Price History Depth" },
   ];
 
   return (
@@ -1245,28 +1247,28 @@ export function FAQSection() {
 
   const faqs = [
     {
-      question: "How does the AI analysis work?",
-      answer: "Our AI models are trained on millions of financial documents, earnings calls, and market data. They analyze patterns, sentiment, and key metrics to provide you with actionable insights and recommendations with confidence scores.",
+      question: "What exactly is ERA?",
+      answer: "ERA (Equity Research Assistant) is a local-first AI platform for Indian stock market investors. It delivers institutional-grade analysis — DCF valuations, sector screening, portfolio intelligence, macro overlays, and a personalised AI chat — all running directly on your machine with data from over 2,300 NSE-listed companies.",
     },
     {
-      question: "What data sources do you use?",
-      answer: "We aggregate data from major stock exchanges, SEC filings, news outlets, social media sentiment, and alternative data providers. All data is processed in real-time to ensure you have the most up-to-date information.",
+      question: "Is my data safe? Does ERA send anything to the cloud?",
+      answer: "ERA is local-first. Your portfolio, watchlist, and financial data never leave your computer. ERA uses secure AI inference for analysis and fetches market data from authoritative financial data providers — but no personally identifiable information is ever stored on our servers. Your investment data stays yours.",
     },
     {
-      question: "Is my portfolio data secure?",
-      answer: "Absolutely. We use bank-grade encryption (AES-256) for all data at rest and in transit. We never store your brokerage credentials - all connections are made through secure OAuth integrations.",
+      question: "How much does ERA cost?",
+      answer: "ERA is currently in private beta and free for early access members. Pricing will be announced before the public launch. Early waitlist members will receive preferential rates and extended trial access.",
     },
     {
-      question: "Can I integrate with my existing broker?",
-      answer: "Yes! We currently support integration with ZeroDha via OAuth, with more brokers coming soon including Groww, Upstox, and major US brokers. Integration takes less than 2 minutes.",
+      question: "Do I need to be a professional investor to use ERA?",
+      answer: "No. ERA is designed for any investor who takes their money seriously — from experienced fund managers to retail investors building their first equity portfolio. The AI explains analysis in plain English and adapts to your level of sophistication.",
     },
     {
-      question: "What markets do you cover?",
-      answer: "We cover Indian equities (NSE/BSE), US markets (NYSE/NASDAQ), and major global indices. Crypto market coverage is coming soon. You can analyze over 10,000+ securities across markets.",
+      question: "Which stocks and markets does ERA cover?",
+      answer: "ERA covers all 2,364 NSE-listed companies with price history from 1996 to present, financial data for 2,360 companies from FY2015 onwards, and macro data series including Nifty, VIX, Repo Rate, CPI, USD/INR, and Brent Crude.",
     },
     {
-      question: "Is there a free trial?",
-      answer: "Yes! We offer a 14-day free trial with full access to all features. No credit card required. After the trial, you can choose from our flexible pricing plans starting at just $29/month.",
+      question: "When will ERA be publicly available?",
+      answer: "Currently in a closed private beta. Public launch is planned for later in 2026. Waitlist members get early access and will be the first to know.",
     },
   ];
 
@@ -1384,17 +1386,16 @@ export function Footer() {
         <div className="grid gap-12 lg:grid-cols-4">
           {/* Brand */}
           <div className="lg:col-span-1">
-            <div className="flex items-center gap-2">
+            <Link href="/" className="flex items-center gap-2 hover:opacity-80 transition-opacity">
               <div className="relative flex h-9 w-9 items-center justify-center rounded-lg bg-primary/20">
                 <Activity className="h-5 w-5 text-primary" />
               </div>
               <span className="text-xl font-bold text-foreground">
                 ERA AI
               </span>
-            </div>
+            </Link>
             <p className="mt-4 max-w-xs text-sm text-muted-foreground">
-              The future of AI-driven market intelligence. Make smarter
-              investment decisions with cutting-edge technology.
+              Indian Equity Research Assistant. Built for serious investors.
             </p>
           </div>
 
@@ -1403,15 +1404,15 @@ export function Footer() {
             {[
               {
                 title: "Product",
-                links: ["Features", "Pricing", "Integrations", "API"],
-              },
-              {
-                title: "Company",
-                links: ["About", "Blog", "Careers", "Press"],
+                links: ["About ERA", "Pricing", "FAQs"],
               },
               {
                 title: "Legal",
-                links: ["Privacy", "Terms", "Security", "Cookies"],
+                links: ["Privacy Policy", "Terms of Service"],
+              },
+              {
+                title: "Support",
+                links: ["Contact Us", "Join Waitlist"],
               },
             ].map((section) => (
               <div key={section.title}>
@@ -1421,12 +1422,12 @@ export function Footer() {
                 <ul className="space-y-3">
                   {section.links.map((link) => (
                     <li key={link}>
-                      <Link
-                        href={`/${link.toLowerCase().replace(/ /g, "-")}`}
+                      <a
+                        href="#"
                         className="text-sm text-muted-foreground transition-colors hover:text-foreground"
                       >
                         {link}
-                      </Link>
+                      </a>
                     </li>
                   ))}
                 </ul>
@@ -1458,18 +1459,13 @@ export function Footer() {
         {/* Bottom */}
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-border/50 pt-8 sm:flex-row">
           <p className="text-sm text-muted-foreground">
-            {new Date().getFullYear()} ERA AI. All rights reserved.
+            © 2025–2026 ERA (Equity Research Analytics). All rights reserved.<br />
+            For informational purposes only. Not investment advice.
           </p>
           <div className="flex gap-6">
-            {["Twitter", "LinkedIn", "GitHub", "Discord"].map((social) => (
-              <a
-                key={social}
-                href="#"
-                className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {social}
-              </a>
-            ))}
+            <a href="https://www.instagram.com/fintervue/" className="text-sm text-muted-foreground transition-colors hover:text-foreground">Instagram</a>
+            <a href="https://in.linkedin.com/company/fintervue" className="text-sm text-muted-foreground transition-colors hover:text-foreground">LinkedIn</a>
+            <a href="https://www.youtube.com/@Fintervue" className="text-sm text-muted-foreground transition-colors hover:text-foreground">YouTube</a>
           </div>
         </div>
       </div>

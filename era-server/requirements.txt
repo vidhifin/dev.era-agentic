@@ -50,3 +50,4 @@ breeze-connect>=1.0.0
 # News/scraping (from main): article extraction + Google News URL decoding
 trafilatura
 googlenewsdecoder
+google-genai>=0.1.0

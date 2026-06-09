@@ -52,7 +52,7 @@ _USER_CTX_ENABLED = False
 try:
     from user_context import get_user_context
     _USER_CTX_ENABLED = True
-    print("[Chat] user_context loaded ✓", flush=True)
+    print("[Chat] user_context loaded OK", flush=True)
 except Exception as e:
     print(f"[Chat] user_context not loaded: {e}", flush=True)
 
@@ -70,7 +70,7 @@ try:
         print("[Chat] extract_behavior_from_messages not found in chat_sessions — using stub", flush=True)
     extract_behavior_from_messages = _extract_behavior_from_messages
     _SESSION_ENABLED = True
-    print("[Chat] chat_sessions loaded ✓", flush=True)
+    print("[Chat] chat_sessions loaded OK", flush=True)
 except Exception as e:
     import traceback as _tb_init
     print(f"[Chat] chat_sessions not loaded: {e}", flush=True)
@@ -86,7 +86,7 @@ _ERA_EVENTS_ENABLED = False
 try:
     from era_events import get_event_alerts_context
     _ERA_EVENTS_ENABLED = True
-    print("[Chat] era_events loaded ✓", flush=True)
+    print("[Chat] era_events loaded OK", flush=True)
 except Exception as _e:
     print(f"[Chat] era_events not loaded: {_e}", flush=True)
 
@@ -95,7 +95,7 @@ _ERA_PORTMGMT_ENABLED = False
 try:
     from era_portfolio_mgmt import get_portfolio_mgmt_context
     _ERA_PORTMGMT_ENABLED = True
-    print("[Chat] era_portfolio_mgmt loaded ✓", flush=True)
+    print("[Chat] era_portfolio_mgmt loaded OK", flush=True)
 except Exception as _e:
     print(f"[Chat] era_portfolio_mgmt not loaded: {_e}", flush=True)
 

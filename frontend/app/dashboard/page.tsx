@@ -292,7 +292,7 @@ function TickerSearchBar({
   return (
     <div className={isMobile ? "flex-1" : "w-full"}>
       <SymbolSearch
-        placeholder="Search any NSE stock — e.g. INFY, RELIANCE, HDFC Bank…"
+        placeholder="Search any NSE/BSE stock — e.g. INFY, RELIANCE, HDFC Bank…"
         onSelect={(sym) => router.push(`/dashboard?ticker=${sym}`)}
         inputClassName={isMobile ? undefined : "h-12 text-base"}
       />
