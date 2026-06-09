@@ -1,4 +1,12 @@
 /** @type {import('next').NextConfig} */
+import { fileURLToPath } from 'url'
+import { dirname } from 'path'
+
+// Absolute path to this frontend dir. There is a stray package-lock.json at the
+// repo root, which makes Turbopack mis-infer the workspace root as the repo root
+// and fail to resolve next's internals (next/dist/compiled/scheduler). Pin the
+// root to this directory so module resolution + output tracing stay in frontend/.
+const __dirname = dirname(fileURLToPath(import.meta.url))
 
 // Backend origin the /api and /auth proxies forward to. Override per environment
 // with BACKEND_URL (e.g. http://127.0.0.1:5050 locally / same-box on EC2, or the
@@ -6,6 +14,10 @@
 const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:5050'
 
 const nextConfig = {
+  turbopack: {
+    root: __dirname,
+  },
+  outputFileTracingRoot: __dirname,
   typescript: {
     // TODO: set to false once the landing-page components shared across ~13
     // routes are extracted out of app/page.tsx (route files can't be component
