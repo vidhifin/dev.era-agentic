@@ -175,6 +175,33 @@ export function MarketSignalsView() {
     return "Bear territory — most stocks are below their 200-DMA. Historically closer to capitulation/value zones than tops.";
   };
 
+  // Rich tooltips: show the value AND a plain-English read of what it means.
+  const BreadthTip = ({ active, payload, label }: any) => {
+    if (!active || !payload?.length) return null;
+    const pct = Number(payload[0].value);
+    return (
+      <div className="rounded-lg border border-border bg-popover px-3 py-2 text-xs shadow-lg max-w-[260px]">
+        <p className="font-semibold text-popover-foreground">{label}</p>
+        <p className="mt-0.5"><span className="font-mono font-semibold">{pct}%</span> of stocks above 200-DMA</p>
+        <p className="mt-1.5 text-muted-foreground leading-snug">{breadthTakeaway(pct)}</p>
+      </div>
+    );
+  };
+
+  const EyTip = ({ active, payload }: any) => {
+    if (!active || !payload?.length) return null;
+    const row = payload[0].payload || {};
+    const v = eyVerdict(row);
+    return (
+      <div className="rounded-lg border border-border bg-popover px-3 py-2 text-xs shadow-lg max-w-[260px]">
+        <p className="font-semibold text-popover-foreground">{row.year ?? ""}</p>
+        <p className="mt-0.5">Equity − FD spread: <span className="font-mono font-semibold">{row.spread != null ? Number(row.spread).toFixed(1) + "%" : "—"}</span></p>
+        {row.total_return != null && <p>Equity total return: <span className="font-mono">{Number(row.total_return).toFixed(1)}%</span></p>}
+        {v && <p className="mt-1.5 text-muted-foreground leading-snug">{v.label} — a positive spread means equities beat a fixed deposit that year.</p>}
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6 animate-fade-in">
       <div>
@@ -296,11 +323,7 @@ export function MarketSignalsView() {
                         width={36}
                         unit="%"
                       />
-                      <Tooltip
-                        contentStyle={TOOLTIP_STYLE}
-                        labelStyle={{ color: "var(--popover-foreground)" }}
-                        formatter={(v: number) => [`${v}%`, "Above 200-DMA"]}
-                      />
+                      <Tooltip content={<BreadthTip />} />
                       <Area
                         type="monotone"
                         dataKey="pct"
@@ -386,20 +409,7 @@ export function MarketSignalsView() {
                   width={44}
                   unit="%"
                 />
-                <Tooltip
-                  cursor={{ fill: "var(--muted)", opacity: 0.4 }}
-                  contentStyle={TOOLTIP_STYLE}
-                  labelStyle={{ color: "var(--popover-foreground)" }}
-                  formatter={(v: number, name) => {
-                    const label =
-                      name === "spread"
-                        ? "Spread"
-                        : name === "total_return"
-                        ? "Equity total return"
-                        : "FD rate";
-                    return [`${v}%`, label];
-                  }}
-                />
+                <Tooltip cursor={{ fill: "var(--muted)", opacity: 0.4 }} content={<EyTip />} />
                 <Bar dataKey="spread" radius={[4, 4, 0, 0]}>
                   {eyData.map((row, i) => (
                     <Cell

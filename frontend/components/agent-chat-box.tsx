@@ -13,6 +13,7 @@ import {
   FileText,
   Sparkles,
   Loader2,
+  Plus,
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 
@@ -49,7 +50,9 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
   const [sources, setSources] = useState<string[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const sessionIdRef = useRef<string>("");
+  const newChatRef = useRef<boolean>(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -58,10 +61,32 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
     }
   }, [messages]);
 
-  const handleSend = async () => {
-    if (!input.trim() || isLoading) return;
+  // Reset session when the ticker changes.
+  useEffect(() => { startNewChat(); /* eslint-disable-next-line */ }, [ticker]);
 
-    const text = input.trim();
+  function startNewChat() {
+    setMessages([]);
+    setSources([]);
+    setInput("");
+    setSuggestions([]);
+    sessionIdRef.current = "";
+    newChatRef.current = true;
+  }
+
+  // AI-generated follow-up questions for the current session.
+  const fetchSuggestions = async () => {
+    try {
+      const r = await api.get<{ questions?: string[] }>(
+        `/api/era/suggested_questions?ticker=${encodeURIComponent(ticker)}&anon_id=${encodeURIComponent(getAnonId())}`,
+      );
+      setSuggestions(Array.isArray(r.questions) ? r.questions.slice(0, 4) : []);
+    } catch { /* non-fatal */ }
+  };
+
+  const handleSend = async (override?: string) => {
+    const text = (override ?? input).trim();
+    if (!text || isLoading) return;
+
     const userMessage: Message = { role: "user", message: text };
     // Prior turns (before this new user message) for the backend history.
     const history = messages
@@ -70,6 +95,7 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
 
     setMessages((prev) => [...prev, userMessage]);
     setInput("");
+    setSuggestions([]);
     setIsLoading(true);
 
     try {
@@ -79,14 +105,16 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
         history,
         anon_id: getAnonId(),
         session_id: sessionIdRef.current,
-        new_chat: false,
+        new_chat: newChatRef.current,
       });
+      newChatRef.current = false;
       if (data.session_id) sessionIdRef.current = data.session_id;
       setSources(data.doc_sources || []);
       setMessages((prev) => [
         ...prev,
         { role: "assistant", message: data.response },
       ]);
+      fetchSuggestions();
     } catch (err) {
       // Don't surface raw backend/LLM errors (e.g. provider auth failures) to users.
       console.error("era chat failed:", err);
@@ -119,9 +147,17 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
               RAG-powered research assistant
             </p>
           </div>
+          <button
+            onClick={startNewChat}
+            disabled={isLoading || messages.length === 0}
+            className="ml-auto flex items-center gap-1.5 rounded-lg border border-border/60 px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-accent/10 hover:text-accent hover:border-accent/40 transition-colors disabled:opacity-40"
+            title="Start a new conversation"
+          >
+            <Plus className="h-3.5 w-3.5" /> New chat
+          </button>
           <Badge
             variant="outline"
-            className="ml-auto border-accent/30 text-accent text-xs"
+            className="border-accent/30 text-accent text-xs hidden sm:inline-flex"
           >
             <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
             Online
@@ -191,6 +227,21 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
             )}
           </div>
         </div>
+
+        {/* Follow-up suggestions */}
+        {suggestions.length > 0 && !isLoading && (
+          <div className="px-4 pt-3 flex flex-wrap gap-2">
+            {suggestions.map((q, i) => (
+              <button
+                key={i}
+                onClick={() => handleSend(q)}
+                className="rounded-full border border-accent/30 bg-accent/5 px-3 py-1.5 text-xs text-left text-accent hover:bg-accent/15 transition-colors"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Input */}
         <div className="border-t border-border/50 p-4">

@@ -23,6 +23,15 @@ const _div = (a: any, b: any): number | null =>
   a != null && b != null && Number(b) !== 0 ? (Number(a) / Number(b)) : null;
 const _pct = (a: any, b: any): number | null => { const r = _div(a, b); return r == null ? null : r * 100; };
 
+// Compound annual growth rate (%) over `years`, from an ascending-by-year rows array.
+const _cagr = (rows: any[], key: string, years: number): number | null => {
+  if (!rows || rows.length < years + 1) return null;
+  const end = Number(rows[rows.length - 1]?.[key]);
+  const start = Number(rows[rows.length - 1 - years]?.[key]);
+  if (!isFinite(end) || !isFinite(start) || start <= 0 || end <= 0) return null;
+  return (Math.pow(end / start, 1 / years) - 1) * 100;
+};
+
 const PL_ROWS: RowDef[] = [
   { label: "Revenue", key: "revenue", bold: true },
   { label: "Other income", key: "other_income" },
@@ -694,6 +703,26 @@ function DashboardContent() {
                     <h3 className="text-lg font-semibold">Financial Results</h3>
                     <p className="text-sm text-muted-foreground">Annual profit &amp; loss (₹ crore)</p>
                   </div>
+                  {/* Growth (CAGR) strip — 3-yr & 5-yr compounded growth */}
+                  {fin.annual.length > 3 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                      {[
+                        ["Revenue 3Y", _cagr(fin.annual, "revenue", 3)],
+                        ["Revenue 5Y", _cagr(fin.annual, "revenue", 5)],
+                        ["Net Profit 3Y", _cagr(fin.annual, "net_profit", 3)],
+                        ["Net Profit 5Y", _cagr(fin.annual, "net_profit", 5)],
+                        ["EPS 3Y", _cagr(fin.annual, "eps", 3)],
+                        ["EPS 5Y", _cagr(fin.annual, "eps", 5)],
+                      ].map(([label, v]) => (
+                        <div key={label as string} className="rounded-lg border border-border/50 bg-secondary/20 px-3 py-2 text-center">
+                          <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{label} CAGR</p>
+                          <p className={"mt-0.5 text-sm font-bold font-mono " + (v == null ? "text-muted-foreground" : (v as number) >= 0 ? "text-green-500" : "text-destructive")}>
+                            {v == null ? "—" : ((v as number) >= 0 ? "+" : "") + (v as number).toFixed(1) + "%"}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <StatementTable periods={fin.annual} rows={PL_ROWS} />
                 </div>
               </section>
