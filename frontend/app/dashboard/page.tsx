@@ -32,45 +32,52 @@ const _cagr = (rows: any[], key: string, years: number): number | null => {
   return (Math.pow(end / start, 1 / years) - 1) * 100;
 };
 
+// P&L row order mirrors the main-branch Screener layout:
+// Sales → Expenses → Operating Profit → EBITDA → EBITDA Margin % → OPM % →
+// Other Income → Interest → Depreciation → EBIT → PBT → Tax % → Net Profit → EPS → Dividend Payout %.
 const PL_ROWS: RowDef[] = [
-  { label: "Revenue", key: "revenue", bold: true },
+  { label: "Sales", key: "revenue", bold: true },
+  { label: "Expenses", derive: (r) =>
+      r.revenue != null && r.operating_profit != null ? Number(r.revenue) - Number(r.operating_profit) : null },
   { label: "Operating profit", key: "operating_profit" },
-  { label: "Other income", key: "other_income" },
   { label: "EBITDA", key: "ebitda" },
+  { label: "EBITDA margin %", derive: (r) => _pct(r.ebitda, r.revenue), fmt: "pct", muted: true },
+  { label: "OPM %", derive: (r) => _pct(r.operating_profit, r.revenue), fmt: "pct", muted: true },
+  { label: "Other income", key: "other_income" },
+  { label: "Interest", key: "interest_expense" },
   { label: "Depreciation", key: "depreciation_amortisation" },
   { label: "EBIT", key: "ebit" },
-  { label: "Interest", key: "interest_expense" },
   { label: "Profit before tax", key: "profit_before_tax" },
-  { label: "Tax", key: "tax_expense" },
+  { label: "Tax %", derive: (r) => _pct(r.tax_expense, r.profit_before_tax), fmt: "pct", muted: true },
   { label: "Net profit", key: "net_profit", bold: true },
   { label: "EPS", key: "eps", fmt: "rs" },
-  { label: "OPM %", derive: (r) => _pct(r.operating_profit, r.revenue), fmt: "pct", muted: true },
-  { label: "EBITDA margin", derive: (r) => _pct(r.ebitda, r.revenue), fmt: "pct", muted: true },
-  { label: "Net margin", derive: (r) => _pct(r.net_profit, r.revenue), fmt: "pct", muted: true },
+  { label: "Dividend payout %", key: "dividend_payout_pct", fmt: "pct", muted: true },
 ];
 // Banks / NBFCs / insurers report "Financing Profit" (not Operating Profit), and
-// EBITDA / EBIT / D&A-based margins aren't meaningful for them — so omit those
-// rows and relabel, mirroring the main-branch P&L (commit 0c9b64e, FIN_SKIP).
+// EBITDA / EBIT / OPM aren't meaningful for them — omit those rows and relabel,
+// mirroring the main-branch P&L (commit 0c9b64e, FIN_SKIP).
 const _FIN_SECTORS = new Set(["Banks", "Finance", "Insurance"]);
 const PL_ROWS_FIN: RowDef[] = [
   { label: "Revenue", key: "revenue", bold: true },
   { label: "Interest", key: "interest_expense" },
+  { label: "Expenses", derive: (r) =>
+      r.revenue != null && r.operating_profit != null ? Number(r.revenue) - Number(r.operating_profit) : null },
   { label: "Financing profit", key: "operating_profit" },
+  { label: "Financing margin %", derive: (r) => _pct(r.operating_profit, r.revenue), fmt: "pct", muted: true },
   { label: "Other income", key: "other_income" },
   { label: "Depreciation", key: "depreciation_amortisation" },
   { label: "Profit before tax", key: "profit_before_tax" },
-  { label: "Tax", key: "tax_expense" },
+  { label: "Tax %", derive: (r) => _pct(r.tax_expense, r.profit_before_tax), fmt: "pct", muted: true },
   { label: "Net profit", key: "net_profit", bold: true },
   { label: "EPS", key: "eps", fmt: "rs" },
-  { label: "Financing margin", derive: (r) => _pct(r.operating_profit, r.revenue), fmt: "pct", muted: true },
-  { label: "Net margin", derive: (r) => _pct(r.net_profit, r.revenue), fmt: "pct", muted: true },
+  { label: "Dividend payout %", key: "dividend_payout_pct", fmt: "pct", muted: true },
 ];
 const plRows = (sector?: string): RowDef[] =>
   sector && _FIN_SECTORS.has(sector) ? PL_ROWS_FIN : PL_ROWS;
 const BS_ROWS: RowDef[] = [
   { label: "Equity capital", key: "equity_capital" },
   { label: "Reserves", key: "reserves" },
-  { label: "Borrowings (debt)", key: "debt" },
+  { label: "Borrowings", key: "debt" },
   // Other Liabilities = Total Liabilities − Equity (capital+reserves) − Borrowings
   { label: "Other liabilities", derive: (r) =>
       r.liabilities != null && r.equity != null && r.debt != null
@@ -88,12 +95,12 @@ const BS_ROWS: RowDef[] = [
   { label: "Book value / share", key: "book_value_per_share", fmt: "rs" },
 ];
 const CF_ROWS: RowDef[] = [
-  { label: "Operating cash flow", key: "operating_cash_flow" },
-  { label: "Investing cash flow", key: "investing_cf" },
-  { label: "Financing cash flow", key: "cash_from_financing" },
+  { label: "Cash from operations", key: "operating_cash_flow" },
+  { label: "Cash from investing", key: "investing_cf" },
+  { label: "Cash from financing", key: "cash_from_financing" },
   { label: "Net cash flow", key: "net_cash_flow", bold: true },
-  { label: "Capex", key: "capital_expenditure" },
-  { label: "Free cash flow", derive: (r) => r.free_cash_flow ?? _div(r.operating_cash_flow != null && r.capital_expenditure != null ? r.operating_cash_flow - r.capital_expenditure : null, 1), bold: true },
+  { label: "Free cash flow", derive: (r) => r.free_cash_flow ?? (r.operating_cash_flow != null && r.capital_expenditure != null ? Number(r.operating_cash_flow) - Number(r.capital_expenditure) : null), bold: true },
+  { label: "Capital expenditure", key: "capital_expenditure" },
 ];
 const RATIO_ROWS: RowDef[] = [
   { label: "ROE", derive: (r) => _pct(r.net_profit, r.equity), fmt: "pct", bold: true },
