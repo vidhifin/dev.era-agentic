@@ -102,7 +102,140 @@ function Card({ title, children }: { title?: string; children: React.ReactNode }
   );
 }
 
-// Per-model deep-dive (DCF gets WACC trace + projection table; others render their working)
+// ── Stepwise valuation helpers ───────────────────────────────────────────────
+const _pctR = (x: any) => (typeof x === "number" && isFinite(x) ? `${(x * 100).toFixed(2)}%` : "—");
+const _pct1 = (x: any) => (typeof x === "number" && isFinite(x) ? `${x >= 0 ? "" : ""}${x.toFixed(1)}%` : "—");
+const _cr   = (x: any) => (typeof x === "number" && isFinite(x) ? `₹${fmt(x)} Cr` : "—");
+
+function StepBlock({ n, title, children }: { n: number | string; title: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-lg border border-border/50 overflow-hidden">
+      <div className="bg-primary/10 px-4 py-2 text-xs font-bold uppercase tracking-wider text-primary">
+        Step {n} — {title}
+      </div>
+      <div className="px-4 py-2">{children}</div>
+    </div>
+  );
+}
+
+function Row({ label, value, hl, sub }: { label: string; value: React.ReactNode; hl?: boolean; sub?: boolean }) {
+  return (
+    <div className={cn(
+      "flex items-center justify-between gap-4 py-1.5 border-b border-border/20 last:border-0",
+      hl && "-mx-4 px-4 bg-primary/5 font-semibold border-y border-primary/20",
+    )}>
+      <span className={cn("text-sm", sub && "text-muted-foreground pl-3")}>{label}</span>
+      <span className="font-mono text-sm whitespace-nowrap">{value}</span>
+    </div>
+  );
+}
+
+function SubHead({ children }: { children: React.ReactNode }) {
+  return <p className="text-[10px] uppercase tracking-wider text-muted-foreground mt-3 first:mt-0 mb-0.5">{children}</p>;
+}
+
+// Top-to-bottom DCF walkthrough: WACC → FCF/base → projection → terminal → EV → equity bridge → IV → verdict.
+function DcfSteps({ t, projections, verdict }: { t: any; projections: any[]; verdict: string }) {
+  return (
+    <div className="space-y-4">
+      <StepBlock n={1} title="WACC (discount rate)">
+        <SubHead>Cost of equity — CAPM</SubHead>
+        <Row label="Risk-free rate (Rf)" value={_pctR(t.rf)} />
+        <Row label="Beta (β)" value={typeof t.beta === "number" ? t.beta.toFixed(2) : "—"} />
+        <Row label="Equity risk premium (ERP)" value={_pctR(t.erp)} />
+        <Row label="Ke = Rf + β × ERP" value={_pctR(t.ke)} hl />
+        <SubHead>Cost of debt</SubHead>
+        <Row label="Interest expense" value={_cr(t.interest)} sub />
+        <Row label="Total debt" value={_cr(t.debt)} sub />
+        <Row label="Pre-tax Kd = Interest ÷ Debt" value={_pctR(t.kd_pre)} />
+        <Row label="Tax rate" value={_pctR(t.tax)} />
+        <Row label="Kd (after-tax) = Kd × (1 − Tax)" value={_pctR(t.kd_aft)} hl />
+        <SubHead>Capital structure</SubHead>
+        <Row label="Market capitalisation" value={_cr(t.mkt_cap)} sub />
+        <Row label="Equity weight (Ew)" value={_pctR(t.ew)} />
+        <Row label="Debt weight (Dw)" value={_pctR(t.dw)} />
+        <Row label="WACC = Ke×Ew + Kd×Dw" value={_pctR(t.wacc)} hl />
+      </StepBlock>
+
+      <StepBlock n={2} title="FCF history & base FCF">
+        {Array.isArray(t.fcf_history) && t.fcf_history.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <tbody>
+                <tr>
+                  <td className="py-1.5 pr-3 text-xs font-medium text-muted-foreground whitespace-nowrap">FCF (₹ Cr)</td>
+                  {t.fcf_history.map((f: number, i: number) => (
+                    <td key={i} className="py-1.5 px-2 text-right font-mono">{fmt(f)}</td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+        <Row label={`Base FCF${t.base_method ? ` — ${t.base_method}` : ""}`} value={_cr(t.base_fcf)} hl />
+        <Row label="High-growth rate (yr 1–10)" value={_pct1(t.h_grow)} />
+        {typeof t.rev_cagr === "number" && <Row label="Historical revenue CAGR" value={_pct1(t.rev_cagr)} sub />}
+      </StepBlock>
+
+      {Array.isArray(projections) && projections.length > 0 && (
+        <StepBlock n={3} title="10-year FCF projection">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="border-b border-border/50 text-xs uppercase text-muted-foreground">
+                <th className="px-2 py-2 text-left">Year</th><th className="px-2 py-2 text-right">Growth %</th><th className="px-2 py-2 text-right">FCF</th><th className="px-2 py-2 text-right">Discount</th><th className="px-2 py-2 text-right">PV FCF</th><th className="px-2 py-2 text-right">Cum PV</th>
+              </tr></thead>
+              <tbody>
+                {projections.map((p: any, j: number) => (
+                  <tr key={j} className="border-b border-border/20"><td className="px-2 py-1.5">{p.year}</td><td className="px-2 py-1.5 text-right font-mono">{fmt(p.growth_pct)}%</td><td className="px-2 py-1.5 text-right font-mono">{fmt(p.fcf)}</td><td className="px-2 py-1.5 text-right font-mono">{fmt(p.discount)}</td><td className="px-2 py-1.5 text-right font-mono">{fmt(p.pv_fcf)}</td><td className="px-2 py-1.5 text-right font-mono">{fmt(p.cum_pv)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </StepBlock>
+      )}
+
+      <StepBlock n={4} title="Terminal value">
+        <Row label="Terminal growth (g)" value={_pctR(t.tg)} />
+        <Row label="Terminal value (undiscounted)" value={_cr(t.tv)} />
+        <Row label="PV of terminal value" value={_cr(t.pv_t)} hl />
+      </StepBlock>
+
+      <StepBlock n={5} title="Enterprise value">
+        <Row label="PV of 10-yr FCFs" value={_cr(t.pv_fcfs)} />
+        <Row label="+ PV of terminal value" value={_cr(t.pv_t)} />
+        <Row label="Enterprise value (EV)" value={_cr(t.ev)} hl />
+      </StepBlock>
+
+      <StepBlock n={6} title="Equity bridge">
+        <Row label="Enterprise value" value={_cr(t.ev)} />
+        <Row label="− Total debt" value={_cr(t.debt)} />
+        <Row label="+ Cash & equivalents" value={_cr(t.cash)} />
+        <Row label="Equity value" value={_cr(t.equity_val)} hl />
+      </StepBlock>
+
+      <StepBlock n={7} title="Intrinsic value per share">
+        <Row label="Equity value" value={_cr(t.equity_val)} />
+        <Row label="÷ Shares outstanding (Cr)" value={typeof t.shares === "number" ? fmt(t.shares) : "—"} />
+        <Row label="Intrinsic value / share" value={`₹${fmt(t.iv)}`} hl />
+      </StepBlock>
+
+      <StepBlock n={8} title="Verdict">
+        <Row label="Intrinsic value / share" value={`₹${fmt(t.iv)}`} />
+        <Row label="Current market price" value={`₹${fmt(t.px)}`} />
+        <Row label="Upside / (downside)" value={
+          <span className={cn(typeof t.upside === "number" && t.upside >= 0 ? "text-green-500" : "text-destructive")}>
+            {typeof t.upside === "number" ? `${t.upside > 0 ? "+" : ""}${t.upside.toFixed(1)}%` : "—"}
+          </span>
+        } />
+        <div className="pt-2">
+          <span className={cn("px-2.5 py-1 rounded-full text-xs font-semibold border", getVerdictColor(verdict))}>{verdict}</span>
+        </div>
+      </StepBlock>
+    </div>
+  );
+}
+
+// Per-model deep-dive (DCF gets the full stepwise walkthrough; others render their working)
 function ModelCard({ m }: { m: any }) {
   return (
     <Card>
@@ -117,23 +250,11 @@ function ModelCard({ m }: { m: any }) {
       {Array.isArray(m.plain) && m.plain[1] && <p className="text-sm text-muted-foreground mb-4">{m.plain[1]}</p>}
       {typeof m.narrative === "string" && m.narrative && <p className="text-sm text-muted-foreground mb-4">{m.narrative}</p>}
 
-      {m.dcf_trace && <div className="mb-4"><h4 className="font-semibold text-sm mb-2">WACC & inputs</h4><KeyVals obj={m.dcf_trace} /></div>}
-      {Array.isArray(m.projections) && m.projections.length > 0 && (
-        <div className="overflow-x-auto mb-2">
-          <h4 className="font-semibold text-sm mb-2">FCF projection</h4>
-          <table className="w-full text-sm">
-            <thead><tr className="border-b border-border/50 text-xs uppercase text-muted-foreground">
-              <th className="px-3 py-2 text-left">Year</th><th className="px-3 py-2 text-right">Growth %</th><th className="px-3 py-2 text-right">FCF</th><th className="px-3 py-2 text-right">Discount</th><th className="px-3 py-2 text-right">PV FCF</th><th className="px-3 py-2 text-right">Cum PV</th>
-            </tr></thead>
-            <tbody>
-              {m.projections.map((p: any, j: number) => (
-                <tr key={j} className="border-b border-border/20"><td className="px-3 py-1.5">{p.year}</td><td className="px-3 py-1.5 text-right font-mono">{fmt(p.growth_pct)}</td><td className="px-3 py-1.5 text-right font-mono">{fmt(p.fcf)}</td><td className="px-3 py-1.5 text-right font-mono">{fmt(p.discount)}</td><td className="px-3 py-1.5 text-right font-mono">{fmt(p.pv_fcf)}</td><td className="px-3 py-1.5 text-right font-mono">{fmt(p.cum_pv)}</td></tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {m.dcf_trace ? (
+        <DcfSteps t={m.dcf_trace} projections={m.projections || []} verdict={m.verdict} />
+      ) : (
+        m.details && <KeyVals obj={m.details} />
       )}
-      {!m.dcf_trace && m.details && <KeyVals obj={m.details} />}
     </Card>
   );
 }
