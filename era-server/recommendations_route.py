@@ -7,7 +7,7 @@ Routes:
   PATCH  /api/recommendations/{id}         → update note / price
   DELETE /api/recommendations/{id}         → remove
 
-Storage: Postgres (SQLAlchemy 2.0; schema owned by Alembic).
+Storage: SQLite (era_recommendations.db in era-server/)
 Live prices fetched from india_market.duckdb at list time.
 
 Called by morning_brief.py to auto-log stock picks:
@@ -16,6 +16,7 @@ Called by morning_brief.py to auto-log stock picks:
 """
 
 import os
+import sqlite3
 import uuid
 from datetime import datetime, date
 from typing import Optional
@@ -23,32 +24,55 @@ from typing import Optional
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from sqlalchemy import delete, func, select, update
 
-from db.engine import SessionLocal
-from db.models import Recommendation
 from db_connection import qry as _duckdb_qry   # reads from india_market.duckdb
 
 router = APIRouter()
 
+# ── SQLite setup ──────────────────────────────────────────────────────────────
+_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "era_recommendations.db")
 
-# ── Row → dict (mirror the old SQLite `SELECT *` column set & order) ───────────
-def _rec_dict(r: Recommendation) -> dict:
-    return {
-        "id":                   r.id,
-        "ticker":               r.ticker,
-        "company_name":         r.company_name,
-        "sector":               r.sector,
-        "reason":               r.reason,
-        "source":               r.source,
-        "recommended_at_price": r.recommended_at_price,
-        "iv_estimate":          r.iv_estimate,
-        "iv_low":               r.iv_low,
-        "iv_high":              r.iv_high,
-        "recommended_date":     r.recommended_date,
-        "analyst_note":         r.analyst_note,
-        "created_at":           r.created_at,
-    }
+
+def _conn() -> sqlite3.Connection:
+    c = sqlite3.connect(_DB_PATH)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def _init_db():
+    with _conn() as c:
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS recommendations (
+                id                   TEXT PRIMARY KEY,
+                ticker               TEXT NOT NULL,
+                company_name         TEXT,
+                sector               TEXT,
+                reason               TEXT,
+                source               TEXT DEFAULT 'manual',
+                recommended_at_price REAL,
+                iv_estimate          REAL,
+                iv_low               REAL,
+                iv_high              REAL,
+                recommended_date     TEXT,
+                analyst_note         TEXT,
+                created_at           TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        # Migrations for older DBs
+        for col, typ in [("analyst_note", "TEXT"), ("iv_low", "REAL"), ("iv_high", "REAL")]:
+            try:
+                c.execute(f"ALTER TABLE recommendations ADD COLUMN {col} {typ}")
+            except Exception:
+                pass
+        # Cleanup: drop legacy column if it exists (added and reverted during a refactor)
+        try:
+            c.execute("ALTER TABLE recommendations DROP COLUMN legacy")
+        except Exception:
+            pass
+        c.commit()
+
+
+_init_db()
 
 
 # ── Request models ────────────────────────────────────────────────────────────
@@ -124,16 +148,23 @@ def _company_info(ticker: str) -> dict:
 @router.get("/api/recommendations")
 async def list_recommendations():
     """
-    Return all recommendations enriched with live price, return %, and days held.
+    Return recommendations enriched with live price, return %, and days held.
+    Each ticker appears only once — the most recent recommendation is kept.
     """
-    with SessionLocal() as s:
-        rows = s.scalars(
-            select(Recommendation).order_by(
-                Recommendation.recommended_date.desc(),
-                Recommendation.created_at.desc(),
+    with _conn() as c:
+        recs = [dict(r) for r in c.execute(
+            """
+            SELECT * FROM recommendations
+            WHERE id IN (
+                SELECT id FROM recommendations r1
+                WHERE created_at = (
+                    SELECT MIN(created_at) FROM recommendations r2
+                    WHERE r2.ticker = r1.ticker
+                )
             )
-        ).all()
-        recs = [_rec_dict(r) for r in rows]
+            ORDER BY recommended_date DESC, created_at DESC
+            """
+        ).fetchall()]
 
     if not recs:
         return {"recommendations": [], "stats": {}}
@@ -218,16 +249,18 @@ async def add_recommendation(req: RecCreate):
     rec_date = req.recommended_date or date.today().isoformat()
 
     rec_id = str(uuid.uuid4())
-    with SessionLocal() as s:
-        s.add(Recommendation(
-            id=rec_id, ticker=ticker, company_name=company_name, sector=sector,
-            reason=req.reason, source=req.source or "manual",
-            recommended_at_price=price, iv_estimate=req.iv_estimate,
-            iv_low=req.iv_low, iv_high=req.iv_high,
-            recommended_date=rec_date, analyst_note=req.analyst_note,
-            created_at=datetime.utcnow().isoformat(),
-        ))
-        s.commit()
+    with _conn() as c:
+        c.execute(
+            """INSERT INTO recommendations
+               (id, ticker, company_name, sector, reason, source,
+                recommended_at_price, iv_estimate, iv_low, iv_high,
+                recommended_date, analyst_note, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (rec_id, ticker, company_name, sector, req.reason, req.source or "manual",
+             price, req.iv_estimate, req.iv_low, req.iv_high,
+             rec_date, req.analyst_note, datetime.utcnow().isoformat()),
+        )
+        c.commit()
 
     return {"ok": True, "id": rec_id, "ticker": ticker,
             "company_name": company_name, "recommended_at_price": price}
@@ -243,11 +276,12 @@ async def update_recommendation(rec_id: str, req: RecPatch):
     if not updates:
         return JSONResponse(status_code=400, content={"error": "Nothing to update"})
 
-    with SessionLocal() as s:
-        s.execute(
-            update(Recommendation).where(Recommendation.id == rec_id).values(**updates)
-        )
-        s.commit()
+    set_clause = ", ".join(f"{k} = ?" for k in updates)
+    values     = list(updates.values()) + [rec_id]
+
+    with _conn() as c:
+        c.execute(f"UPDATE recommendations SET {set_clause} WHERE id = ?", values)
+        c.commit()
 
     return {"ok": True}
 
@@ -258,9 +292,9 @@ async def update_recommendation(rec_id: str, req: RecPatch):
 
 @router.delete("/api/recommendations/{rec_id}")
 async def delete_recommendation(rec_id: str):
-    with SessionLocal() as s:
-        s.execute(delete(Recommendation).where(Recommendation.id == rec_id))
-        s.commit()
+    with _conn() as c:
+        c.execute("DELETE FROM recommendations WHERE id = ?", [rec_id])
+        c.commit()
     return {"ok": True}
 
 
@@ -311,7 +345,7 @@ def _run_valuation(ticker: str) -> dict:
 #  Weekly picks — max 4 companies, with valuation IV range. Weekly cadence.
 # ══════════════════════════════════════════════════════════════════════════════
 
-PICKS_PER_WEEK = 4   # hard cap on total recommendations per weekly sync
+PICKS_PER_WEEK = 10  # hard cap on total recommendations per weekly sync
 
 @router.post("/api/recommendations/sync-picks")
 async def sync_picks(force: bool = False):
@@ -333,13 +367,11 @@ async def sync_picks(force: bool = False):
     monday = today - timedelta(days=today.weekday())   # Monday 00:00 of this week
     next_monday = monday + timedelta(days=7)
 
-    with SessionLocal() as s:
-        week_count = s.scalar(
-            select(func.count()).select_from(Recommendation).where(
-                Recommendation.source == "morning_brief",
-                Recommendation.recommended_date >= monday.isoformat(),
-            )
-        )
+    with _conn() as c:
+        week_count = c.execute(
+            "SELECT COUNT(*) FROM recommendations WHERE source='morning_brief' AND recommended_date >= ?",
+            [monday.isoformat()]
+        ).fetchone()[0]
 
     if week_count > 0 and not force:
         return {
@@ -352,14 +384,12 @@ async def sync_picks(force: bool = False):
 
     # When forced, clear this week's auto-picks and start fresh
     if week_count > 0 and force:
-        with SessionLocal() as s:
-            s.execute(
-                delete(Recommendation).where(
-                    Recommendation.source == "morning_brief",
-                    Recommendation.recommended_date >= monday.isoformat(),
-                )
+        with _conn() as c:
+            c.execute(
+                "DELETE FROM recommendations WHERE source='morning_brief' AND recommended_date >= ?",
+                [monday.isoformat()]
             )
-            s.commit()
+            c.commit()
         print(f"[sync-picks] Force-cleared {week_count} existing pick(s) for week of {monday}", flush=True)
 
     # ── Load pickers ──────────────────────────────────────────────────────────
@@ -370,13 +400,12 @@ async def sync_picks(force: bool = False):
     try:
         import yaml
         _cfg_path = os.path.join(_alerts_dir, "config.yaml")
-        with open(_cfg_path) as f:
+        with open(_cfg_path, encoding='utf-8') as f:
             cfg = yaml.safe_load(f)
         mb = cfg.get("morning_brief", {})
 
         from stock_picker import (
-            quality_at_reasonable_price,
-            momentum_compounders,
+            sector_quality_picks,
             yesterday_dip_candidates,
         )
     except Exception as e:
@@ -386,48 +415,25 @@ async def sync_picks(force: bool = False):
     # Each candidate: (sym, company_name, sector, price, reason, div_yield)
     candidates = []
 
-    def _div_flag(row: dict) -> str:
-        dy = row.get("div_yield") or 0
-        return f" | 💰 Dividend yield: {dy:.1f}%" if dy >= 2.0 else ""
-
     try:
-        qarp = quality_at_reasonable_price(mb.get("quality_ideas", {}).get("criteria", {}))
-        for s in (qarp or [])[:2]:
+        qarp = sector_quality_picks(mb.get("sector_picks", {}))
+        for s in (qarp or [])[:5]:
             sym = s.get("symbol", "")
             if not sym: continue
-            gv = s.get("graham_value")
-            gv_str = f", Graham value: ₹{gv:,.0f}" if gv else ""
             candidates.append((
                 sym, s.get("company_name",""), s.get("sector",""), s.get("price"),
-                (f"Quality at Reasonable Price — "
+                (f"Sector-aware quality pick — "
                  f"P/E: {s.get('pe','?')}x, ROE: {s.get('roe','?')}%, "
                  f"PAT margin: {s.get('pat_margin','?')}%, D/E: {s.get('de_ratio','?')}x"
-                 f"{gv_str}"
-                 f"{_div_flag(s)}"),
-                s.get("div_yield") or 0,
+                 f" | Score: {round(s.get('composite_score') or 0, 2)}"),
+                0,
             ))
     except Exception as e:
-        print(f"[sync-picks] QARP error: {e}", flush=True)
-
-    try:
-        momentum = momentum_compounders(mb.get("momentum_ideas", {}).get("criteria", {}))
-        for s in (momentum or [])[:2]:
-            sym = s.get("symbol", "")
-            if not sym: continue
-            candidates.append((
-                sym, s.get("company_name",""), s.get("sector",""), s.get("price"),
-                (f"Momentum compounder — consistent growth & strong balance sheet. "
-                 f"EPS growth: {s.get('eps_growth','?')}%, "
-                 f"Rev growth: {s.get('rev_growth','?')}%, ROE: {s.get('roe','?')}%"
-                 f"{_div_flag(s)}"),
-                s.get("div_yield") or 0,
-            ))
-    except Exception as e:
-        print(f"[sync-picks] Momentum error: {e}", flush=True)
+        print(f"[sync-picks] sector_quality_picks error: {e}", flush=True)
 
     try:
         dips = yesterday_dip_candidates(mb.get("yesterday_dips", {}))
-        for s in (dips or [])[:1]:
+        for s in (dips or [])[:3]:
             sym = s.get("symbol", "")
             if not sym: continue
             candidates.append((
@@ -516,17 +522,15 @@ def log_recommendation(
     from datetime import timedelta
     ticker = ticker.upper().strip()
     today  = date.today()
-    monday = today - timedelta(days=today.weekday())
+    four_weeks_ago = today - timedelta(weeks=4)
 
-    with SessionLocal() as s:
-        existing = s.scalar(
-            select(Recommendation.id).where(
-                Recommendation.ticker == ticker,
-                Recommendation.recommended_date >= monday.isoformat(),
-            )
-        )
+    with _conn() as c:
+        existing = c.execute(
+            "SELECT id FROM recommendations WHERE ticker = ? AND recommended_date >= ?",
+            [ticker, four_weeks_ago.isoformat()]
+        ).fetchone()
         if existing:
-            return existing
+            return existing["id"]
 
         if not company_name or not sector:
             info = _company_info(ticker)
@@ -538,12 +542,15 @@ def log_recommendation(
             price  = prices.get(ticker)
 
         rec_id = str(uuid.uuid4())
-        s.add(Recommendation(
-            id=rec_id, ticker=ticker, company_name=company_name, sector=sector,
-            reason=reason, source=source,
-            recommended_at_price=price, iv_estimate=iv_estimate,
-            iv_low=iv_low, iv_high=iv_high,
-            recommended_date=today.isoformat(), created_at=datetime.utcnow().isoformat(),
-        ))
-        s.commit()
+        c.execute(
+            """INSERT INTO recommendations
+               (id, ticker, company_name, sector, reason, source,
+                recommended_at_price, iv_estimate, iv_low, iv_high,
+                recommended_date, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (rec_id, ticker, company_name, sector, reason, source,
+             price, iv_estimate, iv_low, iv_high,
+             today.isoformat(), datetime.utcnow().isoformat()),
+        )
+        c.commit()
         return rec_id

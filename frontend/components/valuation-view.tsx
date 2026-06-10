@@ -509,11 +509,15 @@ export function ValuationView() {
                   {Array.isArray(sotp.data.segments) ? (
                     <div className="overflow-x-auto">
                       <table className="w-full text-sm">
-                        <thead><tr className="border-b border-border/50 text-xs uppercase text-muted-foreground"><th className="px-3 py-2 text-left">Segment</th><th className="px-3 py-2 text-right">Metric</th><th className="px-3 py-2 text-right">Multiple</th><th className="px-3 py-2 text-right">Value (₹Cr)</th></tr></thead>
+                        <thead><tr className="border-b border-border/50 text-xs uppercase text-muted-foreground"><th className="px-3 py-2 text-left">Segment</th><th className="px-3 py-2 text-right">Metric (₹Cr)</th><th className="px-3 py-2 text-right">Multiple</th><th className="px-3 py-2 text-right">EV (₹Cr)</th></tr></thead>
                         <tbody>
-                          {sotp.data.segments.map((s: any, i: number) => (
-                            <tr key={i} className="border-b border-border/20"><td className="px-3 py-2">{s.segment || s.name}</td><td className="px-3 py-2 text-right font-mono">{fmt(s.metric ?? s.basis)}</td><td className="px-3 py-2 text-right font-mono">{fmt(s.multiple)}</td><td className="px-3 py-2 text-right font-mono">{fmt(s.value ?? s.value_cr)}</td></tr>
-                          ))}
+                          {sotp.data.segments.map((s: any, i: number) => {
+                            const basis = s.ev_basis || "";
+                            const metricVal = /sales/i.test(basis) ? (s.revenue_cr ?? s.metric) : (s.ebit_cr ?? s.metric ?? s.basis);
+                            return (
+                            <tr key={i} className="border-b border-border/20"><td className="px-3 py-2">{s.segment_name ?? s.segment ?? s.name}</td><td className="px-3 py-2 text-right font-mono">{fmt(metricVal)}</td><td className="px-3 py-2 text-right font-mono">{fmt(s.ev_multiple ?? s.multiple)}{basis ? <span className="text-muted-foreground"> {basis}</span> : null}</td><td className="px-3 py-2 text-right font-mono">{fmt(s.ev_cr ?? s.value ?? s.value_cr)}</td></tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
