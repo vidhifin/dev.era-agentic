@@ -1248,7 +1248,7 @@ function ComparisonSection() {
 function StatsSection() {
   const stats = [
     { value: "5,000+", label: "Stocks Tracked" },
-    { value: "9.5M+", label: "Daily Price Records" },
+    { value: "20M+", label: "Daily Price Records" },
     { value: "10 Years", label: "Fundamentals History" },
     { value: "Since 1996", label: "Price History Depth" },
   ];
