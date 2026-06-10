@@ -45,7 +45,7 @@ const navItems = [
   { name: "Macro Analysis",  href: "/macro",        icon: TrendingUp      },
   { name: "Valuation",       href: "/valuation",    icon: Calculator      },
   { name: "Market Signals",  href: "/signals",      icon: Activity        },
-  { name: "Recommendations", href: "/recommendations", icon: Lightbulb    },
+  { name: "Spotlight",       href: "/recommendations", icon: Lightbulb    },
   { name: "Report Analysis", href: "/reports",      icon: FileText        },
   { name: "Learn",           href: "/learn",        icon: BookOpen        },
   { name: "Broker Connect",  href: "/broker",       icon: Briefcase       },

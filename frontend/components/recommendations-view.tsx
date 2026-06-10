@@ -183,9 +183,9 @@ export function RecommendationsView() {
     },
   ];
 
-  const SortHeader = ({ label, k }: { label: string; k: SortKey }) => (
+  const SortHeader = ({ label, k, className }: { label: string; k: SortKey; className?: string }) => (
     <th
-      className="px-4 py-3 font-semibold cursor-pointer select-none whitespace-nowrap"
+      className={cn("px-4 py-3 font-semibold cursor-pointer select-none whitespace-nowrap", className)}
       onClick={() => toggleSort(k)}
     >
       <span className="inline-flex items-center gap-1">
@@ -266,10 +266,10 @@ export function RecommendationsView() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
+                <table className="w-full min-w-[1200px] text-sm text-left">
                   <thead className="text-xs text-muted-foreground uppercase border-b border-border/50">
                     <tr>
-                      <SortHeader label="Ticker" k="ticker" />
+                      <SortHeader label="Ticker" k="ticker" className="sticky left-0 z-20 bg-card border-r border-border/40" />
                       <SortHeader label="Source" k="source" />
                       <SortHeader label="Date" k="recommended_date" />
                       <SortHeader label="Reco Price" k="recommended_at_price" />
@@ -278,7 +278,7 @@ export function RecommendationsView() {
                       <th className="px-4 py-3 font-semibold whitespace-nowrap">IV</th>
                       <th className="px-4 py-3 font-semibold whitespace-nowrap" title="Margin of safety vs intrinsic value">MOS</th>
                       <SortHeader label="Days" k="days_held" />
-                      <th className="px-4 py-3 font-semibold">Reason</th>
+                      <th className="px-4 py-3 font-semibold min-w-[340px]">Reason</th>
                       <th className="px-2 py-3"></th>
                     </tr>
                   </thead>
@@ -296,7 +296,7 @@ export function RecommendationsView() {
                           key={r.id}
                           className="border-b border-border/50 hover:bg-secondary/20 transition-colors"
                         >
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3 sticky left-0 z-10 bg-card border-r border-border/40">
                             <Link
                               href={`/dashboard?ticker=${encodeURIComponent(r.ticker)}`}
                               className="font-semibold text-primary hover:underline"
@@ -339,7 +339,7 @@ export function RecommendationsView() {
                           <td className="px-4 py-3 font-mono text-muted-foreground">
                             {r.days_held != null ? r.days_held : "—"}
                           </td>
-                          <td className="px-4 py-3 text-xs text-muted-foreground max-w-[280px]">
+                          <td className="px-4 py-3 text-xs text-muted-foreground min-w-[320px] max-w-[440px]">
                             {r.reason || "—"}
                             {r.analyst_note ? <span className="block italic opacity-80 mt-0.5">{r.analyst_note}</span> : null}
                           </td>

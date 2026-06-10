@@ -8,7 +8,7 @@ export default function RecommendationsPage() {
   return (
     <DashboardLayout
       pageIcon={<Lightbulb className="h-4 w-4" />}
-      pageTitle="Recommendations"
+      pageTitle="Spotlight"
     >
       <RecommendationsView />
     </DashboardLayout>
