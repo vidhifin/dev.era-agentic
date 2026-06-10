@@ -79,6 +79,49 @@ _client = _genai.Client(api_key=GEMINI_API_KEY)
 _prompt_tokens = 0
 _output_tokens = 0
 
+# ── Claude fallback (kicks in when Gemini daily quota is exhausted) ───────────
+_gemini_exhausted = False
+_claude_client    = None
+
+
+def _get_claude_client():
+    global _claude_client
+    if _claude_client is not None:
+        return _claude_client
+    try:
+        import anthropic  # optional dep
+        api_key = os.getenv("ANTHROPIC_API_KEY", "")
+        if not api_key:
+            print("  [!] ANTHROPIC_API_KEY not set — Claude fallback unavailable.", flush=True)
+            return None
+        _claude_client = anthropic.Anthropic(api_key=api_key)
+        print("  [Claude] Fallback client ready.", flush=True)
+        return _claude_client
+    except ImportError:
+        print("  [!] anthropic not installed — run: pip install anthropic", flush=True)
+        return None
+
+
+def _call_claude(system: str, user: str, max_tokens: int = 4096, has_schema: bool = False) -> str:
+    """Claude Haiku fallback — auto-used when Gemini daily quota is exhausted."""
+    client = _get_claude_client()
+    if not client:
+        return ""
+    _sys = system
+    if has_schema:
+        _sys += "\n\nIMPORTANT: Respond with valid JSON ONLY. No markdown fences, no explanation."
+    try:
+        resp = client.messages.create(
+            model="claude-haiku-4-5-20251001",
+            max_tokens=max_tokens,
+            system=_sys,
+            messages=[{"role": "user", "content": user}],
+        )
+        return resp.content[0].text if resp.content else ""
+    except Exception as exc:
+        print(f"  [Claude error] {exc}", flush=True)
+        return ""
+
 
 def _call(
     system: str,
@@ -87,10 +130,14 @@ def _call(
     max_tokens: int = 4096,
     retries: int = 4,
 ) -> str:
-    """Single Gemini call with retry on transient errors."""
-    global _prompt_tokens, _output_tokens
+    """Single Gemini call with retry on transient errors; auto-falls back to Claude."""
+    global _prompt_tokens, _output_tokens, _gemini_exhausted
     _TRANSIENT = ("503", "429", "500", "UNAVAILABLE", "RESOURCE_EXHAUSTED",
                   "INTERNAL", "overloaded", "timeout", "Timeout")
+
+    # Quota already hit this session — skip Gemini entirely
+    if _gemini_exhausted:
+        return _call_claude(system, user, max_tokens, has_schema=(schema is not None))
 
     for attempt in range(1, retries + 1):
         try:
@@ -115,17 +162,12 @@ def _call(
 
         except Exception as exc:
             err = str(exc)
-            # Daily quota exhausted — no point retrying until UTC midnight
+            # Daily quota exhausted — switch to Claude for the rest of this run
             if "GenerateRequestsPerDay" in err:
-                print(
-                    f"  [!] Daily quota exhausted for {GEMINI_MODEL}.\n"
-                    "      Quota resets at UTC midnight (5:30 AM IST).\n"
-                    "      Run again tomorrow, or switch to a paid Gemini plan.",
-                    flush=True,
-                )
-                return ""
+                _gemini_exhausted = True
+                print("  [!] Gemini daily quota exhausted — switching to Claude fallback.", flush=True)
+                return _call_claude(system, user, max_tokens, has_schema=(schema is not None))
             if attempt < retries and any(t in err for t in _TRANSIENT):
-                # Extract the API-suggested retry delay if present
                 m = re.search(r"retry in (\d+(?:\.\d+)?)s", err)
                 wait = min(int(float(m.group(1))) + 2, 90) if m else 25 * attempt
                 print(f"  [retry {attempt}/{retries}] Gemini busy — waiting {wait}s…", flush=True)

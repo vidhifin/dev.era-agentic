@@ -1380,6 +1380,24 @@ function FinalCTASection() {
 
 // Footer Component
 export function Footer() {
+  const [subEmail, setSubEmail] = useState("");
+  const [subState, setSubState] = useState<"idle" | "loading" | "success" | "error">("idle");
+
+  async function handleSubscribe() {
+    if (!subEmail || !subEmail.includes("@")) return;
+    setSubState("loading");
+    try {
+      const res = await fetch("/api/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: subEmail }),
+      });
+      setSubState(res.ok ? "success" : "error");
+    } catch {
+      setSubState("error");
+    }
+  }
+
   return (
     <footer className="relative border-t border-border/50 py-16">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -1443,16 +1461,33 @@ export function Footer() {
             <p className="mb-4 text-sm text-muted-foreground">
               Get the latest news and updates delivered to your inbox.
             </p>
-            <div className="flex gap-2">
-              <input
-                type="email"
-                placeholder="Enter your email"
-                className="flex-1 rounded-lg border border-border bg-secondary/50 px-4 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-              />
-              <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
-                Subscribe
-              </Button>
-            </div>
+            {subState === "success" ? (
+              <p className="text-sm text-green-500 font-medium">Thanks! Check your inbox.</p>
+            ) : (
+              <form onSubmit={handleSubscribe} className="flex flex-col gap-2">
+                <div className="flex gap-2">
+                  <input
+                    type="email"
+                    value={subEmail}
+                    onChange={(e) => setSubEmail(e.target.value)}
+                    disabled={subState === "loading"}
+                    placeholder="Enter your email"
+                    className="flex-1 rounded-lg border border-border bg-secondary/50 px-4 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
+                    required
+                  />
+                  <Button
+                    type="submit"
+                    disabled={subState === "loading"}
+                    className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                  >
+                    {subState === "loading" ? "..." : "Subscribe"}
+                  </Button>
+                </div>
+                {subState === "error" && (
+                  <p className="text-xs text-red-500">Something went wrong. Please try again.</p>
+                )}
+              </form>
+            )}
           </div>
         </div>
 
