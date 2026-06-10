@@ -12,10 +12,10 @@ import {
   Send,
   FileText,
   Sparkles,
-  Loader2,
   Plus,
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
+import { ScanLoader } from "@/components/scan-loader";
 
 interface Message {
   role: "user" | "assistant";
@@ -220,12 +220,7 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/20 text-accent">
                   <Bot className="h-4 w-4" />
                 </div>
-                <div className="flex items-center gap-2 rounded-2xl bg-secondary/50 border border-border/50 px-4 py-3 rounded-bl-md">
-                  <Loader2 className="h-4 w-4 animate-spin text-accent" />
-                  <span className="text-sm text-muted-foreground">
-                    Analyzing documents...
-                  </span>
-                </div>
+                <ScanLoader codename="DOCUMENTS" states={["PARSING QUERY", "RETRIEVING DOCUMENTS", "REASONING", "COMPILING ANSWER"]} />
               </div>
             )}
           </div>

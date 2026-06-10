@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { SectorBenchmarks } from "@/components/sector-benchmarks";
 import { SymbolSearch } from "@/components/symbol-search";
+import { ScanLoader } from "@/components/scan-loader";
 import {
   Calculator, TrendingUp, AlertTriangle, Download, Loader2, History,
 } from "lucide-react";
@@ -749,7 +750,7 @@ export function ValuationView() {
             {/* WHY THE GAP — lazy */}
             <TabsContent value="gap" className="pt-4">
               {gap.loading ? (
-                <div className="flex items-center gap-2 text-muted-foreground p-8 justify-center"><Loader2 className="h-5 w-5 animate-spin" /> Building the grounded gap narrative…</div>
+                <div className="flex p-8 justify-center"><ScanLoader codename={sym} states={["RETRIEVING FILINGS", "CROSS-EXAMINING DOCS", "BUILDING THE NARRATIVE"]} /></div>
               ) : gapStory && (gapStory.thesis || (gapStory.sections || []).length) ? (
                 <Card title="🔍 Why the gap? — grounded narrative">
                   {gapStory.thesis && <p className="text-sm leading-relaxed whitespace-pre-wrap mb-5">{gapStory.thesis}</p>}
@@ -809,7 +810,7 @@ export function ValuationView() {
             {/* FORWARD & BROKER — lazy */}
             <TabsContent value="forward" className="pt-4">
               {forward.loading ? (
-                <div className="flex items-center gap-2 text-muted-foreground p-8 justify-center"><Loader2 className="h-5 w-5 animate-spin" /> Loading forward estimates…</div>
+                <div className="flex p-8 justify-center"><ScanLoader codename={sym} states={["PULLING ESTIMATES", "PROJECTING FORWARD", "COMPILING"]} /></div>
               ) : forward.data && !forward.data.error ? (
                 <div className="space-y-6">
                   {forward.data.price_targets && <Card title="Broker price targets"><KeyVals obj={forward.data.price_targets} /></Card>}
@@ -857,7 +858,7 @@ export function ValuationView() {
             {/* SOTP — lazy */}
             <TabsContent value="sotp" className="pt-4">
               {sotp.loading ? (
-                <div className="flex items-center gap-2 text-muted-foreground p-8 justify-center"><Loader2 className="h-5 w-5 animate-spin" /> Loading sum-of-the-parts…</div>
+                <div className="flex p-8 justify-center"><ScanLoader codename={sym} states={["MAPPING SUBSIDIARIES", "VALUING STAKES", "SUMMING THE PARTS"]} /></div>
               ) : sotp.data && (sotp.data.stakes || sotp.data.segments) ? (
                 <div className="space-y-6">
                   {sotp.data.stakes && <Card><SotpStakes d={sotp.data.stakes} /></Card>}
