@@ -68,6 +68,14 @@ def find_db(hint: str = None) -> Optional[str]:
     except Exception:
         pass
 
+    # ── Prefer the explicit local DuckDB the rest of the app uses ─────────────
+    # The API (db_connection) reads LOCAL_DB_PATH; honour it here too so this
+    # fetcher never silently diverges to a stale MotherDuck snapshot. Without this
+    # the valuation page read a months-old MotherDuck DB (pre-financials-overhaul).
+    _local = os.getenv("LOCAL_DB_PATH", "").strip()
+    if _local and os.path.exists(_local):
+        return os.path.abspath(_local)
+
     token = os.getenv("MOTHERDUCK_TOKEN", "").strip()
     if token:
         db_name = os.getenv("MOTHERDUCK_DB", "india_market_updated_07052026").strip()
