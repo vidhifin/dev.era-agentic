@@ -365,28 +365,37 @@ export default function BlogPage() {
   const fetchPosts = async (cat?: string) => {
     setLoading(true);
     setError(null);
+    // Pull live posts from the FastAPI backend (/api/blogs — reachable through the
+    // proxy), then always merge in the bundled static posts so the page is never
+    // empty. The Next.js /api/blog-posts route isn't reachable on this deployment
+    // because the reverse proxy routes /api/* straight to FastAPI.
+    let live: BlogPost[] = [];
     try {
       const url =
         cat && cat !== "All"
-          ? `/api/blog-posts?category=${encodeURIComponent(cat)}`
-          : `/api/blog-posts`;
+          ? `/api/blogs?limit=100&category=${encodeURIComponent(cat)}`
+          : `/api/blogs?limit=100`;
       const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      const list: BlogPost[] = data.blogs ?? [];
-      setPosts(list);
-
-      if (!cat || cat === "All") {
-        const cats = Array.from(new Set(list.map((p) => p.category))).filter(Boolean);
-        setCategories(["All", ...cats]);
+      if (res.ok) {
+        const data = await res.json();
+        live = (data.blogs ?? []) as BlogPost[];
       }
     } catch {
-      setError("Couldn't load posts right now — please try again.");
-      setPosts(STATIC_FALLBACK);
-      setCategories(["All", "Market Intelligence", "AI & Models", "Engineering"]);
-    } finally {
-      setLoading(false);
+      live = [];
     }
+    const liveSlugs = new Set(live.map((p) => p.slug));
+    const staticPosts = STATIC_FALLBACK.filter(
+      (p) => !liveSlugs.has(p.slug) && (!cat || cat === "All" || p.category === cat),
+    );
+    const list = [...live, ...staticPosts].sort(
+      (a, b) => new Date(b.published_at).getTime() - new Date(a.published_at).getTime(),
+    );
+    setPosts(list);
+    if (!cat || cat === "All") {
+      const cats = Array.from(new Set(list.map((p) => p.category))).filter(Boolean);
+      setCategories(["All", ...cats]);
+    }
+    setLoading(false);
   };
 
   useEffect(() => {
