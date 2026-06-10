@@ -66,6 +66,19 @@ function KeyVals({ obj }: { obj: Record<string, any> }) {
   );
 }
 
+// Compound annual growth rate (%) over `years`, from an ascending values array.
+function _cagr(vals: any[], years: number): number | null {
+  if (!Array.isArray(vals) || vals.length < years + 1) return null;
+  const end = Number(vals[vals.length - 1]);
+  const start = Number(vals[vals.length - 1 - years]);
+  if (!isFinite(end) || !isFinite(start) || start <= 0 || end <= 0) return null;
+  return (Math.pow(end / start, 1 / years) - 1) * 100;
+}
+function CagrCell({ v }: { v: number | null }) {
+  if (v == null) return <span className="text-muted-foreground">—</span>;
+  return <span className={v >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive"}>{v >= 0 ? "+" : ""}{v.toFixed(1)}%</span>;
+}
+
 function FinTable({ data }: { data: { headers?: string[]; rows?: Record<string, any[]> } }) {
   const headers = data?.headers || [];
   const rows = data?.rows || {};
@@ -78,15 +91,24 @@ function FinTable({ data }: { data: { headers?: string[]; rows?: Record<string, 
           <tr className="border-b border-border/50 text-xs uppercase text-muted-foreground">
             <th className="px-3 py-2 text-left font-semibold sticky left-0 z-20 bg-card border-r border-border/40">Item</th>
             {headers.map((h, i) => <th key={i} className="px-3 py-2 text-right font-semibold whitespace-nowrap">{h}</th>)}
+            <th className="px-3 py-2 text-right font-semibold whitespace-nowrap text-primary">3yr CAGR</th>
+            <th className="px-3 py-2 text-right font-semibold whitespace-nowrap text-primary">5yr CAGR</th>
           </tr>
         </thead>
         <tbody>
-          {labels.map((lbl) => (
-            <tr key={lbl} className="border-b border-border/20 hover:bg-secondary/20">
-              <td className="px-3 py-2 font-medium whitespace-nowrap sticky left-0 z-10 bg-card border-r border-border/40">{lbl}</td>
-              {(rows[lbl] || []).map((v, i) => <td key={i} className="px-3 py-2 text-right font-mono">{fmt(v)}</td>)}
-            </tr>
-          ))}
+          {labels.map((lbl) => {
+            const vals = rows[lbl] || [];
+            // CAGR is meaningless for ratio/percentage rows (margins, OPM, Tax %, payout).
+            const isPct = /%/.test(lbl);
+            return (
+              <tr key={lbl} className="border-b border-border/20 hover:bg-secondary/20">
+                <td className="px-3 py-2 font-medium whitespace-nowrap sticky left-0 z-10 bg-card border-r border-border/40">{lbl}</td>
+                {vals.map((v, i) => <td key={i} className="px-3 py-2 text-right font-mono">{fmt(v)}</td>)}
+                <td className="px-3 py-2 text-right font-mono whitespace-nowrap">{isPct ? <span className="text-muted-foreground">—</span> : <CagrCell v={_cagr(vals, 3)} />}</td>
+                <td className="px-3 py-2 text-right font-mono whitespace-nowrap">{isPct ? <span className="text-muted-foreground">—</span> : <CagrCell v={_cagr(vals, 5)} />}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -136,6 +158,10 @@ function SubHead({ children }: { children: React.ReactNode }) {
 
 // Top-to-bottom DCF walkthrough: WACC → FCF/base → projection → terminal → EV → equity bridge → IV → verdict.
 function DcfSteps({ t, projections, verdict }: { t: any; projections: any[]; verdict: string }) {
+  const lastProj = Array.isArray(projections) && projections.length ? projections[projections.length - 1] : null;
+  const lastFcf  = lastProj ? lastProj.fcf : null;
+  const lastDisc = lastProj ? lastProj.discount : null;
+  const termFcf  = (typeof lastFcf === "number" && typeof t.tg === "number") ? lastFcf * (1 + t.tg) : null;
   return (
     <div className="space-y-4">
       <StepBlock n={1} title="WACC (discount rate)">
@@ -189,14 +215,23 @@ function DcfSteps({ t, projections, verdict }: { t: any; projections: any[]; ver
                   <tr key={j} className="border-b border-border/20"><td className="px-2 py-1.5">{p.year}</td><td className="px-2 py-1.5 text-right font-mono">{fmt(p.growth_pct)}%</td><td className="px-2 py-1.5 text-right font-mono">{fmt(p.fcf)}</td><td className="px-2 py-1.5 text-right font-mono">{fmt(p.discount)}</td><td className="px-2 py-1.5 text-right font-mono">{fmt(p.pv_fcf)}</td><td className="px-2 py-1.5 text-right font-mono">{fmt(p.cum_pv)}</td></tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-primary/30 bg-primary/5 font-semibold">
+                  <td className="px-2 py-2" colSpan={4}>★ Sum of PV of FCFs</td>
+                  <td className="px-2 py-2 text-right font-mono text-primary" colSpan={2}>{_cr(t.pv_fcfs)}</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         </StepBlock>
       )}
 
       <StepBlock n={4} title="Terminal value">
-        <Row label="Terminal growth (g)" value={_pctR(t.tg)} />
-        <Row label="Terminal value (undiscounted)" value={_cr(t.tv)} />
+        <Row label="Terminal growth rate (g)" value={_pctR(t.tg)} />
+        <Row label="Year-10 projected FCF" value={_cr(lastFcf)} />
+        <Row label="Terminal FCF (Year 11) = FCF × (1 + g)" value={_cr(termFcf)} />
+        <Row label="Terminal value = Term. FCF ÷ (WACC − g)" value={_cr(t.tv)} />
+        <Row label="PV discount factor (Year 10)" value={typeof lastDisc === "number" ? lastDisc.toFixed(4) : "—"} />
         <Row label="PV of terminal value" value={_cr(t.pv_t)} hl />
       </StepBlock>
 
@@ -264,7 +299,7 @@ function ModelCard({ m }: { m: any }) {
 export function ValuationView() {
   const [ticker, setTicker] = useState("");
   const [rfr, setRfr] = useState("7.0");
-  const [erp, setErp] = useState("6.5");
+  const [erp, setErp] = useState("5.5");
   const [tg, setTg] = useState("5.0");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [result, setResult] = useState<any>(null);
@@ -312,7 +347,7 @@ export function ValuationView() {
           ticker: tk,
           use_local_db: true,
           risk_free_rate: (parseFloat(rfr) || 7) / 100,
-          equity_risk_prem: (parseFloat(erp) || 6.5) / 100,
+          equity_risk_prem: (parseFloat(erp) || 5.5) / 100,
           terminal_growth: (parseFloat(tg) || 5) / 100,
         }),
       });
@@ -563,7 +598,11 @@ export function ValuationView() {
 
             {/* PER-MODEL deep-dive tabs */}
             {modelTabs.map((t) => (
-              <TabsContent key={t.id} value={t.id} className="pt-4"><ModelCard m={t.m} /></TabsContent>
+              <TabsContent key={t.id} value={t.id} className="pt-4">
+                <div className="max-h-[calc(100vh-240px)] overflow-y-auto pr-1">
+                  <ModelCard m={t.m} />
+                </div>
+              </TabsContent>
             ))}
 
             {/* FINANCIALS — always present */}
