@@ -68,7 +68,7 @@ export function StockHeader({
                 {exchange}
               </Badge>
               <div className="flex items-center gap-1">
-                <div className="h-2 w-2 rounded-full bg-primary animate-pulse-glow" />
+                <div className="h-2 w-2 rounded-full bg-emerald-500 text-emerald-500 animate-pulse-glow" />
                 <span className="text-xs text-muted-foreground">Live</span>
               </div>
             </div>
