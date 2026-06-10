@@ -233,7 +233,7 @@ function SpinningBorder() {
     <div
       className="pointer-events-none absolute -inset-[1px] rounded-2xl"
       style={{
-        background: "conic-gradient(from var(--angle, 0deg), transparent 70%, oklch(0.72 0.19 160) 85%, oklch(0.55 0.22 250) 90%, transparent 95%)",
+        background: "conic-gradient(from var(--angle, 0deg), transparent 70%, oklch(0.80 0.155 82) 85%, oklch(0.55 0.22 250) 90%, transparent 95%)",
         animation: "spin-border 3s linear infinite",
         WebkitMask: "linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)",
         WebkitMaskComposite: "xor",
@@ -665,7 +665,7 @@ function PricingHero({ annual, setAnnual }: { annual: boolean; setAnnual: (v: bo
           <span
             className="bg-clip-text text-transparent"
             style={{
-              backgroundImage: "linear-gradient(135deg, oklch(0.72 0.19 160), oklch(0.55 0.22 250), oklch(0.72 0.19 160))",
+              backgroundImage: "linear-gradient(135deg, oklch(0.80 0.155 82), oklch(0.55 0.22 250), oklch(0.80 0.155 82))",
               backgroundSize: "200% auto",
               animation: "shimmer 4s linear infinite",
             }}

@@ -376,7 +376,7 @@ function HeroSection() {
             className="bg-clip-text text-transparent"
             style={{
               backgroundImage:
-                "linear-gradient(135deg, oklch(0.72 0.19 160), oklch(0.55 0.22 250), oklch(0.72 0.19 160))",
+                "linear-gradient(135deg, oklch(0.80 0.155 82), oklch(0.55 0.22 250), oklch(0.80 0.155 82))",
               backgroundSize: "200% auto",
               animation: "shimmer 4s linear infinite",
             }}
@@ -674,7 +674,7 @@ function CTASection() {
                 className="bg-clip-text text-transparent"
                 style={{
                   backgroundImage:
-                    "linear-gradient(135deg, oklch(0.72 0.19 160), oklch(0.55 0.22 250))",
+                    "linear-gradient(135deg, oklch(0.80 0.155 82), oklch(0.55 0.22 250))",
                 }}
               >
                 institutional edge?

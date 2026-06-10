@@ -700,7 +700,7 @@ export function ValuationView() {
                         <RechartsTooltip cursor={{ fill: "var(--muted)", opacity: 0.4 }}
                           contentStyle={{ backgroundColor: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px" }}
                           formatter={(v: number) => [`₹${v.toLocaleString()}`, "Intrinsic Value"]} />
-                        <ReferenceLine y={result.current_price} stroke="oklch(0.72 0.19 160)" strokeDasharray="3 3" />
+                        <ReferenceLine y={result.current_price} stroke="oklch(0.80 0.155 82)" strokeDasharray="3 3" />
                         <Bar dataKey="iv" radius={[4, 4, 0, 0]}>
                           {models.map((e: any, i: number) => <Cell key={i} fill={e.upside > 0 ? "oklch(0.62 0.19 160)" : "oklch(0.62 0.19 25)"} />)}
                         </Bar>

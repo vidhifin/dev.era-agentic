@@ -54,7 +54,7 @@ interface EySpreadResponse {
   error?: string;
 }
 
-const ACCENT = "oklch(0.72 0.19 160)";
+const ACCENT = "oklch(0.80 0.155 82)";
 const POSITIVE = "oklch(0.62 0.19 160)";
 const NEGATIVE = "oklch(0.62 0.19 25)";
 

@@ -103,7 +103,7 @@ function MarketCanvas() {
         ctx.restore();
       };
 
-      drawLine(series1, "oklch(0.72 0.19 160 / 0.0)", "oklch(0.72 0.19 160 / 0.6)", "oklch(0.72 0.19 160 / 0.04)", 0);
+      drawLine(series1, "oklch(0.80 0.155 82 / 0.0)", "oklch(0.80 0.155 82 / 0.6)", "oklch(0.80 0.155 82 / 0.04)", 0);
       drawLine(series2, "rgba(150,180,220,0.0)", "rgba(150,180,220,0.5)", "rgba(150,180,220,0.03)", 120);
 
       // fade edges
@@ -149,11 +149,11 @@ const TICKS = [
 
 function Ticker() {
   return (
-    <div style={{ overflow: "hidden", borderBottom: "1px solid oklch(0.72 0.19 160 / 0.1)", background: "rgba(9,10,14,0.95)" }}>
+    <div style={{ overflow: "hidden", borderBottom: "1px solid oklch(0.80 0.155 82 / 0.1)", background: "rgba(9,10,14,0.95)" }}>
       <div style={{ display: "flex", animation: "ticker 35s linear infinite", whiteSpace: "nowrap", padding: "7px 0" }}>
         {[...TICKS, ...TICKS, ...TICKS].map((t, i) => (
           <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: "10px", padding: "0 28px", fontFamily: "'DM Mono', monospace", fontSize: "11px", letterSpacing: "0.06em" }}>
-            <span style={{ color: "oklch(0.72 0.19 160)", fontWeight: 600 }}>{t.s}</span>
+            <span style={{ color: "oklch(0.80 0.155 82)", fontWeight: 600 }}>{t.s}</span>
             <span style={{ color: "#a1a1aa" }}>{t.v}</span>
             <span style={{ color: t.up ? "#6ea87e" : "#b86b6b" }}>{t.c}</span>
             <span style={{ color: "#2a2a2a" }}>|</span>
@@ -184,7 +184,7 @@ function ShowcasePanel() {
 
       {/* Brand */}
       <div style={{ display: "flex", alignItems: "center", gap: "14px", marginBottom: "48px" }}>
-        <div style={{ width: "44px", height: "44px", borderRadius: "10px", background: "linear-gradient(135deg, oklch(0.72 0.19 160) 0%, oklch(0.65 0.19 160) 100%)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div style={{ width: "44px", height: "44px", borderRadius: "10px", background: "linear-gradient(135deg, oklch(0.80 0.155 82) 0%, oklch(0.70 0.15 82) 100%)", display: "flex", alignItems: "center", justifyContent: "center" }}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
             <path d="M3 18L8 13L12 16L17 10L21 13" stroke="#09100e" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
           </svg>
@@ -199,7 +199,7 @@ function ShowcasePanel() {
       <div style={{ marginBottom: "52px" }}>
         <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: "52px", fontWeight: 700, lineHeight: 1.05, letterSpacing: "-0.01em", color: "#ffffff", margin: "0 0 20px" }}>
           Where Capital<br />
-          <span style={{ color: "oklch(0.72 0.19 160)", fontStyle: "italic" }}>Meets Clarity.</span>
+          <span style={{ color: "oklch(0.80 0.155 82)", fontStyle: "italic" }}>Meets Clarity.</span>
         </h1>
         <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "15px", lineHeight: 1.75, color: "#a1a1aa", maxWidth: "360px", margin: 0 }}>
           Institutional-grade analytics, AI-powered signals, and real-time intelligence — built for the serious investor.
@@ -207,10 +207,10 @@ function ShowcasePanel() {
       </div>
 
       {/* Stats */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "1px", background: "oklch(0.72 0.19 160 / 0.08)", borderRadius: "12px", overflow: "hidden", border: "1px solid oklch(0.72 0.19 160 / 0.08)", marginBottom: "52px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "1px", background: "oklch(0.80 0.155 82 / 0.08)", borderRadius: "12px", overflow: "hidden", border: "1px solid oklch(0.80 0.155 82 / 0.08)", marginBottom: "52px" }}>
         {stats.map((s) => (
           <div key={s.label} style={{ background: "#09100e", padding: "16px", textAlign: "center" }}>
-            <div style={{ fontFamily: "'DM Mono', monospace", fontSize: "18px", fontWeight: 600, color: "oklch(0.72 0.19 160)", marginBottom: "4px" }}>{s.value}</div>
+            <div style={{ fontFamily: "'DM Mono', monospace", fontSize: "18px", fontWeight: 600, color: "oklch(0.80 0.155 82)", marginBottom: "4px" }}>{s.value}</div>
             <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "10px", fontWeight: 600, color: "#a1a1aa", letterSpacing: "0.04em", textTransform: "uppercase", marginBottom: "2px" }}>{s.label}</div>
             <div style={{ fontFamily: "'DM Mono', monospace", fontSize: "9px", color: "#71717a" }}>{s.sub}</div>
           </div>
@@ -218,7 +218,7 @@ function ShowcasePanel() {
       </div>
 
       {/* Quote / trust */}
-      <div style={{ borderLeft: "2px solid oklch(0.72 0.19 160 / 0.25)", paddingLeft: "20px" }}>
+      <div style={{ borderLeft: "2px solid oklch(0.80 0.155 82 / 0.25)", paddingLeft: "20px" }}>
         <p style={{ fontFamily: "'Playfair Display', serif", fontSize: "14px", fontStyle: "italic", color: "#a1a1aa", lineHeight: 1.7, margin: "0 0 8px" }}>
           "ERA's signals outperformed our legacy research desk by 23% in the first quarter."
         </p>
@@ -226,7 +226,7 @@ function ShowcasePanel() {
       </div>
 
       {/* Trust logos */}
-      <div style={{ marginTop: "48px", paddingTop: "28px", borderTop: "1px solid oklch(0.72 0.19 160 / 0.06)" }}>
+      <div style={{ marginTop: "48px", paddingTop: "28px", borderTop: "1px solid oklch(0.80 0.155 82 / 0.06)" }}>
         <div style={{ fontFamily: "'DM Mono', monospace", fontSize: "9px", color: "#52525b", letterSpacing: "0.25em", textTransform: "uppercase", marginBottom: "16px" }}>Trusted by professionals at</div>
         <div style={{ display: "flex", gap: "32px", alignItems: "center" }}>
           {["HDFC AMC", "Zerodha", "Kotak", "Groww", "ICICI Direct"].map((b) => (
@@ -292,8 +292,8 @@ export default function ForgotPasswordPage() {
 
   const inputStyle = (name: string) => ({
     width: "100%",
-    background: focused === name ? "oklch(0.72 0.19 160 / 0.04)" : "rgba(255,255,255,0.02)",
-    border: `1px solid ${focused === name ? "oklch(0.72 0.19 160 / 0.35)" : "rgba(255,255,255,0.06)"}`,
+    background: focused === name ? "oklch(0.80 0.155 82 / 0.04)" : "rgba(255,255,255,0.02)",
+    border: `1px solid ${focused === name ? "oklch(0.80 0.155 82 / 0.35)" : "rgba(255,255,255,0.06)"}`,
     borderRadius: "8px",
     padding: "13px 16px 13px 42px",
     fontFamily: "'DM Mono', monospace",
@@ -301,8 +301,8 @@ export default function ForgotPasswordPage() {
     color: "#ffffff",
     outline: "none",
     transition: "all 0.2s",
-    caretColor: "oklch(0.72 0.19 160)",
-    boxShadow: focused === name ? "0 0 0 3px oklch(0.72 0.19 160 / 0.06), 0 0 15px oklch(0.72 0.19 160 / 0.06)" : "none",
+    caretColor: "oklch(0.80 0.155 82)",
+    boxShadow: focused === name ? "0 0 0 3px oklch(0.80 0.155 82 / 0.06), 0 0 15px oklch(0.80 0.155 82 / 0.06)" : "none",
   } as React.CSSProperties);
 
   return (
@@ -320,11 +320,11 @@ export default function ForgotPasswordPage() {
         @keyframes shimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
         .form-enter { animation: fadeUp 0.65s cubic-bezier(0.16,1,0.3,1) both 0.1s; }
         .panel-enter { animation: fadeRight 0.65s cubic-bezier(0.16,1,0.3,1) both; }
-        .divider { height:1px; background: linear-gradient(90deg, transparent, oklch(0.72 0.19 160 / 0.12), transparent); }
+        .divider { height:1px; background: linear-gradient(90deg, transparent, oklch(0.80 0.155 82 / 0.12), transparent); }
         .social-btn { background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.06); color: #d4d4d8; border-radius: 8px; padding: 12px; cursor: pointer; display:flex; align-items:center; justify-content:center; gap:8px; font-family:'DM Sans',sans-serif; font-size:13px; font-weight:500; transition:all 0.2s; width:100%; }
-        .social-btn:hover { background: oklch(0.72 0.19 160 / 0.05); border-color: oklch(0.72 0.19 160 / 0.2); color: oklch(0.80 0.19 160); }
-        .submit-btn { width:100%; background: linear-gradient(135deg, oklch(0.72 0.19 160) 0%, oklch(0.80 0.19 160) 100%); border:none; color:#09100e; border-radius:8px; padding:14px 24px; font-family:'DM Sans',sans-serif; font-weight:700; font-size:13px; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer; transition:all 0.25s; position:relative; overflow:hidden; }
-        .submit-btn:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 8px 32px oklch(0.72 0.19 160 / 0.25); }
+        .social-btn:hover { background: oklch(0.80 0.155 82 / 0.05); border-color: oklch(0.80 0.155 82 / 0.2); color: oklch(0.86 0.14 86); }
+        .submit-btn { width:100%; background: linear-gradient(135deg, oklch(0.80 0.155 82) 0%, oklch(0.86 0.14 86) 100%); border:none; color:#09100e; border-radius:8px; padding:14px 24px; font-family:'DM Sans',sans-serif; font-weight:700; font-size:13px; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer; transition:all 0.25s; position:relative; overflow:hidden; }
+        .submit-btn:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 8px 32px oklch(0.80 0.155 82 / 0.25); }
         .submit-btn:active:not(:disabled) { transform:translateY(0); }
         .submit-btn:disabled { opacity:0.5; cursor:not-allowed; }
         .submit-btn::after { content:''; position:absolute; inset:0; background:linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.15) 50%, transparent 100%); background-size:200% 100%; opacity:0; transition:opacity 0.3s; }
@@ -353,12 +353,12 @@ export default function ForgotPasswordPage() {
         </div>
 
         {/* Horizontal rule with logo center */}
-        <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: "1px", background: "oklch(0.72 0.19 160 / 0.06)", zIndex: 5 }} />
+        <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: "1px", background: "oklch(0.80 0.155 82 / 0.06)", zIndex: 5 }} />
 
         {/* Main layout */}
         <div style={{ flex: 1, display: "flex", justifyContent: "center", position: "relative", zIndex: 10, maxWidth: "1100px", margin: "0 auto", width: "100%" }}>
           {/* Left panel — hidden on mobile */}
-          <div className="panel-enter" style={{ flex: 1, maxWidth: "550px", position: "relative", borderRight: "1px solid oklch(0.72 0.19 160 / 0.06)" }} id="showcase">
+          <div className="panel-enter" style={{ flex: 1, maxWidth: "550px", position: "relative", borderRight: "1px solid oklch(0.80 0.155 82 / 0.06)" }} id="showcase">
             <style>{`@media(max-width:900px){#showcase{display:none;}}`}</style>
             <ShowcasePanel />
           </div>
@@ -369,7 +369,7 @@ export default function ForgotPasswordPage() {
               {/* Mobile logo */}
               <div style={{ display: "none", marginBottom: "32px" }} id="mobile-logo">
                 <style>{`@media(max-width:900px){#mobile-logo{display:flex;align-items:center;gap:12px;}}`}</style>
-                <div style={{ width: "36px", height: "36px", borderRadius: "8px", background: "linear-gradient(135deg, oklch(0.72 0.19 160), oklch(0.65 0.19 160))", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <div style={{ width: "36px", height: "36px", borderRadius: "8px", background: "linear-gradient(135deg, oklch(0.80 0.155 82), oklch(0.70 0.15 82))", display: "flex", alignItems: "center", justifyContent: "center" }}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 18L8 13L12 16L17 10L21 13" stroke="#09100e" strokeWidth="2.5" strokeLinecap="round"/></svg>
                 </div>
                 <span style={{ fontFamily: "'Playfair Display', serif", fontWeight: 700, fontSize: "18px", color: "#ffffff" }}>ERA AI</span>
@@ -378,7 +378,7 @@ export default function ForgotPasswordPage() {
               {/* Form header */}
               <div style={{ marginBottom: "36px" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "14px" }}>
-                  <div style={{ width: "4px", height: "4px", borderRadius: "50%", background: "oklch(0.72 0.19 160)" }} />
+                  <div style={{ width: "4px", height: "4px", borderRadius: "50%", background: "oklch(0.80 0.155 82)" }} />
                   <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "9px", color: "#a1a1aa", letterSpacing: "0.3em", textTransform: "uppercase" }}>Secure Access</span>
                 </div>
                 <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "32px", fontWeight: 700, color: "#ffffff", lineHeight: 1.15, marginBottom: "10px" }}>
@@ -394,11 +394,11 @@ export default function ForgotPasswordPage() {
                   {/* Auth Type Toggle */}
                   <div style={{ display: "flex", background: "rgba(255,255,255,0.02)", borderRadius: "8px", padding: "4px", border: "1px solid rgba(255,255,255,0.06)", marginBottom: "8px" }}>
                     <button type="button" onClick={() => setAuthType("email")}
-                      style={{ flex: 1, padding: "8px", borderRadius: "6px", border: "none", background: authType === "email" ? "oklch(0.72 0.19 160 / 0.1)" : "transparent", color: authType === "email" ? "oklch(0.72 0.19 160)" : "#a1a1aa", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", fontWeight: 600, cursor: "pointer", transition: "all 0.2s" }}>
+                      style={{ flex: 1, padding: "8px", borderRadius: "6px", border: "none", background: authType === "email" ? "oklch(0.80 0.155 82 / 0.1)" : "transparent", color: authType === "email" ? "oklch(0.80 0.155 82)" : "#a1a1aa", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", fontWeight: 600, cursor: "pointer", transition: "all 0.2s" }}>
                       Email
                     </button>
                     <button type="button" onClick={() => setAuthType("phone")}
-                      style={{ flex: 1, padding: "8px", borderRadius: "6px", border: "none", background: authType === "phone" ? "oklch(0.72 0.19 160 / 0.1)" : "transparent", color: authType === "phone" ? "oklch(0.72 0.19 160)" : "#a1a1aa", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", fontWeight: 600, cursor: "pointer", transition: "all 0.2s" }}>
+                      style={{ flex: 1, padding: "8px", borderRadius: "6px", border: "none", background: authType === "phone" ? "oklch(0.80 0.155 82 / 0.1)" : "transparent", color: authType === "phone" ? "oklch(0.80 0.155 82)" : "#a1a1aa", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", fontWeight: 600, cursor: "pointer", transition: "all 0.2s" }}>
                       Phone
                     </button>
                   </div>
@@ -408,7 +408,7 @@ export default function ForgotPasswordPage() {
                     <div>
                       <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#a1a1aa", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Email</label>
                       <div style={{ position: "relative" }}>
-                        <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
+                        <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.80 0.155 82)" strokeWidth="1.5">
                           <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>
                         </svg>
                         <input
@@ -424,7 +424,7 @@ export default function ForgotPasswordPage() {
                     <div>
                       <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#a1a1aa", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Phone Number</label>
                       <div style={{ position: "relative" }}>
-                        <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
+                        <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.80 0.155 82)" strokeWidth="1.5">
                           <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
                         </svg>
                         <input type="tel" placeholder="+919876543210" value={phone}
@@ -458,7 +458,7 @@ export default function ForgotPasswordPage() {
                 <div>
                   <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#a1a1aa", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>6-Digit OTP</label>
                   <div style={{ position: "relative" }}>
-                    <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
+                    <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.80 0.155 82)" strokeWidth="1.5">
                       <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                     </svg>
                     <input type="text" placeholder="123456" value={otp} maxLength={6}
@@ -471,7 +471,7 @@ export default function ForgotPasswordPage() {
                 <div>
                   <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#a1a1aa", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>New Password</label>
                   <div style={{ position: "relative" }}>
-                    <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.72 0.19 160)" strokeWidth="1.5">
+                    <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.3 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.80 0.155 82)" strokeWidth="1.5">
                       <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                     </svg>
                     <input
@@ -483,7 +483,7 @@ export default function ForgotPasswordPage() {
                     />
                     <button type="button" onClick={() => setShowPw(!showPw)}
                       style={{ position: "absolute", right: "14px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "#a1a1aa", transition: "color 0.2s", padding: "4px" }}
-                      onMouseEnter={(e) => (e.currentTarget.style.color = "oklch(0.72 0.19 160)")}
+                      onMouseEnter={(e) => (e.currentTarget.style.color = "oklch(0.80 0.155 82)")}
                       onMouseLeave={(e) => (e.currentTarget.style.color = "#a1a1aa")}>
                       {showPw
                         ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
@@ -520,7 +520,7 @@ export default function ForgotPasswordPage() {
               {/* Footer */}
               <p style={{ textAlign: "center", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "#71717a", marginTop: "28px" }}>
                 New to ERA?{" "}
-                <Link href="/signup" style={{ color: "oklch(0.72 0.19 160)", textDecoration: "none", fontWeight: 600 }}
+                <Link href="/signup" style={{ color: "oklch(0.80 0.155 82)", textDecoration: "none", fontWeight: 600 }}
                   onMouseEnter={(e) => (e.currentTarget.style.opacity = "0.75")}
                   onMouseLeave={(e) => (e.currentTarget.style.opacity = "1")}>
                   Create your account →

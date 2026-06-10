@@ -48,7 +48,7 @@ interface SectorComparisonResponse {
   sector_annual?: SectorAnnualRow[];
 }
 
-const ACCENT = "oklch(0.72 0.19 160)";
+const ACCENT = "oklch(0.80 0.155 82)";
 const SECTOR_COLOR = "oklch(0.55 0.22 250)";
 
 const num = (v: number | null | undefined): number | null =>

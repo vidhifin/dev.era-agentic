@@ -13,7 +13,7 @@ import {
   Legend
 } from "recharts";
 
-const COLORS = ["oklch(0.65 0.22 15)", "oklch(0.72 0.19 160)", "oklch(0.7 0.1 200)", "oklch(0.6 0.15 45)", "oklch(0.4 0.05 285)"];
+const COLORS = ["oklch(0.65 0.22 15)", "oklch(0.80 0.155 82)", "oklch(0.7 0.1 200)", "oklch(0.6 0.15 45)", "oklch(0.4 0.05 285)"];
 
 export function BrokerView() {
   const [isConnected, setIsConnected] = useState(false);

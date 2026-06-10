@@ -101,7 +101,7 @@ function BackgroundOrbs() {
       <motion.div
         style={{
           y: y1,
-          background: "radial-gradient(circle, oklch(0.72 0.19 160 / 0.15) 0%, transparent 70%)",
+          background: "radial-gradient(circle, oklch(0.80 0.155 82 / 0.15) 0%, transparent 70%)",
           filter: "blur(52px)",
         }}
         className="absolute -left-40 -top-40 h-[680px] w-[680px] rounded-full"
@@ -128,7 +128,7 @@ function BackgroundOrbs() {
       <motion.div
         style={{
           y: y4,
-          background: "radial-gradient(circle, oklch(0.72 0.19 160 / 0.07) 0%, transparent 70%)",
+          background: "radial-gradient(circle, oklch(0.80 0.155 82 / 0.07) 0%, transparent 70%)",
           filter: "blur(90px)",
         }}
         className="absolute -bottom-20 -right-20 h-[480px] w-[640px] rounded-full"
@@ -148,7 +148,7 @@ interface SpotlightCardProps {
 function SpotlightCard({
   children,
   className,
-  glowColor = "oklch(0.72 0.19 160 / 0.1)",
+  glowColor = "oklch(0.80 0.155 82 / 0.1)",
 }: SpotlightCardProps) {
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [hovered, setHovered] = useState(false);
@@ -210,7 +210,7 @@ const bentoItems = [
     accentClass: "text-primary",
     borderClass: "border-primary/30",
     bgClass: "bg-primary/10",
-    glow: "oklch(0.72 0.19 160 / 0.13)",
+    glow: "oklch(0.80 0.155 82 / 0.13)",
     metric: "2.3×",
     metricLabel: "Sharpe Ratio",
     badge: "Core Intelligence",
@@ -275,7 +275,7 @@ const features = [
       "Proprietary transformer models trained on decades of cross-asset data identify regime shifts and asymmetric payoff opportunities 6–12 hours ahead of consensus. Our signal pipeline runs continuously, market-agnostic, across 180+ global venues.",
     icon: Brain,
     accentClass: "text-primary",
-    glow: "oklch(0.72 0.19 160 / 0.1)",
+    glow: "oklch(0.80 0.155 82 / 0.1)",
     tags: ["Transformers", "Cross-Asset", "24/7"],
     metric: "+34% Alpha",
   },
@@ -801,7 +801,7 @@ function CTASection() {
             className="mx-auto h-[400px] w-[800px] rounded-full opacity-20"
             style={{
               background:
-                "radial-gradient(ellipse, oklch(0.72 0.19 160 / 0.4) 0%, transparent 70%)",
+                "radial-gradient(ellipse, oklch(0.80 0.155 82 / 0.4) 0%, transparent 70%)",
               filter: "blur(60px)",
             }}
           />

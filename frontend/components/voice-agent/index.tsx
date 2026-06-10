@@ -81,15 +81,21 @@ export function VoiceAgent() {
   const [userText, setUserText]     = useState('')   // live user transcript
   const [aiText, setAiText]         = useState('')   // AI final response text
   const [firstName, setFirstName]   = useState('YOU') // PRIMARY ASSET label = user's first name
+  const [authed, setAuthed]         = useState(false) // voice agent only shows once logged in
 
-  // Pull the logged-in user's first name from localStorage for the subject label
+  // Detect login state from localStorage; re-check on every route change
+  // (covers login redirect → dashboard and logout → public pages)
   useEffect(() => {
     try {
-      const u = JSON.parse(localStorage.getItem('user') || '{}')
+      const u = JSON.parse(localStorage.getItem('user') || 'null')
+      const loggedIn = !!(u && (u.email || u.phone || u.name || u.id))
+      setAuthed(loggedIn)
       const n = String(u?.name || '').trim().split(/\s+/)[0]
       if (n) setFirstName(n.toUpperCase())
-    } catch { /* not logged in — keep default */ }
-  }, [])
+    } catch {
+      setAuthed(false)
+    }
+  }, [pathname])
 
   const timeoutRef     = useRef<ReturnType<typeof setTimeout> | null>(null)
   const navEndTimerRef   = useRef<NodeJS.Timeout | null>(null)
@@ -407,6 +413,9 @@ export function VoiceAgent() {
   const liveColor = GOLD
 
   // ─── Render ──────────────────────────────────────────────────────────────────
+
+  // Voice assistant is gated to logged-in users only — render nothing on public/auth pages
+  if (!authed) return null
 
   return (
     <>

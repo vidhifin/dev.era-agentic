@@ -87,7 +87,7 @@ function GlowCard({
       <motion.div
         className="pointer-events-none absolute -inset-px opacity-0 transition-opacity duration-300 group-hover:opacity-100"
         style={{
-          background: useMotionTemplate`radial-gradient(600px circle at ${mouseX}px ${mouseY}px, oklch(0.72 0.19 160 / 0.15), transparent 80%)`,
+          background: useMotionTemplate`radial-gradient(600px circle at ${mouseX}px ${mouseY}px, oklch(0.80 0.155 82 / 0.15), transparent 80%)`,
         }}
       />
       {children}
