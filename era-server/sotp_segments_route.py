@@ -608,12 +608,17 @@ def _get_market_data(symbol: str) -> dict:
             ORDER  BY date DESC LIMIT 1
         """, [symbol]).fetchone()
 
-        # Shares from shareholding if missing
-        shares_row = con.execute("""
-            SELECT total_shares FROM shareholding
-            WHERE  symbol = ?
-            ORDER  BY quarter_end DESC LIMIT 1
-        """, [symbol]).fetchone()
+        # Shares from shareholding if missing (optional fallback — the table or its
+        # columns may not exist on every DB; never let this zero out the whole result).
+        shares_row = None
+        try:
+            shares_row = con.execute("""
+                SELECT total_shares FROM shareholding
+                WHERE  symbol = ?
+                ORDER  BY quarter_end DESC LIMIT 1
+            """, [symbol]).fetchone()
+        except Exception:
+            shares_row = None
 
         debt          = (fin[0] or 0) if fin else 0
         cash          = (fin[1] or 0) if fin else 0
