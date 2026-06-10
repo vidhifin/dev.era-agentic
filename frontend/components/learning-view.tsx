@@ -11,6 +11,18 @@ import {
 } from "@/components/ui/accordion";
 import { LEARN_ARTICLES, LEARN_CAT, type LearnArticle } from "@/lib/learn-articles";
 
+// Synthetic publish dates: newest article = today, each prior one a week earlier.
+// Stable per article (keyed on position in LEARN_ARTICLES), shown ordered by recency.
+function articleDate(slug: string): Date {
+  const i = LEARN_ARTICLES.findIndex((a) => a.slug === slug);
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - (i < 0 ? 0 : i) * 7);
+  return d;
+}
+const fmtArticleDate = (d: Date) =>
+  d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+
 const FAQS: { q: string; a: string }[] = [
   {
     q: "What tickers does ERA support?",
@@ -109,8 +121,9 @@ export function LearningView() {
               <span className="text-[10px] uppercase tracking-wider font-semibold text-primary bg-primary/10 rounded px-2 py-0.5">
                 {catLabel(a.category)}
               </span>
-              <span className="text-[11px] text-muted-foreground flex items-center gap-1">
-                <Clock className="h-3 w-3" /> {a.readTime} min
+              <span className="text-[11px] text-muted-foreground flex items-center gap-2">
+                <span>{fmtArticleDate(articleDate(a.slug))}</span>
+                <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {a.readTime} min</span>
               </span>
             </div>
             <h3 className="font-semibold text-base leading-snug">{a.title}</h3>
@@ -166,6 +179,8 @@ function ArticleReader({ article, onBack }: { article: LearnArticle; onBack: () 
         <h1 className="text-3xl font-bold leading-tight">{article.title}</h1>
         <p className="text-lg text-muted-foreground">{article.subtitle}</p>
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          <span>{fmtArticleDate(articleDate(article.slug))}</span>
+          <span className="opacity-40">·</span>
           <span className="flex items-center gap-1">
             <Clock className="h-3.5 w-3.5" /> {article.readTime} min read
           </span>

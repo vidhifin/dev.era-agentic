@@ -8,7 +8,7 @@ export default function LearnPage() {
   return (
     <DashboardLayout
       pageIcon={<GraduationCap className="h-4 w-4" />}
-      pageTitle="Learn"
+      pageTitle="Knowledge Base"
     >
       <LearningView />
     </DashboardLayout>

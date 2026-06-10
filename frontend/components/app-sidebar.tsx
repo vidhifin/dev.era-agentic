@@ -47,7 +47,7 @@ const navItems = [
   { name: "Market Signals",  href: "/signals",      icon: Activity        },
   { name: "Spotlight",       href: "/recommendations", icon: Lightbulb    },
   { name: "Report Analysis", href: "/reports",      icon: FileText        },
-  { name: "Learn",           href: "/learn",        icon: BookOpen        },
+  { name: "Knowledge Base",  href: "/learn",        icon: BookOpen        },
   { name: "Broker Connect",  href: "/broker",       icon: Briefcase       },
 ];
 
