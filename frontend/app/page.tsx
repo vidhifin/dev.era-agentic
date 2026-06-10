@@ -1247,7 +1247,7 @@ function ComparisonSection() {
 // Stats Section
 function StatsSection() {
   const stats = [
-    { value: "2,364", label: "NSE Stocks Tracked" },
+    { value: "5,000+", label: "Stocks Tracked" },
     { value: "9.5M+", label: "Daily Price Records" },
     { value: "10 Years", label: "Fundamentals History" },
     { value: "Since 1996", label: "Price History Depth" },
@@ -1298,7 +1298,7 @@ export function FAQSection() {
   const faqs = [
     {
       question: "What exactly is ERA?",
-      answer: "ERA (Equity Research Assistant) is a local-first AI platform for Indian stock market investors. It delivers institutional-grade analysis — DCF valuations, sector screening, portfolio intelligence, macro overlays, and a personalised AI chat — all running directly on your machine with data from over 2,300 NSE-listed companies.",
+      answer: "ERA (Equity Research Assistant) is a local-first AI platform for Indian stock market investors. It delivers institutional-grade analysis — DCF valuations, sector screening, portfolio intelligence, macro overlays, and a personalised AI chat — all running directly on your machine with data from over 5,000 NSE &amp; BSE listed companies.",
     },
     {
       question: "Is my data safe? Does ERA send anything to the cloud?",
@@ -1314,7 +1314,7 @@ export function FAQSection() {
     },
     {
       question: "Which stocks and markets does ERA cover?",
-      answer: "ERA covers all 2,364 NSE-listed companies with price history from 1996 to present, financial data for 2,360 companies from FY2015 onwards, and macro data series including Nifty, VIX, Repo Rate, CPI, USD/INR, and Brent Crude.",
+      answer: "ERA covers 5,000+ NSE &amp; BSE listed companies with deep price history, financial data from FY2015 onwards, and macro data series including Nifty, VIX, Repo Rate, CPI, USD/INR, and Brent Crude.",
     },
     {
       question: "When will ERA be publicly available?",

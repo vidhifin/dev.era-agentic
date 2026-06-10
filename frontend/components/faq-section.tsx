@@ -10,7 +10,7 @@ export function FAQSection() {
   const faqs = [
     {
       question: "What is ERA?",
-      answer: "ERA (Equity Research & Analysis) is a local Indian stock market intelligence platform. It gives you Damodaran-grade intrinsic value estimates — DCF, DDM, EV/EBITDA, P/B, P/E — for all 2,364 NSE-listed companies, backed by price data going back to 1996."
+      answer: "ERA (Equity Research & Analysis) is a local Indian stock market intelligence platform. It gives you Damodaran-grade intrinsic value estimates — DCF, DDM, EV/EBITDA, P/B, P/E — for 5,000+ NSE & BSE listed companies, backed by deep price history."
     },
     {
       question: "How is the intrinsic value calculated?",
@@ -34,7 +34,7 @@ export function FAQSection() {
     },
     {
       question: "Which companies are covered?",
-      answer: "All 2,364 NSE-listed equity stocks. Fundamentals are available for ~2,360 companies. A small number of micro-caps and recently listed companies may have limited or no fundamental data."
+      answer: "5,000+ NSE & BSE listed equity stocks. A small number of micro-caps and recently listed companies may have limited or no fundamental data."
     }
   ];
 
