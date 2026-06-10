@@ -17,7 +17,7 @@ const NAVIGATE_TOOL = {
         path: {
           type: 'string',
           description:
-            'Exact URL path to navigate to. Must be one of: /, /dashboard, /screener, /valuation, /market-signals, /portfolio, /sector-hub, /ai-research, /macro, /learning, /news',
+            'Exact URL path to navigate to. Must be one of: /, /dashboard, /screener, /valuation, /market-signals, /portfolio, /sector-hub, /ai-research, /macro, /learn, /news',
         },
       },
       required: ['path'],

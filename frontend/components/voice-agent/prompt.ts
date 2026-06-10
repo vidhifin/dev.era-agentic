@@ -32,7 +32,7 @@ Allowed paths for the navigate tool:
 - '/sector-hub' (Sectoral analysis)
 - '/ai-research' (AI equity research reports)
 - '/macro' (Macroeconomic data)
-- '/learning' (Educational resources)
+- '/learn' (Knowledge Base — educational resources)
 - '/news' (Market news)
 
 Example Scenario:
@@ -50,7 +50,7 @@ const PAGE_CONTEXTS: Record<string, string> = {
   '/sector-hub':     'the Sector Hub — sector rotation analysis, benchmark comparisons, and peer group rankings',
   '/ai-research':    'the AI Research page — autonomous equity research reports generated from Annual Reports and Earnings Calls',
   '/macro':          'the Macro Dashboard — India macroeconomic indicators: FII/DII flows, GDP growth, Repo Rate, CPI inflation, USD/INR',
-  '/learning':       'the Learning Center — educational resources on investing, fundamental analysis, and using ERA tools',
+  '/learn':          'the Knowledge Base — educational resources on investing, fundamental analysis, and using ERA tools',
   '/news':           'the News page — latest Indian market news, earnings updates, and corporate announcements',
 }
 

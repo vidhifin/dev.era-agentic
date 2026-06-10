@@ -14,7 +14,7 @@ type SpeechMode  = 'listening' | 'speaking'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-const BAR_COUNT = 36
+const BAR_COUNT = 56
 
 // Audio-Intercept palette: emerald = you (PRIMARY ASSET), gold = ERA (ANALOG INTERFACE)
 const EMER = '#34d399'
@@ -80,6 +80,16 @@ export function VoiceAgent() {
   const [error, setError]           = useState('')
   const [userText, setUserText]     = useState('')   // live user transcript
   const [aiText, setAiText]         = useState('')   // AI final response text
+  const [firstName, setFirstName]   = useState('YOU') // PRIMARY ASSET label = user's first name
+
+  // Pull the logged-in user's first name from localStorage for the subject label
+  useEffect(() => {
+    try {
+      const u = JSON.parse(localStorage.getItem('user') || '{}')
+      const n = String(u?.name || '').trim().split(/\s+/)[0]
+      if (n) setFirstName(n.toUpperCase())
+    } catch { /* not logged in — keep default */ }
+  }, [])
 
   const timeoutRef     = useRef<ReturnType<typeof setTimeout> | null>(null)
   const navEndTimerRef   = useRef<NodeJS.Timeout | null>(null)
@@ -392,9 +402,9 @@ export function VoiceAgent() {
       ? speechMode === 'speaking' ? 'ERA Speaking' : 'Listening…'
       : cfg.label
 
-  // Emerald while the user (PRIMARY ASSET) speaks, gold while ERA replies
+  // Gold is the panel accent everywhere; green is reserved for the live status dot only
   const speaking = state === 'active' && speechMode === 'speaking'
-  const liveColor = state === 'active' ? (speaking ? GOLD : EMER) : cfg.ring
+  const liveColor = GOLD
 
   // ─── Render ──────────────────────────────────────────────────────────────────
 
@@ -411,10 +421,10 @@ export function VoiceAgent() {
             transition={{ type: 'spring', stiffness: 400, damping: 25 }}
             onClick={handleOpen}
             aria-label="Open ERA Voice Assistant"
-            className="fixed bottom-6 right-6 z-50 flex items-center justify-center w-14 h-14 rounded-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            className="fixed bottom-6 right-6 z-50 flex items-center justify-center w-14 h-14 rounded-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
             style={{
               background: 'rgba(10,16,18,0.88)',
-              border: '1px solid rgba(16,185,129,0.5)',
+              border: `1px solid ${GOLD}88`,
               backdropFilter: 'blur(16px)',
               boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
             }}
@@ -425,12 +435,12 @@ export function VoiceAgent() {
               <motion.span
                 key={i}
                 className="absolute inset-0 rounded-full"
-                style={{ border: '1.5px solid rgba(16,185,129,0.35)' }}
+                style={{ border: `1.5px solid ${GOLD}59` }}
                 animate={{ scale: [1, 1.6 + i * 0.2], opacity: [0.6, 0] }}
                 transition={{ duration: 2.4, repeat: Infinity, delay: i * 0.6, ease: 'easeOut' }}
               />
             ))}
-            <Mic className="w-5 h-5 text-emerald-400 relative z-10" />
+            <Mic className="w-5 h-5 relative z-10" style={{ color: GOLD }} />
           </motion.button>
         )}
       </AnimatePresence>
@@ -456,7 +466,7 @@ export function VoiceAgent() {
           >
             <motion.span
               className="w-2 h-2 rounded-full"
-              style={{ background: GOLD }}
+              style={{ background: EMER }}
               animate={{ opacity: [1, 0.25, 1] }}
               transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
             />
@@ -528,7 +538,7 @@ export function VoiceAgent() {
                   </span>
                   <div className="flex items-center gap-3">
                     <span className="flex items-center gap-2 text-[11px]" style={{ color: 'rgba(255,255,255,0.5)', letterSpacing: '0.18em' }}>
-                      <motion.span style={{ width: 8, height: 8, borderRadius: '50%', background: liveColor, boxShadow: `0 0 9px ${liveColor}` }}
+                      <motion.span style={{ width: 8, height: 8, borderRadius: '50%', background: EMER, boxShadow: `0 0 9px ${EMER}` }}
                         animate={{ opacity: [1, 0.25, 1] }} transition={{ duration: 1.3, repeat: Infinity }} />
                       {statusLabel} · CH&nbsp;01
                     </span>
@@ -543,10 +553,10 @@ export function VoiceAgent() {
                 {/* ── Subjects ────────────────────────────────────────────── */}
                 <div className="flex items-center gap-2 px-4 py-2.5" style={{ borderBottom: '1px solid rgba(210,225,220,0.10)' }}>
                   <span className="text-[11px]" style={{ color: 'rgba(255,255,255,0.4)', letterSpacing: '0.2em' }}>SUBJECTS:</span>
-                  {([
-                    { label: 'PRIMARY ASSET',    on: state === 'active' && !speaking, color: EMER },
+                  {[
+                    { label: firstName,          on: state === 'active' && !speaking, color: GOLD },
                     { label: 'ANALOG INTERFACE', on: speaking,                         color: GOLD },
-                  ] as const).map((s, i) => (
+                  ].map((s, i) => (
                     <span key={i}>
                       {i === 1 && <span className="mx-1" style={{ color: 'rgba(210,225,220,0.2)' }}>—</span>}
                       <span className="text-[12px] px-3 py-1"
@@ -593,13 +603,13 @@ export function VoiceAgent() {
                     {state === 'active' && (userText || aiText) ? (
                       <motion.div key={speaking ? 'ai' : 'you'}
                         initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                        <p className="text-[11px] mb-1.5" style={{ color: speaking ? GOLD : EMER, letterSpacing: '0.2em' }}>
-                          {speaking ? 'ANALOG INTERFACE' : 'PRIMARY ASSET'}
+                        <p className="text-[11px] mb-1.5" style={{ color: GOLD, letterSpacing: '0.2em' }}>
+                          {speaking ? 'ANALOG INTERFACE' : firstName}
                         </p>
                         <p className="text-white leading-snug" style={{ fontSize: 18 }}>
                           {speaking ? (aiText || userText) : (userText || aiText)}
                           <span className="inline-block align-middle ml-1"
-                            style={{ width: 8, height: 18, background: speaking ? GOLD : EMER, animation: 'eraBlink 1s steps(1) infinite' }} />
+                            style={{ width: 8, height: 18, background: GOLD, animation: 'eraBlink 1s steps(1) infinite' }} />
                         </p>
                       </motion.div>
                     ) : (
