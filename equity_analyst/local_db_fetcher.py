@@ -358,7 +358,10 @@ class LocalDBFetcher:
                    {c('free_cash_flow',             fin_cols)},
                    {c('dividend_payout_pct',        fin_cols)},
                    {c('operating_profit',           fin_cols)},
-                   {c('ebit',                       fin_cols)}
+                   {c('ebit',                       fin_cols)},
+                   {c('equity_capital',             fin_cols)},
+                   {c('reserves',                   fin_cols)},
+                   {c('cwip',                       fin_cols)}
             FROM financials
             WHERE symbol = ? AND period = 'annual'
             ORDER BY year ASC
@@ -400,6 +403,15 @@ class LocalDBFetcher:
         div_payout  = col(24)   # dividend payout %
         op_profit   = col(25)   # operating_profit (Sales − Expenses = Screener "Operating Profit")
         ebit_col    = col(26)   # ebit (= EBITDA − D&A), Yahoo-matched
+        eqcap       = col(27)   # equity_capital (Screener BS row)
+        reserves_c  = col(28)   # reserves       (Screener BS row)
+        cwip_c      = col(29)   # cwip           (Screener BS row)
+        # Total equity = Equity Capital + Reserves; fall back to the combined
+        # `equity` column for rows not yet backfilled with the split.
+        equity_total = [
+            (_sf((ec or 0) + (rs or 0)) if (ec is not None or rs is not None) else e)
+            for ec, rs, e in zip(eqcap, reserves_c, eq)
+        ]
 
         # Back-compat: pre-migration rows have NULL operating_profit. There the
         # `ebitda` column still holds the old Operating-Profit value, so fall back
@@ -469,14 +481,21 @@ class LocalDBFetcher:
                 _cx = (fixed_ast[i] - fixed_ast[i - 1]) + (dep[i] or 0)
                 capex_true.append(_sf(_cx) if (_cx and _cx > 0) else 0.0)
 
+        # EBITDA Margin % = EBITDA / Sales × 100 (shown alongside OPM %, matching the
+        # main-site Screener layout).
+        ebitda_margin = [
+            (_sf((e or 0) / s * 100) if s else None)
+            for e, s in zip(ebitda, rev)
+        ]
         profit_loss = {
             "headers": headers,
             "rows": {
                 "Sales":             rev,
                 "Expenses":          expenses,      # derived: Sales − Operating Profit (null for banks)
                 "Operating Profit":  op_profit,     # Sales − Expenses (Financing Profit for banks)
-                "OPM %":             opm_pct,
                 "EBITDA (₹ Cr)":     ebitda,        # = Operating Profit + Other Income (Yahoo-matched)
+                "EBITDA Margin %":   ebitda_margin,
+                "OPM %":             opm_pct,
                 "Other Income":      oth_inc,       # from DB
                 "Interest":          int_exp,       # from DB
                 "Depreciation":      dep,
@@ -489,30 +508,31 @@ class LocalDBFetcher:
             }
         }
 
+        # Balance Sheet — mirrors Screener.in's exact top-level rows:
+        #   Equity Capital | Reserves | Borrowings | Other Liabilities |
+        #   Total Liabilities | Fixed Assets | CWIP | Investments |
+        #   Other Assets | (Cash & Equivalents) | Total Assets
         balance_sheet = {
             "headers": headers,
             "rows": {
-                "Share Capital + Reserves": eq,
+                "Equity Capital":    eqcap,
+                "Reserves":          reserves_c,
                 "Borrowings":        debt,
+                # Other Liabilities = Total Liabilities − Equity (cap+reserves) − Borrowings
                 "Other Liabilities": [
-                    (_sf((l or 0) - (d or 0) - (e or 0))
-                     if (l is not None) else None)
-                    for l, d, e in zip(liab, debt, eq)
+                    (_sf((l or 0) - (et or 0) - (d or 0)) if (l is not None) else None)
+                    for l, et, d in zip(liab, equity_total, debt)
                 ],
-                # Total Liabilities (excl. equity) = debt + other liabilities
-                # = Total Assets - Equity. Equity is shown separately above as
-                # "Share Capital + Reserves", so this subtotal is intentionally
-                # NOT equal to Total Assets (equity + this row = Total Assets).
-                "Total Liabilities (excl. equity)": [
-                    (_sf((l or 0) - (e or 0)) if (l is not None) else None)
-                    for l, e in zip(liab, eq)
-                ],
-                "Fixed Assets":      fixed_ast,     # from DB
-                "Investments":       inv_bs,         # from DB
+                "Total Liabilities": liab,           # = Total Assets (Screener convention)
+                "Fixed Assets":      fixed_ast,
+                "CWIP":              cwip_c,
+                "Investments":       inv_bs,
+                # Other Assets = Total Assets − Fixed Assets − CWIP − Investments
+                # (this INCLUDES cash, matching Screener; cash also shown below)
                 "Other Assets":      [
-                    (_sf((a or 0) - (c or 0) - (fa or 0) - (ib or 0))
+                    (_sf((a or 0) - (fa or 0) - (cw or 0) - (ib or 0))
                      if (a is not None) else None)
-                    for a, c, fa, ib in zip(assets, cash, fixed_ast, inv_bs)
+                    for a, fa, cw, ib in zip(assets, fixed_ast, cwip_c, inv_bs)
                 ],
                 "Cash & Equivalents":cash,
                 "Total Assets":      assets,

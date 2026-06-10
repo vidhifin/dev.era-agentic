@@ -76,14 +76,14 @@ function FinTable({ data }: { data: { headers?: string[]; rows?: Record<string, 
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border/50 text-xs uppercase text-muted-foreground">
-            <th className="px-3 py-2 text-left font-semibold">Item</th>
+            <th className="px-3 py-2 text-left font-semibold sticky left-0 z-20 bg-card border-r border-border/40">Item</th>
             {headers.map((h, i) => <th key={i} className="px-3 py-2 text-right font-semibold whitespace-nowrap">{h}</th>)}
           </tr>
         </thead>
         <tbody>
           {labels.map((lbl) => (
             <tr key={lbl} className="border-b border-border/20 hover:bg-secondary/20">
-              <td className="px-3 py-2 font-medium whitespace-nowrap">{lbl}</td>
+              <td className="px-3 py-2 font-medium whitespace-nowrap sticky left-0 z-10 bg-card border-r border-border/40">{lbl}</td>
               {(rows[lbl] || []).map((v, i) => <td key={i} className="px-3 py-2 text-right font-mono">{fmt(v)}</td>)}
             </tr>
           ))}
