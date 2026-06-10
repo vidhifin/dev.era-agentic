@@ -294,6 +294,98 @@ function ModelCard({ m }: { m: any }) {
   );
 }
 
+// Listed-subsidiary-stakes (holding-company) SOTP — mirrors the old site's layout.
+function SotpStakes({ d }: { d: any }) {
+  const stakes: any[] = Array.isArray(d.listed_stakes) ? d.listed_stakes : [];
+  const total = d.total_stake_value_cr || stakes.reduce((a: number, s: any) => a + (s.stake_value_cr || 0), 0);
+  const pm = d.peer_metrics || {};
+  const fairPb = pm.sotp_fair_pb, fairPe = pm.sotp_fair_pe;
+  const fairs = [fairPb, fairPe].filter((x: any) => typeof x === "number") as number[];
+  const iv = fairs.length ? fairs.reduce((a, b) => a + b, 0) / fairs.length : null;
+  const px = d.current_price;
+  const upside = (typeof iv === "number" && typeof px === "number" && px) ? (iv - px) / px * 100 : null;
+  const over = typeof upside === "number" && upside < 0;
+  const asOf = stakes[0]?.quarter_end;
+  const stakePctMc = (total && d.market_cap_cr) ? (total / d.market_cap_cr * 100) : null;
+
+  const MCard = ({ label, value, sub }: { label: string; value: React.ReactNode; sub?: string }) => (
+    <div className="rounded-xl border border-border/50 bg-card/50 p-4">
+      <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p>
+      <p className="mt-1 text-base font-bold font-mono">{value}</p>
+      {sub && <p className="text-[11px] text-muted-foreground">{sub}</p>}
+    </div>
+  );
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h3 className="text-lg font-semibold">🏛 Sum-of-the-Parts — {d.company_name || d.symbol}</h3>
+        {asOf && <p className="text-xs text-muted-foreground">Promoter stakes data from NSE disclosures · As of {asOf}</p>}
+      </div>
+
+      {typeof upside === "number" && (
+        <div className={cn("rounded-xl border p-5", over ? "border-destructive/30 bg-destructive/5" : "border-green-500/30 bg-green-500/5")}>
+          <div className="flex items-start justify-between flex-wrap gap-2">
+            <div>
+              <p className={cn("text-xs font-bold uppercase tracking-wider", over ? "text-destructive" : "text-green-600")}>SOTP Verdict</p>
+              <p className={cn("text-xl font-extrabold", over ? "text-destructive" : "text-green-600")}>{over ? "Overvalued" : "Undervalued"}</p>
+            </div>
+            <div className="flex gap-1.5 text-xs items-center">
+              <span className="text-muted-foreground">Methods averaged:</span>
+              {typeof fairPb === "number" && <span className="px-2 py-1 rounded-full border border-border/50 bg-card/60">Peer P/B ₹{fmt(fairPb)}</span>}
+              {typeof fairPe === "number" && <span className="px-2 py-1 rounded-full border border-border/50 bg-card/60">Peer P/E ₹{fmt(fairPe)}</span>}
+            </div>
+          </div>
+          <div className="mt-3 grid grid-cols-3 gap-4">
+            <div><p className="text-[10px] uppercase text-muted-foreground">SOTP Intrinsic Value</p><p className="text-lg font-bold font-mono">₹{fmt(iv)}/share</p></div>
+            <div><p className="text-[10px] uppercase text-muted-foreground">Current Price</p><p className="text-lg font-bold font-mono">₹{fmt(px)}/share</p></div>
+            <div><p className="text-[10px] uppercase text-muted-foreground">Upside / (Downside)</p><p className={cn("text-lg font-bold font-mono", over ? "text-destructive" : "text-green-600")}>{upside > 0 ? "+" : ""}{upside.toFixed(1)}%</p></div>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <MCard label="Listed Stakes Value" value={`₹${fmt(total)} Cr`} sub={typeof d.sotp_listed_per_share === "number" ? `₹${fmt(d.sotp_listed_per_share)}/share` : undefined} />
+        <MCard label="Implied Core Business" value={`₹${fmt(d.implied_core_value_cr)} Cr`} sub={typeof d.implied_core_per_share === "number" ? `₹${fmt(d.implied_core_per_share)}/share` : undefined} />
+        <MCard label="Parent Market Cap" value={`₹${fmt(d.market_cap_cr)} Cr`} />
+        <MCard label="Stakes / Mkt Cap" value={typeof stakePctMc === "number" ? `${stakePctMc.toFixed(1)}%` : "—"} sub="Listed sub exposure" />
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead><tr className="border-b border-border/50 text-xs uppercase text-muted-foreground">
+            <th className="px-3 py-2 text-left">Subsidiary</th><th className="px-3 py-2 text-right">Stake</th><th className="px-3 py-2 text-right">Sub. Mkt Cap</th><th className="px-3 py-2 text-right">Stake Value</th><th className="px-3 py-2 text-right">% of Total</th>
+          </tr></thead>
+          <tbody>
+            {stakes.map((s: any, i: number) => (
+              <tr key={i} className="border-b border-border/20 hover:bg-secondary/20">
+                <td className="px-3 py-2"><span className="font-semibold">{s.subsidiary_symbol}</span><span className="block text-[11px] text-muted-foreground">{s.subsidiary_name}</span></td>
+                <td className="px-3 py-2 text-right font-mono text-primary">{typeof s.stake_pct === "number" ? `${s.stake_pct.toFixed(2)}%` : "—"}</td>
+                <td className="px-3 py-2 text-right font-mono">₹{fmt(s.subsidiary_mktcap_cr)} Cr</td>
+                <td className="px-3 py-2 text-right font-mono text-green-600">₹{fmt(s.stake_value_cr)} Cr</td>
+                <td className="px-3 py-2 text-right font-mono text-muted-foreground">{total ? ((s.stake_value_cr || 0) / total * 100).toFixed(1) : "—"}%</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t-2 border-primary/30 bg-primary/5 font-semibold">
+              <td className="px-3 py-2" colSpan={3}>Total Listed Stakes</td>
+              <td className="px-3 py-2 text-right font-mono text-primary">₹{fmt(total)} Cr</td>
+              <td className="px-3 py-2 text-right font-mono">100%</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      {typeof d.market_cap_cr === "number" && (
+        <div className="rounded-lg border border-border/40 bg-secondary/20 p-4 text-xs text-muted-foreground">
+          <span className="font-semibold text-foreground">How to read this:</span> {d.company_name || d.symbol} trades at ₹{fmt(d.market_cap_cr)} Cr market cap. Its listed stakes alone are worth ₹{fmt(total)} Cr, implying the market values its core standalone business at ₹{fmt(d.implied_core_value_cr)} Cr — listed stakes cover {typeof stakePctMc === "number" ? stakePctMc.toFixed(1) : "—"}% of market cap.
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── main ───────────────────────────────────────────────────────────────────
 
 export function ValuationView() {
@@ -389,9 +481,20 @@ export function ValuationView() {
     }
     if (tab === "sotp" && !sotp.data && !sotp.loading) {
       setSotp({ loading: true, data: null });
-      fetch(`${API}/api/sotp-segments/${encodeURIComponent(sym)}`)
-        .then((r) => r.json()).then((d) => setSotp({ loading: false, data: d }))
+      // Prefer listed-subsidiary-stakes SOTP (holding-company view, like the old site);
+      // fall back to the operating-segment SOTP when there are no listed subsidiaries.
+      const seg = () => fetch(`${API}/api/sotp-segments/${encodeURIComponent(sym)}`)
+        .then((r) => r.json())
+        .then((s) => setSotp({ loading: false, data: { kind: "segments", ...s } }))
         .catch(() => setSotp({ loading: false, data: { error: true } }));
+      fetch(`${API}/api/sotp/${encodeURIComponent(sym)}`)
+        .then((r) => r.json())
+        .then((d) => {
+          if (d && !d.error && Array.isArray(d.listed_stakes) && d.listed_stakes.length) {
+            setSotp({ loading: false, data: { kind: "stakes", ...d } });
+          } else { return seg(); }
+        })
+        .catch(seg);
     }
   }, [tab, result, sym, gap, forward, sotp]);
 
@@ -664,27 +767,27 @@ export function ValuationView() {
             <TabsContent value="sotp" className="pt-4">
               {sotp.loading ? (
                 <div className="flex items-center gap-2 text-muted-foreground p-8 justify-center"><Loader2 className="h-5 w-5 animate-spin" /> Loading sum-of-the-parts…</div>
-              ) : sotp.data && !sotp.data.error && (Array.isArray(sotp.data.segments) ? sotp.data.segments.length : Object.keys(sotp.data || {}).length) ? (
-                <Card title="Sum-of-the-Parts valuation">
-                  {Array.isArray(sotp.data.segments) ? (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-sm">
-                        <thead><tr className="border-b border-border/50 text-xs uppercase text-muted-foreground"><th className="px-3 py-2 text-left">Segment</th><th className="px-3 py-2 text-right">Metric (₹Cr)</th><th className="px-3 py-2 text-right">Multiple</th><th className="px-3 py-2 text-right">EV (₹Cr)</th></tr></thead>
-                        <tbody>
-                          {sotp.data.segments.map((s: any, i: number) => {
-                            const basis = s.ev_basis || "";
-                            const metricVal = /sales/i.test(basis) ? (s.revenue_cr ?? s.metric) : (s.ebit_cr ?? s.metric ?? s.basis);
-                            return (
-                            <tr key={i} className="border-b border-border/20"><td className="px-3 py-2">{s.segment_name ?? s.segment ?? s.name}</td><td className="px-3 py-2 text-right font-mono">{fmt(metricVal)}</td><td className="px-3 py-2 text-right font-mono">{fmt(s.ev_multiple ?? s.multiple)}{basis ? <span className="text-muted-foreground"> {basis}</span> : null}</td><td className="px-3 py-2 text-right font-mono">{fmt(s.ev_cr ?? s.value ?? s.value_cr)}</td></tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : <KeyVals obj={sotp.data} />}
+              ) : sotp.data && sotp.data.kind === "stakes" && Array.isArray(sotp.data.listed_stakes) && sotp.data.listed_stakes.length ? (
+                <Card><SotpStakes d={sotp.data} /></Card>
+              ) : sotp.data && !sotp.data.error && Array.isArray(sotp.data.segments) && sotp.data.segments.length ? (
+                <Card title="Sum-of-the-Parts valuation (operating segments)">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead><tr className="border-b border-border/50 text-xs uppercase text-muted-foreground"><th className="px-3 py-2 text-left">Segment</th><th className="px-3 py-2 text-right">Metric (₹Cr)</th><th className="px-3 py-2 text-right">Multiple</th><th className="px-3 py-2 text-right">EV (₹Cr)</th></tr></thead>
+                      <tbody>
+                        {sotp.data.segments.map((s: any, i: number) => {
+                          const basis = s.ev_basis || "";
+                          const metricVal = /sales/i.test(basis) ? (s.revenue_cr ?? s.metric) : (s.ebit_cr ?? s.metric ?? s.basis);
+                          return (
+                          <tr key={i} className="border-b border-border/20"><td className="px-3 py-2">{s.segment_name ?? s.segment ?? s.name}</td><td className="px-3 py-2 text-right font-mono">{fmt(metricVal)}</td><td className="px-3 py-2 text-right font-mono">{fmt(s.ev_multiple ?? s.multiple)}{basis ? <span className="text-muted-foreground"> {basis}</span> : null}</td><td className="px-3 py-2 text-right font-mono">{fmt(s.ev_cr ?? s.value ?? s.value_cr)}</td></tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 </Card>
               ) : (
-                <Card><p className="text-sm text-muted-foreground">SOTP applies to conglomerates with reported segments — none available for {sym}.</p></Card>
+                <Card><p className="text-sm text-muted-foreground">SOTP applies to conglomerates with listed subsidiaries or reported segments — none available for {sym}.</p></Card>
               )}
             </TabsContent>
           </Tabs>
