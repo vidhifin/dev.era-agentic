@@ -672,6 +672,12 @@ export function ValuationView() {
         </div>
       )}
 
+      {isSubmitting && !result && (
+        <div className="flex p-10 justify-center">
+          <ScanLoader codename={sym || "SUBJECT"} states={["LOCATING SUBJECT", "PULLING FINANCIALS", "MODELLING CASH FLOWS", "RUNNING VALUATION"]} />
+        </div>
+      )}
+
       {result && (
         <div className="space-y-6 animate-fade-in-up">
           <div className={cn("rounded-xl border p-6 text-center", getVerdictColor(result.overall_verdict))}>
