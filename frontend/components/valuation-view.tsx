@@ -407,10 +407,13 @@ function SotpStakes({ d }: { d: any }) {
 
 // Segment-based (operating-business) SOTP — the rich layout from the old site.
 function SegmentSotp({ d }: { d: any }) {
+  // The verdict + EV→Equity bridge are nested under `valuation` (and `market_data`);
+  // only `segments` is top-level. Fall back to `d` for older response shapes.
+  const v = d.valuation || d;
   const segs: any[] = Array.isArray(d.segments) ? d.segments : [];
-  const totalEv = d.total_segment_ev_cr || segs.reduce((a: number, s: any) => a + (s.ev_cr || 0), 0);
-  const up = d.upside_pct;
-  const good = (typeof up === "number" && up >= 0) || /under/i.test(d.verdict || "");
+  const totalEv = v.total_segment_ev_cr || segs.reduce((a: number, s: any) => a + (s.ev_cr || 0), 0);
+  const up = v.upside_pct;
+  const good = (typeof up === "number" && up >= 0) || /under/i.test(v.verdict || "");
   return (
     <div className="space-y-5">
       <div>
@@ -418,13 +421,13 @@ function SegmentSotp({ d }: { d: any }) {
         <p className="text-xs text-muted-foreground">Each segment valued at its sector-median multiple — EV/EBIT where margins are disclosed, else EV/Sales. Extracted from the annual report.</p>
       </div>
 
-      {typeof d.iv_per_share === "number" && (
+      {typeof v.iv_per_share === "number" && (
         <div className={cn("rounded-xl border p-5", good ? "border-green-500/30 bg-green-500/5" : "border-destructive/30 bg-destructive/5")}>
           <p className={cn("text-xs font-bold uppercase tracking-wider", good ? "text-green-600" : "text-destructive")}>Segment SOTP Verdict</p>
-          <p className={cn("text-xl font-extrabold", good ? "text-green-600" : "text-destructive")}>{d.verdict}</p>
+          <p className={cn("text-xl font-extrabold", good ? "text-green-600" : "text-destructive")}>{v.verdict}</p>
           <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div><p className="text-[10px] uppercase text-muted-foreground">Segment SOTP Intrinsic Value</p><p className="text-lg font-bold font-mono">₹{fmt(d.iv_per_share)}/share</p></div>
-            <div><p className="text-[10px] uppercase text-muted-foreground">Current Price</p><p className="text-lg font-bold font-mono">₹{fmt(d.current_price)}/share</p></div>
+            <div><p className="text-[10px] uppercase text-muted-foreground">Segment SOTP Intrinsic Value</p><p className="text-lg font-bold font-mono">₹{fmt(v.iv_per_share)}/share</p></div>
+            <div><p className="text-[10px] uppercase text-muted-foreground">Current Price</p><p className="text-lg font-bold font-mono">₹{fmt(v.current_price)}/share</p></div>
             <div><p className="text-[10px] uppercase text-muted-foreground">Upside / (Downside)</p><p className={cn("text-lg font-bold font-mono", good ? "text-green-600" : "text-destructive")}>{typeof up === "number" ? `${up > 0 ? "+" : ""}${up.toFixed(1)}%` : "—"}</p></div>
             <div><p className="text-[10px] uppercase text-muted-foreground">Total Segment EV</p><p className="text-lg font-bold font-mono">₹{fmt(totalEv)} Cr</p></div>
           </div>
@@ -462,11 +465,11 @@ function SegmentSotp({ d }: { d: any }) {
       <div className="rounded-lg border border-border/50 overflow-hidden">
         <div className="bg-primary/10 px-4 py-2 text-xs font-bold uppercase tracking-wider text-primary">EV → Equity Bridge</div>
         <div className="px-4 py-2">
-          <Row label="Total Segment EV" value={_cr(d.total_segment_ev_cr ?? totalEv)} />
-          <Row label="(−) Net Debt" value={_cr(d.net_debt_cr)} />
-          <Row label="Equity Value" value={_cr(d.equity_value_cr)} hl />
-          <Row label="Shares Outstanding (Cr)" value={typeof d.shares_cr === "number" ? fmt(d.shares_cr) : "—"} />
-          <Row label="Intrinsic Value / Share" value={`₹${fmt(d.iv_per_share)}`} hl />
+          <Row label="Total Segment EV" value={_cr(v.total_segment_ev_cr ?? totalEv)} />
+          <Row label="(−) Net Debt" value={_cr(v.net_debt_cr)} />
+          <Row label="Equity Value" value={_cr(v.equity_value_cr)} hl />
+          <Row label="Shares Outstanding (Cr)" value={typeof v.shares_cr === "number" ? fmt(v.shares_cr) : "—"} />
+          <Row label="Intrinsic Value / Share" value={`₹${fmt(v.iv_per_share)}`} hl />
         </div>
       </div>
 
