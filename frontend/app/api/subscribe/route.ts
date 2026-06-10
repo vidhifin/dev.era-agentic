@@ -1,13 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 
-const resend = new Resend(process.env.RESEND_API_KEY);
+// Request-only route — never statically evaluated at build time.
+export const dynamic = "force-dynamic";
+
+// Lazy singleton: the Resend client is created on the first request, NOT at module
+// load. Next evaluates this module during "collect page data" at build time, and
+// `new Resend()` throws when RESEND_API_KEY is absent — which fails the build.
+// Lazy-init removes that build dependency.
+let _resend: Resend | null = null;
+function getResend(): Resend | null {
+  const key = process.env.RESEND_API_KEY;
+  if (!key) return null;
+  if (!_resend) _resend = new Resend(key);
+  return _resend;
+}
 
 export async function POST(req: NextRequest) {
   const { email } = await req.json();
 
   if (!email || !email.includes("@")) {
     return NextResponse.json({ error: "Invalid email" }, { status: 400 });
+  }
+
+  const resend = getResend();
+  if (!resend) {
+    return NextResponse.json({ error: "Email service not configured" }, { status: 503 });
   }
 
   try {
