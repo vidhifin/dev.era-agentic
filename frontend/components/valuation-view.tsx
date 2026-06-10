@@ -518,6 +518,7 @@ export function ValuationView() {
     const tk = (overrideTicker || ticker).toUpperCase().trim();
     if (!tk) return;
     if (overrideTicker) setTicker(tk);
+    const started = Date.now();   // for minimum scan-loader display time
     setIsSubmitting(true);
     setErrorMsg("");
     setResult(null);
@@ -539,6 +540,9 @@ export function ValuationView() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || data.detail || "Failed to fetch valuation");
+      // keep the scan loader on screen for at least 2s so the animation is always seen
+      const elapsed = Date.now() - started;
+      if (elapsed < 2000) await new Promise((r) => setTimeout(r, 2000 - elapsed));
       setResult(data);
       _lastValuation = { result: data, ticker: tk, rfr, erp, tg };   // persist across page switches
       loadRecents();
