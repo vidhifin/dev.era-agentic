@@ -44,7 +44,7 @@ function pwStrength(pw: string): { score: number; label: string; color: string }
     { label: "Fair", color: "bg-amber-500" },
     { label: "Good", color: "bg-yellow-400" },
     { label: "Strong", color: "bg-primary" },
-    { label: "Very strong", color: "bg-emerald-500" },
+    { label: "Very strong", color: "bg-amber-500" },
   ];
   return { score: s, ...map[Math.min(s, 5)] };
 }
@@ -67,7 +67,7 @@ function ToastStack({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: number
             className={cn(
               "flex items-center gap-3 rounded-2xl border px-4 py-3 shadow-float backdrop-blur-xl text-sm font-medium",
               t.type === "success"
-                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                ? "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
                 : "border-destructive/30 bg-destructive/10 text-destructive"
             )}
           >
@@ -342,7 +342,7 @@ function Avatar({ name }: { name: string }) {
       <div className="h-24 w-24 rounded-3xl bg-gradient-to-br from-primary to-accent flex items-center justify-center text-3xl font-black text-white shadow-float">
         {initials}
       </div>
-      <div className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-xl bg-emerald-500 shadow-soft">
+      <div className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-xl bg-amber-500 shadow-soft">
         <ShieldCheck className="h-3.5 w-3.5 text-white" />
       </div>
     </div>
@@ -394,9 +394,9 @@ function PhoneField({
         <div className="flex items-center gap-2 rounded-xl border border-border bg-card/40 px-4 py-3">
           <Phone className="h-4 w-4 shrink-0 text-muted-foreground" />
           <span className="flex-1 text-sm">{phone}</span>
-          <div className="flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5">
-            <ShieldCheck className="h-3 w-3 text-emerald-500" />
-            <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">Verified</span>
+          <div className="flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-0.5">
+            <ShieldCheck className="h-3 w-3 text-amber-500" />
+            <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">Verified</span>
           </div>
           <Lock className="h-3.5 w-3.5 text-muted-foreground/50" />
         </div>
@@ -647,7 +647,7 @@ function ProfileContent() {
                     <span className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
                       <Zap className="h-3 w-3" /> Pro Plan
                     </span>
-                    <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                    <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-600 dark:text-amber-400">
                       <Activity className="h-3 w-3" /> Active
                     </span>
                   </div>
@@ -717,7 +717,7 @@ function ProfileContent() {
                 </div>
               </div>
               {user.has_passkey ? (
-                <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+                <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm font-semibold text-amber-600 dark:text-amber-400">
                   <Check className="h-4 w-4" /> Enabled
                 </div>
               ) : (

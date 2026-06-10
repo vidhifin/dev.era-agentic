@@ -67,13 +67,13 @@ function DataIngestionVisual() {
           animate={{ opacity: [0, 1, 1, 0.4], x: 0 }}
           transition={{ duration: 2.4, delay: i * 0.28, repeat: Infinity, repeatDelay: 1.2 }}
         >
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(16,185,129,0.8)]" />
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(16,185,129,0.8)]" />
           <div className="h-[6px] rounded-full bg-foreground/10" style={{ width: `${55 + i * 12}px` }} />
-          <span className="text-[10px] font-medium text-emerald-400/70">{src}</span>
+          <span className="text-[10px] font-medium text-amber-400/70">{src}</span>
         </motion.div>
       ))}
       <motion.div
-        className="absolute right-0 top-1/2 -translate-y-1/2 text-[10px] text-emerald-300/60 font-mono"
+        className="absolute right-0 top-1/2 -translate-y-1/2 text-[10px] text-amber-300/60 font-mono"
         animate={{ opacity: [0.4, 1, 0.4] }}
         transition={{ duration: 2, repeat: Infinity }}
       >
@@ -276,11 +276,11 @@ const STEPS: Step[] = [
 
 const colorMap: Record<ColorKey, { chip: string; border: string; iconBg: string; iconText: string; numText: string }> = {
   emerald: {
-    chip: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-    border: "hover:border-emerald-500/50",
-    iconBg: "bg-emerald-500/15",
-    iconText: "text-emerald-400",
-    numText: "text-emerald-500/40",
+    chip: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+    border: "hover:border-amber-500/50",
+    iconBg: "bg-amber-500/15",
+    iconText: "text-amber-400",
+    numText: "text-amber-500/40",
   },
   purple: {
     chip: "bg-purple-500/15 text-purple-300 border-purple-500/30",
@@ -363,7 +363,7 @@ function HeroSection() {
           variants={popIn}
           className="inline-flex items-center gap-2 rounded-full border border-foreground/10 bg-foreground/[0.04] px-4 py-1.5 text-sm text-foreground/60 backdrop-blur-md"
         >
-          <Activity className="h-3.5 w-3.5 text-emerald-400" />
+          <Activity className="h-3.5 w-3.5 text-amber-400" />
           Institutional infrastructure, retail access
         </motion.div>
 
@@ -423,11 +423,11 @@ function TimelineLine({ progress }: { progress: ReturnType<typeof useSpring> }) 
       <div className="absolute inset-0 bg-foreground/[0.06]" />
       <motion.div
         style={{ height, originY: 0 }}
-        className="absolute left-0 right-0 top-0 bg-gradient-to-b from-emerald-400 via-purple-500 to-amber-400"
+        className="absolute left-0 right-0 top-0 bg-gradient-to-b from-amber-400 via-purple-500 to-amber-400"
       />
       <motion.div
         style={{ height, originY: 0 }}
-        className="absolute left-0 right-0 top-0 bg-gradient-to-b from-emerald-400 via-purple-500 to-amber-400 blur-sm opacity-60"
+        className="absolute left-0 right-0 top-0 bg-gradient-to-b from-amber-400 via-purple-500 to-amber-400 blur-sm opacity-60"
       />
     </div>
   );
@@ -621,7 +621,7 @@ function ComparisonStrip() {
         >
           <div className="grid grid-cols-3 border-b border-foreground/[0.08] bg-foreground/[0.04] px-6 py-3 text-xs font-semibold uppercase tracking-widest text-foreground/40">
             <span>Metric</span>
-            <span className="text-emerald-400">ERA AI</span>
+            <span className="text-amber-400">ERA AI</span>
             <span>Legacy</span>
           </div>
           {rows.map((row, i) => (
@@ -634,7 +634,7 @@ function ComparisonStrip() {
               )}
             >
               <span className="font-medium text-foreground/60">{row.metric}</span>
-              <span className="font-semibold text-emerald-400">{row.era}</span>
+              <span className="font-semibold text-amber-400">{row.era}</span>
               <span className="text-foreground/30 line-through">{row.legacy}</span>
             </motion.div>
           ))}
@@ -659,12 +659,12 @@ function CTASection() {
         className="relative overflow-hidden rounded-3xl border border-foreground/[0.1] bg-foreground/[0.03] p-12 text-center backdrop-blur-2xl"
         style={{ boxShadow: "0 0 80px rgba(16,185,129,0.1), 0 0 120px rgba(139,92,246,0.08)" }}
       >
-        <div className="pointer-events-none absolute -left-16 -top-16 h-64 w-64 rounded-full bg-emerald-500/10 blur-3xl" />
+        <div className="pointer-events-none absolute -left-16 -top-16 h-64 w-64 rounded-full bg-amber-500/10 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-16 -right-16 h-64 w-64 rounded-full bg-purple-500/10 blur-3xl" />
 
         <div className="relative z-10 flex flex-col items-center gap-7">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-500/30 bg-emerald-500/10">
-            <Rocket className="h-6 w-6 text-emerald-400" />
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/10">
+            <Rocket className="h-6 w-6 text-amber-400" />
           </div>
 
           <div>
@@ -711,7 +711,7 @@ function CTASection() {
             {["No credit card required", "14-day free trial", "Cancel anytime", "SEBI compliant"].map(
               (t) => (
                 <span key={t} className="flex items-center gap-1.5">
-                  <CheckCircle2 className="h-3 w-3 text-emerald-500/60" />
+                  <CheckCircle2 className="h-3 w-3 text-amber-500/60" />
                   {t}
                 </span>
               )

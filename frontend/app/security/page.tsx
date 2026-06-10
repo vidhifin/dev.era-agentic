@@ -81,12 +81,12 @@ export default function SecurityPage() {
 
         {/* Status badge */}
         <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5, duration: 0.5 }}
-          className="mt-10 inline-flex items-center gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-6 py-3">
+          className="mt-10 inline-flex items-center gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-6 py-3">
           <span className="relative flex h-2.5 w-2.5">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400" />
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
+            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-amber-400" />
           </span>
-          <span className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">All systems operational · 99.97% uptime (30d)</span>
+          <span className="text-sm font-semibold text-amber-600 dark:text-amber-400">All systems operational · 99.97% uptime (30d)</span>
         </motion.div>
       </section>
 

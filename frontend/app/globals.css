@@ -13,41 +13,41 @@
   --card-foreground: oklch(0.17 0.012 165);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.17 0.012 165);
-  --primary: oklch(0.62 0.17 160);          /* signature ERA green, AA-readable */
-  --primary-foreground: oklch(0.99 0.01 160);
+  --primary: oklch(0.78 0.15 80);           /* ERA gold — institutional accent */
+  --primary-foreground: oklch(0.22 0.03 80); /* dark ink on gold (AA) */
   --secondary: oklch(0.965 0.007 106);      /* warm light surface */
   --secondary-foreground: oklch(0.26 0.012 165);
   --muted: oklch(0.965 0.007 106);
   --muted-foreground: oklch(0.45 0.012 240); /* slate secondary text — passes AA */
-  --accent: oklch(0.55 0.22 250);
-  --accent-foreground: oklch(0.99 0.01 250);
+  --accent: oklch(0.78 0.15 80);            /* gold accent */
+  --accent-foreground: oklch(0.22 0.03 80);
   --destructive: oklch(0.58 0.22 25);
   --destructive-foreground: oklch(0.99 0.01 25);
   --border: oklch(0 0 0 / 0.16);            /* visible separators (was 0.06 — nearly invisible) */
   --input: oklch(0 0 0 / 0.22);             /* clearer edges on textboxes/buttons */
-  --ring: oklch(0.62 0.17 160 / 0.45);
+  --ring: oklch(0.78 0.15 80 / 0.5);
 
-  /* Fintech specific colors */
-  --profit: oklch(0.58 0.16 160);
-  --loss: oklch(0.58 0.22 25);
-  --ai-accent: oklch(0.55 0.22 250);
-  --chart-glow: oklch(0.62 0.17 160 / 0.18);
+  /* Fintech specific colors — green/red stay strictly directional */
+  --profit: oklch(0.58 0.16 160);          /* green — gains */
+  --loss: oklch(0.58 0.22 25);             /* red — losses */
+  --ai-accent: oklch(0.78 0.15 80);        /* gold */
+  --chart-glow: oklch(0.78 0.15 80 / 0.18);
 
-  --chart-1: oklch(0.58 0.16 160);
-  --chart-2: oklch(0.55 0.22 250);
-  --chart-3: oklch(0.62 0.22 15);
-  --chart-4: oklch(0.70 0.15 80);
-  --chart-5: oklch(0.55 0.18 300);
+  --chart-1: oklch(0.78 0.15 80);          /* gold */
+  --chart-2: oklch(0.58 0.16 160);         /* green — up */
+  --chart-3: oklch(0.62 0.22 25);          /* red — down */
+  --chart-4: oklch(0.70 0.13 95);          /* amber */
+  --chart-5: oklch(0.45 0.02 250);         /* slate */
   --radius: 0.75rem;
 
   --sidebar: oklch(1 0 0);                   /* white sidebar floats on warm paper */
   --sidebar-foreground: oklch(0.26 0.012 165);
-  --sidebar-primary: oklch(0.62 0.17 160);
-  --sidebar-primary-foreground: oklch(0.99 0.01 160);
+  --sidebar-primary: oklch(0.78 0.15 80);
+  --sidebar-primary-foreground: oklch(0.22 0.03 80);
   --sidebar-accent: oklch(0.965 0.007 106);
   --sidebar-accent-foreground: oklch(0.17 0.012 165);
   --sidebar-border: oklch(0 0 0 / 0.06);
-  --sidebar-ring: oklch(0.62 0.17 160 / 0.45);
+  --sidebar-ring: oklch(0.78 0.15 80 / 0.5);
 
   /* Theme-aware surface helpers (used by .glass / inline auth pages) */
   --glass-bg: oklch(1 0 0 / 0.72);
@@ -63,8 +63,8 @@
 }
 
 .dark {
-  --glass-bg: oklch(0.12 0.008 165 / 0.8);
-  --glass-border: oklch(0.30 0.01 165 / 0.2);
+  --glass-bg: oklch(0.14 0.004 250 / 0.8);
+  --glass-border: oklch(0.30 0.004 250 / 0.25);
   --overlay-subtle: oklch(1 0 0 / 0.02);
   --overlay-hover: oklch(1 0 0 / 0.06);
   /* In dark mode depth comes from glow, not drop-shadow — keep these deep & quiet */
@@ -72,38 +72,38 @@
   --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 20px -6px rgba(0, 0, 0, 0.45);
   --shadow-card: 0 8px 30px -12px rgba(0, 0, 0, 0.6);
   --shadow-float: 0 16px 50px -12px rgba(0, 0, 0, 0.7);
-  --background: oklch(0.09 0.005 165);
-  --foreground: oklch(0.95 0.01 165);
-  --card: oklch(0.12 0.008 165);
-  --card-foreground: oklch(0.95 0.01 165);
-  --popover: oklch(0.11 0.008 165);
-  --popover-foreground: oklch(0.95 0.01 165);
-  --primary: oklch(0.72 0.19 160);
-  --primary-foreground: oklch(0.1 0.01 160);
-  --secondary: oklch(0.18 0.01 165);
-  --secondary-foreground: oklch(0.9 0.01 165);
-  --muted: oklch(0.16 0.008 165);
-  --muted-foreground: oklch(0.55 0.01 165);
-  --accent: oklch(0.55 0.22 250);
-  --accent-foreground: oklch(0.98 0.01 250);
-  --destructive: oklch(0.6 0.2 25);
+  --background: oklch(0.11 0.004 250);       /* near-black terminal */
+  --foreground: oklch(0.95 0.004 250);       /* white ink */
+  --card: oklch(0.14 0.004 250);
+  --card-foreground: oklch(0.95 0.004 250);
+  --popover: oklch(0.13 0.004 250);
+  --popover-foreground: oklch(0.95 0.004 250);
+  --primary: oklch(0.80 0.155 82);           /* ERA gold */
+  --primary-foreground: oklch(0.16 0.02 82); /* dark ink on gold */
+  --secondary: oklch(0.18 0.004 250);
+  --secondary-foreground: oklch(0.92 0.004 250);
+  --muted: oklch(0.16 0.004 250);
+  --muted-foreground: oklch(0.64 0.005 250);
+  --accent: oklch(0.80 0.155 82);            /* gold accent */
+  --accent-foreground: oklch(0.16 0.02 82);
+  --destructive: oklch(0.62 0.20 25);        /* red — losses / errors */
   --destructive-foreground: oklch(0.98 0.01 25);
-  --border: oklch(0.30 0.01 165);
-  --input: oklch(0.30 0.01 165);
-  --ring: oklch(0.55 0.22 250);
-  --chart-1: oklch(0.72 0.19 160);
-  --chart-2: oklch(0.55 0.22 250);
-  --chart-3: oklch(0.65 0.22 15);
-  --chart-4: oklch(0.75 0.15 80);
-  --chart-5: oklch(0.6 0.18 300);
-  --sidebar: oklch(0.08 0.005 165);
-  --sidebar-foreground: oklch(0.9 0.01 165);
-  --sidebar-primary: oklch(0.72 0.19 160);
-  --sidebar-primary-foreground: oklch(0.1 0.01 160);
-  --sidebar-accent: oklch(0.14 0.01 165);
-  --sidebar-accent-foreground: oklch(0.95 0.01 165);
-  --sidebar-border: oklch(0.18 0.01 165);
-  --sidebar-ring: oklch(0.55 0.22 250);
+  --border: oklch(0.27 0.004 250);           /* neutral gray separators */
+  --input: oklch(0.27 0.004 250);
+  --ring: oklch(0.80 0.155 82);
+  --chart-1: oklch(0.80 0.155 82);           /* gold */
+  --chart-2: oklch(0.72 0.17 155);           /* green — up */
+  --chart-3: oklch(0.62 0.20 25);            /* red — down */
+  --chart-4: oklch(0.86 0.12 92);            /* light amber */
+  --chart-5: oklch(0.80 0.008 250);          /* neutral white */
+  --sidebar: oklch(0.09 0.004 250);
+  --sidebar-foreground: oklch(0.90 0.004 250);
+  --sidebar-primary: oklch(0.80 0.155 82);
+  --sidebar-primary-foreground: oklch(0.16 0.02 82);
+  --sidebar-accent: oklch(0.15 0.004 250);
+  --sidebar-accent-foreground: oklch(0.95 0.004 250);
+  --sidebar-border: oklch(0.18 0.004 250);
+  --sidebar-ring: oklch(0.80 0.155 82);
 }
 
 @theme inline {
@@ -353,4 +353,9 @@
   to {
     stroke-dashoffset: 0;
   }
+}
+
+/* Audio-Intercept transcript caret */
+@keyframes eraBlink {
+  50% { opacity: 0.2; }
 }

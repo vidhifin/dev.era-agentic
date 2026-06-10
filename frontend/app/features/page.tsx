@@ -314,7 +314,7 @@ const features = [
     description:
       "A real-time composite health signal synthesizing volatility regimes, liquidity depth, correlation breakdowns, and global macro overlays into a single dashboard — so you see systemic risk before it surfaces in P&L.",
     icon: BarChart3,
-    accentClass: "text-teal-400",
+    accentClass: "text-amber-400",
     glow: "oklch(0.72 0.15 190 / 0.1)",
     tags: ["Factor Risk", "Macro Overlay", "Live"],
     metric: "12 Risk Factors",
@@ -354,7 +354,7 @@ function HeroSection() {
         >
           The Unfair
           <br />
-          <span className="bg-gradient-to-r from-primary via-emerald-400 to-cyan-400 bg-clip-text text-transparent">
+          <span className="bg-gradient-to-r from-primary via-amber-400 to-amber-400 bg-clip-text text-transparent">
             {typed}
             <span className="ml-0.5 inline-block w-[3px] animate-pulse bg-primary align-baseline">
               &nbsp;
@@ -453,7 +453,7 @@ function BentoSection() {
             className="text-3xl font-bold tracking-tight sm:text-4xl"
           >
             Four Systems.{" "}
-            <span className="bg-gradient-to-r from-primary to-cyan-400 bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-primary to-amber-400 bg-clip-text text-transparent">
               One Unified Edge.
             </span>
           </motion.h2>
@@ -501,7 +501,7 @@ function BentoSection() {
 
                 <div className="mt-8 flex items-end justify-between border-t border-foreground/10 pt-6">
                   <div>
-                    <div className="bg-gradient-to-r from-primary to-cyan-400 bg-clip-text text-4xl font-bold tracking-tight text-transparent">
+                    <div className="bg-gradient-to-r from-primary to-amber-400 bg-clip-text text-4xl font-bold tracking-tight text-transparent">
                       {large.metric}
                     </div>
                     <div className="mt-1 text-sm text-muted-foreground">{large.metricLabel}</div>
@@ -747,7 +747,7 @@ function ComparisonStrip() {
           </motion.div>
           <motion.h2 variants={fadeUp} className="text-3xl font-bold tracking-tight sm:text-4xl">
             Institutional Power.{" "}
-            <span className="bg-gradient-to-r from-primary to-cyan-400 bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-primary to-amber-400 bg-clip-text text-transparent">
               Zero Compromise.
             </span>
           </motion.h2>
@@ -820,7 +820,7 @@ function CTASection() {
             className="mb-4 text-4xl font-bold tracking-tight sm:text-5xl"
           >
             The Edge You've Been{" "}
-            <span className="bg-gradient-to-r from-primary to-cyan-400 bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-primary to-amber-400 bg-clip-text text-transparent">
               Missing.
             </span>
           </motion.h2>

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Mic, X, Loader2, Zap, Volume2 } from 'lucide-react'
+import { Mic, X, Loader2 } from 'lucide-react'
 import { useRouter, usePathname } from 'next/navigation'
 import Vapi from '@vapi-ai/web'
 import { getAssistantOverrides } from './config'
@@ -16,12 +16,16 @@ type SpeechMode  = 'listening' | 'speaking'
 
 const BAR_COUNT = 36
 
+// Audio-Intercept palette: emerald = you (PRIMARY ASSET), gold = ERA (ANALOG INTERFACE)
+const EMER = '#34d399'
+const GOLD = '#f0b429'
+
 const STATE_CONFIG = {
-  idle:      { glow: 'rgba(16,185,129,0.35)', ring: '#10b981', label: 'ERA Voice'    },
-  open:      { glow: 'rgba(16,185,129,0.25)', ring: '#10b981', label: 'Tap to start' },
-  loading:   { glow: 'rgba(139,92,246,0.55)', ring: '#8b5cf6', label: 'Connecting…'  },
-  active:    { glow: 'rgba(34,211,238,0.45)', ring: '#22d3ee', label: 'Live'         },
-  minimized: { glow: 'rgba(34,211,238,0.20)', ring: '#22d3ee', label: 'Ending…'      },
+  idle:      { glow: 'rgba(52,211,153,0.30)', ring: EMER,      label: 'STANDBY'      },
+  open:      { glow: 'rgba(52,211,153,0.25)', ring: EMER,      label: 'CHANNEL OPEN' },
+  loading:   { glow: 'rgba(240,180,41,0.45)', ring: GOLD,      label: 'LINKING…'     },
+  active:    { glow: 'rgba(240,180,41,0.40)', ring: GOLD,      label: 'LIVE'         },
+  minimized: { glow: 'rgba(240,180,41,0.20)', ring: GOLD,      label: 'ENDING…'      },
 } as const
 
 const CONNECT_TIMEOUT_MS = 20_000
@@ -39,9 +43,10 @@ function activeBars(t: number, vol: number): number[] {
   const center = BAR_COUNT / 2
   return Array.from({ length: BAR_COUNT }, (_, i) => {
     const dist     = Math.abs(i - center) / center
-    const envelope = (1 - dist * 0.5) * 42 * vol
-    const wave     = Math.sin(t * 3.5 + i * 0.55) * 10 * vol
-    return Math.max(4, envelope + wave + 4)
+    // POI "intercept" envelope — louder at the edges, dip through the middle
+    const envelope = (0.35 + 0.65 * Math.pow(dist, 1.5)) * 44 * vol
+    const wave     = Math.sin(t * 3.5 + i * 0.55) * 9 * vol
+    return Math.max(3, envelope + wave + 3)
   })
 }
 
@@ -387,10 +392,9 @@ export function VoiceAgent() {
       ? speechMode === 'speaking' ? 'ERA Speaking' : 'Listening…'
       : cfg.label
 
-  const statusColor =
-    state === 'active' && speechMode === 'speaking'
-      ? '#22d3ee'
-      : cfg.ring
+  // Emerald while the user (PRIMARY ASSET) speaks, gold while ERA replies
+  const speaking = state === 'active' && speechMode === 'speaking'
+  const liveColor = state === 'active' ? (speaking ? GOLD : EMER) : cfg.ring
 
   // ─── Render ──────────────────────────────────────────────────────────────────
 
@@ -445,18 +449,18 @@ export function VoiceAgent() {
             className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-3 py-2 rounded-full cursor-pointer focus:outline-none"
             style={{
               background: 'rgba(10,16,18,0.90)',
-              border: '1px solid rgba(34,211,238,0.40)',
+              border: '1px solid rgba(240,180,41,0.40)',
               backdropFilter: 'blur(16px)',
-              boxShadow: '0 4px 20px rgba(34,211,238,0.15)',
+              boxShadow: '0 4px 20px rgba(240,180,41,0.15)',
             }}
           >
             <motion.span
               className="w-2 h-2 rounded-full"
-              style={{ background: '#22d3ee' }}
+              style={{ background: GOLD }}
               animate={{ opacity: [1, 0.25, 1] }}
               transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
             />
-            <span className="text-[11px] font-semibold tracking-wider text-cyan-400 uppercase">
+            <span className="text-[11px] font-semibold tracking-wider uppercase" style={{ color: GOLD }}>
               ERA · Ending
             </span>
           </motion.button>
@@ -481,292 +485,167 @@ export function VoiceAgent() {
               onClick={handleClose}
             />
 
-            {/* Panel */}
+            {/* Panel — AUDIO INTERCEPT */}
             <motion.div
-              className="relative w-full max-w-md overflow-hidden rounded-3xl"
-              initial={{ y: 64, scale: 0.96, opacity: 0 }}
-              animate={{ y: 0,   scale: 1,    opacity: 1 }}
-              exit={{    y: 64,  scale: 0.96, opacity: 0 }}
+              className="relative w-full max-w-lg overflow-hidden"
+              initial={{ y: 56, scale: 0.97, opacity: 0 }}
+              animate={{ y: 0,  scale: 1,    opacity: 1 }}
+              exit={{    y: 56, scale: 0.97, opacity: 0 }}
               transition={{ type: 'spring', stiffness: 360, damping: 32 }}
               style={{
-                background: 'rgba(8,14,16,0.93)',
-                border: `1px solid ${cfg.ring}28`,
-                backdropFilter: 'blur(28px)',
-                boxShadow: `0 0 64px ${cfg.glow}, 0 48px 80px rgba(0,0,0,0.65)`,
+                background: 'rgba(5,9,11,0.94)',
+                border: `1px solid ${liveColor}55`,
+                backdropFilter: 'blur(22px)',
+                boxShadow: `0 0 60px ${cfg.glow}, 0 40px 80px rgba(0,0,0,0.72)`,
+                fontFamily: '"SF Mono", ui-monospace, Menlo, Consolas, monospace',
                 transition: 'border-color 0.5s ease, box-shadow 0.5s ease',
               }}
             >
-              {/* Radial gradient header wash */}
-              <div
-                className="absolute inset-0 pointer-events-none"
-                style={{
-                  background: `radial-gradient(ellipse at 50% 0%, ${cfg.glow} 0%, transparent 62%)`,
-                  transition: 'background 0.6s ease',
-                }}
-              />
+              {/* corner ticks */}
+              {[
+                { top: -1, left: -1, borderRight: 0, borderBottom: 0 },
+                { top: -1, right: -1, borderLeft: 0, borderBottom: 0 },
+                { bottom: -1, left: -1, borderRight: 0, borderTop: 0 },
+                { bottom: -1, right: -1, borderLeft: 0, borderTop: 0 },
+              ].map((pos, i) => (
+                <span key={i} className="absolute pointer-events-none"
+                  style={{ width: 13, height: 13, border: `1px solid ${liveColor}`, opacity: 0.8, ...pos }} />
+              ))}
 
-              <div className="relative z-10 flex flex-col items-center px-8 pt-7 pb-8 gap-5">
+              {/* scanline wash */}
+              <div className="absolute inset-0 pointer-events-none" style={{
+                background: 'repeating-linear-gradient(to bottom, transparent 0 2px, rgba(0,0,0,0.18) 2px 3px)',
+                opacity: 0.25,
+              }} />
+
+              <div className="relative z-10">
 
                 {/* ── Header ──────────────────────────────────────────────── */}
-                <div className="flex w-full items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Zap className="w-4 h-4 text-emerald-400" />
-                    <span className="text-xs font-semibold tracking-widest text-emerald-400 uppercase">
-                      ERA Voice Agent
+                <div className="flex w-full items-center justify-between px-4 py-3"
+                     style={{ borderBottom: `1px solid ${liveColor}33` }}>
+                  <span className="text-sm font-semibold text-white" style={{ letterSpacing: '0.34em' }}>
+                    AUDIO INTERCEPT
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <span className="flex items-center gap-2 text-[11px]" style={{ color: 'rgba(255,255,255,0.5)', letterSpacing: '0.18em' }}>
+                      <motion.span style={{ width: 8, height: 8, borderRadius: '50%', background: liveColor, boxShadow: `0 0 9px ${liveColor}` }}
+                        animate={{ opacity: [1, 0.25, 1] }} transition={{ duration: 1.3, repeat: Infinity }} />
+                      {statusLabel} · CH&nbsp;01
                     </span>
+                    <button onClick={handleClose}
+                      className="flex items-center justify-center w-6 h-6 text-white/40 hover:text-white/80 transition-colors"
+                      aria-label="Close voice agent">
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
-                  <button
-                    onClick={handleClose}
-                    className="flex items-center justify-center w-7 h-7 rounded-full text-white/40 hover:text-white/80 hover:bg-white/10 transition-colors"
-                    aria-label="Close voice agent"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
                 </div>
 
-                {/* ── Orb ─────────────────────────────────────────────────── */}
-                <div
-                  className="relative flex items-center justify-center my-1"
-                  style={{ width: 180, height: 180 }}
-                >
-                  {/* Atmospheric glow */}
-                  <motion.div
-                    className="absolute rounded-full pointer-events-none"
-                    style={{
-                      width: 180, height: 180,
-                      background: `radial-gradient(circle, ${cfg.glow} 0%, transparent 70%)`,
-                    }}
-                    animate={{
-                      scale:   state === 'active' ? 1 + volumeLevel * 0.28 : 1,
-                      opacity: state === 'active' ? 0.55 + volumeLevel * 0.45 : 0.4,
-                    }}
-                    transition={{ duration: 0.08 }}
-                  />
-
-                  {/* Ring 3 */}
-                  <motion.div
-                    className="absolute rounded-full pointer-events-none"
-                    style={{ width: 148, height: 148, border: `1px solid ${cfg.ring}55` }}
-                    animate={{ scale: state === 'active' ? 1 + volumeLevel * 0.14 : 1 }}
-                    transition={{ duration: 0.08 }}
-                  />
-
-                  {/* Ring 2 */}
-                  <motion.div
-                    className="absolute rounded-full pointer-events-none"
-                    style={{ width: 114, height: 114, border: `1.5px solid ${cfg.ring}88` }}
-                    animate={{ scale: state === 'active' ? 1 + volumeLevel * 0.09 : 1 }}
-                    transition={{ duration: 0.08 }}
-                  />
-
-                  {/* Main orb — clickable */}
-                  <motion.div
-                    className="absolute rounded-full overflow-hidden cursor-pointer shadow-2xl"
-                    style={{ width: 82, height: 82 }}
-                    onClick={toggleCall}
-                    animate={{ scale: state === 'active' ? 1 + volumeLevel * 0.07 : 1 }}
-                    whileHover={{ scale: state === 'active' ? undefined : 1.06 }}
-                    whileTap={{ scale: 0.93 }}
-                    transition={{ duration: 0.08 }}
-                  >
-                    {/* Spinner ring for loading state */}
-                    {state === 'loading' && (
-                      <motion.div
-                        className="absolute inset-0 rounded-full"
+                {/* ── Subjects ────────────────────────────────────────────── */}
+                <div className="flex items-center gap-2 px-4 py-2.5" style={{ borderBottom: '1px solid rgba(210,225,220,0.10)' }}>
+                  <span className="text-[11px]" style={{ color: 'rgba(255,255,255,0.4)', letterSpacing: '0.2em' }}>SUBJECTS:</span>
+                  {([
+                    { label: 'PRIMARY ASSET',    on: state === 'active' && !speaking, color: EMER },
+                    { label: 'ANALOG INTERFACE', on: speaking,                         color: GOLD },
+                  ] as const).map((s, i) => (
+                    <span key={i}>
+                      {i === 1 && <span className="mx-1" style={{ color: 'rgba(210,225,220,0.2)' }}>—</span>}
+                      <span className="text-[12px] px-3 py-1"
                         style={{
-                          background:
-                            'conic-gradient(from 0deg, #8b5cf6 0%, #c084fc 35%, #8b5cf6 60%, transparent 100%)',
-                        }}
-                        animate={{ rotate: 360 }}
-                        transition={{ duration: 1.5, repeat: Infinity, ease: 'linear' }}
-                      />
-                    )}
-
-                    {/* Orb fill gradient — colour shifts by state */}
-                    <div
-                      className="absolute rounded-full"
-                      style={{
-                        inset: state === 'loading' ? 3 : 0,
-                        background:
-                          state === 'active'
-                            ? speechMode === 'speaking'
-                              ? 'radial-gradient(circle at 38% 35%, #cffafe 0%, #22d3ee 45%, #0e7490 100%)'
-                              : 'radial-gradient(circle at 38% 35%, #d1fae5 0%, #10b981 42%, #065f46 100%)'
-                            : state === 'loading'
-                            ? 'radial-gradient(circle at 38% 35%, #ede9fe 0%, #8b5cf6 45%, #4c1d95 100%)'
-                            : 'radial-gradient(circle at 38% 35%, #d1fae5 0%, #10b981 45%, #064e3b 100%)',
-                        transition: 'background 0.45s ease, inset 0.3s ease',
-                      }}
-                    />
-
-                    {/* Icon */}
-                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                      {state === 'loading' && (
-                        <Loader2 className="w-6 h-6 text-white/90 animate-spin" />
-                      )}
-                      {state === 'active' && speechMode === 'speaking' && (
-                        <Volume2 className="w-6 h-6 text-white drop-shadow" />
-                      )}
-                      {state === 'active' && speechMode === 'listening' && (
-                        <Mic className="w-6 h-6 text-white drop-shadow" />
-                      )}
-                      {state === 'open' && (
-                        <Mic className="w-6 h-6 text-white/75" />
-                      )}
-                    </div>
-                  </motion.div>
-
-                  {/* Orbiting particles — active + loading states */}
-                  <AnimatePresence>
-                    {(state === 'active' || state === 'loading') &&
-                      [0, 1, 2, 3, 4].map(i => (
-                        <motion.div
-                          key={i}
-                          className="absolute rounded-full pointer-events-none"
-                          style={{
-                            width: 5, height: 5,
-                            background: cfg.ring,
-                            opacity: 0.65,
-                            top: '50%', left: '50%',
-                            transformOrigin: '-46px 0px',
-                            marginTop: -2.5, marginLeft: -2.5,
-                          }}
-                          initial={{ rotate: i * 72, scale: 0 }}
-                          animate={{ rotate: i * 72 + 360, scale: [0.6, 1, 0.6] }}
-                          exit={{ scale: 0, opacity: 0 }}
-                          transition={{
-                            rotate: { duration: 4 + i * 0.45, repeat: Infinity, ease: 'linear' },
-                            scale:  { duration: 2,            repeat: Infinity, delay: i * 0.4  },
-                          }}
-                        />
-                      ))
-                    }
-                  </AnimatePresence>
-                </div>
-
-                {/* ── Status label ─────────────────────────────────────────── */}
-                <motion.p
-                  key={statusLabel}
-                  initial={{ opacity: 0, y: 5 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="text-xs font-semibold tracking-widest uppercase -mt-2"
-                  style={{ color: statusColor, transition: 'color 0.4s ease' }}
-                >
-                  {statusLabel}
-                </motion.p>
-
-                {/* ── Waveform bars ────────────────────────────────────────── */}
-                <div
-                  className="flex items-end justify-center gap-[2.5px] w-full"
-                  style={{ height: 52 }}
-                >
-                  {bars.map((h, i) => (
-                    <motion.div
-                      key={i}
-                      className="flex-shrink-0 rounded-full"
-                      style={{
-                        width: 3,
-                        minHeight: 4,
-                        height: h,
-                        background: state === 'open' ? 'rgba(16,185,129,0.32)' : cfg.ring,
-                        opacity: state === 'open' ? 0.45 : 0.82,
-                        transition: 'background 0.45s ease, opacity 0.45s ease',
-                      }}
-                      animate={{ height: h }}
-                      transition={{ duration: 0.07, ease: 'linear' }}
-                    />
+                          letterSpacing: '0.14em',
+                          color: s.on ? '#08120d' : 'rgba(255,255,255,0.4)',
+                          background: s.on ? s.color : 'transparent',
+                          border: `1px solid ${s.on ? s.color : 'rgba(210,225,220,0.14)'}`,
+                          fontWeight: s.on ? 600 : 400,
+                          boxShadow: s.on ? `0 0 14px ${s.color}66` : 'none',
+                          transition: 'all 0.25s ease',
+                        }}>
+                        {s.label}
+                      </span>
+                    </span>
                   ))}
                 </div>
 
-                {/* ── Live transcripts (active only) ───────────────────────── */}
-                <AnimatePresence>
-                  {state === 'active' && (userText || aiText) && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0 }}
-                      className="w-full flex flex-col gap-2"
-                    >
-                      {userText && (
-                        <div
-                          className="w-full rounded-xl px-4 py-3"
-                          style={{
-                            background: 'rgba(16,185,129,0.06)',
-                            border: '1px solid rgba(16,185,129,0.18)',
-                          }}
-                        >
-                          <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400/60 mb-1">
-                            You
-                          </p>
-                          <p className="text-sm text-white/80 leading-relaxed">{userText}</p>
-                        </div>
-                      )}
-                      {aiText && (
-                        <div
-                          className="w-full rounded-xl px-4 py-3"
-                          style={{
-                            background: 'rgba(34,211,238,0.06)',
-                            border: '1px solid rgba(34,211,238,0.18)',
-                          }}
-                        >
-                          <p className="text-[10px] font-semibold uppercase tracking-wider text-cyan-400/60 mb-1">
-                            ERA
-                          </p>
-                          <p className="text-sm text-white/85 leading-relaxed">{aiText}</p>
-                        </div>
-                      )}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                {/* ── Waveform ────────────────────────────────────────────── */}
+                <div className="relative px-4 pt-5 pb-2">
+                  <span className="absolute left-4 top-3 text-[11px]" style={{ color: 'rgba(255,255,255,0.35)', letterSpacing: '0.22em' }}>
+                    CONVERSATION ANALYSIS
+                  </span>
+                  <div className="flex items-center justify-center gap-[2px] w-full" style={{ height: 120 }}>
+                    {bars.map((h, i) => (
+                      <motion.div key={i} className="flex-shrink-0"
+                        style={{
+                          width: 3,
+                          minHeight: 3,
+                          height: h,
+                          background: state === 'open' || state === 'loading' ? `${liveColor}55` : liveColor,
+                          boxShadow: state === 'active' ? `0 0 5px ${liveColor}77` : 'none',
+                          transition: 'background 0.4s ease',
+                        }}
+                        animate={{ height: h }}
+                        transition={{ duration: 0.07, ease: 'linear' }} />
+                    ))}
+                  </div>
+                </div>
 
-                {/* ── Error ────────────────────────────────────────────────── */}
-                <AnimatePresence>
-                  {error && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0 }}
-                      className="w-full rounded-xl px-4 py-3 border border-red-500/20 bg-red-500/08 text-center"
-                    >
-                      <p className="text-sm text-red-400">{error}</p>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-
-                {/* ── Start / stop button ──────────────────────────────────── */}
-                {(state === 'open' || state === 'active') && (
-                  <motion.button
-                    className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-medium transition-all"
-                    style={
-                      state === 'active'
-                        ? {
-                            color: '#f87171',
-                            background: 'rgba(239,68,68,0.08)',
-                            border: '1px solid rgba(239,68,68,0.25)',
-                          }
-                        : {
-                            color: '#34d399',
-                            background: 'rgba(16,185,129,0.10)',
-                            border: '1px solid rgba(16,185,129,0.30)',
-                          }
-                    }
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.97 }}
-                    onClick={toggleCall}
-                  >
-                    {state === 'active' ? (
-                      <>
-                        <X className="w-4 h-4" />
-                        End Session
-                      </>
+                {/* ── Transcript ──────────────────────────────────────────── */}
+                <div className="px-4 pb-3" style={{ minHeight: 78 }}>
+                  <AnimatePresence mode="wait">
+                    {state === 'active' && (userText || aiText) ? (
+                      <motion.div key={speaking ? 'ai' : 'you'}
+                        initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+                        <p className="text-[11px] mb-1.5" style={{ color: speaking ? GOLD : EMER, letterSpacing: '0.2em' }}>
+                          {speaking ? 'ANALOG INTERFACE' : 'PRIMARY ASSET'}
+                        </p>
+                        <p className="text-white leading-snug" style={{ fontSize: 18 }}>
+                          {speaking ? (aiText || userText) : (userText || aiText)}
+                          <span className="inline-block align-middle ml-1"
+                            style={{ width: 8, height: 18, background: speaking ? GOLD : EMER, animation: 'eraBlink 1s steps(1) infinite' }} />
+                        </p>
+                      </motion.div>
                     ) : (
-                      <>
-                        <Mic className="w-4 h-4" />
-                        Start Talking
-                      </>
+                      <p className="text-[13px] pt-4" style={{ color: 'rgba(255,255,255,0.35)', letterSpacing: '0.06em' }}>
+                        {state === 'loading' ? 'Establishing secure link…'
+                          : state === 'active' ? 'Listening — ask about any company, valuation, or screen.'
+                          : 'Tap START to open the channel.'}
+                      </p>
                     )}
-                  </motion.button>
+                  </AnimatePresence>
+                </div>
+
+                {/* ── Error ───────────────────────────────────────────────── */}
+                {error && (
+                  <div className="mx-4 mb-3 px-3 py-2 text-center"
+                       style={{ border: '1px solid rgba(239,68,68,0.3)', background: 'rgba(239,68,68,0.08)' }}>
+                    <p className="text-[13px]" style={{ color: '#f87171' }}>{error}</p>
+                  </div>
                 )}
+
+                {/* ── Footer / control ────────────────────────────────────── */}
+                <div className="flex items-center justify-between px-4 py-3" style={{ borderTop: '1px solid rgba(210,225,220,0.10)' }}>
+                  <span className="text-[11px]" style={{ color: 'rgba(255,255,255,0.4)', letterSpacing: '0.16em' }}>
+                    ERA · 2026 · SECURE
+                  </span>
+                  {(state === 'open' || state === 'active' || state === 'loading') && (
+                    <motion.button
+                      className="flex items-center gap-2 px-4 py-2 text-[11px] uppercase"
+                      style={
+                        state === 'active'
+                          ? { color: '#f87171', border: '1px solid rgba(239,68,68,0.4)', letterSpacing: '0.16em' }
+                          : { color: GOLD,      border: `1px solid ${GOLD}66`,            letterSpacing: '0.16em' }
+                      }
+                      whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}
+                      onClick={toggleCall} disabled={state === 'loading'}
+                    >
+                      {state === 'loading' ? (
+                        <><Loader2 className="w-4 h-4 animate-spin" /> Linking…</>
+                      ) : state === 'active' ? (
+                        <><X className="w-4 h-4" /> End</>
+                      ) : (
+                        <><Mic className="w-4 h-4" /> Start</>
+                      )}
+                    </motion.button>
+                  )}
+                </div>
 
               </div>
             </motion.div>

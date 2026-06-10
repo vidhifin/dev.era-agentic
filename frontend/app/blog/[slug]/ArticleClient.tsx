@@ -220,7 +220,7 @@ function SocialShare({ title }: { title: string }) {
         href={`https://wa.me/?text=${text}%20${enc}`}
         target="_blank"
         rel="noopener noreferrer"
-        className="flex h-9 w-9 items-center justify-center rounded-full border border-border/50 bg-muted/20 text-muted-foreground transition-all hover:border-emerald-500/50 hover:bg-emerald-500/10 hover:text-emerald-400"
+        className="flex h-9 w-9 items-center justify-center rounded-full border border-border/50 bg-muted/20 text-muted-foreground transition-all hover:border-amber-500/50 hover:bg-amber-500/10 hover:text-amber-400"
         aria-label="Share on WhatsApp"
       >
         <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">
@@ -233,7 +233,7 @@ function SocialShare({ title }: { title: string }) {
       >
         {copied ? (
           <>
-            <Check className="h-3.5 w-3.5 text-emerald-400" /> Copied!
+            <Check className="h-3.5 w-3.5 text-amber-400" /> Copied!
           </>
         ) : (
           <>
@@ -274,7 +274,7 @@ function CodeBlock({ children, inline, className: _cls }: {
           className="rounded-md bg-white/10 p-1.5 text-zinc-400 hover:bg-white/20 hover:text-white transition-colors backdrop-blur-md"
         >
           {copied ? (
-            <Check className="h-4 w-4 text-emerald-400" />
+            <Check className="h-4 w-4 text-amber-400" />
           ) : (
             <Copy className="h-4 w-4" />
           )}

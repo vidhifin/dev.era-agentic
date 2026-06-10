@@ -99,7 +99,7 @@ export default function CookiesPage() {
                       {ct.required ? (
                         <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">Always on</span>
                       ) : (
-                        <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", enabled ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-border text-muted-foreground")}>
+                        <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", enabled ? "bg-amber-500/10 text-amber-600 dark:text-amber-400" : "bg-border text-muted-foreground")}>
                           {enabled ? "Enabled" : "Disabled"}
                         </span>
                       )}

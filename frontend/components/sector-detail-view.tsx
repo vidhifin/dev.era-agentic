@@ -371,8 +371,8 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
                           {cmpCompanies.map((c) => {
                             const v = c[m.k];
                             const n = v != null ? Number(v) : null;
-                            const cls = vals.length > 1 && best != null && n === best ? "text-emerald-500 font-semibold"
-                              : vals.length > 1 && worst != null && n === worst ? "text-amber-500" : "";
+                            const cls = vals.length > 1 && best != null && n === best ? "text-primary font-semibold"
+                              : vals.length > 1 && worst != null && n === worst ? "text-muted-foreground" : "";
                             return <td key={c.symbol} className={"px-4 py-3 text-right font-mono " + cls}>{m.fmt(v)}</td>;
                           })}
                         </tr>

@@ -177,8 +177,8 @@ export function SectorHubView() {
           </div>
           <div className="flex items-center gap-3">
             <div className="flex h-3 w-3 items-center justify-center">
-              <span className="absolute h-3 w-3 rounded-full bg-emerald-500 opacity-75 animate-ping" />
-              <span className="relative h-2 w-2 rounded-full bg-emerald-500" />
+              <span className="absolute h-3 w-3 rounded-full bg-primary opacity-75 animate-ping" />
+              <span className="relative h-2 w-2 rounded-full bg-primary" />
             </div>
             <span className="text-xs font-mono font-bold uppercase tracking-wider text-muted-foreground">Live Market Data</span>
           </div>
