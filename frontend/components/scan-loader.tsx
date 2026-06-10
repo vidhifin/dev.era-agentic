@@ -124,13 +124,10 @@ export function ScanLoader({
           borderTop: `1px solid ${GOLD}55`,
         }}
       >
-        <span style={{ fontSize: 11, letterSpacing: "0.16em", color: "var(--muted-foreground)" }}>
-          CODENAME:
-        </span>
         <span style={{ fontSize: 12, letterSpacing: "0.14em", color: GOLD, fontWeight: 700 }}>
           {codename || "SUBJECT"}
         </span>
-        <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--muted-foreground)" }}>
+        <span style={{ marginLeft: "auto", fontSize: 12, letterSpacing: "0.14em", color: GOLD, fontWeight: 700 }}>
           {Math.round(pct)}%
         </span>
       </div>
