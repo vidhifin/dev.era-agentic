@@ -146,10 +146,10 @@ function SignalVisual() {
 
 function ExecutionVisual() {
   const steps = [
-    { label: "Order Received", ms: null },
-    { label: "Route Optimised", ms: "1.1ms" },
-    { label: "Dark Pool Check", ms: "0.8ms" },
-    { label: "Fill @ ₹2,847.40", ms: null },
+    { label: "Company selected", ms: null },
+    { label: "Models run", ms: "10+" },
+    { label: "Reasoning attached", ms: "cited" },
+    { label: "Fair value: ₹2,847", ms: null },
   ];
   return (
     <div className="relative flex flex-col gap-2.5">
@@ -220,54 +220,54 @@ interface Step {
 const STEPS: Step[] = [
   {
     index: 1,
-    label: "Data Ingestion",
-    title: "Connect to the pulse of global markets",
+    label: "Gather the data",
+    title: "Every number a company reveals",
     description:
-      "ERA AI establishes persistent, low-latency connections to 47 broker APIs, 12 exchange feeds, and a 360-source news mesh. Every tick, headline, and order-book update flows into a distributed ingestion layer that normalises and timestamps data with microsecond precision — before your next blink.",
+      "ERA pulls together decades of price history, ten years of financials, and the company's annual reports, earnings-call transcripts, and filings — for 5,000+ NSE & BSE names. Everything is kept current: prices daily, fundamentals after each results season.",
     color: "emerald",
     glow: "rgba(16,185,129,0.18)",
     border: "rgba(16,185,129,0.35)",
     icon: Globe,
-    chips: ["47 Broker APIs", "12 Exchange Feeds", "360 News Sources", "Sub-ms Latency"],
+    chips: ["NSE & BSE", "10-Yr Fundamentals", "Annual Reports", "Concalls"],
     Visual: DataIngestionVisual,
   },
   {
     index: 2,
-    label: "Neural Processing",
-    title: "An AI that thinks in market language",
+    label: "Classify & model",
+    title: "The right model for the right company",
     description:
-      "Four specialised transformer models run in parallel: FinBERT for earnings call sentiment, a proprietary LSTM for price-pattern recognition, a macro-factor encoder, and a cross-asset correlation engine. Each inference cycle distils terabytes of market memory into a single probability distribution — the likelihood of the next meaningful move.",
+      "ERA first classifies the company — growth, mature, cyclical, financial — then picks the most appropriate valuation models and runs each one step by step: DCF, DDM, P/E, P/B, EV/EBITDA and more. You see every assumption, not just an answer.",
     color: "purple",
     glow: "rgba(139,92,246,0.18)",
     border: "rgba(139,92,246,0.35)",
     icon: Brain,
-    chips: ["FinBERT Sentiment", "LSTM Patterns", "Macro Encoder", "Cross-Asset NLP"],
+    chips: ["10+ Models", "Company-Aware", "Transparent Math", "Adjustable Inputs"],
     Visual: NeuralVisual,
   },
   {
     index: 3,
-    label: "Signal Generation",
-    title: "Actionable trade setups, not noise",
+    label: "Synthesise the research",
+    title: "A fair value, and the why behind it",
     description:
-      "Raw model outputs are fused through an ensemble arbitrator that weights signals by their rolling Sharpe contribution. Every setup is automatically back-tested against 10 years of live-traded data, stress-tested against 2008, 2020, and 2022 regimes, and assigned a confidence score before it ever reaches your dashboard.",
+      "The models are blended into a weighted consensus fair value, while the AI reads the filings and concalls to explain the gap between price and value — in plain English, with citations. A sanity check keeps the range honest.",
     color: "blue",
     glow: "rgba(59,130,246,0.18)",
     border: "rgba(59,130,246,0.35)",
     icon: Zap,
-    chips: ["Ensemble Arbitration", "10-Year Backtest", "Regime Stress-Test", "Kelly Sizing"],
+    chips: ["Consensus Fair Value", "The 'Why'", "Source-Cited", "Sanity-Checked"],
     Visual: SignalVisual,
   },
   {
     index: 4,
-    label: "Automated Execution",
-    title: "Institutional-grade fills, zero slippage drama",
+    label: "You decide",
+    title: "Clarity you can act on",
     description:
-      "Approved signals are routed through an adaptive smart-order router that fragments large orders across dark pools and lit venues, selects the optimal time-slice window, and monitors real-time fill quality. Average execution latency is 4.2 ms. Post-trade analytics close the loop — every fill feeds back into signal calibration.",
+      "A clear fair-value range, a natural-language screener, sector and peer benchmarks, and portfolio overlays — everything you need to make your own call. ERA gives you the research; the decision stays yours.",
     color: "amber",
     glow: "rgba(245,158,11,0.18)",
     border: "rgba(245,158,11,0.35)",
     icon: Rocket,
-    chips: ["Smart Order Router", "Dark Pool Access", "4.2 ms Latency", "Post-Trade Loop"],
+    chips: ["Fair-Value Range", "Screener", "Peer Benchmarks", "Portfolio View"],
     Visual: ExecutionVisual,
   },
 ];
@@ -386,8 +386,8 @@ function HeroSection() {
         </motion.h1>
 
         <motion.p variants={fadeUp} className="max-w-2xl text-lg text-foreground/50 leading-relaxed">
-          Four stages. Zero compromise. From raw market data to executed trade in under 7 milliseconds
-          — here&apos;s how ERA AI processes the signal the rest of the market misses.
+          Four stages, from raw filings to a fair value you can defend — here&apos;s how ERA turns
+          scattered data into research you can actually act on.
         </motion.p>
 
         <motion.div
@@ -395,10 +395,10 @@ function HeroSection() {
           className="flex flex-wrap items-center justify-center gap-8 pt-4"
         >
           {[
-            { icon: Database, label: "10TB/day", sub: "data ingested" },
-            { icon: Cpu, label: "2.1ms", sub: "neural inference" },
-            { icon: TrendingUp, label: "73.4%", sub: "signal accuracy" },
-            { icon: Zap, label: "4.2ms", sub: "avg execution" },
+            { icon: Database, label: "5,000+", sub: "stocks covered" },
+            { icon: Cpu, label: "10+", sub: "valuation models" },
+            { icon: TrendingUp, label: "10-Yr", sub: "fundamentals" },
+            { icon: Zap, label: "30-Yr", sub: "price history" },
           ].map(({ icon: Icon, label, sub }) => (
             <div key={sub} className="flex flex-col items-center gap-1">
               <div className="flex items-center gap-1.5 text-foreground">
@@ -600,11 +600,11 @@ function ComparisonStrip() {
   const inView = useInView(ref, { once: true, margin: "-10% 0px" });
 
   const rows = [
-    { metric: "Execution Latency", era: "4.2 ms", legacy: "350–800 ms" },
-    { metric: "Data Sources", era: "360+ live", legacy: "3–5 delayed" },
-    { metric: "Signal Accuracy (1yr)", era: "73.4%", legacy: "51.2%" },
-    { metric: "AI Model Inference", era: "On-premises, 2.1ms", legacy: "Cloud API, 200ms+" },
-    { metric: "Order Routing", era: "Adaptive SOR + Dark Pool", legacy: "Market order, single venue" },
+    { metric: "Intrinsic value", era: "10+ models, weighted", legacy: "One rule of thumb" },
+    { metric: "Fundamentals depth", era: "10 years", legacy: "Last 1–2 years" },
+    { metric: "Filings analysis", era: "AI-read & cited", legacy: "Read 200 pages yourself" },
+    { metric: "Stock coverage", era: "5,000+ NSE & BSE", legacy: "A handful you follow" },
+    { metric: "The 'why'", era: "Transparent reasoning", legacy: "A number, no context" },
   ];
 
   return (
@@ -669,7 +669,7 @@ function CTASection() {
 
           <div>
             <h2 className="mb-3 text-4xl font-extrabold tracking-tight text-foreground sm:text-5xl">
-              Ready to trade with an{" "}
+              Ready to research with an{" "}
               <span
                 className="bg-clip-text text-transparent"
                 style={{
@@ -681,7 +681,7 @@ function CTASection() {
               </span>
             </h2>
             <p className="mx-auto max-w-xl text-lg text-foreground/45">
-              Join 3,400+ traders who activated ERA AI in under 5 minutes. The engine is waiting.
+              Join a growing community of Indian investors researching smarter with ERA.
             </p>
           </div>
 
@@ -708,7 +708,7 @@ function CTASection() {
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-6 pt-2 text-xs text-foreground/30">
-            {["No credit card required", "14-day free trial", "Cancel anytime", "SEBI compliant"].map(
+            {["No credit card required", "14-day free trial", "Cancel anytime", "Not investment advice"].map(
               (t) => (
                 <span key={t} className="flex items-center gap-1.5">
                   <CheckCircle2 className="h-3 w-3 text-amber-500/60" />

@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import { motion, useInView, type Variants } from "framer-motion";
-import { TrendingUp, Brain, Shield, Users, Globe, Award, ArrowRight, Linkedin, Twitter } from "lucide-react";
+import { TrendingUp, Brain, Shield, Users, Globe, Award, ArrowRight, Linkedin } from "lucide-react";
 import Link from "next/link";
 import { Navigation, Footer } from "../page";
 
@@ -16,24 +16,22 @@ const stagger: Variants = {
 };
 
 const TIMELINE = [
-  { year: "2021", title: "The Problem Identified", body: "Our founders — quant traders at a Tier-1 Indian fund — noticed that institutional-grade intelligence was gatekept behind multi-crore software licenses. Retail traders were flying blind." },
-  { year: "2022", title: "First Signal, First Trade", body: "After 14 months of model development, ERA's neural signal engine produced its first live recommendation. It was profitable. More importantly, it was explainable." },
-  { year: "2023", title: "Private Beta", body: "500 hand-selected traders put ERA through 10,000+ live sessions. Signal accuracy exceeded 73%. Execution latency dropped to 4.2 ms. The waitlist hit 12,000 in six weeks." },
-  { year: "2024", title: "Public Launch", body: "ERA AI opened to the public with NSE, BSE, and MCX coverage, a full backtesting engine, and live broker connectivity. ₹420 Cr+ routed in the first quarter." },
+  { year: "The idea", title: "A simple frustration", body: "Institutional-grade equity research sat behind expensive terminals — out of reach for everyday Indian investors. We thought it shouldn't be." },
+  { year: "Building ERA", title: "Research, reimagined", body: "We built an AI research engine that values companies across many models, reads annual reports and earnings calls, and — crucially — explains its reasoning." },
+  { year: "Private beta", title: "In the hands of investors", body: "ERA opened to early users for deep fundamental research across the NSE & BSE universe, learning from how real investors actually research." },
+  { year: "Today", title: "Built for India", body: "5,000+ NSE & BSE companies, 10+ valuation models, and a decade of fundamentals — research depth that used to belong only to the professionals." },
 ];
 
 const TEAM = [
-  { name: "Arjun Mehta", role: "Co-founder & CEO", bio: "Former quant lead at IIFL Securities. IIT Bombay, IIM Ahmedabad. Built HFT infrastructure for 8 years before founding ERA.", initials: "AM" },
-  { name: "Priya Ranganathan", role: "Co-founder & CTO", bio: "Ex-Google Brain India. Specialised in transformer architectures for financial time-series. Holds 3 patents in adaptive signal processing.", initials: "PR" },
-  { name: "Vikram Sharma", role: "Head of Markets", bio: "20 years on the NSE floor. Managed a ₹1,200 Cr options book. Translates institutional market structure into ERA's execution engine.", initials: "VS" },
-  { name: "Anika Desai", role: "Head of Data Science", bio: "PhD in computational finance, IISc. Pioneered ERA's FinBERT pipeline. Previously at Citadel's Singapore desk.", initials: "AD" },
+  { name: "Mukul Pandit", role: "Co-founder", bio: "Building ERA to put rigorous equity research in every Indian investor's hands.", initials: "MP", linkedin: "https://www.linkedin.com/in/mukul-pandit-frm/" },
+  { name: "Vipin Gupta", role: "Co-founder", bio: "Building the data and engineering behind ERA's research platform.", initials: "VG", linkedin: "https://www.linkedin.com/in/vipingupta16/" },
 ];
 
 const VALUES = [
-  { icon: Brain, title: "Intelligence without noise", body: "Every signal is stress-tested against 10 years of data and three major market crashes. If it doesn't survive adversarial testing, it doesn't reach you." },
-  { icon: Shield, title: "Radical transparency", body: "We publish monthly performance attribution, confidence intervals, and failure modes. An edge you can't scrutinise is an edge you can't trust." },
-  { icon: Users, title: "Democratise the edge", body: "Institutional-grade analytics shouldn't require institutional capital. ERA is priced so a serious individual trader accesses the same intelligence as a prop desk." },
-  { icon: Globe, title: "Built for Bharat", body: "Our models are trained on Indian market microstructure — not retrofitted US data. We understand circuit breakers, F&O expiry dynamics, and SGX arbitrage natively." },
+  { icon: Brain, title: "No black boxes", body: "Every fair value is built from real financials and explicit assumptions you can see and adjust. No hand-waving, no mystery numbers." },
+  { icon: Shield, title: "Show the reasoning", body: "ERA shows its work — every model, every assumption, and the logic behind the number. An estimate you can't scrutinise isn't worth much." },
+  { icon: Users, title: "Democratise research", body: "Institutional-grade research shouldn't require an institutional budget. ERA is priced so any serious investor gets the same depth as a professional desk." },
+  { icon: Globe, title: "Built for India", body: "Designed around the Indian market — NSE & BSE coverage, AMFI cap categories, and India macro — not retrofitted from somewhere else." },
 ];
 
 function AnimSection({ children, className }: { children: React.ReactNode; className?: string }) {
@@ -56,7 +54,7 @@ export default function AboutPage() {
         <motion.div initial="hidden" animate="visible" variants={stagger} className="text-center">
           <motion.div variants={fadeUp} className="mb-6 inline-flex items-center gap-2 rounded-full border border-border bg-card/50 px-4 py-1.5 text-sm text-muted-foreground backdrop-blur-md">
             <TrendingUp className="h-3.5 w-3.5 text-primary" />
-            Founded in Mumbai, 2021
+            Built in India, for India
           </motion.div>
           <motion.h1 variants={fadeUp} className="text-5xl font-extrabold tracking-tight sm:text-6xl">
             We built the platform<br />
@@ -65,16 +63,16 @@ export default function AboutPage() {
             </span>
           </motion.h1>
           <motion.p variants={fadeUp} className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground">
-            ERA AI was born from frustration — watching institutional intelligence sit behind multi-crore paywalls while retail traders navigated markets with blunt instruments. We fixed that.
+            ERA was born from a simple frustration — serious equity research sat behind expensive terminals while everyday investors made do with surface-level numbers. We&apos;re changing that.
           </motion.p>
         </motion.div>
 
         <AnimSection className="mt-14 grid grid-cols-2 gap-4 rounded-2xl border border-border bg-card/40 p-6 shadow-soft backdrop-blur-sm sm:grid-cols-4">
           {[
-            { value: "3,400+", label: "Active traders" },
-            { value: "₹420 Cr+", label: "Volume routed" },
-            { value: "73.4%", label: "Signal accuracy" },
-            { value: "4.2 ms", label: "Avg execution" },
+            { value: "5,000+", label: "Stocks covered" },
+            { value: "NSE & BSE", label: "Exchanges" },
+            { value: "10+", label: "Valuation models" },
+            { value: "10-Yr", label: "Fundamentals" },
           ].map(({ value, label }) => (
             <motion.div key={label} variants={fadeUp} className="flex flex-col items-center gap-1 text-center">
               <span className="text-3xl font-extrabold">{value}</span>
@@ -124,16 +122,15 @@ export default function AboutPage() {
       <section className="mx-auto max-w-5xl px-6 py-16">
         <AnimSection>
           <motion.h2 variants={fadeUp} className="mb-10 text-center text-3xl font-bold">The team</motion.h2>
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {TEAM.map(({ name, role, bio, initials }) => (
+          <div className="mx-auto grid max-w-2xl gap-6 sm:grid-cols-2">
+            {TEAM.map(({ name, role, bio, initials, linkedin }) => (
               <motion.div key={name} variants={fadeUp} className="flex flex-col rounded-2xl border border-border bg-card/40 p-6 shadow-soft backdrop-blur-sm">
                 <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-lg font-bold text-primary">{initials}</div>
                 <h3 className="font-bold">{name}</h3>
                 <p className="mb-3 text-xs font-medium text-primary">{role}</p>
                 <p className="flex-1 text-xs leading-relaxed text-muted-foreground">{bio}</p>
                 <div className="mt-4 flex gap-2">
-                  <span className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:text-foreground"><Linkedin className="h-3.5 w-3.5" /></span>
-                  <span className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:text-foreground"><Twitter className="h-3.5 w-3.5" /></span>
+                  <a href={linkedin} target="_blank" rel="noopener noreferrer" aria-label={`${name} on LinkedIn`} className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:text-foreground"><Linkedin className="h-3.5 w-3.5" /></a>
                 </div>
               </motion.div>
             ))}
@@ -148,10 +145,10 @@ export default function AboutPage() {
             <div className="pointer-events-none absolute -inset-1 opacity-40" style={{ background: "radial-gradient(60% 80% at 30% 20%, var(--primary), transparent 60%), radial-gradient(50% 70% at 80% 80%, var(--accent), transparent 60%)", filter: "blur(48px)" }} />
             <div className="relative z-10">
               <Award className="mx-auto mb-4 h-10 w-10 text-primary" />
-              <h2 className="mb-3 text-2xl font-bold">Ready to trade with an edge?</h2>
-              <p className="mb-6 text-sm text-muted-foreground">Join the traders who stopped guessing and started knowing.</p>
+              <h2 className="mb-3 text-2xl font-bold">Ready to research with conviction?</h2>
+              <p className="mb-6 text-sm text-muted-foreground">Join the investors who stopped guessing and started reasoning.</p>
               <Link href="/signup" className="inline-flex items-center gap-2 rounded-xl bg-primary px-7 py-3.5 text-sm font-bold text-primary-foreground transition-all hover:opacity-90">
-                Start Free Trial <ArrowRight className="h-4 w-4" />
+                Get Started Free <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
           </motion.div>

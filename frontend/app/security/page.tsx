@@ -30,14 +30,14 @@ const PILLARS = [
   {
     icon: Eye,
     title: "Monitoring & Incident Response",
-    body: "Continuous real-time monitoring covers every authentication event, API call, and data access. Anomalous patterns trigger automated alerts and a 4-hour incident response SLA.",
-    checks: ["24/7 automated threat detection", "4-hour incident response SLA", "Immutable audit logs", "Automated account lockout on anomaly"],
+    body: "We monitor authentication and data-access events and respond promptly to anything anomalous, with audit logging across the platform.",
+    checks: ["Continuous monitoring", "Audit logging", "Anomaly account lockout", "Privacy-first by design"],
   },
   {
     icon: Server,
     title: "Infrastructure & Data Residency",
-    body: "All production infrastructure runs in India-based data centres compliant with applicable data residency requirements. We use isolated environments per service and regular penetration testing.",
-    checks: ["India-based servers", "Service isolation (no shared DB)", "Quarterly penetration testing", "SOC 2 Type II roadmap"],
+    body: "Production infrastructure runs in India-based data centres. We use isolated environments per service and follow privacy-first principles throughout.",
+    checks: ["India-based servers", "Service isolation (no shared DB)", "Encryption in transit", "Privacy-first by design"],
   },
 ];
 
@@ -75,7 +75,7 @@ export default function SecurityPage() {
             </span>
           </motion.h1>
           <motion.p variants={fadeUp} className="mx-auto mt-6 max-w-xl text-lg text-muted-foreground">
-            ERA AI routes real money on live markets. We engineer security with the same rigour institutional desks apply to their trading infrastructure.
+            Your research and portfolio data are personal. We treat privacy and security as first-class — local-first by design, with your data kept yours.
           </motion.p>
         </motion.div>
 
@@ -86,7 +86,7 @@ export default function SecurityPage() {
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" />
             <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-amber-400" />
           </span>
-          <span className="text-sm font-semibold text-amber-600 dark:text-amber-400">All systems operational · 99.97% uptime (30d)</span>
+          <span className="text-sm font-semibold text-amber-600 dark:text-amber-400">Privacy-first · Your data stays yours</span>
         </motion.div>
       </section>
 

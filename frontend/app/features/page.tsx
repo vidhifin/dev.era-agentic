@@ -202,66 +202,66 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 const bentoItems = [
   {
     id: "engine",
-    title: "AI Trading Engine",
-    subtitle: "Neural Alpha Generation",
+    title: "AI Valuation Engine",
+    subtitle: "Multi-Model Intrinsic Value",
     description:
-      "Our proprietary transformer-based deep learning architecture ingests 47+ alternative data streams simultaneously — satellite imagery, credit card transactions, web scrapes, and dark pool prints — identifying non-linear market inefficiencies up to 12 hours before price discovery. Trained on 30 years of global tick data across 180+ markets.",
+      "An agentic engine that classifies each company, picks the right models, and runs DCF, DDM, P/E, P/B, EV/EBITDA and more — step by step, with a transparent chain of reasoning and a weighted consensus fair value. Built on a decade of fundamentals across 5,000+ NSE & BSE companies.",
     icon: Brain,
     accentClass: "text-primary",
     borderClass: "border-primary/30",
     bgClass: "bg-primary/10",
     glow: "oklch(0.80 0.155 82 / 0.13)",
-    metric: "2.3×",
-    metricLabel: "Sharpe Ratio",
+    metric: "10+",
+    metricLabel: "Valuation Models",
     badge: "Core Intelligence",
     size: "large" as const,
   },
   {
     id: "data",
-    title: "Real-Time Data",
-    subtitle: "Sub-Millisecond Feeds",
+    title: "Deep Fundamentals",
+    subtitle: "Decades of History",
     description:
-      "Level-2 order book, institutional dark pool prints, and satellite imagery consolidated in one unified streaming API with guaranteed delivery and zero dropped events.",
+      "Price history back to 1996 and ten years of financials — revenue, EPS, cash flows, balance sheets — for the whole NSE & BSE universe, kept current after every results season.",
     icon: Activity,
     accentClass: "text-blue-400",
     borderClass: "border-blue-400/30",
     bgClass: "bg-blue-400/10",
     glow: "oklch(0.65 0.15 220 / 0.13)",
-    metric: "<0.8ms",
-    metricLabel: "Latency",
-    badge: "Live",
+    metric: "30-Yr",
+    metricLabel: "Price History",
+    badge: "Data",
     size: "small" as const,
   },
   {
     id: "sentiment",
-    title: "Sentiment AI",
-    subtitle: "Market Pulse Tracking",
+    title: "Document Intelligence",
+    subtitle: "Filings & Concalls, Distilled",
     description:
-      "Real-time NLP across 4M+ news articles, SEC filings, and social signals — fine-tuned financial BERT, scored per ticker, per minute.",
+      "AI reads annual reports, earnings-call transcripts, and corporate filings, then answers your questions in plain English with citations — research grounded in primary sources.",
     icon: Eye,
     accentClass: "text-purple-400",
     borderClass: "border-purple-400/30",
     bgClass: "bg-purple-400/10",
     glow: "oklch(0.55 0.22 250 / 0.13)",
-    metric: "98.2%",
-    metricLabel: "Signal Accuracy",
-    badge: "NLP",
+    metric: "RAG",
+    metricLabel: "Source-Grounded",
+    badge: "AI Research",
     size: "small" as const,
   },
   {
     id: "risk",
-    title: "Risk Management",
-    subtitle: "Dynamic Hedging Engine",
+    title: "Portfolio Analytics",
+    subtitle: "Holdings, Allocation & Exposure",
     description:
-      "Monte Carlo simulations at portfolio scale with real-time Greeks recalculation. Automated hedging triggers fire the instant risk thresholds breach — across equities, options, and futures.",
+      "See your holdings, returns, sector and market-cap exposure, and concentration at a glance — with valuation overlays that flag where your portfolio looks rich or cheap versus fair value.",
     icon: Shield,
     accentClass: "text-amber-400",
     borderClass: "border-amber-400/30",
     bgClass: "bg-amber-400/10",
     glow: "oklch(0.8 0.18 85 / 0.11)",
-    metric: "−68%",
-    metricLabel: "Max Drawdown",
-    badge: "Protection",
+    metric: "360°",
+    metricLabel: "Portfolio View",
+    badge: "Portfolio",
     size: "wide" as const,
   },
 ];
@@ -270,71 +270,71 @@ const bentoItems = [
 
 const features = [
   {
-    title: "Neural Alpha Generation",
+    title: "Intrinsic Value Engine",
     description:
-      "Proprietary transformer models trained on decades of cross-asset data identify regime shifts and asymmetric payoff opportunities 6–12 hours ahead of consensus. Our signal pipeline runs continuously, market-agnostic, across 180+ global venues.",
+      "DCF, DDM, P/E, P/B, EV/EBITDA and more, chosen per company and blended into a consensus fair value — with a transparent, step-by-step rationale you can actually follow and trust.",
     icon: Brain,
     accentClass: "text-primary",
     glow: "oklch(0.80 0.155 82 / 0.1)",
-    tags: ["Transformers", "Cross-Asset", "24/7"],
-    metric: "+34% Alpha",
+    tags: ["DCF", "DDM", "Consensus"],
+    metric: "10+ Models",
   },
   {
-    title: "Live Sentiment Tracking",
+    title: "Document & Filings Intelligence",
     description:
-      "An always-on firehose of premium news wires, SEC/SEBI filings, earnings transcripts, and social media processed by fine-tuned financial BERT models. Every signal is timestamped, source-attributed, and resolved to a specific ticker.",
+      "AI reads annual reports, earnings-call transcripts, and corporate filings, then answers your questions in plain English with citations back to the source — research grounded in primary documents.",
     icon: Radio,
     accentClass: "text-purple-400",
     glow: "oklch(0.55 0.22 250 / 0.1)",
-    tags: ["NLP", "Real-Time", "Multi-Source"],
-    metric: "4M+ Signals/Day",
+    tags: ["NLP", "Filings", "Cited"],
+    metric: "Source-Grounded",
   },
   {
-    title: "Institutional Execution",
+    title: "Powerful Stock Screener",
     description:
-      "Smart order routing across 40+ dark pools and lit venues with adaptive VWAP/TWAP slicing and hidden liquidity detection. Our FIX gateway delivers consistent sub-millisecond fills with zero information leakage to adversarial participants.",
+      "Screen 5,000+ NSE & BSE companies by fundamentals and valuation — in plain English. P/E, ROE, debt, growth, market-cap and more, with one-click export to Excel.",
     icon: Zap,
     accentClass: "text-blue-400",
     glow: "oklch(0.65 0.15 220 / 0.1)",
-    tags: ["Sub-ms Fills", "40+ Venues", "FIX Protocol"],
-    metric: "0.3bps Slippage",
+    tags: ["Fundamental", "Valuation", "Export"],
+    metric: "5,000+ Stocks",
   },
   {
-    title: "Dynamic Portfolio Hedging",
+    title: "Portfolio Analytics",
     description:
-      "Real-time decomposition of portfolio risk across volatility regimes, factor exposures, and tail scenarios. Automated overlay strategies — options collars, volatility targeting, tail hedges — activate on threshold breaches without manual intervention.",
+      "See your holdings, returns, sector and market-cap exposure, and concentration in one place — with valuation overlays that flag where your portfolio looks rich or cheap versus fair value.",
     icon: Shield,
     accentClass: "text-amber-400",
     glow: "oklch(0.8 0.18 85 / 0.1)",
-    tags: ["Greeks", "Automated", "Multi-Asset"],
-    metric: "99.7% VaR Hit Rate",
+    tags: ["Holdings", "Allocation", "Exposure"],
+    metric: "360° View",
   },
   {
-    title: "Smart Risk Scoring",
+    title: "Sector & Peer Analysis",
     description:
-      "A real-time composite health signal synthesizing volatility regimes, liquidity depth, correlation breakdowns, and global macro overlays into a single dashboard — so you see systemic risk before it surfaces in P&L.",
+      "Benchmark any company against its sector and closest peers on growth, margins, returns, and valuation — so you know whether a number is genuinely good or just average for the industry.",
     icon: BarChart3,
     accentClass: "text-amber-400",
     glow: "oklch(0.72 0.15 190 / 0.1)",
-    tags: ["Factor Risk", "Macro Overlay", "Live"],
-    metric: "12 Risk Factors",
+    tags: ["Peers", "Benchmarks", "Sectors"],
+    metric: "Peer-Ranked",
   },
   {
-    title: "Global Market Access",
+    title: "Macro Context",
     description:
-      "Unified access to equities, fixed income, FX, commodities, and crypto across 60+ exchanges in 140+ countries. One normalized data model, one API surface — and zero infrastructure to procure, run, or maintain.",
+      "India macro overlays — Nifty, VIX, Repo Rate, CPI inflation, USD/INR, Brent crude, FII/DII flows — to frame the backdrop behind every company you research.",
     icon: Globe,
     accentClass: "text-indigo-400",
     glow: "oklch(0.6 0.18 270 / 0.1)",
-    tags: ["60+ Exchanges", "Multi-Asset", "Normalized"],
-    metric: "140+ Markets",
+    tags: ["FII/DII", "Repo", "CPI"],
+    metric: "Live Macro",
   },
 ];
 
 // ─── Hero Section ─────────────────────────────────────────────────────────────
 
 function HeroSection() {
-  const typed = useTypewriter(["Alpha", "Edge", "Precision", "Dominance", "Intelligence"]);
+  const typed = useTypewriter(["Clarity", "Insight", "Conviction", "Research", "Discipline"]);
 
   return (
     <section className="relative z-10 pb-16 pt-36 text-center">
@@ -367,9 +367,9 @@ function HeroSection() {
           variants={blurReveal}
           className="mx-auto max-w-2xl text-lg leading-relaxed text-muted-foreground sm:text-xl"
         >
-          ERA AI synthesizes real-time market microstructure, alternative data, and
-          institutional-grade execution into a single cognitive layer — giving you capabilities
-          previously reserved for top-tier quant hedge funds.
+          ERA AI brings together intrinsic-value models, fundamental data, filings analysis, and
+          portfolio insight into a single research layer — giving every investor the depth that
+          was once reserved for institutional research desks.
         </motion.p>
 
         <motion.div
@@ -382,7 +382,7 @@ function HeroSection() {
             whileTap={{ scale: 0.97 }}
             className="inline-flex items-center gap-2 rounded-xl bg-primary px-7 py-3.5 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/30 transition-shadow hover:shadow-primary/50"
           >
-            Start Trading Smarter
+            Start Your Research
             <ArrowRight className="h-4 w-4" />
           </motion.a>
           <motion.a
@@ -404,10 +404,10 @@ function HeroSection() {
           className="mt-16 grid grid-cols-2 gap-4 sm:grid-cols-4"
         >
           {[
-            { value: "$2.4T+", label: "Volume Analyzed" },
-            { value: "180+", label: "Global Markets" },
-            { value: "<1ms", label: "Execution Latency" },
-            { value: "99.98%", label: "Uptime SLA" },
+            { value: "5,000+", label: "NSE & BSE Stocks" },
+            { value: "30-Yr", label: "Price History" },
+            { value: "10+", label: "Valuation Models" },
+            { value: "10-Yr", label: "Fundamentals" },
           ].map((stat) => (
             <motion.div
               key={stat.label}
@@ -461,8 +461,8 @@ function BentoSection() {
             variants={fadeUp}
             className="mx-auto mt-3 max-w-lg text-muted-foreground"
           >
-            Each layer is independently world-class. Together, they create an information and
-            execution advantage that compounds with every trade.
+            Each layer is independently rigorous. Together, they turn raw filings and prices into
+            clear, defensible investment conviction.
           </motion.p>
         </motion.div>
 
@@ -693,18 +693,18 @@ function FeatureGridSection() {
             variants={fadeUp}
             className="text-3xl font-bold tracking-tight sm:text-4xl"
           >
-            Every Tool a Quant Fund Needs.{" "}
+            Everything Serious Research Needs.{" "}
             <br className="hidden sm:block" />
             <span className="bg-gradient-to-r from-accent via-purple-400 to-primary bg-clip-text text-transparent">
-              None of the Overhead.
+              None of the Grind.
             </span>
           </motion.h2>
           <motion.p
             variants={blurReveal}
             className="mx-auto mt-4 max-w-xl text-muted-foreground"
           >
-            ERA AI is the only platform combining neural signal generation, live sentiment feeds,
-            institutional order flow, and automated risk management in a single, unified workspace.
+            ERA brings intrinsic-value models, fundamentals, filings analysis, screening, and portfolio
+            insight together in one workspace — the full research stack, in one place.
           </motion.p>
         </motion.div>
 
@@ -725,12 +725,12 @@ function ComparisonStrip() {
   const inView = useInView(ref, { once: true, margin: "-8%" });
 
   const rows = [
-    { label: "Execution Latency", era: "<1ms", legacy: "50–500ms" },
-    { label: "Signal Sources", era: "47+ Alt-Data Streams", legacy: "Price & Volume Only" },
-    { label: "Risk Recalculation", era: "Real-Time (continuous)", legacy: "End-of-Day Batch" },
-    { label: "Sentiment Coverage", era: "4M+ Signals / Day", legacy: "Manual News Scans" },
-    { label: "Market Coverage", era: "140+ Countries", legacy: "Single Exchange" },
-    { label: "Setup Time", era: "Minutes", legacy: "Months + Quant Team" },
+    { label: "Intrinsic Value", era: "10+ models, weighted consensus", legacy: "One rule of thumb" },
+    { label: "Fundamentals Depth", era: "10 years, every line item", legacy: "Last 1–2 years only" },
+    { label: "Filings Analysis", era: "AI reads ARs & concalls", legacy: "Read 200 pages yourself" },
+    { label: "Stock Coverage", era: "5,000+ NSE & BSE", legacy: "A handful you follow" },
+    { label: "The 'Why'", era: "Transparent reasoning", legacy: "A number with no context" },
+    { label: "Time to Insight", era: "Seconds", legacy: "A whole weekend" },
   ];
 
   return (
@@ -828,8 +828,8 @@ function CTASection() {
             variants={blurReveal}
             className="mb-10 text-lg leading-relaxed text-muted-foreground"
           >
-            Join 2,400+ institutional traders already deploying ERA AI in their workflow.
-            No hardware. No quant team. No onboarding lag — just raw, actionable alpha from day one.
+            Join a growing community of Indian investors who research with ERA. No spreadsheets to
+            wrangle, no 200-page reports to wade through — just clear, grounded analysis from day one.
           </motion.p>
 
           <motion.div
@@ -861,7 +861,7 @@ function CTASection() {
             variants={fadeUp}
             className="mt-10 flex flex-wrap items-center justify-center gap-6 text-xs text-muted-foreground"
           >
-            {["No credit card required", "Cancel anytime", "SOC 2 Type II certified", "SEBI compliant"].map(
+            {["No credit card required", "Cancel anytime", "Privacy-first", "Not investment advice"].map(
               (item) => (
                 <span key={item} className="flex items-center gap-1.5">
                   <span className="inline-block h-1.5 w-1.5 rounded-full bg-primary" />

@@ -48,58 +48,58 @@ interface Category {
 
 const CATEGORIES: Category[] = [
   {
-    id: "platform-ai",
-    label: "Platform & AI",
+    id: "research-valuation",
+    label: "Research & Valuation",
     icon: Brain,
-    blurb: "How the engine thinks, scores, and acts.",
+    blurb: "How ERA values companies and reasons about them.",
     items: [
       {
-        q: "How does ERA AI actually generate trade signals?",
-        a: "Four specialised models run in parallel — a FinBERT-based sentiment engine, a proprietary LSTM for price-pattern recognition, a macro-factor encoder, and a cross-asset correlation model. Their outputs are fused by an ensemble arbitrator that weights each signal by its rolling Sharpe contribution, so you receive a single confidence-scored setup rather than four conflicting opinions.",
+        q: "How does ERA value a stock?",
+        a: "ERA uses an agentic, multi-model approach. It first classifies the company (growth, mature, cyclical, financial, and so on), selects the most appropriate valuation models, runs each one step-by-step with a transparent chain of reasoning, then applies a sanity check and a weighted consensus to arrive at a fair-value range. You see every assumption and every model's output — not just a single number.",
       },
       {
-        q: "What is the real-world accuracy of the signals?",
-        a: "Over the trailing 12 months, our directional signals carried a 73.4% hit-rate across NSE large- and mid-caps, measured on live-traded data — not curve-fitted backtests. Every signal ships with its own confidence band, and we publish monthly performance attribution so you can audit the engine rather than take our word for it.",
+        q: "Which valuation models does ERA run?",
+        a: "More than ten, chosen per company type: DCF, DDM, P/E, P/B (with excess-return for financials), EV/EBITDA, EV/EBIT, EV/Revenue, NAV, a bank-specific FCFE DCF, the VC method for early-stage names, and SOTP for holding companies — plus a Reverse DCF that shows what growth the current price already implies.",
       },
       {
-        q: "Which assets and exchanges are covered?",
-        a: "5,200+ instruments spanning NSE & BSE equities, index and stock F&O, ETFs, and MCX commodities. International indices and US equities are on the near-term roadmap. Real-time depth is available on Pro and Institutional tiers; the free tier uses 15-minute delayed data.",
+        q: "How accurate are the intrinsic values?",
+        a: "They are model estimates, not predictions or price targets. Each is built from historical financials and explicit assumptions — risk-free rate, equity risk premium, terminal growth — that you can adjust yourself. Treat the fair-value range as a well-reasoned starting point for your own due diligence, not a guarantee.",
       },
       {
-        q: "Can I back-test or customise the strategies?",
-        a: "Yes. Pro users get a back-testing engine with 10 years of history and regime stress-tests against the 2008, 2020, and 2022 drawdowns. Institutional clients can train custom model variants on their own factor universe and risk constraints.",
+        q: "What can the AI research agent do?",
+        a: "It reads annual reports, earnings-call transcripts, and corporate filings, then answers your questions in plain English with citations back to the source. It also synthesises price trends, EPS trajectory, sector comparison, shareholding changes, and recent news into a structured equity note in seconds.",
       },
       {
-        q: "Does ERA AI execute trades on my behalf?",
-        a: "Only if you opt in. Approved signals can be routed through your connected broker via our adaptive smart-order router (paper or live). ERA never initiates a trade you haven't authorised, and you can revoke execution permissions instantly from your dashboard.",
+        q: "Is ERA investment advice?",
+        a: "No. ERA is a research and analysis tool. Its outputs are quantitative models and AI summaries based on historical data and assumptions — starting points for your own research, not financial advice. Always do your own due diligence before investing.",
       },
     ],
   },
   {
-    id: "data-security",
-    label: "Data & Security",
+    id: "data-privacy",
+    label: "Data & Privacy",
     icon: ShieldCheck,
-    blurb: "Where data comes from and how it stays safe.",
+    blurb: "Where the data comes from and how yours is handled.",
     items: [
       {
-        q: "Where does ERA AI source its market data?",
-        a: "Directly from exchange feeds (NSE, BSE, MCX) plus a 360-source news and filings mesh covering Screener.in fundamentals, regulatory disclosures, and curated financial media. Every datapoint is normalised and timestamped to the microsecond on ingestion.",
+        q: "Where does ERA's data come from?",
+        a: "Price history is sourced from public exchange archives, and fundamentals (revenue, EPS, cash flows, balance sheets) from company filings and public financial data providers. Macro series — Nifty, VIX, Repo Rate, CPI, USD/INR, Brent — round out the picture.",
       },
       {
-        q: "How is my data and account protected?",
-        a: "All traffic is secured with bank-grade 256-bit TLS encryption, secrets are encrypted at rest, and broker credentials are stored as scoped OAuth tokens — never raw passwords. We enforce least-privilege access internally and run continuous monitoring on every authentication event.",
+        q: "How fresh is the data?",
+        a: "Prices are updated daily after market close across both NSE and BSE. Fundamentals are refreshed after each quarterly results season. The dashboard shows a banner whenever price data is more than a few days stale.",
       },
       {
-        q: "Is ERA AI compliant with Indian regulations?",
-        a: "ERA AI operates as an analytics and decision-support platform aligned with SEBI's framework for research and advisory tooling. We do not pool client funds, and all execution happens through your own SEBI-registered broker relationship.",
+        q: "How is my data protected?",
+        a: "ERA is privacy-first. Your watchlist, portfolio, and research stay yours, and no personally identifiable information is sold. We use secure AI inference for analysis and keep your personal data out of third-party hands.",
       },
       {
-        q: "Do you ever hold or touch my money?",
-        a: "No. ERA AI connects to your broker through a read-and-route API layer. Funds remain in your demat and trading accounts at all times — we can place orders you approve, but we can never withdraw or transfer capital.",
+        q: "Does ERA hold or move my money?",
+        a: "No. ERA is a research platform — it never custodies funds, places trades, or touches your demat or bank accounts. It helps you decide; you act through your own broker.",
       },
       {
         q: "What happens to my data if I cancel?",
-        a: "You can export your full history at any time. On cancellation, personal and portfolio data is purged from active systems within 30 days, and broker tokens are revoked immediately on disconnect.",
+        a: "You can export your data at any time, and your personal and portfolio data is removed from active systems after you cancel.",
       },
     ],
   },
@@ -110,44 +110,52 @@ const CATEGORIES: Category[] = [
     blurb: "Plans, trials, and everything money.",
     items: [
       {
+        q: "What plans does ERA offer?",
+        a: "Three: Free (₹0/month) to explore the platform, Pro (₹999/month) for full valuation, unlimited analyses, the AI chat and natural-language screener, and Max (₹1,999/month) which adds daily briefs, portfolio alerts, earnings-call analysis, news sentiment, and broker integration.",
+      },
+      {
         q: "Is there a free trial?",
-        a: "Yes — Pro comes with a 14-day free trial and no credit card required to start. You get the full real-time signal feed, screener, and back-testing engine so you can evaluate the edge before paying a rupee.",
+        a: "Early users get extended free access to Pro features during the beta as a thank-you for joining early — no credit card required to start.",
       },
       {
         q: "Can I change plans at any time?",
-        a: "Upgrade or downgrade whenever you like. Changes take effect immediately and we apply prorated credit automatically — you only ever pay for what you use.",
+        a: "Yes. Upgrade or downgrade whenever you like — if you upgrade mid-cycle you're only charged the prorated difference, and downgrades take effect at your next billing date.",
       },
       {
         q: "What payment methods do you accept?",
-        a: "All major UPI apps, Visa and Mastercard credit/debit cards, net banking, and Razorpay. Annual plans can also be invoiced for institutional accounts.",
+        a: "All major UPI apps, Visa and Mastercard credit/debit cards, and net banking.",
       },
       {
-        q: "Do you offer refunds?",
-        a: "If ERA AI isn't right for you, cancel within the first 14 days of a paid plan for a full refund — no forms, no friction. After that, you can cancel anytime and retain access through the end of your billing cycle.",
+        q: "Can I cancel anytime?",
+        a: "Absolutely — cancel anytime with no penalty, and you keep access through the end of your billing period.",
       },
     ],
   },
   {
-    id: "institutional-api",
-    label: "Institutional API",
+    id: "tools-coverage",
+    label: "Tools & Coverage",
     icon: Code2,
-    blurb: "Infrastructure for funds and desks.",
+    blurb: "What's inside the platform and what it covers.",
     items: [
       {
-        q: "What does the Institutional API include?",
-        a: "Programmatic access to signals, screeners, fundamentals, and execution via REST and WebSocket, plus FIX protocol connectivity for low-latency order flow. It also unlocks custom model training, white-label reporting, and multi-desk seat management.",
+        q: "Which stocks and exchanges does ERA cover?",
+        a: "5,000+ NSE & BSE listed companies, with price history going back decades and roughly ten years of fundamentals. A small number of micro-caps and recently listed names may have limited fundamental data.",
       },
       {
-        q: "Do you support the FIX protocol?",
-        a: "Yes. Institutional clients can connect over FIX 4.4/5.0 for order routing and market data, alongside our REST/WebSocket APIs. Dedicated session credentials and a sandbox environment are provisioned during onboarding.",
+        q: "How does the screener work?",
+        a: "Screen the whole NSE & BSE universe by fundamentals and valuation — P/E, ROE, debt, growth, market-cap category and more — in plain English, and export the results to Excel. Market-cap buckets follow AMFI's large/mid/small-cap classification.",
       },
       {
-        q: "What are the rate limits and uptime guarantees?",
-        a: "Institutional keys carry substantially higher rate limits than retail tiers and are backed by a 99.97% uptime SLA with 24/7 priority support. Custom limits can be negotiated for high-frequency workloads.",
+        q: "Can I analyse my portfolio?",
+        a: "Yes. See your holdings, returns, sector and market-cap exposure, and concentration in one place, with valuation overlays that flag where your portfolio looks rich or cheap versus fair value.",
       },
       {
-        q: "Can we white-label ERA for our own desk?",
-        a: "Absolutely. We offer white-label analytics reports and embeddable components so you can present ERA's intelligence under your own brand, with optional on-premises deployment for firms with strict data-residency requirements.",
+        q: "What macro and sector tools are included?",
+        a: "A macro dashboard (Nifty, VIX, Repo Rate, CPI, USD/INR, Brent, FII/DII flows) plus a Sector Hub that benchmarks any company against its sector and closest peers on growth, margins, returns, and valuation.",
+      },
+      {
+        q: "Can I export the analysis?",
+        a: "Yes — Pro and Max users can export valuation workbooks and screener results to Excel for their own records and models.",
       },
     ],
   },
@@ -363,8 +371,7 @@ function HelpCTA() {
             Still have questions?
           </h3>
           <p className="mx-auto max-w-md text-sm leading-relaxed text-muted-foreground">
-            Our team responds in under 2 hours during market days. Reach out and
-            we&apos;ll get you trading with confidence.
+            Reach out and we&apos;ll get you researching with confidence.
           </p>
         </div>
 
@@ -497,8 +504,8 @@ export default function FAQPage() {
             variants={fadeUp}
             className="mx-auto mt-4 max-w-xl text-lg leading-relaxed text-muted-foreground"
           >
-            Everything you need to know about the ERA AI platform — the engine,
-            your data, billing, and building on our API.
+            Everything you need to know about ERA — how it values companies,
+            where the data comes from, your privacy, and pricing.
           </motion.p>
         </motion.div>
       </section>

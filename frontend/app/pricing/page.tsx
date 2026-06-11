@@ -74,27 +74,27 @@ interface Plan {
 
 const PLANS: Plan[] = [
   {
-    id: "basic",
-    name: "Basic",
+    id: "free",
+    name: "Free",
     icon: Activity,
     monthlyPrice: 0,
-    tagline: "Explore the platform risk-free. No card required.",
-    cta: "Start Free",
+    tagline: "Explore ERA — no card required.",
+    cta: "Get Started Free",
     ctaHref: "/signup",
     isPro: false,
     accent: "text-foreground/70",
     glow: "rgba(255,255,255,0.04)",
     borderGlow: "rgba(255,255,255,0.12)",
     features: [
-      { text: "Delayed market data (15 min)", included: true },
-      { text: "AI chat — 10 queries/day", included: true },
-      { text: "Standard screener (50 filters)", included: true },
-      { text: "5 watchlist stocks", included: true },
-      { text: "Weekly market digest", included: true },
-      { text: "Real-time signals", included: false },
-      { text: "Neural alpha generation", included: false },
-      { text: "Automated execution", included: false },
-      { text: "API & webhook access", included: false },
+      { text: "Price & P/E charts — all NSE & BSE", included: true },
+      { text: "5 stock analyses per day", included: true },
+      { text: "Basic valuation (P/E · EV/EBITDA)", included: true },
+      { text: "Macro overview dashboard", included: true },
+      { text: "Watchlist", included: true },
+      { text: "AI chat & portfolio intelligence", included: false },
+      { text: "Full DCF valuation", included: false },
+      { text: "Natural-language screener", included: false },
+      { text: "Morning & evening briefs", included: false },
     ],
   },
   {
@@ -103,7 +103,7 @@ const PLANS: Plan[] = [
     badge: "Most Popular",
     icon: Zap,
     monthlyPrice: 999,
-    tagline: "Everything an active trader needs to gain an edge.",
+    tagline: "Deep research for the serious investor.",
     cta: "Upgrade to Pro",
     ctaHref: "/signup?plan=pro",
     isPro: true,
@@ -111,39 +111,39 @@ const PLANS: Plan[] = [
     glow: "rgba(16,185,129,0.12)",
     borderGlow: "rgba(16,185,129,0.5)",
     features: [
-      { text: "Real-time market data (all exchanges)", included: true },
-      { text: "Unlimited AI chat + research", included: true },
-      { text: "Advanced screener (200+ filters)", included: true },
-      { text: "Unlimited watchlists", included: true },
-      { text: "Live neural trade signals", included: true },
-      { text: "FinBERT sentiment feed", included: true },
-      { text: "Automated execution (paper + live)", included: true },
-      { text: "API & webhook access", included: false },
-      { text: "Dedicated account manager", included: false },
+      { text: "Everything in Free", included: true },
+      { text: "Unlimited stock analyses", included: true },
+      { text: "Full DCF · DDM · EV/EBITDA · P/B", included: true },
+      { text: "Hyper-personalised AI chat", included: true },
+      { text: "Natural-language screener", included: true },
+      { text: "Analyst consensus estimates", included: true },
+      { text: "Excel valuation workbook export", included: true },
+      { text: "Morning & evening briefs", included: false },
+      { text: "WhatsApp / email portfolio alerts", included: false },
     ],
   },
   {
-    id: "institutional",
-    name: "Institutional",
+    id: "max",
+    name: "Max",
     icon: Building2,
-    monthlyPrice: null,
-    tagline: "Custom infrastructure for funds and enterprise desks.",
-    cta: "Contact Sales",
-    ctaHref: "/contact",
+    monthlyPrice: 1999,
+    tagline: "Everything, plus briefs, alerts & deeper signals.",
+    cta: "Get Max",
+    ctaHref: "/signup?plan=max",
     isPro: false,
     accent: "text-purple-400",
     glow: "rgba(139,92,246,0.08)",
     borderGlow: "rgba(139,92,246,0.35)",
     features: [
       { text: "Everything in Pro", included: true },
-      { text: "API + FIX protocol access", included: true },
-      { text: "White-label analytics reports", included: true },
-      { text: "Custom neural model training", included: true },
-      { text: "Multi-desk seat management", included: true },
-      { text: "Dedicated account manager", included: true },
-      { text: "24/7 priority SLA support", included: true },
-      { text: "On-premises deployment option", included: true },
-      { text: "Custom data integrations", included: true },
+      { text: "Daily morning & evening briefs", included: true },
+      { text: "WhatsApp & email portfolio alerts", included: true },
+      { text: "AI earnings-call analysis", included: true },
+      { text: "News sentiment signals", included: true },
+      { text: "Macro risk scoring per holding", included: true },
+      { text: "Broker integration", included: true },
+      { text: "Priority support", included: true },
+      { text: "Early access to new features", included: true },
     ],
   },
 ];
@@ -516,8 +516,8 @@ function TrustBanner() {
             <Lock className="h-5 w-5 text-amber-400" />
           </div>
           <div>
-            <p className="text-sm font-semibold text-foreground">Bank-Grade 256-bit Encryption</p>
-            <p className="text-xs text-foreground/40">Your data and trades are always secure</p>
+            <p className="text-sm font-semibold text-foreground">Privacy-first by design</p>
+            <p className="text-xs text-foreground/40">Your research and data stay yours</p>
           </div>
         </div>
 
@@ -548,10 +548,10 @@ function TrustBanner() {
 // ─── FAQ Strip ────────────────────────────────────────────────────────────────
 
 const FAQS = [
-  { q: "Can I switch plans at any time?", a: "Yes — upgrade or downgrade anytime. Prorated credits are applied immediately." },
-  { q: "Is there a free trial for Pro?", a: "Pro comes with a 14-day free trial. No credit card required to start." },
-  { q: "What exchanges does real-time data cover?", a: "NSE, BSE, MCX, and NCDEX — with international indices on the roadmap." },
-  { q: "How are trades executed?", a: "ERA AI connects directly to your broker via API. We never hold your funds." },
+  { q: "Can I switch plans at any time?", a: "Yes — upgrade or downgrade anytime. If you upgrade mid-cycle, you're only charged the prorated difference; downgrades take effect at the next billing date." },
+  { q: "Is there a free trial for Pro?", a: "Early users get extended free access to Pro features during the beta — no credit card required to start." },
+  { q: "Which stocks does ERA cover?", a: "5,000+ NSE & BSE listed companies, with price history going back decades and a decade of fundamentals." },
+  { q: "Is ERA investment advice?", a: "No. ERA is a research and analysis tool — its outputs are model estimates and starting points for your own due diligence, not investment advice." },
 ];
 
 function FAQSection() {
@@ -670,12 +670,12 @@ function PricingHero({ annual, setAnnual }: { annual: boolean; setAnnual: (v: bo
               animation: "shimmer 4s linear infinite",
             }}
           >
-            Asymmetric returns.
+            Research-grade intelligence.
           </span>
         </motion.h1>
 
         <motion.p variants={fadeUp} className="max-w-xl text-lg text-foreground/45 leading-relaxed">
-          Institutional-grade AI at a fraction of the cost. Choose the plan that matches your trading ambition.
+          Start free, upgrade when you&apos;re ready. No hidden fees, no lock-in. Cancel anytime.
         </motion.p>
 
         <motion.div variants={fadeUp}>
@@ -727,10 +727,10 @@ function SocialProof() {
   const inView = useInView(ref, { once: true, margin: "-5% 0px" });
 
   const stats = [
-    { icon: Users, value: "3,400+", label: "Active traders" },
-    { icon: Shield, value: "₹420 Cr+", label: "Volume routed" },
-    { icon: Star, value: "4.9/5", label: "Average rating" },
-    { icon: Zap, value: "99.97%", label: "Platform uptime" },
+    { icon: Users, value: "5,000+", label: "Stocks covered" },
+    { icon: Shield, value: "NSE & BSE", label: "Exchanges" },
+    { icon: Star, value: "10+", label: "Valuation models" },
+    { icon: Zap, value: "10-Yr", label: "Fundamentals" },
   ];
 
   return (
