@@ -18,10 +18,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { AppSidebar } from "@/components/app-sidebar";
 import { MacroTicker } from "@/components/macro-ticker";
 import {
-  TrendingUp, Menu,
+  Menu,
   LayoutDashboard, Filter, Bot, User, MoreHorizontal,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { IntrynsicMark } from "@/components/brand-logo";
 
 // ── Sidebar width ──────────────────────────────────────────────────────────
 function useSidebarWidth(): string {
@@ -124,10 +125,10 @@ export function DashboardLayout({
           </button>
           <div className="flex items-center gap-1.5 shrink-0">
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/20">
-              <TrendingUp className="h-4 w-4 text-primary" />
+              <IntrynsicMark className="h-4 w-4 text-primary" />
             </div>
             <span className="text-base font-semibold tracking-tight">
-              Intrynsic
+              Intryns<span className="text-primary">ic</span>
             </span>
           </div>
           {pageTitle && (

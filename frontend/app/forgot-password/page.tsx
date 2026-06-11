@@ -187,7 +187,7 @@ function ShowcasePanel() {
       <div style={{ display: "flex", alignItems: "center", gap: "14px", marginBottom: "48px" }}>
         <div style={{ width: "44px", height: "44px", borderRadius: "10px", background: "linear-gradient(135deg, oklch(0.80 0.155 82) 0%, oklch(0.70 0.15 82) 100%)", display: "flex", alignItems: "center", justifyContent: "center" }}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-            <path d="M3 18L8 13L12 16L17 10L21 13" stroke="#09100e" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
+            <path d="M7 5h10M7 19h10M12 5v14" stroke="#09100e" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>
           </svg>
         </div>
         <div>
@@ -366,7 +366,7 @@ export default function ForgotPasswordPage() {
               <div style={{ display: "none", marginBottom: "32px" }} id="mobile-logo">
                 <style>{`@media(max-width:900px){#mobile-logo{display:flex;align-items:center;gap:12px;}}`}</style>
                 <div style={{ width: "36px", height: "36px", borderRadius: "8px", background: "linear-gradient(135deg, oklch(0.80 0.155 82), oklch(0.70 0.15 82))", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 18L8 13L12 16L17 10L21 13" stroke="#09100e" strokeWidth="2.5" strokeLinecap="round"/></svg>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M7 5h10M7 19h10M12 5v14" stroke="#09100e" strokeWidth="2.5" strokeLinecap="round"/></svg>
                 </div>
                 <span style={{ fontFamily: "'Playfair Display', serif", fontWeight: 700, fontSize: "18px", color: "#ffffff" }}>Intrynsic</span>
               </div>
