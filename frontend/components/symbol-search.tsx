@@ -109,11 +109,11 @@ export function SymbolSearch({
               <CommandItem
                 key={s.symbol}
                 value={`${s.symbol} ${s.name}`}
+                // Keyboard Enter goes through cmdk's onSelect; mouse uses a plain
+                // onClick (reliable across browsers). The item sits inside wrapRef,
+                // so the outside-click handler never closes the list before this fires.
                 onSelect={() => pick(s.symbol)}
-                // cmdk's onSelect is unreliable on mouse-click when shouldFilter=false;
-                // fire on mousedown too. preventDefault keeps input focus so the
-                // outside-click handler doesn't close the list before this runs.
-                onMouseDown={(e) => { e.preventDefault(); pick(s.symbol); }}
+                onClick={() => pick(s.symbol)}
                 className="group flex items-center gap-2 cursor-pointer"
               >
                 <span className="font-medium">{s.symbol}</span>

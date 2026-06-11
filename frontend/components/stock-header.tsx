@@ -23,14 +23,23 @@ export function StockHeader({
   ticker,
   name,
   sector,
-  price,
-  change,
-  changePercent,
+  price: rawPrice,
+  change: rawChange,
+  changePercent: rawChangePercent,
   volume,
-  dayHigh,
-  dayLow,
+  dayHigh: rawDayHigh,
+  dayLow: rawDayLow,
   exchange = "NSE",
 }: StockHeaderProps) {
+  // Coerce any null/undefined/NaN numeric fields to 0 so the header never crashes
+  // on sparse data (e.g. illiquid BSE names with no day range or price).
+  const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const price = num(rawPrice);
+  const change = num(rawChange);
+  const changePercent = num(rawChangePercent);
+  const dayHigh = num(rawDayHigh);
+  const dayLow = num(rawDayLow);
+
   const isPositive = change >= 0;
   const animatedPrice = useCountUp(price);
   const [currentTime, setCurrentTime] = useState<string | null>(null);

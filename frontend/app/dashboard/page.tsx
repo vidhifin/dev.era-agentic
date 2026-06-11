@@ -347,20 +347,29 @@ function WeekRangeBar({
   high52,
   price,
 }: {
-  low52: number;
-  high52: number;
-  price: number;
+  low52?: number | null;
+  high52?: number | null;
+  price?: number | null;
 }) {
-  const range = high52 - low52;
-  const pct = range > 0 ? Math.min(100, Math.max(0, ((price - low52) / range) * 100)) : 50;
+  const lo = typeof low52 === "number" && isFinite(low52) ? low52 : null;
+  const hi = typeof high52 === "number" && isFinite(high52) ? high52 : null;
+  const px = typeof price === "number" && isFinite(price) ? price : null;
+
+  // Nothing meaningful to show — don't render (and never crash on null).
+  if (lo == null && hi == null) return null;
+
+  const fmt = (n: number | null) =>
+    n == null ? "—" : `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
+
+  const range = lo != null && hi != null ? hi - lo : 0;
+  const pct =
+    range > 0 && px != null ? Math.min(100, Math.max(0, ((px - lo!) / range) * 100)) : 50;
 
   return (
     <div className="glass-card rounded-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
       <span className="text-xs text-muted-foreground font-medium shrink-0 w-20">52W Low</span>
       <div className="flex flex-1 items-center gap-3">
-        <span className="text-sm font-mono text-destructive/80 shrink-0">
-          ₹{low52.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
-        </span>
+        <span className="text-sm font-mono text-destructive/80 shrink-0">{fmt(lo)}</span>
         <div className="relative flex-1 h-2 rounded-full bg-secondary">
           <div
             className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-destructive/50 via-muted-foreground/40 to-primary/60"
@@ -369,12 +378,10 @@ function WeekRangeBar({
           <div
             className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-4 w-4 rounded-full border-2 border-primary bg-card shadow-float"
             style={{ left: `${pct}%` }}
-            title={`Current: ₹${price.toLocaleString("en-IN")}`}
+            title={px != null ? `Current: ₹${px.toLocaleString("en-IN")}` : "Current: —"}
           />
         </div>
-        <span className="text-sm font-mono text-primary/80 shrink-0">
-          ₹{high52.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
-        </span>
+        <span className="text-sm font-mono text-primary/80 shrink-0">{fmt(hi)}</span>
       </div>
       <span className="text-xs text-muted-foreground font-medium shrink-0 w-20 text-right">52W High</span>
     </div>
