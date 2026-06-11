@@ -52,8 +52,24 @@ export function useStockData(ticker: string = "RELIANCE") {
         // Stock Data
         const annualData = result.annual_data || [];
         const latestYear = annualData.length > 0 ? annualData[annualData.length - 1] : null;
-        const currentPrice = result.close && result.close.length > 0 ? result.close[result.close.length - 1] : 0;
-        const prevPrice = result.close && result.close.length > 1 ? result.close[result.close.length - 2] : currentPrice;
+        // Last finite number in an array — sparse/illiquid names (often BSE) can have
+        // trailing null entries in close/volume/high/low, which crashed the transform.
+        const lastNum = (arr: any): number | null => {
+          if (!Array.isArray(arr)) return null;
+          for (let i = arr.length - 1; i >= 0; i--) {
+            const n = Number(arr[i]);
+            if (arr[i] != null && Number.isFinite(n)) return n;
+          }
+          return null;
+        };
+        const finiteVals = (arr: any): number[] =>
+          (Array.isArray(arr) ? arr : []).map(Number).filter((n) => Number.isFinite(n));
+
+        const currentPrice = lastNum(result.close) ?? 0;
+        const prevPrice =
+          (Array.isArray(result.close) && result.close.length > 1
+            ? lastNum(result.close.slice(0, -1))
+            : null) ?? currentPrice;
         const change = currentPrice - prevPrice;
         const changePercent = prevPrice > 0 ? (change / prevPrice) * 100 : 0;
         
@@ -64,7 +80,7 @@ export function useStockData(ticker: string = "RELIANCE") {
           price: currentPrice,
           change: change,
           changePercent: changePercent,
-          volume: result.volume && result.volume.length > 0 ? result.volume[result.volume.length - 1].toLocaleString() : "0",
+          volume: (() => { const v = lastNum(result.volume); return v != null ? v.toLocaleString() : "0"; })(),
           avgVolume: "0",
           // shares_outstanding × price = market cap in ₹; ÷1e7 → ₹ crore, then compact-format.
           marketCap: latestYear && latestYear.shares_outstanding
@@ -88,11 +104,11 @@ export function useStockData(ticker: string = "RELIANCE") {
             latestYear && latestYear.cash_equivalents != null
               ? fmtCr(latestYear.cash_equivalents)
               : "-",
-          high52Week: Math.max(...(result.high || [0]).slice(-250)),
-          low52Week: Math.min(...(result.low || [0]).slice(-250)),
-          dayHigh: result.high && result.high.length > 0 ? result.high[result.high.length - 1] : currentPrice,
-          dayLow: result.low && result.low.length > 0 ? result.low[result.low.length - 1] : currentPrice,
-          open: result.open && result.open.length > 0 ? result.open[result.open.length - 1] : currentPrice,
+          high52Week: (() => { const xs = finiteVals((result.high || []).slice(-250)); return xs.length ? Math.max(...xs) : currentPrice; })(),
+          low52Week: (() => { const xs = finiteVals((result.low || []).slice(-250)); return xs.length ? Math.min(...xs) : currentPrice; })(),
+          dayHigh: lastNum(result.high) ?? currentPrice,
+          dayLow: lastNum(result.low) ?? currentPrice,
+          open: lastNum(result.open) ?? currentPrice,
           prevClose: prevPrice
         };
 
