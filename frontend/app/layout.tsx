@@ -24,27 +24,27 @@ const SITE_DESC = 'Bloomberg-terminal alternative for retail investors. Deep qua
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: 'ERA AI | Next-Gen Indian Stock Analytics',
-    template: '%s | ERA AI',
+    default: 'Intrynsic | Next-Gen Indian Stock Analytics',
+    template: '%s | Intrynsic',
   },
   description: SITE_DESC,
-  applicationName: 'ERA AI',
+  applicationName: 'Intrynsic',
   generator: 'v0.app',
   alternates: { canonical: '/' },
   openGraph: {
     type: 'website',
-    siteName: 'ERA AI',
-    title: 'ERA AI | Next-Gen Indian Stock Analytics',
+    siteName: 'Intrynsic',
+    title: 'Intrynsic | Next-Gen Indian Stock Analytics',
     description: SITE_DESC,
     url: SITE_URL,
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'ERA AI | Next-Gen Indian Stock Analytics',
+    title: 'Intrynsic | Next-Gen Indian Stock Analytics',
     description: SITE_DESC,
   },
   icons: {
-    // ERA logo (green square + Activity pulse). SVG for modern browsers (crisp at
+    // Intrynsic logo (green square + Activity pulse). SVG for modern browsers (crisp at
     // any size); PNG raster fallback for WebKit/Safari which doesn't render SVG
     // favicons (was showing the default "L" letter).
     icon: [
@@ -79,7 +79,7 @@ export default function RootLayout({
             __html: JSON.stringify({
               "@context": "https://schema.org",
               "@type": "Organization",
-              name: "ERA AI",
+              name: "Intrynsic",
               url: SITE_URL,
               description: SITE_DESC,
               applicationCategory: "FinanceApplication",

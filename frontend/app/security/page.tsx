@@ -24,7 +24,7 @@ const PILLARS = [
   {
     icon: Key,
     title: "Authentication & Access Control",
-    body: "ERA AI enforces phone or email OTP verification on every new login. Broker connections use scoped OAuth tokens — we request the minimum permissions required and never store credentials.",
+    body: "Intrynsic enforces phone or email OTP verification on every new login. Broker connections use scoped OAuth tokens — we request the minimum permissions required and never store credentials.",
     checks: ["OTP on every login", "JWT with 48-hour expiry", "Scoped broker OAuth (no passwords stored)", "Immediate revocation on disconnect"],
   },
   {

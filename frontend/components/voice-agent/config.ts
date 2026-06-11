@@ -10,7 +10,7 @@ const NAVIGATE_TOOL = {
   function: {
     name: 'navigate',
     description:
-      'Navigates the user to a specific page on the ERA platform. Call this whenever the user asks to go somewhere, open a page, or access a feature.',
+      'Navigates the user to a specific page on the Intrynsic platform. Call this whenever the user asks to go somewhere, open a page, or access a feature.',
     parameters: {
       type: 'object',
       properties: {

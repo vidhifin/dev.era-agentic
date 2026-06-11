@@ -2,8 +2,8 @@ import { Activity } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * Single source of truth for the ERA brand mark — a green rounded square with
- * the Activity (pulse) icon, optionally followed by the "ERA AI" wordmark.
+ * Single source of truth for the Intrynsic brand mark — a green rounded square with
+ * the Activity (pulse) icon, optionally followed by the "Intrynsic" wordmark.
  * Used by the marketing nav AND the app sidebar so they never drift, and it
  * matches the favicon (public/icon.svg / icon.png).
  */
@@ -26,7 +26,7 @@ export function BrandLogo({
       </div>
       {showText && (
         <span className={cn("tracking-tight text-foreground", text)}>
-          ERA<span className="text-primary"> AI</span>
+          Intryns<span className="text-primary">ic</span>
         </span>
       )}
     </div>

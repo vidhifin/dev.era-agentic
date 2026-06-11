@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 // Generic, positive retail-investor testimonials (illustrative — no named firms).
 const ITEMS = [
-  { q: "Finally, institutional-grade research I can actually understand. ERA changed how I pick stocks.", a: "Retail investor, Mumbai" },
+  { q: "Finally, institutional-grade research I can actually understand. Intrynsic changed how I pick stocks.", a: "Retail investor, Mumbai" },
   { q: "The intrinsic-value breakdowns are gold — I stopped guessing and started reasoning.", a: "Long-term investor, Bengaluru" },
   { q: "Screening, valuation, and the 'why' behind every number, all in one place.", a: "DIY investor, Pune" },
   { q: "I do my own fundamental research in minutes now, not whole weekends.", a: "Self-directed investor, Delhi" },

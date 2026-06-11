@@ -127,7 +127,7 @@ export function DashboardLayout({
               <TrendingUp className="h-4 w-4 text-primary" />
             </div>
             <span className="text-base font-semibold tracking-tight">
-              ERA<span className="text-primary"> AI</span>
+              Intrynsic
             </span>
           </div>
           {pageTitle && (

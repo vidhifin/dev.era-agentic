@@ -493,7 +493,7 @@ export default function SignupPage() {
                   <svg width="19" height="19" viewBox="0 0 24 24" fill="none"><path d="M3 18L8 13L12 16L17 10L21 13" stroke="var(--primary-foreground)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
                 </div>
                 <div>
-                  <span style={{ fontFamily: "'Playfair Display', serif", fontWeight: 700, fontSize: "17px", color: "var(--foreground)" }}>ERA AI</span>
+                  <span style={{ fontFamily: "'Playfair Display', serif", fontWeight: 700, fontSize: "17px", color: "var(--foreground)" }}>Intrynsic</span>
                 </div>
                 {/* Step indicator */}
                 <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "6px" }}>
@@ -530,7 +530,7 @@ export default function SignupPage() {
                     {step === 1 ? "Create your account." : step === 2 ? "Choose your tier." : "Verify your account."}
                   </h2>
                   <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "13px", color: "var(--muted-foreground)" }}>
-                    {step === 1 ? "Join 50,000+ investors using ERA AI." : step === 2 ? "You can upgrade or downgrade anytime." : `Enter the 6-digit code sent to your ${authType === "email" ? "email" : "phone"}.`}
+                    {step === 1 ? "Join 50,000+ investors using Intrynsic." : step === 2 ? "You can upgrade or downgrade anytime." : `Enter the 6-digit code sent to your ${authType === "email" ? "email" : "phone"}.`}
                   </p>
                 </div>
 

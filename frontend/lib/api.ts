@@ -1,4 +1,4 @@
-// Shared API client for the ERA frontend.
+// Shared API client for the Intrynsic frontend.
 //
 // All calls use RELATIVE paths (e.g. "/api/stock/RELIANCE"); next.config.mjs
 // rewrites /api/* and /auth/* to the backend (BACKEND_URL), so there is no CORS

@@ -223,7 +223,7 @@ const STEPS: Step[] = [
     label: "Gather the data",
     title: "Every number a company reveals",
     description:
-      "ERA pulls together decades of price history, ten years of financials, and the company's annual reports, earnings-call transcripts, and filings — for 5,000+ NSE & BSE names. Everything is kept current: prices daily, fundamentals after each results season.",
+      "Intrynsic pulls together decades of price history, ten years of financials, and the company's annual reports, earnings-call transcripts, and filings — for 5,000+ NSE & BSE names. Everything is kept current: prices daily, fundamentals after each results season.",
     color: "emerald",
     glow: "rgba(16,185,129,0.18)",
     border: "rgba(16,185,129,0.35)",
@@ -236,7 +236,7 @@ const STEPS: Step[] = [
     label: "Classify & model",
     title: "The right model for the right company",
     description:
-      "ERA first classifies the company — growth, mature, cyclical, financial — then picks the most appropriate valuation models and runs each one step by step: DCF, DDM, P/E, P/B, EV/EBITDA and more. You see every assumption, not just an answer.",
+      "Intrynsic first classifies the company — growth, mature, cyclical, financial — then picks the most appropriate valuation models and runs each one step by step: DCF, DDM, P/E, P/B, EV/EBITDA and more. You see every assumption, not just an answer.",
     color: "purple",
     glow: "rgba(139,92,246,0.18)",
     border: "rgba(139,92,246,0.35)",
@@ -262,7 +262,7 @@ const STEPS: Step[] = [
     label: "You decide",
     title: "Clarity you can act on",
     description:
-      "A clear fair-value range, a natural-language screener, sector and peer benchmarks, and portfolio overlays — everything you need to make your own call. ERA gives you the research; the decision stays yours.",
+      "A clear fair-value range, a natural-language screener, sector and peer benchmarks, and portfolio overlays — everything you need to make your own call. Intrynsic gives you the research; the decision stays yours.",
     color: "amber",
     glow: "rgba(245,158,11,0.18)",
     border: "rgba(245,158,11,0.35)",
@@ -386,7 +386,7 @@ function HeroSection() {
         </motion.h1>
 
         <motion.p variants={fadeUp} className="max-w-2xl text-lg text-foreground/50 leading-relaxed">
-          Four stages, from raw filings to a fair value you can defend — here&apos;s how ERA turns
+          Four stages, from raw filings to a fair value you can defend — here&apos;s how Intrynsic turns
           scattered data into research you can actually act on.
         </motion.p>
 
@@ -611,7 +611,7 @@ function ComparisonStrip() {
     <section ref={ref} className="mx-auto max-w-5xl px-6 pb-24">
       <motion.div initial="hidden" animate={inView ? "visible" : "hidden"} variants={stagger}>
         <motion.div variants={fadeUp} className="mb-10 text-center">
-          <h2 className="mb-3 text-3xl font-bold text-foreground">ERA AI vs Legacy Platforms</h2>
+          <h2 className="mb-3 text-3xl font-bold text-foreground">Intrynsic vs Legacy Platforms</h2>
           <p className="mx-auto max-w-lg text-sm text-foreground/40">The gap isn&apos;t incremental. It&apos;s structural.</p>
         </motion.div>
 
@@ -621,7 +621,7 @@ function ComparisonStrip() {
         >
           <div className="grid grid-cols-3 border-b border-foreground/[0.08] bg-foreground/[0.04] px-6 py-3 text-xs font-semibold uppercase tracking-widest text-foreground/40">
             <span>Metric</span>
-            <span className="text-amber-400">ERA AI</span>
+            <span className="text-amber-400">Intrynsic</span>
             <span>Legacy</span>
           </div>
           {rows.map((row, i) => (
@@ -681,7 +681,7 @@ function CTASection() {
               </span>
             </h2>
             <p className="mx-auto max-w-xl text-lg text-foreground/45">
-              Join a growing community of Indian investors researching smarter with ERA.
+              Join a growing community of Indian investors researching smarter with Intrynsic.
             </p>
           </div>
 

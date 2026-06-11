@@ -17,20 +17,20 @@ const stagger: Variants = {
 
 const TIMELINE = [
   { year: "The idea", title: "A simple frustration", body: "Institutional-grade equity research sat behind expensive terminals — out of reach for everyday Indian investors. We thought it shouldn't be." },
-  { year: "Building ERA", title: "Research, reimagined", body: "We built an AI research engine that values companies across many models, reads annual reports and earnings calls, and — crucially — explains its reasoning." },
-  { year: "Private beta", title: "In the hands of investors", body: "ERA opened to early users for deep fundamental research across the NSE & BSE universe, learning from how real investors actually research." },
+  { year: "Building Intrynsic", title: "Research, reimagined", body: "We built an AI research engine that values companies across many models, reads annual reports and earnings calls, and — crucially — explains its reasoning." },
+  { year: "Private beta", title: "In the hands of investors", body: "Intrynsic opened to early users for deep fundamental research across the NSE & BSE universe, learning from how real investors actually research." },
   { year: "Today", title: "Built for India", body: "5,000+ NSE & BSE companies, 10+ valuation models, and a decade of fundamentals — research depth that used to belong only to the professionals." },
 ];
 
 const TEAM = [
-  { name: "Mukul Pandit", role: "Co-founder", bio: "Building ERA to put rigorous equity research in every Indian investor's hands.", initials: "MP", linkedin: "https://www.linkedin.com/in/mukul-pandit-frm/" },
-  { name: "Vipin Gupta", role: "Co-founder", bio: "Building the data and engineering behind ERA's research platform.", initials: "VG", linkedin: "https://www.linkedin.com/in/vipingupta16/" },
+  { name: "Mukul Pandit", role: "Co-founder", bio: "Building Intrynsic to put rigorous equity research in every Indian investor's hands.", initials: "MP", linkedin: "https://www.linkedin.com/in/mukul-pandit-frm/" },
+  { name: "Vipin Gupta", role: "Co-founder", bio: "Building the data and engineering behind Intrynsic's research platform.", initials: "VG", linkedin: "https://www.linkedin.com/in/vipingupta16/" },
 ];
 
 const VALUES = [
   { icon: Brain, title: "No black boxes", body: "Every fair value is built from real financials and explicit assumptions you can see and adjust. No hand-waving, no mystery numbers." },
-  { icon: Shield, title: "Show the reasoning", body: "ERA shows its work — every model, every assumption, and the logic behind the number. An estimate you can't scrutinise isn't worth much." },
-  { icon: Users, title: "Democratise research", body: "Institutional-grade research shouldn't require an institutional budget. ERA is priced so any serious investor gets the same depth as a professional desk." },
+  { icon: Shield, title: "Show the reasoning", body: "Intrynsic shows its work — every model, every assumption, and the logic behind the number. An estimate you can't scrutinise isn't worth much." },
+  { icon: Users, title: "Democratise research", body: "Institutional-grade research shouldn't require an institutional budget. Intrynsic is priced so any serious investor gets the same depth as a professional desk." },
   { icon: Globe, title: "Built for India", body: "Designed around the Indian market — NSE & BSE coverage, AMFI cap categories, and India macro — not retrofitted from somewhere else." },
 ];
 
@@ -63,7 +63,7 @@ export default function AboutPage() {
             </span>
           </motion.h1>
           <motion.p variants={fadeUp} className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground">
-            ERA was born from a simple frustration — serious equity research sat behind expensive terminals while everyday investors made do with surface-level numbers. We&apos;re changing that.
+            Intrynsic was born from a simple frustration — serious equity research sat behind expensive terminals while everyday investors made do with surface-level numbers. We&apos;re changing that.
           </motion.p>
         </motion.div>
 

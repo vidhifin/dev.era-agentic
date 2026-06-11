@@ -9,15 +9,15 @@ const CARDS = [
   {
     icon: LifeBuoy,
     title: "Support & feedback",
-    body: "Need a hand using ERA, hit a bug, or have an idea to make it better? We read every message.",
-    action: `mailto:${EMAIL}?subject=ERA%20Support`,
+    body: "Need a hand using Intrynsic, hit a bug, or have an idea to make it better? We read every message.",
+    action: `mailto:${EMAIL}?subject=Intrynsic%20Support`,
     actionLabel: EMAIL,
   },
   {
     icon: Newspaper,
     title: "Press & partnerships",
     body: "Media enquiries, collaborations, or anything business — we'd love to hear from you.",
-    action: `mailto:${EMAIL}?subject=ERA%20Press%20%26%20Partnerships`,
+    action: `mailto:${EMAIL}?subject=Intrynsic%20Press%20%26%20Partnerships`,
     actionLabel: EMAIL,
   },
 ];
@@ -100,7 +100,7 @@ export default function ContactPage() {
         </div>
 
         <p className="mx-auto mt-12 max-w-lg text-center text-xs leading-relaxed text-muted-foreground/70">
-          ERA is a research and analysis platform — its outputs are model estimates, not investment
+          Intrynsic is a research and analysis platform — its outputs are model estimates, not investment
           advice. For informational purposes only.
         </p>
       </section>

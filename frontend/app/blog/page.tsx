@@ -472,7 +472,7 @@ export default function BlogPage() {
             variants={fadeUp}
             className="text-5xl font-extrabold tracking-tighter sm:text-7xl lg:text-8xl"
           >
-            The ERA{" "}
+            The Intrynsic{" "}
             <span className="relative inline-block bg-clip-text text-transparent bg-gradient-to-br from-primary via-primary/80 to-accent">
               Intelligence
               <motion.div

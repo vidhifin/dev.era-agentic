@@ -9,12 +9,12 @@ import { HelpCircle } from "lucide-react";
 export function FAQSection() {
   const faqs = [
     {
-      question: "What is ERA?",
-      answer: "ERA (Equity Research & Analysis) is a local Indian stock market intelligence platform. It gives you Damodaran-grade intrinsic value estimates — DCF, DDM, EV/EBITDA, P/B, P/E — for 5,000+ NSE & BSE listed companies, backed by deep price history."
+      question: "What is Intrynsic?",
+      answer: "Intrynsic is a local Indian stock market intelligence platform. It gives you Damodaran-grade intrinsic value estimates — DCF, DDM, EV/EBITDA, P/B, P/E — for 5,000+ NSE & BSE listed companies, backed by deep price history."
     },
     {
       question: "How is the intrinsic value calculated?",
-      answer: "ERA uses an agentic multi-model approach. It first classifies your company (growth, mature, cyclical, financial, etc.), selects the most appropriate valuation models, runs each model step-by-step with a live chain-of-thought, then applies a sanity check and weighted consensus. All inputs are pulled from our financial database covering all NSE-listed companies."
+      answer: "Intrynsic uses an agentic multi-model approach. It first classifies your company (growth, mature, cyclical, financial, etc.), selects the most appropriate valuation models, runs each model step-by-step with a live chain-of-thought, then applies a sanity check and weighted consensus. All inputs are pulled from our financial database covering all NSE-listed companies."
     },
     {
       question: "Where does the data come from?",
@@ -25,12 +25,12 @@ export function FAQSection() {
       answer: "Price data is updated daily after market close. Fundamental data is refreshed after each quarterly results season. The dashboard shows a banner when price data is more than 3 days stale."
     },
     {
-      question: "Is ERA a buy/sell recommendation tool?",
-      answer: "No. ERA is a research and analysis tool. The intrinsic value estimates are quantitative models based on historical data and analyst assumptions — they are starting points for your own due diligence, not financial advice. Always do your own research before investing."
+      question: "Is Intrynsic a buy/sell recommendation tool?",
+      answer: "No. Intrynsic is a research and analysis tool. The intrinsic value estimates are quantitative models based on historical data and analyst assumptions — they are starting points for your own due diligence, not financial advice. Always do your own research before investing."
     },
     {
-      question: "What is the ERA Intelligence tab?",
-      answer: "ERA Intelligence is an AI-powered analyst. Once you load a stock, ERA automatically synthesizes price trends, EPS trajectory, sector comparison, shareholding changes, and recent news into a structured equity note — in seconds. You can also ask follow-up questions in the chat."
+      question: "What is the Intrynsic Intelligence tab?",
+      answer: "Intrynsic Intelligence is an AI-powered analyst. Once you load a stock, Intrynsic automatically synthesizes price trends, EPS trajectory, sector comparison, shareholding changes, and recent news into a structured equity note — in seconds. You can also ask follow-up questions in the chat."
     },
     {
       question: "Which companies are covered?",

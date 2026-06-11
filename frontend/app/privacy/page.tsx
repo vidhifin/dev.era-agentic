@@ -25,23 +25,23 @@ We also collect technical data: IP address, device type, browser, and access tim
   {
     id: "data-use",
     title: "2. How We Use Your Data",
-    body: `Your data is used to operate and improve ERA AI: powering personalised signals, maintaining your account, processing payments, sending transactional emails, and providing customer support.
+    body: `Your data is used to operate and improve Intrynsic: powering personalised signals, maintaining your account, processing payments, sending transactional emails, and providing customer support.
 
 We use anonymised, aggregated usage patterns to improve our AI models. Individual user data is never used for model training without explicit opt-in consent. We do not use your data for advertising purposes and do not sell it to third parties.`,
   },
   {
     id: "broker-data",
     title: "3. Broker Connectivity & Financial Data",
-    body: `When you connect a broker account, ERA AI receives read access to your positions and the ability to route orders you approve. We store only the OAuth access token — never your broker username, password, or TPIN.
+    body: `When you connect a broker account, Intrynsic receives read access to your positions and the ability to route orders you approve. We store only the OAuth access token — never your broker username, password, or TPIN.
 
-ERA AI does not hold, pool, or custody your funds at any point. Your capital remains in your demat and trading accounts at your SEBI-registered broker.`,
+Intrynsic does not hold, pool, or custody your funds at any point. Your capital remains in your demat and trading accounts at your SEBI-registered broker.`,
   },
   {
     id: "data-storage",
     title: "4. Storage & Security",
     body: `All personal data is stored on servers located in India, compliant with applicable data residency requirements. Data in transit is protected by TLS 1.3 encryption. Data at rest is encrypted using AES-256.
 
-Access to personal data within ERA AI is role-based and strictly limited to personnel who require it to deliver the service. We conduct regular security audits and penetration tests.`,
+Access to personal data within Intrynsic is role-based and strictly limited to personnel who require it to deliver the service. We conduct regular security audits and penetration tests.`,
   },
   {
     id: "sharing",
@@ -74,7 +74,7 @@ You can manage cookie preferences at any time via the Cookie Settings link in th
   {
     id: "updates",
     title: "9. Policy Updates",
-    body: `We will notify you by email at least 14 days before any material change to this policy takes effect. Continued use of ERA AI after that date constitutes acceptance of the revised terms.
+    body: `We will notify you by email at least 14 days before any material change to this policy takes effect. Continued use of Intrynsic after that date constitutes acceptance of the revised terms.
 
 This policy was last updated on 1 June 2025.`,
   },

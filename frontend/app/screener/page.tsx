@@ -83,7 +83,7 @@ export default function ScreenerPage() {
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/20">
               <TrendingUp className="h-4 w-4 text-primary" />
             </div>
-            <span className="text-base font-semibold tracking-tight">ERA<span className="text-primary"> AI</span></span>
+            <span className="text-base font-semibold tracking-tight">Intrynsic<span className="text-primary"> AI</span></span>
           </div>
           <div className="flex-1" />
           <Link href="/screener" className="flex items-center gap-1.5 rounded-lg bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary">

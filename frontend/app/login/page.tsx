@@ -229,7 +229,7 @@ function ShowcasePanel() {
           </svg>
         </div>
         <div>
-          <div style={{ fontFamily: "'Playfair Display', serif", fontSize: "22px", fontWeight: 700, color: "var(--foreground)", letterSpacing: "0.02em" }}>ERA AI</div>
+          <div style={{ fontFamily: "'Playfair Display', serif", fontSize: "22px", fontWeight: 700, color: "var(--foreground)", letterSpacing: "0.02em" }}>Intrynsic</div>
           <div style={{ fontFamily: "'DM Mono', monospace", fontSize: "9px", color: "var(--muted-foreground)", letterSpacing: "0.3em", textTransform: "uppercase", marginTop: "2px" }}>Institutional Grade</div>
         </div>
       </div>
@@ -549,7 +549,7 @@ export default function LoginPage() {
                 <div style={{ width: "36px", height: "36px", borderRadius: "8px", background: "linear-gradient(135deg, oklch(0.80 0.155 82), oklch(0.70 0.15 82))", display: "flex", alignItems: "center", justifyContent: "center" }}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M3 18L8 13L12 16L17 10L21 13" stroke="var(--primary-foreground)" strokeWidth="2.5" strokeLinecap="round"/></svg>
                 </div>
-                <span style={{ fontFamily: "'Playfair Display', serif", fontWeight: 700, fontSize: "18px", color: "var(--foreground)" }}>ERA AI</span>
+                <span style={{ fontFamily: "'Playfair Display', serif", fontWeight: 700, fontSize: "18px", color: "var(--foreground)" }}>Intrynsic</span>
               </div>
 
               {/* Error banner */}
@@ -779,7 +779,7 @@ export default function LoginPage() {
 
               {/* Footer */}
               <p style={{ textAlign: "center", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "var(--muted-foreground)", marginTop: "28px" }}>
-                New to ERA?{" "}
+                New to Intrynsic?{" "}
                 <Link href="/signup" style={{ color: "oklch(0.80 0.155 82)", textDecoration: "none", fontWeight: 600 }}
                   onMouseEnter={(e) => (e.currentTarget.style.opacity = "0.75")}
                   onMouseLeave={(e) => (e.currentTarget.style.opacity = "1")}>

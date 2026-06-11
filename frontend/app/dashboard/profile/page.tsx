@@ -640,7 +640,7 @@ function ProfileContent() {
               <div className="flex-1">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h1 className="text-2xl font-extrabold tracking-tight">{user.name || "ERA Investor"}</h1>
+                    <h1 className="text-2xl font-extrabold tracking-tight">{user.name || "Intrynsic Investor"}</h1>
                     <p className="mt-1 text-sm text-muted-foreground">{user.email || user.phone}</p>
                   </div>
                   <div className="flex flex-wrap gap-2">

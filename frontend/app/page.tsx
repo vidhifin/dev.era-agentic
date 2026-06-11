@@ -124,7 +124,7 @@ export function Navigation() {
                 </Link>
                 <Link href="/signup">
                   <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
-                    Get Started
+                    Create Account
                   </Button>
                 </Link>
               </>
@@ -193,7 +193,7 @@ export function Navigation() {
                   </Link>
                   <Link href="/signup" className="w-full">
                     <Button className="w-full bg-primary text-primary-foreground">
-                      Get Started
+                      Create Account
                     </Button>
                   </Link>
                 </>
@@ -565,7 +565,7 @@ function HeroSection() {
               className="mt-10 flex flex-col justify-center gap-4 sm:flex-row lg:justify-start"
             >
               <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
-                <Link href="/dashboard">
+                <Link href="/signup">
                   <Button
                     size="lg"
                     className="glow-emerald group relative overflow-hidden bg-primary text-primary-foreground hover:bg-primary/90"
@@ -575,7 +575,7 @@ function HeroSection() {
                       animate={{ x: ["-200%", "200%"] }}
                       transition={{ duration: 2, repeat: Infinity, repeatDelay: 3 }}
                     />
-                    Get Early Access
+                    Create Free Account
                     <ArrowRight className="ml-2 h-4 w-4 transition-transform group-hover:translate-x-1" />
                   </Button>
                 </Link>
@@ -1194,10 +1194,10 @@ function ComparisonSection() {
           className="mb-16 text-center"
         >
           <span className="mb-4 inline-block rounded-full bg-primary/10 px-4 py-2 text-sm font-medium text-primary">
-            Why ERA AI?
+            Why Intrynsic?
           </span>
           <h2 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl text-balance">
-            Traditional Research vs ERA AI
+            Traditional Research vs Intrynsic
           </h2>
         </motion.div>
 
@@ -1214,7 +1214,7 @@ function ComparisonSection() {
               <h3 className="text-sm sm:text-lg font-semibold text-muted-foreground">Traditional Research</h3>
             </div>
             <div className="p-4 sm:p-6 text-center bg-primary/10">
-              <h3 className="text-sm sm:text-lg font-semibold text-primary">ERA AI</h3>
+              <h3 className="text-sm sm:text-lg font-semibold text-primary">Intrynsic</h3>
             </div>
           </div>
 
@@ -1297,27 +1297,27 @@ export function FAQSection() {
 
   const faqs = [
     {
-      question: "What exactly is ERA?",
-      answer: "ERA (Equity Research Assistant) is a local-first AI platform for Indian stock market investors. It delivers institutional-grade analysis — DCF valuations, sector screening, portfolio intelligence, macro overlays, and a personalised AI chat — all running directly on your machine with data from over 5,000 NSE &amp; BSE listed companies.",
+      question: "What exactly is Intrynsic?",
+      answer: "Intrynsic is a local-first AI platform for Indian stock market investors. It delivers institutional-grade analysis — DCF valuations, sector screening, portfolio intelligence, macro overlays, and a personalised AI chat — all running directly on your machine with data from over 5,000 NSE &amp; BSE listed companies.",
     },
     {
-      question: "Is my data safe? Does ERA send anything to the cloud?",
-      answer: "ERA is local-first. Your portfolio, watchlist, and financial data never leave your computer. ERA uses secure AI inference for analysis and fetches market data from authoritative financial data providers — but no personally identifiable information is ever stored on our servers. Your investment data stays yours.",
+      question: "Is my data safe? Does Intrynsic send anything to the cloud?",
+      answer: "Intrynsic is local-first. Your portfolio, watchlist, and financial data never leave your computer. Intrynsic uses secure AI inference for analysis and fetches market data from authoritative financial data providers — but no personally identifiable information is ever stored on our servers. Your investment data stays yours.",
     },
     {
-      question: "How much does ERA cost?",
-      answer: "ERA is currently in private beta and free for early access members. Pricing will be announced before the public launch. Early waitlist members will receive preferential rates and extended trial access.",
+      question: "How much does Intrynsic cost?",
+      answer: "Intrynsic is currently in private beta and free for early access members. Pricing will be announced before the public launch. Early waitlist members will receive preferential rates and extended trial access.",
     },
     {
-      question: "Do I need to be a professional investor to use ERA?",
-      answer: "No. ERA is designed for any investor who takes their money seriously — from experienced fund managers to retail investors building their first equity portfolio. The AI explains analysis in plain English and adapts to your level of sophistication.",
+      question: "Do I need to be a professional investor to use Intrynsic?",
+      answer: "No. Intrynsic is designed for any investor who takes their money seriously — from experienced fund managers to retail investors building their first equity portfolio. The AI explains analysis in plain English and adapts to your level of sophistication.",
     },
     {
-      question: "Which stocks and markets does ERA cover?",
-      answer: "ERA covers 5,000+ NSE &amp; BSE listed companies with deep price history, financial data from FY2015 onwards, and macro data series including Nifty, VIX, Repo Rate, CPI, USD/INR, and Brent Crude.",
+      question: "Which stocks and markets does Intrynsic cover?",
+      answer: "Intrynsic covers 5,000+ NSE &amp; BSE listed companies with deep price history, financial data from FY2015 onwards, and macro data series including Nifty, VIX, Repo Rate, CPI, USD/INR, and Brent Crude.",
     },
     {
-      question: "When will ERA be publicly available?",
+      question: "When will Intrynsic be publicly available?",
       answer: "Currently in a closed private beta. Public launch is planned for later in 2026. Waitlist members get early access and will be the first to know.",
     },
   ];
@@ -1459,7 +1459,7 @@ export function Footer() {
                 <Activity className="h-5 w-5 text-primary" />
               </div>
               <span className="text-xl font-bold text-foreground">
-                ERA AI
+                Intrynsic
               </span>
             </Link>
             <p className="mt-4 max-w-xs text-sm text-muted-foreground">
@@ -1473,10 +1473,9 @@ export function Footer() {
               {
                 title: "Product",
                 links: [
-                  { label: "About ERA", href: "/about" },
+                  { label: "About Intrynsic", href: "/about" },
                   { label: "Pricing", href: "/pricing" },
                   { label: "FAQs", href: "/faq" },
-                  { label: "Press", href: "/press" },
                 ],
               },
               {
@@ -1555,7 +1554,7 @@ export function Footer() {
         {/* Bottom */}
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-border/50 pt-8 sm:flex-row">
           <p className="text-sm text-muted-foreground">
-            © 2025–2026 ERA (Equity Research Analytics). All rights reserved.<br />
+            © 2025–2026 Intrynsic. All rights reserved.<br />
             For informational purposes only. Not investment advice.
           </p>
           <div className="flex gap-6">

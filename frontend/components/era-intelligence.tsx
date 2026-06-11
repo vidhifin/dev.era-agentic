@@ -64,7 +64,7 @@ export function EraIntelligence({ ticker = "" }: { ticker?: string }) {
       <div className="glass-card rounded-xl p-6">
         <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
           <h3 className="text-lg font-semibold flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-accent" /> ERA Intelligence — equity note
+            <Sparkles className="h-5 w-5 text-accent" /> Intrynsic Intelligence — equity note
           </h3>
           {genDate && !loading && (
             <span className="text-xs text-muted-foreground flex items-center gap-1.5">

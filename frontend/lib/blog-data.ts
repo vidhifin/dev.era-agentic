@@ -33,7 +33,7 @@ export const BLOG_POSTS: BlogPost[] = [
     featured: true,
     title: 'DCF Valuation Masterclass: Pricing Indian Stocks Like an Institution',
     excerpt: 'A step-by-step walkthrough of Discounted Cash Flow analysis calibrated for the Indian equity market — from estimating free cash flows to choosing the right discount rate.',
-    author: 'ERA Research Team',
+    author: 'Intrynsic Research Team',
     author_role: 'Quantitative Analyst',
     author_initials: 'ER',
     cover_image: 'https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?auto=format&fit=crop&q=80&w=1600',
@@ -60,7 +60,7 @@ Use at least five years of FCF history to establish a baseline. Single-year FCF 
 
 **A critical Indian-market red flag:** Many companies report strong net profit but thin FCF. High receivables (typical in government-contractor businesses) or aggressive revenue recognition inflate reported profits without generating cash. FMCG and IT services typically show FCF close to or exceeding net profit. Capital-intensive businesses run FCF 40–60% below EBITDA.
 
-ERA tracks both operating cash flow and capex separately for all NSE-listed companies, allowing you to compute and trend FCF immediately.
+Intrynsic tracks both operating cash flow and capex separately for all NSE-listed companies, allowing you to compute and trend FCF immediately.
 
 ### Step 2: Project FCF Using a Two-Stage Model
 
@@ -104,7 +104,7 @@ Price-to-FCF yield cuts through accounting noise. If a company generates ₹50 o
 
 DCF forces that conversation. P/E ratios never do.
 
-ERA's Valuation tool runs this exact five-step model for every NSE-listed stock, auto-populating FCF history, sector WACC benchmarks, and a buy-below price you can act on immediately.`,
+Intrynsic's Valuation tool runs this exact five-step model for every NSE-listed stock, auto-populating FCF history, sector WACC benchmarks, and a buy-below price you can act on immediately.`,
     faq: [
       { question: 'What is the right WACC for Indian large-cap stocks?', answer: 'For large-cap Indian stocks with investment-grade balance sheets, a WACC of 12–14% is typical. Use the 10-year G-Sec yield (~7.1%) as your risk-free rate and add an equity risk premium of 6–7% adjusted for beta. Small-caps and highly leveraged companies should use 16–19%.' },
       { question: 'How many years of FCF history do I need for a reliable DCF?', answer: 'A minimum of 5 years of free cash flow history is required to normalise for business cycles. For cyclical sectors like steel or real estate, use 7–10 years to average across full commodity cycles.' },
@@ -121,7 +121,7 @@ ERA's Valuation tool runs this exact five-step model for every NSE-listed stock,
     featured: false,
     title: 'FII & DII Flows: How Foreign and Domestic Money Moves Indian Markets',
     excerpt: 'FII outflows can trigger 5% corrections in a week. DII buying absorbs them. Understanding these two opposing forces is essential for timing entries and exits in Indian equities.',
-    author: 'ERA Research Team',
+    author: 'Intrynsic Research Team',
     author_role: 'Quantitative Analyst',
     author_initials: 'ER',
     cover_image: 'https://images.unsplash.com/photo-1642543492481-44e81e3914a7?auto=format&fit=crop&q=80&w=1600',
@@ -164,7 +164,7 @@ When the US VIX spikes above 25–30, FIIs globally reduce emerging market expos
 
 ## How to Use Flow Data as a Signal
 
-ERA's macroeconomic dashboard tracks daily FII/DII activity. Here is a practical framework:
+Intrynsic's macroeconomic dashboard tracks daily FII/DII activity. Here is a practical framework:
 
 | FII Activity | DII Activity | Market Signal |
 |--------------|--------------|---------------|
@@ -183,7 +183,7 @@ In H1 2026, sustained FII accumulation in Indian private banks — even as broad
 
 FII flows are a symptom of global macro conditions. DII flows are a symptom of India's domestic savings story. Neither is a perfect timing signal alone. Together, they give you the most accurate picture of who is actually buying and selling at any given moment.`,
     faq: [
-      { question: 'Where can I track real-time FII and DII flow data?', answer: 'SEBI and NSE publish daily FII/DII figures after market close. ERA\'s macro dashboard aggregates and visualises these alongside Nifty price data. For intraday proxies, track the futures segment where FIIs are most active.' },
+      { question: 'Where can I track real-time FII and DII flow data?', answer: 'SEBI and NSE publish daily FII/DII figures after market close. Intrynsic\'s macro dashboard aggregates and visualises these alongside Nifty price data. For intraday proxies, track the futures segment where FIIs are most active.' },
       { question: 'Is FII selling always a bearish signal?', answer: 'Not always. FIIs may sell to lock in profits during strong runs while remaining structurally bullish on India. The magnitude matters: sustained net selling over 15–20 trading days is more significant than a single large outflow day.' },
       { question: 'How large is India\'s DII base compared to FIIs?', answer: 'As of 2025, FIIs hold approximately 18–20% of Nifty market cap while DIIs hold roughly 15–17%. The gap has narrowed significantly due to the SIP-driven mutual fund growth. In 2015, FII holding was nearly double DII holding.' },
       { question: 'Do FII flows matter for small-cap stocks?', answer: 'Less directly. FIIs primarily invest in large-cap and mid-cap stocks due to liquidity requirements. For small-cap and micro-cap stocks, domestic retail and HNI flows are more relevant price drivers. However, a broad FII-driven market sell-off impacts all segments through sentiment.' },
@@ -197,7 +197,7 @@ FII flows are a symptom of global macro conditions. DII flows are a symptom of I
     featured: false,
     title: 'Quantitative Stock Screening: Finding Hidden Gems in 2,300+ NSE Stocks',
     excerpt: 'A systematic multi-factor screening approach to filter the NSE universe down to high-probability investment candidates — without reading a single annual report first.',
-    author: 'ERA Research Team',
+    author: 'Intrynsic Research Team',
     author_role: 'Quantitative Analyst',
     author_initials: 'ER',
     cover_image: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&q=80&w=1600',
@@ -268,7 +268,7 @@ The same filter set does not work equally across all sectors:
 
 ## Building Factors, Not Screens
 
-The most sophisticated application of quantitative screening combines multiple factors into a composite score rather than using hard binary filters. ERA's screener allows you to weight factors (e.g., 40% quality, 40% valuation, 20% momentum) and rank the universe by composite score.
+The most sophisticated application of quantitative screening combines multiple factors into a composite score rather than using hard binary filters. Intrynsic's screener allows you to weight factors (e.g., 40% quality, 40% valuation, 20% momentum) and rank the universe by composite score.
 
 Research by Fama and French, replicated for Indian data by several IIM studies, shows that combining quality and value factors produces materially better risk-adjusted returns than either factor alone over 5+ year horizons.
 
@@ -288,7 +288,7 @@ The screen is not the investment thesis. It is the starting gun. Once you have y
     featured: false,
     title: 'The Graham Number for NSE Stocks: Benjamin Graham\'s Formula in the Indian Context',
     excerpt: 'How to apply the father of value investing\'s simple but powerful intrinsic value formula to Indian equities — and where it works, and where it breaks down.',
-    author: 'ERA Research Team',
+    author: 'Intrynsic Research Team',
     author_role: 'Quantitative Analyst',
     author_initials: 'ER',
     cover_image: 'https://images.unsplash.com/photo-1559526324-593bc073d938?auto=format&fit=crop&q=80&w=1600',
@@ -337,7 +337,7 @@ Several academic studies of Indian markets from 2000–2020 show that portfolios
 
 The most practical application is using the Graham Number as a ceiling, not a precise target. A stock trading below the Graham Number is a candidate for deeper analysis. A stock trading at 3x the Graham Number needs an exceptional growth story to justify the price.
 
-ERA's Valuation tool shows both the Graham Number and the DCF-based intrinsic value side by side for every NSE stock. The combination gives you two independent reference points: one asset/earnings based (Graham), one cash-flow based (DCF). When both point in the same direction, conviction increases.
+Intrynsic's Valuation tool shows both the Graham Number and the DCF-based intrinsic value side by side for every NSE stock. The combination gives you two independent reference points: one asset/earnings based (Graham), one cash-flow based (DCF). When both point in the same direction, conviction increases.
 
 ## The Single Most Useful Application
 
@@ -357,7 +357,7 @@ Use the Graham Number as a **maximum price filter**, not a buy trigger. Never pa
     featured: false,
     title: 'Sector Rotation in Indian Markets: A Data-Driven Playbook',
     excerpt: 'Different sectors lead the market at different stages of India\'s economic cycle. Knowing which sectors to overweight when can add 3–5% annually to your equity returns.',
-    author: 'ERA Research Team',
+    author: 'Intrynsic Research Team',
     author_role: 'Quantitative Analyst',
     author_initials: 'ER',
     cover_image: 'https://images.unsplash.com/photo-1590283603385-17ffb3a7f29f?auto=format&fit=crop&q=80&w=1600',
@@ -415,7 +415,7 @@ The cycle is not observable directly — it must be inferred from leading indica
 
 **Earnings revision breadth:** Are more analyst EPS estimates being revised up or down? Rising revisions confirm expansion. Falling revisions confirm peak or contraction.
 
-ERA's macroeconomic dashboard aggregates all of these indicators in one view, giving you a real-time cycle positioning signal.
+Intrynsic's macroeconomic dashboard aggregates all of these indicators in one view, giving you a real-time cycle positioning signal.
 
 ## Implementation: An Index Approach
 
@@ -441,7 +441,7 @@ Two risks dominate: **timing error** and **global shocks**. India's cycle is inc
     featured: false,
     title: 'Free Cash Flow vs Net Profit: Why FCF Is the More Honest Number',
     excerpt: 'Net profit is an opinion. Free cash flow is a fact. Here\'s why the gap between these two metrics reveals the most important truth about an Indian company\'s financial health.',
-    author: 'ERA Research Team',
+    author: 'Intrynsic Research Team',
     author_role: 'Quantitative Analyst',
     author_initials: 'ER',
     cover_image: 'https://images.unsplash.com/photo-1504607798333-52a30db54a5d?auto=format&fit=crop&q=80&w=1600',
@@ -470,7 +470,7 @@ Companies in infrastructure, government contracting, and project-based businesse
 
 Another mechanism: converting operating expenses into capital expenditure. If management capitalises costs that should flow through the P&L, reported EBITDA and net profit look better than reality. But capex shows up in the cash flow statement as a use of cash.
 
-ERA's screener flags companies where capitalised costs grew faster than revenues over a 3-year period — one of the clearest accounting quality signals.
+Intrynsic's screener flags companies where capitalised costs grew faster than revenues over a 3-year period — one of the clearest accounting quality signals.
 
 ### 3. Aggressive Depreciation Choices
 
@@ -509,7 +509,7 @@ Several Indian infrastructure and EPC companies reported strong PAT growth from 
 The warning was visible in the cash flow statements from 2019–2020. FCF analysis is not just a valuation tool — it is a risk management tool.`,
     faq: [
       { question: 'Which is more important — FCF or net profit for long-term investors?', answer: 'FCF, definitively. Net profit determines book entries; FCF determines a company\'s ability to pay dividends, reduce debt, buy back shares, or reinvest in growth. Warren Buffett\'s concept of "owner earnings" is essentially a version of normalised FCF.' },
-      { question: 'How do I calculate Free Cash Flow from an Indian company\'s annual report?', answer: 'FCF = Cash Flow from Operations (directly available in the Cash Flow Statement, section A) minus Capital Expenditure (found in the Investing Activities section, labelled "Purchase of fixed assets" or "Additions to PPE"). Both are available in the annual report and in ERA\'s database for 2,300+ NSE stocks.' },
+      { question: 'How do I calculate Free Cash Flow from an Indian company\'s annual report?', answer: 'FCF = Cash Flow from Operations (directly available in the Cash Flow Statement, section A) minus Capital Expenditure (found in the Investing Activities section, labelled "Purchase of fixed assets" or "Additions to PPE"). Both are available in the annual report and in Intrynsic\'s database for 2,300+ NSE stocks.' },
       { question: 'Are there industries where low FCF is acceptable?', answer: 'Yes. High-growth companies reinvesting heavily in capacity expansion will show low FCF during their growth phase — but this is deliberate and should be accompanied by rising ROCE and market share. The red flag is low FCF combined with stagnant growth and high debt. Also, financial companies (banks, NBFCs) should not be evaluated on FCF at all; use ROA and ROE instead.' },
       { question: 'What FCF margin should I look for in Indian companies?', answer: 'FCF margin = FCF / Revenue. IT services companies typically show 15–25% FCF margins. FMCG companies show 10–20%. Capital-intensive businesses (manufacturing, infrastructure) typically show 3–8%. Compare any company\'s FCF margin against its sector peers rather than an absolute benchmark.' },
     ],
@@ -522,7 +522,7 @@ The warning was visible in the cash flow statements from 2019–2020. FCF analys
     featured: false,
     title: 'Momentum Investing in India: What 20 Years of NSE Data Actually Shows',
     excerpt: 'Price momentum — buying winners and avoiding losers — is one of the most well-documented return anomalies in global markets. Here is what the Indian data says, and how to implement it.',
-    author: 'ERA Research Team',
+    author: 'Intrynsic Research Team',
     author_role: 'Quantitative Analyst',
     author_initials: 'ER',
     cover_image: 'https://images.unsplash.com/photo-1565275488967-03ce8bc07c16?auto=format&fit=crop&q=80&w=1600',
@@ -583,7 +583,7 @@ The effect is strongest in the mid-cap segment (₹5,000–₹30,000 Cr market c
 
 **Tax consideration:** Monthly rebalancing generates short-term capital gains at 20%. Quarterly rebalancing is more tax-efficient even if it slightly reduces signal quality.
 
-ERA's market signals dashboard provides a pre-calculated momentum ranking for NSE stocks, updated daily, with volatility-adjusted scores and liquidity filters applied.`,
+Intrynsic's market signals dashboard provides a pre-calculated momentum ranking for NSE stocks, updated daily, with volatility-adjusted scores and liquidity filters applied.`,
     faq: [
       { question: 'What holding period works best for momentum in India?', answer: 'Academic evidence suggests 3–6 month holding periods capture most of the momentum premium. Shorter periods (< 1 month) are dominated by reversal effects. Longer periods (> 12 months) begin mixing momentum with value factors. Quarterly rebalancing is a practical compromise that balances signal quality with transaction cost management.' },
       { question: 'Does momentum work during bear markets?', answer: 'Momentum performs poorly during sharp market reversals. During the 2008 crash and the 2020 COVID sell-off, momentum strategies experienced severe drawdowns as leaders became laggards quickly. A defensive overlay — reducing momentum exposure when the broad market index is below its 200-day moving average — significantly reduces this crash risk.' },
@@ -599,7 +599,7 @@ ERA's market signals dashboard provides a pre-calculated momentum ranking for NS
     featured: false,
     title: 'Decoding Promoter Shareholding: What High and Low Promoter Stake Really Means',
     excerpt: 'Promoter shareholding is one of the most India-specific signals in equity analysis. High stake is not always good. Low stake is not always bad. Here is how to read it correctly.',
-    author: 'ERA Research Team',
+    author: 'Intrynsic Research Team',
     author_role: 'Quantitative Analyst',
     author_initials: 'ER',
     cover_image: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&q=80&w=1600',
@@ -628,7 +628,7 @@ Context is everything.
 
 When promoters consistently buy additional shares in the open market over 2–4 quarters, it is the clearest insider signal in Indian markets. They are putting their own capital at risk in the same stock. This is called a creeping acquisition.
 
-SEBI rules require disclosure of any promoter purchases, making this trackable in real time. ERA's shareholding data flags companies with consecutive quarters of promoter stake increase.
+SEBI rules require disclosure of any promoter purchases, making this trackable in real time. Intrynsic's shareholding data flags companies with consecutive quarters of promoter stake increase.
 
 **Important caveat:** SEBI rules cap promoter holding increases at 5% per year through open market purchases. Larger increases require open offers (takeover code triggers).
 
@@ -667,10 +667,10 @@ For every company, examine the shareholding pattern holistically:
 - **Low promoter + high institutional**: Professional management, high transparency
 - **Low promoter + low institutional**: Who is minding the store?
 
-ERA displays 8 quarters of shareholding history for every NSE company, making trend analysis immediate and visual.`,
+Intrynsic displays 8 quarters of shareholding history for every NSE company, making trend analysis immediate and visual.`,
     faq: [
       { question: 'Is there an ideal promoter shareholding percentage for Indian stocks?', answer: 'There is no universal ideal. For founder-led businesses, 45–65% is common and generally considered a good balance of control and public float. For large conglomerates and PSUs, 50–70% is typical. The trend matters more than the absolute level — consistently declining pledged shares and stable or rising overall promoter stake are positive signals.' },
-      { question: 'Where can I find promoter pledging data for Indian companies?', answer: 'BSE and NSE publish shareholding patterns quarterly. The SEBI filing portal contains detailed pledge disclosures. ERA aggregates this data and flags companies with pledge percentages above 10% in the shareholding analytics view.' },
+      { question: 'Where can I find promoter pledging data for Indian companies?', answer: 'BSE and NSE publish shareholding patterns quarterly. The SEBI filing portal contains detailed pledge disclosures. Intrynsic aggregates this data and flags companies with pledge percentages above 10% in the shareholding analytics view.' },
       { question: 'Can promoters buy and sell shares without SEBI approval?', answer: 'No. Promoters are considered "insiders" and are subject to SEBI\'s Prohibition of Insider Trading Regulations. They can only trade during designated "trading windows" (generally a few weeks after quarterly results are announced) and must disclose all transactions within 2 trading days. Violations are among the most prosecuted securities law breaches in India.' },
       { question: 'Are family-run businesses with high promoter stakes good investments?', answer: 'Research is mixed but tilts positive for India. Studies of NSE-listed family-controlled companies show they outperform professionally managed companies in terms of long-term ROCE, primarily because promoters have generational time horizons and avoid short-term earnings management. The key risk is expropriation of minority shareholders through related-party transactions — always check RPT disclosures.' },
     ],
@@ -683,7 +683,7 @@ ERA displays 8 quarters of shareholding history for every NSE company, making tr
     featured: false,
     title: 'P/E vs EV/EBITDA: Which Valuation Multiple Works Best for Indian Companies?',
     excerpt: 'P/E is the most quoted valuation metric. EV/EBITDA is what institutional analysts actually use. Here is why, and how to choose the right multiple for each Indian sector.',
-    author: 'ERA Research Team',
+    author: 'Intrynsic Research Team',
     author_role: 'Quantitative Analyst',
     author_initials: 'ER',
     cover_image: 'https://images.unsplash.com/photo-1554224155-6726b3ff858f?auto=format&fit=crop&q=80&w=1600',
@@ -751,12 +751,12 @@ The most common value trap in Indian markets: high-quality FMCG and consumer com
 
 EV/EBIT (Earnings Before Interest and Taxes) is a compromise: it strips interest and tax effects (like EBITDA) but retains depreciation as a proxy for maintenance capex. For capital-intensive businesses where depreciation roughly equals maintenance capex, EV/EBIT is arguably the cleanest single valuation multiple.
 
-ERA's valuation screen shows all three multiples (P/E, EV/EBITDA, EV/EBIT) alongside FCF yield for every NSE stock, allowing you to choose the right lens for each business.`,
+Intrynsic's valuation screen shows all three multiples (P/E, EV/EBITDA, EV/EBIT) alongside FCF yield for every NSE stock, allowing you to choose the right lens for each business.`,
     faq: [
       { question: 'Why do FMCG stocks trade at such high P/E multiples in India?', answer: 'Indian FMCG companies enjoy pricing power, recession-resistant demand, high free cash flow conversion, and large growth runways in underpenetrated rural markets. The premium also reflects scarcity value — there are very few truly high-quality consumer franchise companies at scale in India. The market pays up for predictability.' },
       { question: 'Can EV/EBITDA be negative?', answer: 'Yes, when EBITDA is negative (loss-making company) or when a company holds more cash than its market cap (negative enterprise value). Negative EV companies are sometimes value opportunities — you are essentially buying a business for less than its cash balance. These are rare but occur during severe bear markets or with deeply distressed companies.' },
       { question: 'Should I use trailing or forward EV/EBITDA?', answer: 'Forward EV/EBITDA (using next 12-month consensus EBITDA estimates) is more actionable because markets are forward-looking. Trailing multiples are useful for evaluating historical valuation levels and for companies with volatile near-term earnings. For cyclical sectors, use mid-cycle EBITDA (not peak or trough) as your denominator.' },
-      { question: 'How do I calculate EV for an Indian company?', answer: 'EV = Market Capitalisation + Total Borrowings (short-term + long-term) + Minority Interest − Cash and Cash Equivalents. All inputs are available from the balance sheet. ERA calculates and displays current EV for all NSE stocks automatically, updated after each quarterly filing.' },
+      { question: 'How do I calculate EV for an Indian company?', answer: 'EV = Market Capitalisation + Total Borrowings (short-term + long-term) + Minority Interest − Cash and Cash Equivalents. All inputs are available from the balance sheet. Intrynsic calculates and displays current EV for all NSE stocks automatically, updated after each quarterly filing.' },
     ],
   },
 
@@ -767,7 +767,7 @@ ERA's valuation screen shows all three multiples (P/E, EV/EBITDA, EV/EBIT) along
     featured: false,
     title: 'SEBI\'s Algo Trading Framework 2025: What Every Retail Investor Needs to Know',
     excerpt: 'SEBI\'s algorithmic trading regulations have evolved significantly. Retail investors using any automated or semi-automated strategy now operate under a specific regulatory framework. Here is the complete picture.',
-    author: 'ERA Research Team',
+    author: 'Intrynsic Research Team',
     author_role: 'Quantitative Analyst',
     author_initials: 'ER',
     cover_image: 'https://images.unsplash.com/photo-1579532537598-459ecdaf39cc?auto=format&fit=crop&q=80&w=1600',
@@ -808,7 +808,7 @@ The most debated area is API-based trading — where retail investors use broker
 ## What This Means Practically for Retail Investors
 
 ### If You Use a Screener + Manual Execution
-**No regulatory implications.** Using ERA's screener to identify stocks and then manually placing orders is not algo trading. Human decision-making and manual execution fall entirely outside the algo trading framework.
+**No regulatory implications.** Using Intrynsic's screener to identify stocks and then manually placing orders is not algo trading. Human decision-making and manual execution fall entirely outside the algo trading framework.
 
 ### If You Use Semi-Automated Tools
 **Comply via broker.** If you use any tool that automatically sends orders to the exchange (even if you set a rule and the tool executes it), this is algorithmic trading. Route it through your broker's approved algo platform.

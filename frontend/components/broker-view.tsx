@@ -134,7 +134,7 @@ export function BrokerView() {
           </div>
           <h3 className="text-xl font-bold mb-2">No Broker Connected</h3>
           <p className="text-muted-foreground max-w-md mx-auto mb-8">
-            Connect your Zerodha account to unlock personalized ERA intelligence over your actual holdings, live P&L tracking, and bespoke sector analysis.
+            Connect your Zerodha account to unlock personalized Intrynsic intelligence over your actual holdings, live P&L tracking, and bespoke sector analysis.
           </p>
           <Button 
             onClick={handleConnect}

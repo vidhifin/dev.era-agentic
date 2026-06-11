@@ -84,7 +84,7 @@ export function AdminView() {
     setIsGenerating(true);
     setTimeout(() => {
       const approvedItems = feedback.filter(f => f.status === "approved");
-      let prompt = "=== ERA Equity Analyst — Approved Analyst Feedback ===\n";
+      let prompt = "=== Intrynsic Equity Analyst — Approved Analyst Feedback ===\n";
       prompt += `Generated: ${new Date().toLocaleString()}\n`;
       prompt += `Items: ${approvedItems.length}\n\n`;
       prompt += "Please review the following approved feedback from our equity research analyst and propose changes to the valuation models accordingly.\n";

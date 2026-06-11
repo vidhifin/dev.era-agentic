@@ -78,7 +78,7 @@ const PLANS: Plan[] = [
     name: "Free",
     icon: Activity,
     monthlyPrice: 0,
-    tagline: "Explore ERA — no card required.",
+    tagline: "Explore Intrynsic — no card required.",
     cta: "Get Started Free",
     ctaHref: "/signup",
     isPro: false,
@@ -550,8 +550,8 @@ function TrustBanner() {
 const FAQS = [
   { q: "Can I switch plans at any time?", a: "Yes — upgrade or downgrade anytime. If you upgrade mid-cycle, you're only charged the prorated difference; downgrades take effect at the next billing date." },
   { q: "Is there a free trial for Pro?", a: "Early users get extended free access to Pro features during the beta — no credit card required to start." },
-  { q: "Which stocks does ERA cover?", a: "5,000+ NSE & BSE listed companies, with price history going back decades and a decade of fundamentals." },
-  { q: "Is ERA investment advice?", a: "No. ERA is a research and analysis tool — its outputs are model estimates and starting points for your own due diligence, not investment advice." },
+  { q: "Which stocks does Intrynsic cover?", a: "5,000+ NSE & BSE listed companies, with price history going back decades and a decade of fundamentals." },
+  { q: "Is Intrynsic investment advice?", a: "No. Intrynsic is a research and analysis tool — its outputs are model estimates and starting points for your own due diligence, not investment advice." },
 ];
 
 function FAQSection() {

@@ -25,8 +25,8 @@ const fmtArticleDate = (d: Date) =>
 
 const FAQS: { q: string; a: string }[] = [
   {
-    q: "What tickers does ERA support?",
-    a: "ERA covers NSE/BSE-listed Indian equities. Enter the NSE/BSE symbol (for example RELIANCE, HDFCBANK or TCS) in any analysis tool.",
+    q: "What tickers does Intrynsic support?",
+    a: "Intrynsic covers NSE/BSE-listed Indian equities. Enter the NSE/BSE symbol (for example RELIANCE, HDFCBANK or TCS) in any analysis tool.",
   },
   {
     q: "How accurate is the intrinsic value?",
@@ -34,11 +34,11 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "Where does the data come from?",
-    a: "Fundamentals are sourced from public filings and market data providers. Promise Scores are derived from annual reports and earnings-call transcripts that have been indexed in ERA.",
+    a: "Fundamentals are sourced from public filings and market data providers. Promise Scores are derived from annual reports and earnings-call transcripts that have been indexed in Intrynsic.",
   },
   {
     q: "Is this investment advice?",
-    a: "No. ERA is an analytics and research tool. Nothing here is a recommendation to buy or sell any security. Always do your own diligence or consult a registered advisor.",
+    a: "No. Intrynsic is an analytics and research tool. Nothing here is a recommendation to buy or sell any security. Always do your own diligence or consult a registered advisor.",
   },
 ];
 

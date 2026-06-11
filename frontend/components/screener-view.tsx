@@ -113,7 +113,7 @@ export function ScreenerView() {
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight">Stock Screener</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Ask in plain English &mdash; ERA translates it into a live query.
+            Ask in plain English &mdash; Intrynsic translates it into a live query.
           </p>
         </div>
         {result && !error && result.total > 0 && (

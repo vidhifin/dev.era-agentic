@@ -189,7 +189,7 @@ function SocialShare({ title }: { title: string }) {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const text = encodeURIComponent(`${title} — via ERA Finance`);
+  const text = encodeURIComponent(`${title} — via Intrynsic Finance`);
   const enc  = encodeURIComponent(url);
 
   return (

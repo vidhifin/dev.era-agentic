@@ -51,14 +51,14 @@ const CATEGORIES: Category[] = [
     id: "research-valuation",
     label: "Research & Valuation",
     icon: Brain,
-    blurb: "How ERA values companies and reasons about them.",
+    blurb: "How Intrynsic values companies and reasons about them.",
     items: [
       {
-        q: "How does ERA value a stock?",
-        a: "ERA uses an agentic, multi-model approach. It first classifies the company (growth, mature, cyclical, financial, and so on), selects the most appropriate valuation models, runs each one step-by-step with a transparent chain of reasoning, then applies a sanity check and a weighted consensus to arrive at a fair-value range. You see every assumption and every model's output — not just a single number.",
+        q: "How does Intrynsic value a stock?",
+        a: "Intrynsic uses an agentic, multi-model approach. It first classifies the company (growth, mature, cyclical, financial, and so on), selects the most appropriate valuation models, runs each one step-by-step with a transparent chain of reasoning, then applies a sanity check and a weighted consensus to arrive at a fair-value range. You see every assumption and every model's output — not just a single number.",
       },
       {
-        q: "Which valuation models does ERA run?",
+        q: "Which valuation models does Intrynsic run?",
         a: "More than ten, chosen per company type: DCF, DDM, P/E, P/B (with excess-return for financials), EV/EBITDA, EV/EBIT, EV/Revenue, NAV, a bank-specific FCFE DCF, the VC method for early-stage names, and SOTP for holding companies — plus a Reverse DCF that shows what growth the current price already implies.",
       },
       {
@@ -70,8 +70,8 @@ const CATEGORIES: Category[] = [
         a: "It reads annual reports, earnings-call transcripts, and corporate filings, then answers your questions in plain English with citations back to the source. It also synthesises price trends, EPS trajectory, sector comparison, shareholding changes, and recent news into a structured equity note in seconds.",
       },
       {
-        q: "Is ERA investment advice?",
-        a: "No. ERA is a research and analysis tool. Its outputs are quantitative models and AI summaries based on historical data and assumptions — starting points for your own research, not financial advice. Always do your own due diligence before investing.",
+        q: "Is Intrynsic investment advice?",
+        a: "No. Intrynsic is a research and analysis tool. Its outputs are quantitative models and AI summaries based on historical data and assumptions — starting points for your own research, not financial advice. Always do your own due diligence before investing.",
       },
     ],
   },
@@ -82,7 +82,7 @@ const CATEGORIES: Category[] = [
     blurb: "Where the data comes from and how yours is handled.",
     items: [
       {
-        q: "Where does ERA's data come from?",
+        q: "Where does Intrynsic's data come from?",
         a: "Price history is sourced from public exchange archives, and fundamentals (revenue, EPS, cash flows, balance sheets) from company filings and public financial data providers. Macro series — Nifty, VIX, Repo Rate, CPI, USD/INR, Brent — round out the picture.",
       },
       {
@@ -91,11 +91,11 @@ const CATEGORIES: Category[] = [
       },
       {
         q: "How is my data protected?",
-        a: "ERA is privacy-first. Your watchlist, portfolio, and research stay yours, and no personally identifiable information is sold. We use secure AI inference for analysis and keep your personal data out of third-party hands.",
+        a: "Intrynsic is privacy-first. Your watchlist, portfolio, and research stay yours, and no personally identifiable information is sold. We use secure AI inference for analysis and keep your personal data out of third-party hands.",
       },
       {
-        q: "Does ERA hold or move my money?",
-        a: "No. ERA is a research platform — it never custodies funds, places trades, or touches your demat or bank accounts. It helps you decide; you act through your own broker.",
+        q: "Does Intrynsic hold or move my money?",
+        a: "No. Intrynsic is a research platform — it never custodies funds, places trades, or touches your demat or bank accounts. It helps you decide; you act through your own broker.",
       },
       {
         q: "What happens to my data if I cancel?",
@@ -110,7 +110,7 @@ const CATEGORIES: Category[] = [
     blurb: "Plans, trials, and everything money.",
     items: [
       {
-        q: "What plans does ERA offer?",
+        q: "What plans does Intrynsic offer?",
         a: "Three: Free (₹0/month) to explore the platform, Pro (₹999/month) for full valuation, unlimited analyses, the AI chat and natural-language screener, and Max (₹1,999/month) which adds daily briefs, portfolio alerts, earnings-call analysis, news sentiment, and broker integration.",
       },
       {
@@ -138,7 +138,7 @@ const CATEGORIES: Category[] = [
     blurb: "What's inside the platform and what it covers.",
     items: [
       {
-        q: "Which stocks and exchanges does ERA cover?",
+        q: "Which stocks and exchanges does Intrynsic cover?",
         a: "5,000+ NSE & BSE listed companies, with price history going back decades and roughly ten years of fundamentals. A small number of micro-caps and recently listed names may have limited fundamental data.",
       },
       {
@@ -504,7 +504,7 @@ export default function FAQPage() {
             variants={fadeUp}
             className="mx-auto mt-4 max-w-xl text-lg leading-relaxed text-muted-foreground"
           >
-            Everything you need to know about ERA — how it values companies,
+            Everything you need to know about Intrynsic — how it values companies,
             where the data comes from, your privacy, and pricing.
           </motion.p>
         </motion.div>

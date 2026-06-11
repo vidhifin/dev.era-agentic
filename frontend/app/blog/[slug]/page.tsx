@@ -5,7 +5,7 @@ import { BLOG_POSTS } from "@/lib/blog-data";
 
 const BACKEND   = process.env.BACKEND_URL?.replace(/\/$/, "") ?? "";
 const SITE_URL  = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://era-dev.fintervue.com").replace(/\/$/, "");
-const SITE_NAME = "ERA Finance";
+const SITE_NAME = "Intrynsic Finance";
 
 // ── Shared data-fetching (server-only) ────────────────────────────────────────
 async function getPost(slug: string): Promise<BlogPost | null> {
@@ -34,7 +34,7 @@ export async function generateMetadata({
 
   if (!post) {
     return {
-      title:       "Article Not Found | ERA Finance",
+      title:       "Article Not Found | Intrynsic Finance",
       description: "The requested article could not be found.",
     };
   }

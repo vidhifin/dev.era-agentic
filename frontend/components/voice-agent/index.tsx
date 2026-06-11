@@ -16,7 +16,7 @@ type SpeechMode  = 'listening' | 'speaking'
 
 const BAR_COUNT = 56
 
-// Audio-Intercept palette: emerald = you (PRIMARY ASSET), gold = ERA (ANALOG INTERFACE)
+// Audio-Intercept palette: emerald = you (PRIMARY ASSET), gold = Intrynsic (ANALOG INTERFACE)
 const EMER = '#34d399'
 const GOLD = '#f0b429'
 
@@ -298,7 +298,7 @@ export function VoiceAgent() {
           },
         } as any)
 
-        // Auto-end session after ERA finishes its goodbye (~10 s) to reduce costs
+        // Auto-end session after Intrynsic finishes its goodbye (~10 s) to reduce costs
         if (navEndTimerRef.current) clearTimeout(navEndTimerRef.current)
         navEndTimerRef.current = setTimeout(() => {
           vapi.stop()
@@ -405,7 +405,7 @@ export function VoiceAgent() {
   // Dynamic label shown inside the modal
   const statusLabel =
     state === 'active'
-      ? speechMode === 'speaking' ? 'ERA Speaking' : 'Listening…'
+      ? speechMode === 'speaking' ? 'Intrynsic Speaking' : 'Listening…'
       : cfg.label
 
   // Gold is the panel accent everywhere; green is reserved for the live status dot only
@@ -429,7 +429,7 @@ export function VoiceAgent() {
             exit={{ scale: 0, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 400, damping: 25 }}
             onClick={handleOpen}
-            aria-label="Open ERA Voice Assistant"
+            aria-label="Open Intrynsic Voice Assistant"
             className="fixed bottom-6 right-6 z-50 flex items-center justify-center w-14 h-14 rounded-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
             style={{
               background: 'rgba(10,16,18,0.88)',
@@ -464,7 +464,7 @@ export function VoiceAgent() {
             exit={{ scale: 0, opacity: 0, y: 8 }}
             transition={{ type: 'spring', stiffness: 420, damping: 28 }}
             onClick={handleClose}
-            aria-label="Dismiss ERA Voice Agent"
+            aria-label="Dismiss Intrynsic Voice Agent"
             className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-3 py-2 rounded-full cursor-pointer focus:outline-none"
             style={{
               background: 'rgba(10,16,18,0.90)',
@@ -480,7 +480,7 @@ export function VoiceAgent() {
               transition={{ duration: 1.1, repeat: Infinity, ease: 'easeInOut' }}
             />
             <span className="text-[11px] font-semibold tracking-wider uppercase" style={{ color: GOLD }}>
-              ERA · Ending
+              Intrynsic · Ending
             </span>
           </motion.button>
         )}
@@ -642,7 +642,7 @@ export function VoiceAgent() {
                 {/* ── Footer / control ────────────────────────────────────── */}
                 <div className="flex items-center justify-between px-4 py-3" style={{ borderTop: '1px solid rgba(210,225,220,0.10)' }}>
                   <span className="text-[11px]" style={{ color: 'rgba(255,255,255,0.4)', letterSpacing: '0.16em' }}>
-                    ERA · 2026 · SECURE
+                    Intrynsic · 2026 · SECURE
                   </span>
                   {(state === 'open' || state === 'active' || state === 'loading') && (
                     <motion.button

@@ -174,7 +174,7 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
               <div className="flex h-full flex-col items-center justify-center py-16 text-center text-muted-foreground">
                 <Sparkles className="mb-3 h-8 w-8 text-accent/60" />
                 <p className="text-sm font-medium">
-                  Ask ERA about {ticker ? ticker : "any stock"}
+                  Ask Intrynsic about {ticker ? ticker : "any stock"}
                 </p>
                 <p className="mt-1 text-xs">
                   Earnings, valuation, financials, or market analysis.

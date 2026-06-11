@@ -367,7 +367,7 @@ function HeroSection() {
           variants={blurReveal}
           className="mx-auto max-w-2xl text-lg leading-relaxed text-muted-foreground sm:text-xl"
         >
-          ERA AI brings together intrinsic-value models, fundamental data, filings analysis, and
+          Intrynsic brings together intrinsic-value models, fundamental data, filings analysis, and
           portfolio insight into a single research layer — giving every investor the depth that
           was once reserved for institutional research desks.
         </motion.p>
@@ -703,7 +703,7 @@ function FeatureGridSection() {
             variants={blurReveal}
             className="mx-auto mt-4 max-w-xl text-muted-foreground"
           >
-            ERA brings intrinsic-value models, fundamentals, filings analysis, screening, and portfolio
+            Intrynsic brings intrinsic-value models, fundamentals, filings analysis, screening, and portfolio
             insight together in one workspace — the full research stack, in one place.
           </motion.p>
         </motion.div>
@@ -743,7 +743,7 @@ function ComparisonStrip() {
           className="mb-10 text-center"
         >
           <motion.div variants={fadeUp} className="mb-4">
-            <SectionLabel>Why ERA AI</SectionLabel>
+            <SectionLabel>Why Intrynsic</SectionLabel>
           </motion.div>
           <motion.h2 variants={fadeUp} className="text-3xl font-bold tracking-tight sm:text-4xl">
             Institutional Power.{" "}
@@ -762,7 +762,7 @@ function ComparisonStrip() {
           {/* Header */}
           <div className="grid grid-cols-3 border-b border-foreground/10 px-6 py-3 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
             <span>Capability</span>
-            <span className="text-center text-primary">ERA AI</span>
+            <span className="text-center text-primary">Intrynsic</span>
             <span className="text-right">Legacy Platforms</span>
           </div>
 
@@ -828,7 +828,7 @@ function CTASection() {
             variants={blurReveal}
             className="mb-10 text-lg leading-relaxed text-muted-foreground"
           >
-            Join a growing community of Indian investors who research with ERA. No spreadsheets to
+            Join a growing community of Indian investors who research with Intrynsic. No spreadsheets to
             wrangle, no 200-page reports to wade through — just clear, grounded analysis from day one.
           </motion.p>
 

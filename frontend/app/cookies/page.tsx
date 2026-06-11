@@ -145,7 +145,7 @@ export default function CookiesPage() {
           {/* Info note */}
           <motion.div variants={fadeUp} className="flex items-start gap-3 rounded-xl border border-border bg-card/40 p-4 text-sm text-muted-foreground">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-            <p>We do not use advertising, retargeting, or third-party tracking cookies. ERA AI never shares cookie data with ad networks.</p>
+            <p>We do not use advertising, retargeting, or third-party tracking cookies. Intrynsic never shares cookie data with ad networks.</p>
           </motion.div>
 
           {/* Save button */}

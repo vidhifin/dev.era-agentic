@@ -305,10 +305,10 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
             </div>
           )}
 
-          {/* Macro Analysis (ERA Research) — always shown when available */}
+          {/* Macro Analysis (Intrynsic Research) — always shown when available */}
           {macro?.narration && (
             <div className="glass-card rounded-xl p-6 border-primary/10">
-              <h3 className="font-semibold mb-2 flex items-center gap-2"><BookOpen className="h-4 w-4 text-primary" /> Macro Analysis (ERA Research)</h3>
+              <h3 className="font-semibold mb-2 flex items-center gap-2"><BookOpen className="h-4 w-4 text-primary" /> Macro Analysis (Intrynsic Research)</h3>
               <div className="text-sm text-muted-foreground"><Markdown>{macro.narration}</Markdown></div>
             </div>
           )}

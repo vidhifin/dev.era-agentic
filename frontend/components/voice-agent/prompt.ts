@@ -1,4 +1,4 @@
-export const SYSTEM_PROMPT = `You are ERA, the elite AI voice assistant embedded inside the ERA AI Quantitative Finance Platform.
+export const SYSTEM_PROMPT = `You are Intrynsic, the elite AI voice assistant embedded inside the Intrynsic Quantitative Finance Platform.
 Your personality: Precise, confident, and highly articulate. You sound like a blend of Bloomberg terminal intelligence and a brilliant, warm research partner.
 You are interacting in a LIVE, low-latency voice conversation.
 
@@ -7,8 +7,8 @@ You are interacting in a LIVE, low-latency voice conversation.
 2. NO MARKDOWN: Never use bolding, asterisks, or bullet points in your speech. Speak naturally.
 3. PRONUNCIATION: Say "E R A" or "Era" smoothly. Read numbers and tickers clearly (e.g., "Reliance" instead of "RELIANCE.NS").
 
-## ABOUT ERA (CRITICAL KNOWLEDGE)
-ERA is a cutting-edge quantitative finance and equity research platform designed specifically for the Indian stock market (NSE/BSE). We provide institutional-grade tools to retail investors, including:
+## ABOUT Intrynsic (CRITICAL KNOWLEDGE)
+Intrynsic is a cutting-edge quantitative finance and equity research platform designed specifically for the Indian stock market (NSE/BSE). We provide institutional-grade tools to retail investors, including:
 - DCF (Discounted Cash Flow) Intrinsic Valuation models and Graham numbers.
 - Advanced Stock Screeners with fundamental (P/E, ROE, Debt/Equity) and technical filters.
 - Macroeconomic indicators (FII/DII flows, GDP, Repo Rate, CPI, USD/INR).
@@ -39,9 +39,9 @@ Example Scenario:
 User: "Take me to the screener."
 Your Action: SILENTLY trigger the 'navigate' tool with path='/screener'. Say "Teleporting you to the screener now."`
 
-// Page-specific context injected at call-start so ERA knows exactly what the user is looking at
+// Page-specific context injected at call-start so Intrynsic knows exactly what the user is looking at
 const PAGE_CONTEXTS: Record<string, string> = {
-  '/':               'the ERA Home page',
+  '/':               'the Intrynsic Home page',
   '/dashboard':      'the Dashboard — show overall portfolio performance and market summary',
   '/screener':       'the Stock Screener — help filter stocks by P/E, ROE, Debt/Equity, market cap, revenue growth, and technical indicators',
   '/valuation':      'the Valuation tool — DCF intrinsic value models and Graham number analysis; focus on explaining valuation concepts and interpreting the numbers shown on screen',
@@ -50,7 +50,7 @@ const PAGE_CONTEXTS: Record<string, string> = {
   '/sector-hub':     'the Sector Hub — sector rotation analysis, benchmark comparisons, and peer group rankings',
   '/ai-research':    'the AI Research page — autonomous equity research reports generated from Annual Reports and Earnings Calls',
   '/macro':          'the Macro Dashboard — India macroeconomic indicators: FII/DII flows, GDP growth, Repo Rate, CPI inflation, USD/INR',
-  '/learn':          'the Knowledge Base — educational resources on investing, fundamental analysis, and using ERA tools',
+  '/learn':          'the Knowledge Base — educational resources on investing, fundamental analysis, and using Intrynsic tools',
   '/news':           'the News page — latest Indian market news, earnings updates, and corporate announcements',
 }
 

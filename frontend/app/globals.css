@@ -5,7 +5,7 @@
 
 :root {
   /* ── Light mode — luxury institutional aesthetic (Apple × Bloomberg) ──
-     Warm off-white paper, deep charcoal ink, signature ERA green accent,
+     Warm off-white paper, deep charcoal ink, signature Intrynsic green accent,
      whisper-thin translucent borders, depth carried by soft shadows. */
   --background: oklch(0.985 0.006 106);     /* warm off-white ~#f9faf5 */
   --foreground: oklch(0.17 0.012 165);      /* rich deep charcoal ~#09100e */
@@ -13,7 +13,7 @@
   --card-foreground: oklch(0.17 0.012 165);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.17 0.012 165);
-  --primary: oklch(0.78 0.15 80);           /* ERA gold — institutional accent */
+  --primary: oklch(0.78 0.15 80);           /* Intrynsic gold — institutional accent */
   --primary-foreground: oklch(0.22 0.03 80); /* dark ink on gold (AA) */
   --secondary: oklch(0.965 0.007 106);      /* warm light surface */
   --secondary-foreground: oklch(0.26 0.012 165);
@@ -78,7 +78,7 @@
   --card-foreground: oklch(0.95 0.004 250);
   --popover: oklch(0.13 0.004 250);
   --popover-foreground: oklch(0.95 0.004 250);
-  --primary: oklch(0.80 0.155 82);           /* ERA gold */
+  --primary: oklch(0.80 0.155 82);           /* Intrynsic gold */
   --primary-foreground: oklch(0.16 0.02 82); /* dark ink on gold */
   --secondary: oklch(0.18 0.004 250);
   --secondary-foreground: oklch(0.92 0.004 250);
