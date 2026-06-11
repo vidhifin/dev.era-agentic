@@ -1472,15 +1472,26 @@ export function Footer() {
             {[
               {
                 title: "Product",
-                links: ["About ERA", "Pricing", "FAQs"],
+                links: [
+                  { label: "About ERA", href: "/about" },
+                  { label: "Pricing", href: "/pricing" },
+                  { label: "FAQs", href: "/faq" },
+                  { label: "Press", href: "/press" },
+                ],
               },
               {
                 title: "Legal",
-                links: ["Privacy Policy", "Terms of Service"],
+                links: [
+                  { label: "Privacy Policy", href: "/privacy" },
+                  { label: "Terms of Service", href: "/terms" },
+                ],
               },
               {
                 title: "Support",
-                links: ["Contact Us", "Join Waitlist"],
+                links: [
+                  { label: "Contact Us", href: "/contact" },
+                  { label: "How it Works", href: "/how-it-works" },
+                ],
               },
             ].map((section) => (
               <div key={section.title}>
@@ -1489,12 +1500,12 @@ export function Footer() {
                 </h3>
                 <ul className="space-y-3">
                   {section.links.map((link) => (
-                    <li key={link}>
+                    <li key={link.label}>
                       <a
-                        href="#"
+                        href={link.href}
                         className="text-sm text-muted-foreground transition-colors hover:text-foreground"
                       >
-                        {link}
+                        {link.label}
                       </a>
                     </li>
                   ))}
