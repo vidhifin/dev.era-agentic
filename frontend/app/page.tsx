@@ -552,9 +552,9 @@ function HeroSection() {
               transition={{ duration: 0.6, delay: 0.8 }}
               className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground lg:max-w-none lg:text-xl text-pretty"
             >
-              The elite platform for autonomous stock valuation, real-time
-              market news, and portfolio management. Harness the power of
-              cutting-edge AI to make smarter investment decisions.
+              Deep fundamental research for Indian equities — intrinsic-value
+              models, screening, filings analysis, and the reasoning behind every
+              number. Anything you want, everything you need.
             </motion.p>
 
             {/* Animated CTA Buttons */}
@@ -1102,7 +1102,7 @@ export function FeaturesSection() {
     {
       icon: Bell,
       title: "Real-Time Alerts",
-      description: "Customizable notifications for price movements, news, and AI signals.",
+      description: "Customizable notifications for price movements, news, and earnings updates.",
       colorClass: "bg-chart-3/10 text-chart-3",
     },
   ];
@@ -1552,6 +1552,17 @@ export function Footer() {
             <a href="https://in.linkedin.com/company/fintervue" className="text-sm text-muted-foreground transition-colors hover:text-foreground">LinkedIn</a>
             <a href="https://www.youtube.com/@Fintervue" className="text-sm text-muted-foreground transition-colors hover:text-foreground">YouTube</a>
           </div>
+        </div>
+
+        {/* Made in India */}
+        <div className="mt-8 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+          <svg width="22" height="15" viewBox="0 0 36 24" aria-hidden="true" style={{ borderRadius: 2, overflow: "hidden", boxShadow: "0 0 0 1px rgba(0,0,0,0.08)" }}>
+            <rect width="36" height="8" y="0" fill="#FF9933" />
+            <rect width="36" height="8" y="8" fill="#FFFFFF" />
+            <rect width="36" height="8" y="16" fill="#138808" />
+            <circle cx="18" cy="12" r="3" fill="none" stroke="#000080" strokeWidth="0.8" />
+          </svg>
+          <span>Built with <span className="text-primary">&hearts;</span> for India</span>
         </div>
       </div>
     </footer>

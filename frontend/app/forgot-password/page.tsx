@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Script from "next/script";
 import { safeJson, friendlyMessage, toUserMessage } from "@/lib/http";
+import { TestimonialReel } from "@/components/testimonial-reel";
 
 /* ─────────────────────────────────────────────
    ANIMATED CANVAS — Institutional Chart Grid
@@ -169,9 +170,9 @@ function Ticker() {
 ───────────────────────────────────────────── */
 function ShowcasePanel() {
   const stats = [
-    { label: "Assets Tracked", value: "₹2.4T+", sub: "Total AUM on platform" },
-    { label: "Accuracy Rate", value: "94.2%", sub: "AI signal precision" },
-    { label: "Live Instruments", value: "5,200+", sub: "Equities, F&O, ETFs" },
+    { label: "Stocks Covered", value: "5,000+", sub: "NSE & BSE equities" },
+    { label: "Fundamentals", value: "10-Yr", sub: "Filings & financials" },
+    { label: "Valuation Models", value: "10+", sub: "DCF · DDM · EV/EBITDA · P/B…" },
   ];
 
   return (
@@ -202,7 +203,7 @@ function ShowcasePanel() {
           <span style={{ color: "oklch(0.80 0.155 82)", fontStyle: "italic" }}>Meets Clarity.</span>
         </h1>
         <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "15px", lineHeight: 1.75, color: "#a1a1aa", maxWidth: "360px", margin: 0 }}>
-          Institutional-grade analytics, AI-powered signals, and real-time intelligence — built for the serious investor.
+          Deep fundamental research for Indian equities — DCF valuations, screening, and the reasoning behind every number. Anything you want, everything you need.
         </p>
       </div>
 
@@ -217,19 +218,14 @@ function ShowcasePanel() {
         ))}
       </div>
 
-      {/* Quote / trust */}
-      <div style={{ borderLeft: "2px solid oklch(0.80 0.155 82 / 0.25)", paddingLeft: "20px" }}>
-        <p style={{ fontFamily: "'Playfair Display', serif", fontSize: "14px", fontStyle: "italic", color: "#a1a1aa", lineHeight: 1.7, margin: "0 0 8px" }}>
-          "ERA's signals outperformed our legacy research desk by 23% in the first quarter."
-        </p>
-        <div style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#71717a", letterSpacing: "0.1em" }}>— Portfolio Director, Tier-1 Indian MF</div>
-      </div>
+      {/* Rotating testimonials */}
+      <TestimonialReel />
 
-      {/* Trust logos */}
+      {/* Audience */}
       <div style={{ marginTop: "48px", paddingTop: "28px", borderTop: "1px solid oklch(0.80 0.155 82 / 0.06)" }}>
-        <div style={{ fontFamily: "'DM Mono', monospace", fontSize: "9px", color: "#52525b", letterSpacing: "0.25em", textTransform: "uppercase", marginBottom: "16px" }}>Trusted by professionals at</div>
-        <div style={{ display: "flex", gap: "32px", alignItems: "center" }}>
-          {["HDFC AMC", "Zerodha", "Kotak", "Groww", "ICICI Direct"].map((b) => (
+        <div style={{ fontFamily: "'DM Mono', monospace", fontSize: "9px", color: "#52525b", letterSpacing: "0.25em", textTransform: "uppercase", marginBottom: "16px" }}>Built for India&rsquo;s self-directed investors</div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "20px", alignItems: "center" }}>
+          {["Long-term investors", "Value investors", "DIY researchers", "Finance students", "Independent analysts"].map((b) => (
             <span key={b} style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "13px", fontWeight: 600, color: "#52525b", letterSpacing: "-0.01em" }}>{b}</span>
           ))}
         </div>
@@ -530,7 +526,7 @@ export default function ForgotPasswordPage() {
               {/* Security note */}
               <div style={{ marginTop: "24px", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}>
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#52525b" strokeWidth="1.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#52525b", letterSpacing: "0.1em" }}>256-bit encrypted · SOC 2 certified</span>
+                <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "#52525b", letterSpacing: "0.1em" }}>Privacy-first · Your data stays yours</span>
               </div>
             </div>
           </div>

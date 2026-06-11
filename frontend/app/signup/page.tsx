@@ -794,16 +794,16 @@ export default function SignupPage() {
                 <span style={{ fontStyle: "italic", color: "oklch(0.80 0.155 82)" }}>conviction.</span>
               </h2>
               <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "15px", color: "var(--muted-foreground)", lineHeight: 1.75, maxWidth: "380px" }}>
-                Institutional-grade analytics, AI-powered signals, and real-time intelligence — built for the serious investor.
+                Deep fundamental research for Indian equities — DCF valuations, screening, and the reasoning behind every number. Anything you want, everything you need.
               </p>
             </div>
 
             {/* Feature highlights */}
             <div style={{ display: "flex", flexDirection: "column", gap: "1px", marginBottom: "52px" }}>
               {[
-                { icon: "M9 19v-6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 1 2 2h2a2 2 0 0 0 2-2zm0 0V9a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v10m-6 0a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2m0 0V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2z", title: "AI-Powered Signals", desc: "94.2% precision on buy/sell signals across 5,200+ instruments" },
-                { icon: "M13 10V3L4 14h7v7l9-11h-7z", title: "Real-Time Intelligence", desc: "Sub-50ms data feeds with institutional latency standards" },
-                { icon: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z", title: "Bank-Grade Security", desc: "SOC 2 Type II certified. 256-bit encryption end-to-end" },
+                { icon: "M9 19v-6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 1 2 2h2a2 2 0 0 0 2-2zm0 0V9a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v10m-6 0a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2m0 0V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2z", title: "Intrinsic Value Engine", desc: "DCF, DDM & relative valuation across 5,000+ NSE & BSE stocks" },
+                { icon: "M13 10V3L4 14h7v7l9-11h-7z", title: "Fundamental Deep-Dives", desc: "Annual reports, concalls & filings, distilled into clear insight" },
+                { icon: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z", title: "Privacy-First", desc: "Local-first analysis — your portfolio data stays yours" },
               ].map((feat, i) => (
                 <div key={feat.title} style={{ display: "flex", gap: "16px", padding: "18px", borderRadius: "10px", transition: "all 0.2s", cursor: "default" }}
                   onMouseEnter={(e) => { e.currentTarget.style.background = "oklch(0.80 0.155 82 / 0.04)"; }}
