@@ -576,7 +576,8 @@ def fill_recent_gap(from_date: str = "2024-07-06"):
     """
     Fill the price gap between from_date and today using yfinance batch download.
     NSE archives stop at ~Jul 2024 for the old URL format; this bridges the gap.
-    Downloads all NSE symbols in batches of 200 to avoid yfinance rate limits.
+    Downloads all NSE & BSE symbols in batches of 200 to avoid yfinance rate limits.
+    BSE-only names are fetched via their .BO Yahoo ticker (NSE names via .NS).
     """
     try:
         import yfinance as yf
@@ -590,7 +591,22 @@ def fill_recent_gap(from_date: str = "2024-07-06"):
     con = get_db()
     symbols = [r[0] for r in con.execute("SELECT symbol FROM companies").fetchall()]
     newest  = con.execute("SELECT MAX(date) FROM prices").fetchone()[0]
+    # exchange/bse_code so BSE-only names fetch via .BO (Yahoo keys BSE by its
+    # numeric scrip code, e.g. 500325.BO); NSE names stay on .NS.
+    _meta = {}
+    try:
+        for _s, _ex, _bc in con.execute(
+                "SELECT symbol, exchange, bse_code FROM companies").fetchall():
+            _meta[_s] = ((_ex or "NSE"), _bc)
+    except Exception:
+        pass
     con.close()
+
+    def _yahoo(sym: str) -> str:
+        ex, bc = _meta.get(sym, ("NSE", None))
+        if ex == "BSE":
+            return f"{bc}.BO" if bc else f"{sym}.BO"
+        return f"{sym}.NS"
 
     start = from_date
     # yfinance's `end` is EXCLUSIVE — end=today drops today's row, so prices
@@ -605,7 +621,7 @@ def fill_recent_gap(from_date: str = "2024-07-06"):
     batches = [symbols[i:i+BATCH] for i in range(0, len(symbols), BATCH)]
 
     for b_idx, batch in enumerate(batches):
-        tickers = [s + ".NS" for s in batch]
+        tickers = [_yahoo(s) for s in batch]
         try:
             raw = yf.download(
                 tickers, start=start, end=end,
