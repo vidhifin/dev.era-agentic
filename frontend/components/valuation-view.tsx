@@ -8,6 +8,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { SectorBenchmarks } from "@/components/sector-benchmarks";
 import { SymbolSearch } from "@/components/symbol-search";
 import { ScanLoader } from "@/components/scan-loader";
+import { EraIntelligence } from "@/components/era-intelligence";
 import {
   Calculator, TrendingUp, AlertTriangle, Download, Loader2, History,
 } from "lucide-react";
@@ -929,6 +930,19 @@ export function ValuationView() {
 
   // Restore the last valuation (in-session) + load the recents list on mount.
   useEffect(() => {
+    // Deep-link support: /valuation?ticker=SYM auto-runs the valuation (used by
+    // the global stock-actions menu). Takes precedence over the session cache.
+    const urlTicker = typeof window !== "undefined"
+      ? (new URLSearchParams(window.location.search).get("ticker") || "").toUpperCase().trim()
+      : "";
+    if (urlTicker) {
+      setTicker(urlTicker);
+      if (!_lastValuation || _lastValuation.ticker !== urlTicker) {
+        handleRunValuation(urlTicker);
+        loadRecents();
+        return;
+      }
+    }
     if (_lastValuation && !result) {
       setResult(_lastValuation.result);
       setTicker(_lastValuation.ticker);
@@ -1035,6 +1049,7 @@ export function ValuationView() {
   const modelTabs = models.map((m, i) => ({ id: `model-${i}`, label: shortMethod(m.method), m }));
   const tabs: { id: string; label: string }[] = result ? [
     { id: "overview", label: "Overview" },
+    { id: "intelligence", label: "🧠 Intelligence" },
     { id: "gap", label: "🔍 Why the gap?" },
     ...modelTabs.map((t) => ({ id: t.id, label: t.label })),
     { id: "financials", label: "Financials" },
@@ -1227,6 +1242,11 @@ export function ValuationView() {
                 <Card><p className="text-sm text-muted-foreground">No grounded gap narrative available for {sym} (insufficient document evidence, or IV ≈ market price).</p></Card>
               )}
               <GapReceiptCards reasons={result.gap_analysis} />
+            </TabsContent>
+
+            {/* INTRYNSIC INTELLIGENCE — day-cached equity note + RAG chat */}
+            <TabsContent value="intelligence" className="pt-4">
+              <EraIntelligence ticker={sym} />
             </TabsContent>
 
             {/* PER-MODEL deep-dive tabs */}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import {
@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { InvestmentDiscovery } from "@/components/investment-discovery";
+import { StockActions } from "@/components/stock-actions";
 import { Button } from "@/components/ui/button";
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -36,6 +37,11 @@ const SUGGESTIONS = [
 // Column keys that should be rendered as a ticker link.
 const SYMBOL_KEYS = new Set(["symbol", "ticker"]);
 
+// Module-level cache: keeps the last screen across tab/route changes within the
+// session, so leaving the Screener and coming back restores the query + results
+// instead of flushing them (mirrors the valuation page's session cache).
+let _screenCache: { query: string; result: ScreenResponse | null } = { query: "", result: null };
+
 function prettyHeader(key: string): string {
   return key
     .replace(/_/g, " ")
@@ -53,10 +59,13 @@ function prettyHeader(key: string): string {
 // ── Main component ───────────────────────────────────────────────────────────
 
 export function ScreenerView() {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(_screenCache.query);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<ScreenResponse | null>(null);
+  const [result, setResult] = useState<ScreenResponse | null>(_screenCache.result);
+
+  // Persist the latest query + result so they survive unmount (tab switches).
+  useEffect(() => { _screenCache = { query, result }; }, [query, result]);
 
   const runScreen = async (q: string) => {
     const trimmed = q.trim();
@@ -234,6 +243,7 @@ export function ScreenerView() {
                         {prettyHeader(col)}
                       </th>
                     ))}
+                    {symbolIdx >= 0 && <th className="px-2 py-3 w-10" aria-label="Actions" />}
                   </tr>
                 </thead>
                 <tbody>
@@ -270,6 +280,11 @@ export function ScreenerView() {
                             </td>
                           );
                         })}
+                        {symbolIdx >= 0 && (
+                          <td className="px-2 py-2 text-right">
+                            {symbol && <StockActions symbol={symbol} />}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
