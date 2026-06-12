@@ -45,7 +45,9 @@ jobs:
 
             BEFORE=$(git rev-parse HEAD)
             git fetch origin development
-            git checkout -B development origin/development
+            # -f discards any local working-tree changes (deploys must be a clean
+            # reset to the remote, never blocked by drift on the box).
+            git checkout -f -B development origin/development
             git reset --hard origin/development
             AFTER=$(git rev-parse HEAD)
             echo "Deploying dev $BEFORE -> $AFTER"
