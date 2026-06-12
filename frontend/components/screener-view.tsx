@@ -280,8 +280,8 @@ export function ScreenerView() {
         )
       ) : (
         /* ── Empty initial state ── */
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-          <Sparkles className="mb-3 h-10 w-10 text-primary/30" />
+        <div className="flex flex-col items-center justify-center py-8 text-center">
+          <Sparkles className="mb-2 h-8 w-8 text-primary/30" />
           <p className="font-semibold text-muted-foreground">
             Describe the stocks you&rsquo;re looking for
           </p>

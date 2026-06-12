@@ -63,7 +63,9 @@ export function MacroAnalysisView() {
 
   const [ind, setInd] = useState<Record<string, { date: string; value: number }[]>>({});
 
-  const [selected, setSelected] = useState<string[]>(["nifty50", "india_repo_rate_pct", "usd_inr", "india_cpi_yoy"]);
+  // Default to just Nifty 50 (+ the dashboard stock, prefilled below). The user
+  // adds any other macro series themselves rather than us preselecting on their behalf.
+  const [selected, setSelected] = useState<string[]>(["nifty50"]);
   const [range, setRange] = useState(5);
   const [normalize, setNormalize] = useState(true);
   const [explorer, setExplorer] = useState<Record<string, { date: string; value: number }[]>>({});

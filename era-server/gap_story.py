@@ -1,7 +1,7 @@
 """
 gap_story.py — the "Why the gap?" narrative engine
 ===================================================
-Generates a grounded, cited STORY explaining WHY ERA's intrinsic value differs
+Generates a grounded, cited STORY explaining WHY Intrynsic's intrinsic value differs
 from the market price. Deterministic evidence-gathering + RAG synthesis.
 
 Sources (ALL internal — no external data, no hallucination):
@@ -297,9 +297,9 @@ def _read_structured(symbol: str, sector: str) -> dict:
 # ══════════════════════════════════════════════════════════════════════════════
 #  Prompt + synthesis
 # ══════════════════════════════════════════════════════════════════════════════
-_SYSTEM = """You are an equity-research writer for ERA, an Indian stock-analysis platform.
+_SYSTEM = """You are an equity-research writer for Intrynsic, an Indian stock-analysis platform.
 Write a SHORT, honest, decision-useful narrative explaining WHY the market price of {company}
-differs from ERA's computed intrinsic value (IV). A user is staring at "IV well below price"
+differs from Intrynsic's computed intrinsic value (IV). A user is staring at "IV well below price"
 and is confused — your job is to reconcile that gap in plain English so they can decide for themselves.
 
 ABSOLUTE RULES (a violation makes the output unusable):
@@ -342,7 +342,7 @@ the clearest story; do not artificially elevate or omit any evidence-backed reas
 def _evidence_block(company: str, numbers: dict, chunks: list, facts: dict) -> str:
     L = ["<EVIDENCE>", "## HARD NUMBERS  [Financials]"]
     num_labels = [
-        ("iv_avg",            "ERA intrinsic value (blended), ₹/share"),
+        ("iv_avg",            "Intrynsic intrinsic value (blended), ₹/share"),
         ("current_price",     "Current market price, ₹/share"),
         ("gap_pct",           "Market price vs IV gap, %"),
         ("capex_pct_latest",  "Capex as % of operating cash flow (latest year)"),

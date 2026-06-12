@@ -616,7 +616,7 @@ def _try_bootstrap_sector_benchmarks() -> None:
     _here = os.path.dirname(os.path.abspath(__file__))   # …/era-agentic/equity_analyst
     candidates = [
         os.environ.get("LOCAL_DB_PATH", ""),
-        os.path.join(_here, "..", "..", "india_market.duckdb"),   # ERA/india_market.duckdb
+        os.path.join(_here, "..", "..", "india_market.duckdb"),   # Intrynsic/india_market.duckdb
         os.path.join(_here, "..", "india_market.duckdb"),         # era-agentic/india_market.duckdb
         os.path.join(_here, "india_market.duckdb"),               # equity_analyst/india_market.duckdb
     ]
@@ -2307,7 +2307,7 @@ def reverse_dcf_growth(ext: 'FinancialDataExtractor',
 
 def generate_gap_analysis(ext: 'FinancialDataExtractor', iv: float) -> list:
     """
-    Produce data-grounded reasons why ERA's IV differs from the current market price.
+    Produce data-grounded reasons why Intrynsic's IV differs from the current market price.
     Every reason is derived from actual computed values — no hallucination.
 
     Returns a list of dicts:
@@ -2412,8 +2412,8 @@ def generate_gap_analysis(ext: 'FinancialDataExtractor', iv: float) -> list:
             # If latest FCF is significantly higher than median, model uses a stale base
             if latest_fcf > base_fcf * 1.3 and not is_bank:
                 reasons.append({
-                    'title':     'ERA uses a conservative median FCF, not the most recent (higher) FCF',
-                    'detail':    (f"ERA's DCF uses the median Free Cash Flow of the last 5 years "
+                    'title':     'Intrynsic uses a conservative median FCF, not the most recent (higher) FCF',
+                    'detail':    (f"Intrynsic's DCF uses the median Free Cash Flow of the last 5 years "
                                   f"(₹{base_fcf:,.0f} Cr) to avoid distortion from one exceptional year. "
                                   f"The most recent year's FCF (₹{latest_fcf:,.0f} Cr) is "
                                   f"{(latest_fcf/base_fcf - 1)*100:.0f}% higher. "
@@ -2455,12 +2455,12 @@ def generate_gap_analysis(ext: 'FinancialDataExtractor', iv: float) -> list:
         if abs(gap_pct) > 0.30:
             reasons.append({
                 'title':     'DCF is sensitive to growth and discount rate assumptions',
-                'detail':    (f"ERA's Intrinsic Value is ₹{iv:,.0f} vs market price ₹{px:,.0f} "
+                'detail':    (f"Intrynsic's Intrinsic Value is ₹{iv:,.0f} vs market price ₹{px:,.0f} "
                               f"({abs(gap_pct)*100:.0f}% {'above' if gap_pct > 0 else 'below'} IV). "
                               f"A 1% change in WACC changes the IV by ~13%. "
                               f"The gap does not automatically mean the stock is mis-priced — "
                               f"it means the market's assumptions about future growth are more "
-                              f"{'optimistic' if gap_pct > 0 else 'pessimistic'} than ERA's."),
+                              f"{'optimistic' if gap_pct > 0 else 'pessimistic'} than Intrynsic's."),
                 'data':      f"IV = ₹{iv:,.0f}  |  CMP = ₹{px:,.0f}  |  Gap = {gap_pct*100:+.0f}%",
                 'direction': 'premium' if gap_pct > 0 else 'discount',
                 'severity':  'low',
