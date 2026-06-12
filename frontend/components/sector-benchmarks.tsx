@@ -2,11 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  Radar,
-  RadarChart,
-  PolarGrid,
-  PolarAngleAxis,
-  PolarRadiusAxis,
   ResponsiveContainer,
   Legend,
   Tooltip,
@@ -131,36 +126,47 @@ export function SectorBenchmarks({ ticker = "RELIANCE" }: { ticker?: string }) {
     return rows.filter((r) => r.stock !== null && r.sectorMedian !== null);
   }, [latest]);
 
-  // Radar needs comparable scales — normalise each metric to stock vs sector
-  // share (0–100) so axes are on the same footing.
-  const radarData = useMemo(
-    () =>
-      metricRows.map((r) => {
-        const total = (r.stock ?? 0) + (r.sectorMedian ?? 0);
-        const scale = total > 0 ? 100 / total : 0;
-        return {
-          metric: r.metric,
-          stock: +(((r.stock ?? 0) * scale).toFixed(1)),
-          sectorMedian: +(((r.sectorMedian ?? 0) * scale).toFixed(1)),
-        };
-      }),
-    [metricRows]
-  );
-
-  // ── P/E trend over time (stock vs sector aggregate) ────────────────────────
-  const trendData = useMemo(() => {
-    if (!data?.stock_annual?.length || !data?.sector_annual?.length) return [];
+  // ── Price & EPS vs benchmark (rebased to 100 at first common year) ─────────
+  // Stock price (March close) and the peer weighted-price index sit on very
+  // different absolute scales, so we rebase both series to 100 at the earliest
+  // year present in both — the classic "relative performance" presentation from
+  // the legacy site. Same treatment for EPS so growth is directly comparable.
+  const rebased = useMemo(() => {
+    if (!data?.stock_annual?.length || !data?.sector_annual?.length)
+      return { price: [], eps: [] };
     const sectorByYear = new Map(data.sector_annual.map((r) => [r.year, r]));
-    return data.stock_annual
-      .map((s) => {
-        const sec = sectorByYear.get(s.year);
-        return {
-          year: s.year,
-          stockPE: num(s.pe_yearend),
-          sectorPE: sec ? num(sec.agg_pe) : null,
-        };
-      })
-      .filter((d) => d.stockPE !== null || d.sectorPE !== null);
+    const years = data.stock_annual
+      .map((s) => s.year)
+      .filter((y) => sectorByYear.has(y))
+      .sort((a, b) => a - b);
+    const stockByYear = new Map(data.stock_annual.map((r) => [r.year, r]));
+
+    const baseFor = (pick: (y: number) => number | null): number | null => {
+      for (const y of years) {
+        const v = pick(y);
+        if (v !== null && v > 0) return v;
+      }
+      return null;
+    };
+    const sPriceBase = baseFor((y) => num(stockByYear.get(y)?.march_close ?? null));
+    const kPriceBase = baseFor((y) => num(sectorByYear.get(y)?.wtd_price ?? null));
+    const sEpsBase = baseFor((y) => num(stockByYear.get(y)?.eps ?? null));
+    const kEpsBase = baseFor((y) => num(sectorByYear.get(y)?.agg_eps ?? null));
+
+    const reb = (v: number | null, base: number | null) =>
+      v !== null && base ? +((v / base) * 100).toFixed(1) : null;
+
+    const price = years.map((y) => ({
+      year: y,
+      stock: reb(num(stockByYear.get(y)?.march_close ?? null), sPriceBase),
+      sector: reb(num(sectorByYear.get(y)?.wtd_price ?? null), kPriceBase),
+    }));
+    const eps = years.map((y) => ({
+      year: y,
+      stock: reb(num(stockByYear.get(y)?.eps ?? null), sEpsBase),
+      sector: reb(num(sectorByYear.get(y)?.agg_eps ?? null), kEpsBase),
+    }));
+    return { price, eps };
   }, [data]);
 
   const getComparison = (stock: number, median: number) => {
@@ -191,102 +197,46 @@ export function SectorBenchmarks({ ticker = "RELIANCE" }: { ticker?: string }) {
       {!error && (
         <>
           <div className="grid gap-6 lg:grid-cols-2">
-            {/* Radar Chart */}
+            {/* Price vs benchmark — rebased to 100 */}
             <div className="rounded-lg border border-border/50 bg-secondary/20 p-4">
-              <h4 className="text-sm font-medium mb-4">Multi-Factor Comparison</h4>
+              <h4 className="text-sm font-medium">Price vs {peerLabel}</h4>
+              <p className="mb-4 text-xs text-muted-foreground">Rebased to 100 at the first common year</p>
               <div className="h-[280px]">
                 {loading ? (
                   <div className="h-full w-full animate-pulse rounded-md bg-muted/40" />
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
-                    <RadarChart data={radarData}>
-                      <PolarGrid stroke="var(--border)" />
-                      <PolarAngleAxis
-                        dataKey="metric"
-                        tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                      />
-                      <PolarRadiusAxis
-                        angle={30}
-                        tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                      />
-                      <Radar
-                        name={data?.symbol || ticker}
-                        dataKey="stock"
-                        stroke={ACCENT}
-                        fill={ACCENT}
-                        fillOpacity={0.3}
-                      />
-                      <Radar
-                        name={peerLabel}
-                        dataKey="sectorMedian"
-                        stroke={SECTOR_COLOR}
-                        fill={SECTOR_COLOR}
-                        fillOpacity={0.2}
-                      />
+                    <LineChart data={rebased.price}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                      <XAxis dataKey="year" axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 10 }} />
+                      <YAxis axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 10 }} width={40} />
+                      <Tooltip contentStyle={{ backgroundColor: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px" }} labelStyle={{ color: "var(--popover-foreground)" }} />
                       <Legend wrapperStyle={{ fontSize: "12px" }} />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: "var(--popover)",
-                          border: "1px solid var(--border)",
-                          borderRadius: "8px",
-                        }}
-                        labelStyle={{ color: "var(--popover-foreground)" }}
-                      />
-                    </RadarChart>
+                      <Line name={data?.symbol || ticker} type="monotone" dataKey="stock" stroke={ACCENT} strokeWidth={2} dot={false} connectNulls />
+                      <Line name={peerLabel} type="monotone" dataKey="sector" stroke={SECTOR_COLOR} strokeWidth={2} dot={false} connectNulls />
+                    </LineChart>
                   </ResponsiveContainer>
                 )}
               </div>
             </div>
 
-            {/* Trend Chart — P/E over time */}
+            {/* EPS vs benchmark — rebased to 100 */}
             <div className="rounded-lg border border-border/50 bg-secondary/20 p-4">
-              <h4 className="text-sm font-medium mb-4">P/E Trend</h4>
+              <h4 className="text-sm font-medium">EPS vs {peerLabel}</h4>
+              <p className="mb-4 text-xs text-muted-foreground">Rebased to 100 at the first common year</p>
               <div className="h-[280px]">
                 {loading ? (
                   <div className="h-full w-full animate-pulse rounded-md bg-muted/40" />
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={trendData}>
+                    <LineChart data={rebased.eps}>
                       <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                      <XAxis
-                        dataKey="year"
-                        axisLine={false}
-                        tickLine={false}
-                        tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                      />
-                      <YAxis
-                        axisLine={false}
-                        tickLine={false}
-                        tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                        width={40}
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: "var(--popover)",
-                          border: "1px solid var(--border)",
-                          borderRadius: "8px",
-                        }}
-                        labelStyle={{ color: "var(--popover-foreground)" }}
-                      />
+                      <XAxis dataKey="year" axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 10 }} />
+                      <YAxis axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 10 }} width={40} />
+                      <Tooltip contentStyle={{ backgroundColor: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px" }} labelStyle={{ color: "var(--popover-foreground)" }} />
                       <Legend wrapperStyle={{ fontSize: "12px" }} />
-                      <Line
-                        name={data?.symbol || ticker}
-                        type="monotone"
-                        dataKey="stockPE"
-                        stroke={ACCENT}
-                        strokeWidth={2}
-                        dot={false}
-                        connectNulls
-                      />
-                      <Line
-                        name={peerLabel}
-                        type="monotone"
-                        dataKey="sectorPE"
-                        stroke={SECTOR_COLOR}
-                        strokeWidth={2}
-                        dot={false}
-                        connectNulls
-                      />
+                      <Line name={data?.symbol || ticker} type="monotone" dataKey="stock" stroke={ACCENT} strokeWidth={2} dot={false} connectNulls />
+                      <Line name={peerLabel} type="monotone" dataKey="sector" stroke={SECTOR_COLOR} strokeWidth={2} dot={false} connectNulls />
                     </LineChart>
                   </ResponsiveContainer>
                 )}

@@ -157,6 +157,332 @@ function SubHead({ children }: { children: React.ReactNode }) {
   return <p className="text-[10px] uppercase tracking-wider text-muted-foreground mt-3 first:mt-0 mb-0.5">{children}</p>;
 }
 
+// ── Reverse-DCF & Assumptions presentation (restored old-site cards) ──────────
+function StatCard({ label, value, sub }: { label: string; value: React.ReactNode; sub?: React.ReactNode }) {
+  return (
+    <div className="rounded-lg border border-border/50 bg-secondary/20 p-4">
+      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
+      <p className="mt-1.5 text-2xl font-bold font-mono leading-none">{value}</p>
+      {sub != null && <div className="mt-2 text-xs text-muted-foreground">{sub}</div>}
+    </div>
+  );
+}
+
+// signed pp delta between two fractions, coloured (lower implied vs reference = green/cheaper)
+function ppDelta(a: any, b: any, label: string) {
+  if (typeof a !== "number" || typeof b !== "number" || !isFinite(a) || !isFinite(b)) return null;
+  const d = (a - b) * 100;
+  const cls = d <= 0 ? "text-green-600 dark:text-green-500" : "text-amber-600 dark:text-amber-500";
+  return <span className={cls}>{d >= 0 ? "+" : ""}{d.toFixed(1)}pp vs {label}</span>;
+}
+
+function ReverseDcfCards({ rd }: { rd: Record<string, any> }) {
+  const implied = rd.implied_growth, fwd = rd.forward_dcf_growth, hist = rd.historical_rev_cagr;
+  // Verdict: is the market pricing conservative / fair / aggressive growth?
+  let tone = "amber", head = "Roughly fair growth is priced in", dot = "🟡";
+  if (typeof implied === "number") {
+    const refs = [fwd, hist].filter((x) => typeof x === "number" && isFinite(x)) as number[];
+    if (refs.length && refs.every((r) => implied < r - 0.005)) { tone = "green"; head = "Conservative growth is priced in"; dot = "🟢"; }
+    else if (refs.length && refs.every((r) => implied > r + 0.005)) { tone = "red"; head = "Aggressive growth is priced in"; dot = "🔴"; }
+  }
+  const toneCls = tone === "green"
+    ? "border-green-500/30 bg-green-500/5"
+    : tone === "red" ? "border-destructive/30 bg-destructive/5" : "border-amber-500/30 bg-amber-500/5";
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <StatCard label="Market-implied FCF growth" value={_pctR(implied)} sub="Growth that makes the DCF fair value equal today's price" />
+        <StatCard label="Our forward DCF growth" value={_pctR(fwd)} sub={ppDelta(implied, fwd, "our model") ?? "Growth used in our forward DCF"} />
+        <StatCard label="Historical revenue CAGR" value={_pctR(hist)} sub={ppDelta(implied, hist, "history") ?? "Actual multi-year revenue growth"} />
+        <StatCard label="Terminal growth (assumed)" value={_pctR(rd.tg)} sub="Long-run perpetuity rate" />
+        <StatCard label="WACC" value={_pctR(rd.wacc)} sub="Weighted average cost of capital" />
+        <StatCard label="Base FCF" value={_cr(rd.base_fcf)} sub="Year-0 free cash flow for the projection" />
+      </div>
+      <div className={cn("rounded-lg border p-4", toneCls)}>
+        <p className="font-semibold text-sm">{dot} {head}</p>
+        <p className="mt-1.5 text-sm text-muted-foreground">
+          {typeof rd.current_price === "number" ? `At ₹${fmt(rd.current_price)}/share, the` : "The"} market implies free cash flow must grow about{" "}
+          <span className="font-semibold text-foreground">{_pctR(implied)}</span> per year for ten years, then{" "}
+          <span className="font-semibold text-foreground">{_pctR(rd.tg)}</span> in perpetuity — to justify today's price at a WACC of{" "}
+          <span className="font-semibold text-foreground">{_pctR(rd.wacc)}</span>.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function GapReceiptCards({ reasons }: { reasons: any[] }) {
+  if (!Array.isArray(reasons) || !reasons.length) return null;
+  const sevCls = (s: string) =>
+    s === "high"   ? "border-destructive/40 text-destructive"
+    : s === "medium" ? "border-amber-500/40 text-amber-600 dark:text-amber-500"
+    :                  "border-border/60 text-muted-foreground";
+  return (
+    <Card title="The receipts — data points behind the gap">
+      <div className="grid gap-3 sm:grid-cols-2">
+        {reasons.map((r, i) => (
+          <div key={i} className="rounded-lg border border-border/50 bg-secondary/20 p-4">
+            <div className="mb-1.5 flex items-start justify-between gap-2">
+              <h4 className="text-sm font-semibold leading-snug">{r.title}</h4>
+              {r.severity && (
+                <span className={cn("shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider", sevCls(r.severity))}>
+                  {r.severity}
+                </span>
+              )}
+            </div>
+            {r.detail && <p className="text-sm leading-relaxed text-muted-foreground">{r.detail}</p>}
+            {r.data && <p className="mt-2 border-t border-border/30 pt-2 font-mono text-xs text-foreground/80">{r.data}</p>}
+            {r.direction && (
+              <p className="mt-2 text-[10px] uppercase tracking-wider text-muted-foreground">
+                Pushes market {r.direction === "premium" ? "above" : "below"} fair value
+              </p>
+            )}
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+// ── Forward & Broker (restored rich tables) ──────────────────────────────────
+const _PERIOD_ORDER = ["-1y", "0y", "+1y", "+2y", "+3y", "-1q", "0q", "+1q", "+2q", "+3q"];
+function _periodSort(a: string, b: string) {
+  const ia = _PERIOD_ORDER.indexOf(a), ib = _PERIOD_ORDER.indexOf(b);
+  return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+}
+const _METRIC_LABELS: Record<string, string> = { eps: "EPS (₹)", revenue: "Revenue (₹ Cr)", ebitda: "EBITDA (₹ Cr)", net_income: "Net income (₹ Cr)" };
+
+function EstimateTable({ metric, periods }: { metric: string; periods: Record<string, any> }) {
+  const keys = Object.keys(periods || {}).sort(_periodSort);
+  if (!keys.length) return null;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-border/50 text-xs uppercase text-muted-foreground">
+            <th className="px-3 py-2 text-left font-semibold">{_METRIC_LABELS[metric] || humanize(metric)}</th>
+            <th className="px-3 py-2 text-right font-semibold">Avg</th>
+            <th className="px-3 py-2 text-right font-semibold">Low</th>
+            <th className="px-3 py-2 text-right font-semibold">High</th>
+            <th className="px-3 py-2 text-right font-semibold"># Analysts</th>
+            <th className="px-3 py-2 text-right font-semibold">Growth</th>
+          </tr>
+        </thead>
+        <tbody>
+          {keys.map((k) => {
+            const p = periods[k] || {};
+            const g = p.growth_pct;
+            return (
+              <tr key={k} className="border-b border-border/20 hover:bg-secondary/20">
+                <td className="px-3 py-2 font-medium whitespace-nowrap">{p.period_label || k}</td>
+                <td className="px-3 py-2 text-right font-mono">{fmt(p.avg)}</td>
+                <td className="px-3 py-2 text-right font-mono text-muted-foreground">{fmt(p.low)}</td>
+                <td className="px-3 py-2 text-right font-mono text-muted-foreground">{fmt(p.high)}</td>
+                <td className="px-3 py-2 text-right font-mono">{p.analysts ?? "—"}</td>
+                <td className="px-3 py-2 text-right font-mono">
+                  {typeof g === "number" && isFinite(g)
+                    ? <span className={g >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive"}>{g >= 0 ? "+" : ""}{g.toFixed(1)}%</span>
+                    : <span className="text-muted-foreground">—</span>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ForwardBroker({ d, cmp }: { d: Record<string, any>; cmp?: number }) {
+  const pt = d.price_targets;
+  const est = d.analyst_estimates && typeof d.analyst_estimates === "object" ? d.analyst_estimates : {};
+  const mg = d.management_guidance;
+  const ob = d.order_book;
+  const bs = d.broker_summary;
+  const calls: any[] = Array.isArray(d.broker_calls) ? d.broker_calls : [];
+  const upside = (t: any) => (typeof t === "number" && typeof cmp === "number" && cmp > 0 ? ((t - cmp) / cmp) * 100 : null);
+  const recCls = (r: string) => {
+    const x = (r || "").toLowerCase();
+    if (x.includes("buy") || x.includes("accumulate") || x.includes("add")) return "text-green-600 dark:text-green-500";
+    if (x.includes("sell") || x.includes("reduce")) return "text-destructive";
+    return "text-amber-600 dark:text-amber-500";
+  };
+  const hasAny = pt || Object.keys(est).length || mg || ob || calls.length || d.narrative;
+  if (!hasAny) return <Card><p className="text-sm text-muted-foreground">No forward guidance or broker coverage available.</p></Card>;
+
+  return (
+    <div className="space-y-6">
+      {d.narrative && (
+        <Card title="Forward outlook">
+          <p className="text-sm leading-relaxed whitespace-pre-wrap">{d.narrative}</p>
+          {d.data_as_of && <p className="mt-3 text-xs text-muted-foreground">Consensus data as of {d.data_as_of}</p>}
+        </Card>
+      )}
+
+      {pt && (
+        <Card title="Broker price targets">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard label="Mean target" value={pt.mean != null ? `₹${fmt(pt.mean)}` : "—"} sub={upside(pt.mean) != null ? <span className={upside(pt.mean)! >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive"}>{upside(pt.mean)! >= 0 ? "+" : ""}{upside(pt.mean)!.toFixed(1)}% vs CMP</span> : undefined} />
+            <StatCard label="Median target" value={pt.median != null ? `₹${fmt(pt.median)}` : "—"} />
+            <StatCard label="High / Low" value={`₹${fmt(pt.high)} / ₹${fmt(pt.low)}`} />
+            <StatCard label="Analysts" value={pt.analysts ?? "—"} />
+          </div>
+        </Card>
+      )}
+
+      {Object.keys(est).length > 0 && (
+        <Card title="Analyst consensus estimates">
+          <div className="space-y-6">
+            {Object.entries(est).sort(([a], [b]) => (a === "revenue" ? -1 : b === "revenue" ? 1 : 0)).map(([metric, periods]) => (
+              <EstimateTable key={metric} metric={metric} periods={periods as Record<string, any>} />
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {mg && (mg.outlook || (mg.guidance || []).length || (mg.highlights || []).length) && (
+        <Card title="Management guidance">
+          {mg.outlook && <p className="text-sm leading-relaxed whitespace-pre-wrap mb-4">{mg.outlook}</p>}
+          {Array.isArray(mg.guidance) && mg.guidance.length > 0 && (
+            <div className="mb-4">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Guidance</p>
+              <ul className="space-y-1 text-sm">{mg.guidance.map((x: any, i: number) => <li key={i} className="text-muted-foreground">• {typeof x === "string" ? x : JSON.stringify(x)}</li>)}</ul>
+            </div>
+          )}
+          {Array.isArray(mg.highlights) && mg.highlights.length > 0 && (
+            <div className="mb-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Highlights</p>
+              <ul className="space-y-1 text-sm">{mg.highlights.map((x: any, i: number) => <li key={i} className="text-muted-foreground">• {typeof x === "string" ? x : JSON.stringify(x)}</li>)}</ul>
+            </div>
+          )}
+          <p className="mt-2 text-xs text-muted-foreground">
+            {mg.transcript_date ? `From concall dated ${mg.transcript_date}. ` : ""}
+            {mg.source_url && <a href={mg.source_url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Source ↗</a>}
+          </p>
+        </Card>
+      )}
+
+      {ob && (ob.order_book_cr != null || ob.inflow_2025_cr != null) && (
+        <Card title="Order book">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard label="Order book" value={_cr(ob.order_book_cr)} sub={ob.book_date ? `As of ${ob.book_date}` : undefined} />
+            <StatCard label="FY25 inflows" value={_cr(ob.inflow_2025_cr)} />
+            <StatCard label="Book / revenue" value={ob.book_x_revenue != null ? `${ob.book_x_revenue}x` : "—"} />
+            <StatCard label="Book / m-cap" value={ob.book_pct_mcap != null ? `${ob.book_pct_mcap}%` : "—"} />
+          </div>
+          {Array.isArray(ob.sources) && ob.sources.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {ob.sources.map((s: any, i: number) => (
+                <a key={i} href={s.url} target="_blank" rel="noopener noreferrer" className="text-[11px] rounded border border-border/40 bg-secondary/50 px-1.5 py-0.5 hover:border-primary/40">{s.date} ↗</a>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {calls.length > 0 && (
+        <Card title="Recent broker calls">
+          {bs && (
+            <div className="mb-3 flex flex-wrap gap-2 text-xs">
+              <span className="rounded-full border border-green-500/40 px-2.5 py-0.5 font-semibold text-green-600 dark:text-green-500">Buy {bs.buy}</span>
+              <span className="rounded-full border border-amber-500/40 px-2.5 py-0.5 font-semibold text-amber-600 dark:text-amber-500">Hold {bs.hold}</span>
+              <span className="rounded-full border border-destructive/40 px-2.5 py-0.5 font-semibold text-destructive">Sell {bs.sell}</span>
+              {bs.avg_target != null && <span className="rounded-full border border-border/60 px-2.5 py-0.5 font-semibold">Avg target ₹{fmt(bs.avg_target)}</span>}
+            </div>
+          )}
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border/50 text-xs uppercase text-muted-foreground">
+                  <th className="px-3 py-2 text-left font-semibold">Date</th>
+                  <th className="px-3 py-2 text-left font-semibold">Broker</th>
+                  <th className="px-3 py-2 text-left font-semibold">Call</th>
+                  <th className="px-3 py-2 text-right font-semibold">Target</th>
+                  <th className="px-3 py-2 text-right font-semibold">Upside</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...calls].reverse().map((c, i) => {
+                  const u = c.upside_pct ?? upside(c.target_price);
+                  return (
+                    <tr key={i} className="border-b border-border/20 hover:bg-secondary/20">
+                      <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">{c.date}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">{c.broker}</td>
+                      <td className={cn("px-3 py-2 whitespace-nowrap font-semibold", recCls(c.recommendation))}>{c.recommendation || "—"}</td>
+                      <td className="px-3 py-2 text-right font-mono">{c.target_price != null ? `₹${fmt(c.target_price)}` : "—"}</td>
+                      <td className="px-3 py-2 text-right font-mono">
+                        {typeof u === "number" && isFinite(u)
+                          ? <span className={u >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive"}>{u >= 0 ? "+" : ""}{u.toFixed(1)}%</span>
+                          : <span className="text-muted-foreground">—</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+const _MULT_LABELS: Record<string, string> = {
+  pe: "P/E multiple", ev_ebitda: "EV / EBITDA", ev_revenue: "EV / Revenue", ev_rev: "EV / Revenue",
+  pb: "P/B ratio", ps: "P/S ratio", ev_sales: "EV / Sales",
+};
+function _multX(v: any) { return typeof v === "number" && isFinite(v) ? `${v.toFixed(v >= 10 ? 0 : 1)}x` : "—"; }
+
+function AssumptionsCards({ a, ctype, methods }: { a: Record<string, any>; ctype?: string; methods?: any }) {
+  const mults = a.sector_multiples && typeof a.sector_multiples === "object" ? a.sector_multiples : {};
+  const methodList = Array.isArray(methods) ? methods : (typeof methods === "string" ? [methods] : []);
+  return (
+    <div className="space-y-6">
+      {/* Classification */}
+      <Card title="Company classification">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <StatCard label="Type" value={<span className="text-xl">{ctype || "—"}</span>} />
+          <StatCard label="Models run" value={<span className="text-base">{methodList.length ? methodList.join(", ") : "—"}</span>} />
+        </div>
+      </Card>
+
+      {/* Macro assumptions */}
+      <Card title="Macro assumptions">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <StatCard label="Risk-free rate" value={_pctR(a.risk_free_rate)} sub="10-yr G-Sec yield" />
+          <StatCard label="Equity risk premium" value={_pctR(a.equity_risk_prem)} sub="India market premium" />
+          <StatCard label="Beta" value={typeof a.beta === "number" ? a.beta.toFixed(2) : "—"} sub={a.beta_source ? `Source: ${humanize(String(a.beta_source))}` : undefined} />
+          <StatCard label="Cost of equity (Ke)" value={_pctR(a.ke)} sub="Rf + β × ERP" />
+          <StatCard label="Terminal growth" value={_pctR(a.terminal_growth)} sub="Long-run nominal GDP" />
+          <StatCard label="Corporate tax rate" value={_pctR(a.corporate_tax)} sub="India statutory rate" />
+        </div>
+      </Card>
+
+      {/* Sector multiples */}
+      {Object.keys(mults).length > 0 && (
+        <Card title="Sector benchmark multiples">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {Object.entries(mults).map(([k, v]) => (
+              <StatCard key={k} label={_MULT_LABELS[k.toLowerCase()] || humanize(k)} value={_multX(v)} />
+            ))}
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">Peer-group medians for {ctype || "this sector"}, used as relative-value cross-checks.</p>
+        </Card>
+      )}
+
+      {/* How these are used */}
+      <div className="rounded-lg border border-border/50 bg-secondary/20 p-4">
+        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">How these are used</p>
+        <ul className="space-y-1.5 text-sm text-muted-foreground">
+          <li>• <span className="font-mono">Ke = Rf + β × ERP = {_pctR(a.risk_free_rate)} + {typeof a.beta === "number" ? a.beta.toFixed(2) : "β"} × {_pctR(a.equity_risk_prem)} = {_pctR(a.ke)}</span></li>
+          <li>• Terminal value in the DCF uses g = {_pctR(a.terminal_growth)} (India long-run nominal GDP).</li>
+          <li>• Sector multiples are peer-group medians applied as relative-valuation cross-checks against the intrinsic estimate.</li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
 // Top-to-bottom DCF walkthrough: WACC → FCF/base → projection → terminal → EV → equity bridge → IV → verdict.
 function DcfSteps({ t, projections, verdict }: { t: any; projections: any[]; verdict: string }) {
   const lastProj = Array.isArray(projections) && projections.length ? projections[projections.length - 1] : null;
@@ -758,7 +1084,7 @@ export function ValuationView() {
             </TabsContent>
 
             {/* WHY THE GAP — lazy */}
-            <TabsContent value="gap" className="pt-4">
+            <TabsContent value="gap" className="space-y-6 pt-4">
               {gap.loading ? (
                 <div className="flex p-8 justify-center"><ScanLoader codename={sym} states={["RETRIEVING FILINGS", "CROSS-EXAMINING DOCS", "BUILDING THE NARRATIVE"]} /></div>
               ) : gapStory && (gapStory.thesis || (gapStory.sections || []).length) ? (
@@ -799,6 +1125,7 @@ export function ValuationView() {
               ) : (
                 <Card><p className="text-sm text-muted-foreground">No grounded gap narrative available for {sym} (insufficient document evidence, or IV ≈ market price).</p></Card>
               )}
+              <GapReceiptCards reasons={result.gap_analysis} />
             </TabsContent>
 
             {/* PER-MODEL deep-dive tabs */}
@@ -822,14 +1149,7 @@ export function ValuationView() {
               {forward.loading ? (
                 <div className="flex p-8 justify-center"><ScanLoader codename={sym} states={["PULLING ESTIMATES", "PROJECTING FORWARD", "COMPILING"]} /></div>
               ) : forward.data && !forward.data.error ? (
-                <div className="space-y-6">
-                  {forward.data.price_targets && <Card title="Broker price targets"><KeyVals obj={forward.data.price_targets} /></Card>}
-                  {forward.data.analyst_estimates && <Card title="Analyst estimates"><KeyVals obj={forward.data.analyst_estimates} /></Card>}
-                  {(forward.data.narrative || forward.data.outlook || forward.data.guidance) && (
-                    <Card title="Forward outlook"><p className="text-sm leading-relaxed whitespace-pre-wrap">{forward.data.narrative || forward.data.outlook || forward.data.guidance}</p></Card>
-                  )}
-                  {!forward.data.price_targets && !forward.data.analyst_estimates && !forward.data.narrative && <KeyVals obj={forward.data} />}
-                </div>
+                <ForwardBroker d={forward.data} cmp={result.current_price} />
               ) : (
                 <Card><p className="text-sm text-muted-foreground">No forward / broker data available for {sym}.</p></Card>
               )}
@@ -841,16 +1161,15 @@ export function ValuationView() {
             {/* REVERSE DCF */}
             {hasReverse && (
               <TabsContent value="reverse" className="pt-4">
-                <Card title="Reverse DCF — what the market is pricing in"><KeyVals obj={result.reverse_dcf} /></Card>
+                <Card title="Reverse DCF — what the market is pricing in">
+                  <ReverseDcfCards rd={result.reverse_dcf} />
+                </Card>
               </TabsContent>
             )}
 
             {/* ASSUMPTIONS */}
             <TabsContent value="assumptions" className="space-y-6 pt-4">
-              <Card title="Valuation assumptions"><KeyVals obj={assumptions} /></Card>
-              {assumptions.sector_multiples && Object.keys(assumptions.sector_multiples).length > 0 && (
-                <Card title="Sector multiples"><KeyVals obj={assumptions.sector_multiples} /></Card>
-              )}
+              <AssumptionsCards a={assumptions} ctype={result.company_type} methods={assumptions.valuation_methods} />
               {selection.rationale && Object.keys(selection.rationale).length > 0 && (
                 <Card title="Why these models were chosen"><KeyVals obj={selection.rationale} />
                   {Array.isArray(selection.warnings) && selection.warnings.length > 0 && <p className="text-xs text-yellow-500 mt-3">{selection.warnings.join(" · ")}</p>}
