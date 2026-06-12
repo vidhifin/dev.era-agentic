@@ -690,7 +690,7 @@ function ProfileContent() {
               <PhoneField phone={user.phone} onSave={savePhone} />
             </div>
             <p className="mt-3 text-[11px] text-muted-foreground">
-              Contact <a href="mailto:support@erainvest.ai" className="text-primary underline-offset-2 hover:underline">support@erainvest.ai</a> to change locked details.
+              Contact <a href="mailto:support@intrynsic.ai" className="text-primary underline-offset-2 hover:underline">support@intrynsic.ai</a> to change locked details.
             </p>
           </motion.div>
 

@@ -18,7 +18,7 @@ const geistMono = Geist_Mono({
   variable: '--font-geist-mono'
 });
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://era.fintervue.com'
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://intrynsic.ai'
 const SITE_DESC = 'Bloomberg-terminal alternative for retail investors. Deep quantitative data mixed with qualitative AI research over Annual Reports, Earnings Calls, and Corporate Announcements.'
 
 export const metadata: Metadata = {

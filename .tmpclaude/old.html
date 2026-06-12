@@ -8073,7 +8073,13 @@ function _renderValMoS(d) {
 
   // Debt level: latest D/E ratio
   const debts    = lastN(bsRows['Borrowings'], 1);
-  const equities = lastN(bsRows['Share Capital + Reserves'], 1);
+  // Equity = Equity Capital + Reserves (BS rows now split, Screener-style);
+  // fall back to the old combined row for back-compat.
+  const _ec = lastN(bsRows['Equity Capital'], 1);
+  const _rs = lastN(bsRows['Reserves'], 1);
+  const equities = (_ec.length || _rs.length)
+    ? [ (Number(_ec[0]) || 0) + (Number(_rs[0]) || 0) ]
+    : lastN(bsRows['Share Capital + Reserves'], 1);
   let debtOk = null, debtWarn = null, debtSub = 'No data';
   if (debts.length && equities.length && Number(equities[0]) > 0) {
     const de = Number(debts[0]) / Number(equities[0]);

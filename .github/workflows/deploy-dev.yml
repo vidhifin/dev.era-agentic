@@ -1,0 +1,72 @@
+name: Deploy dev (dev.intrynsic.ai)
+
+# Dev environment on the r7g box. Lives in the ~/era-dev checkout (tracks
+# `development`), running era-api-dev :5051 / era-web-dev :3001. Prod is a
+# SEPARATE checkout (~/era-agentic, tracks `main`) deployed by deploy-prod.yml —
+# this workflow never touches prod procs.
+on:
+  push:
+    branches: [development]
+    paths:
+      - 'era-server/**'
+      - 'frontend/**'
+      - 'india_market.py'
+      - 'scripts/**'
+      - 'ecosystem.config.cjs'
+      - '.github/workflows/deploy-dev.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy era-api-dev + era-web-dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.R7G_HOST }}
+          username: ${{ secrets.R7G_USER }}
+          key: ${{ secrets.R7G_SSH_KEY }}
+          port: 22
+          command_timeout: 30m
+          script_stop: true
+          script: |
+            set -e
+            export PYENV_ROOT="$HOME/.pyenv"
+            export PATH="$PYENV_ROOT/bin:$PATH"
+            eval "$(pyenv init -)" || true
+            cd ~/era-dev
+            export GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=accept-new"
+
+            BEFORE=$(git rev-parse HEAD)
+            git fetch origin development
+            # -f discards any local working-tree changes (deploys must be a clean
+            # reset to the remote, never blocked by drift on the box).
+            git checkout -f -B development origin/development
+            git reset --hard origin/development
+            AFTER=$(git rev-parse HEAD)
+            echo "Deploying dev $BEFORE -> $AFTER"
+
+            # Shared analytics DuckDB files (read-only) — re-assert symlinks.
+            ln -sf /home/ubuntu/era_docs.duckdb     era_docs.duckdb
+            ln -sf /home/ubuntu/india_market.duckdb india_market.duckdb
+            ln -sf /home/ubuntu/in_guidance.duckdb  in_guidance.duckdb
+
+            echo "pip install (idempotent)"
+            ./venv/bin/pip install -r era-server/requirements.txt
+
+            echo "alembic upgrade head (dev)"
+            ( cd era-server && DB_TARGET=dev ../venv/bin/alembic -c alembic.ini upgrade head )
+
+            echo "frontend: clean install + build"
+            ( cd frontend && rm -rf node_modules package-lock.json && npm install && npm run build )
+
+            # ecosystem.config.cjs infers role=dev from the ~/era-dev path.
+            pm2 startOrReload ecosystem.config.cjs --update-env
+            pm2 save
+            echo "Dev deploy complete."

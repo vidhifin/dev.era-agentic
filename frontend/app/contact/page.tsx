@@ -3,7 +3,7 @@
 import { Navigation, Footer } from "../page";
 import { Mail, LifeBuoy, Newspaper, Linkedin, Instagram, Youtube } from "lucide-react";
 
-const EMAIL = "era@fintervue.com";
+const EMAIL = "support@intrynsic.ai";
 
 const CARDS = [
   {

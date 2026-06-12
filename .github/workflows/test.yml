@@ -2,9 +2,18 @@ name: tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, development]
     # Backend test suite — run when backend code, the tests, or this workflow change.
     # Frontend-only PRs are covered by frontend-ci.yml.
+    paths:
+      - 'era-server/**'
+      - 'india_market.py'
+      - 'scripts/**'
+      - 'tests/**'
+      - '.github/workflows/test.yml'
+  push:
+    # Also gate direct pushes to development (the team pushes straight to it).
+    branches: [development]
     paths:
       - 'era-server/**'
       - 'india_market.py'
@@ -38,6 +47,9 @@ jobs:
     env:
       DB_TARGET: dev
       DATABASE_URL_DEV: postgresql+psycopg://era:era@localhost:5432/era_test
+      # The server fails closed without JWT_SECRET. CI-only throwaway value —
+      # never used outside this ephemeral test run.
+      JWT_SECRET: ci-test-only-jwt-secret-0000000000000000000000000000000000000000
     steps:
       - uses: actions/checkout@v4
 

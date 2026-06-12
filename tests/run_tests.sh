@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Local test runner: starts era-server in background, runs pytest, kills server.
 # Flags:
-#   --include-prod   also run tests/backend/test_prod_health.py against era.fintervue.com
+#   --include-prod   also run tests/backend/test_prod_health.py against intrynsic.ai
 #   --seed-db        use tests/fixtures/seed.duckdb instead of india_market.duckdb (CI parity)
 #   --skip-e2e       skip Playwright frontend tests (useful if browsers aren't installed)
 set -euo pipefail
