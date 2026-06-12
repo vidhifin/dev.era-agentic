@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "node --require ./polyfill.js ./node_modules/next/dist/bin/next dev --webpack",
-    "build": "node --require ./polyfill.js ./node_modules/next/dist/bin/next build",
+    "build": "node --require ./polyfill.js ./node_modules/next/dist/bin/next build --webpack",
     "start": "node --require ./polyfill.js ./node_modules/next/dist/bin/next start",
     "lint": "eslint ."
   },
