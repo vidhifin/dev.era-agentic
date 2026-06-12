@@ -67,11 +67,6 @@ export function BrokerView() {
     }
   };
 
-  const handleConnect = () => {
-    // Redirect to the real Zerodha login on the backend
-    window.location.href = `${API}/zerodha/login`;
-  };
-
   const handleRefresh = () => {
     fetchHoldings();
   };
@@ -95,12 +90,13 @@ export function BrokerView() {
         </div>
         
         {!isConnected ? (
-          <Button 
-            onClick={handleConnect} 
-            className="bg-[#FF5722] hover:bg-[#E64A19] text-white font-semibold shadow-lg shadow-orange-500/20"
+          <Button
+            disabled
+            title="Coming soon"
+            className="font-semibold opacity-60 cursor-not-allowed"
           >
             <span className="flex items-center gap-2">
-              <LinkIcon className="h-4 w-4" /> Connect Zerodha
+              <LinkIcon className="h-4 w-4" /> Connect Zerodha · Coming soon
             </span>
           </Button>
         ) : (
@@ -132,15 +128,15 @@ export function BrokerView() {
           <div className="h-20 w-20 bg-secondary rounded-full flex items-center justify-center mb-6">
             <LinkIcon className="h-10 w-10 text-muted-foreground" />
           </div>
-          <h3 className="text-xl font-bold mb-2">No Broker Connected</h3>
+          <span className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-primary">
+            Coming soon
+          </span>
+          <h3 className="text-xl font-bold mb-2">Broker sync is on the way</h3>
           <p className="text-muted-foreground max-w-md mx-auto mb-8">
-            Connect your Zerodha account to unlock personalized Intrynsic intelligence over your actual holdings, live P&L tracking, and bespoke sector analysis.
+            Soon you&apos;ll be able to connect your Zerodha account to unlock personalized Intrynsic intelligence over your actual holdings, live P&amp;L tracking, and bespoke sector analysis. We&apos;re putting the finishing touches on it.
           </p>
-          <Button 
-            onClick={handleConnect}
-            className="bg-[#FF5722] hover:bg-[#E64A19] text-white font-semibold"
-          >
-            Connect Zerodha via Kite Connect
+          <Button disabled title="Coming soon" className="font-semibold opacity-60 cursor-not-allowed">
+            Connect Zerodha via Kite Connect · Coming soon
           </Button>
         </div>
       ) : portfolioData && (

@@ -218,6 +218,43 @@ export function AppSidebar() {
       <nav className="flex-1 overflow-y-auto space-y-1 px-3 py-2">
         {navItems.map((item) => {
           const isActive = pathname === item.href;
+          // Broker Connect isn't wired yet — show it but don't let anyone navigate
+          // into the (404) page; hover reveals "Coming soon".
+          const comingSoon = item.name === "Broker Connect";
+          const showLabels = !collapsed || isMobileDrawer;
+          const inner = (
+            <>
+              <item.icon className={cn("h-5 w-5 shrink-0", isActive && "text-primary")} />
+              {showLabels && (
+                <>
+                  <span>{item.name}</span>
+                  {item.name === "AI Research" && (
+                    <Badge variant="secondary" className="ml-auto bg-accent/20 text-accent text-[10px] px-1.5">AI</Badge>
+                  )}
+                  {comingSoon && (
+                    <Badge variant="secondary" className="ml-auto bg-secondary text-muted-foreground text-[10px] px-1.5">Soon</Badge>
+                  )}
+                </>
+              )}
+            </>
+          );
+
+          if (comingSoon) {
+            return (
+              <div
+                key={item.name}
+                title="Coming soon"
+                aria-disabled="true"
+                className={cn(
+                  "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground/50 cursor-not-allowed select-none",
+                  !isMobileDrawer && collapsed && "justify-center px-2"
+                )}
+              >
+                {inner}
+              </div>
+            );
+          }
+
           return (
             <Link
               key={item.name}
@@ -230,20 +267,7 @@ export function AppSidebar() {
                 !isMobileDrawer && collapsed && "justify-center px-2"
               )}
             >
-              <item.icon className={cn("h-5 w-5 shrink-0", isActive && "text-primary")} />
-              {(!collapsed || isMobileDrawer) && (
-                <>
-                  <span>{item.name}</span>
-                  {item.name === "AI Research" && (
-                    <Badge
-                      variant="secondary"
-                      className="ml-auto bg-accent/20 text-accent text-[10px] px-1.5"
-                    >
-                      AI
-                    </Badge>
-                  )}
-                </>
-              )}
+              {inner}
             </Link>
           );
         })}
