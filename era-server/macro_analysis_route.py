@@ -359,9 +359,9 @@ def sector_analysis_pdf(sector: str = ""):
         # Pass alpha INTO setFillColor — otherwise the colour resets alpha to 1.0
         # (opaque). ~0.05 keeps it a faint background tint behind the text.
         try:
-            canvas.setFillColor(INK, 0.05)
+            canvas.setFillColor(INK, 0.10)
             canvas.drawString(x0, -22, "intryns")
-            canvas.setFillColor(GOLD, 0.06)
+            canvas.setFillColor(GOLD, 0.12)
             canvas.drawString(x0 + w_a, -22, "ic.ai")
         except TypeError:
             # Older reportlab without the alpha arg: use a pre-diluted light grey.

@@ -12,6 +12,27 @@ interface SectorDetailProps {
   sectorSlug: string;
 }
 
+// Parse a synthesis blob (which stores literal "\n" escapes + "## " headers)
+// into clean { heading, body } sections. Empty/unfetched sections are dropped.
+function parseAnalysisSections(analysis: string): { heading: string; body: string }[] {
+  const raw = (analysis || "")
+    .replace(/\\r/g, " ").replace(/\\n/g, "\n").replace(/\r\n/g, "\n").trim();
+  if (!raw) return [];
+  const parts = raw.split(/\n\s*#{1,4}[ \t]*/);
+  const out: { heading: string; body: string }[] = [];
+  for (const part of parts) {
+    let heading: string | null = null;
+    const bodyLines: string[] = [];
+    for (const ln of part.split("\n")) {
+      if (heading === null) { if (ln.trim()) heading = ln.trim().replace(/^#+/, "").trim(); }
+      else bodyLines.push(ln);
+    }
+    const body = bodyLines.join("\n").replace(/\s*\n\s*/g, " ").replace(/[ \t]{2,}/g, " ").trim();
+    if (heading && body) out.push({ heading, body });
+  }
+  return out;
+}
+
 // Document-grounded synthesis card (ratings-agency outlook / macro research).
 // Renders the analysis text, key points (grouped by india/sector when tagged),
 // and a "Sources: … • N docs" footer with clickable links where available.
@@ -35,8 +56,24 @@ function MacroDocCard({
     <div className="glass-card rounded-xl p-6 border-primary/10">
       <h3 className="font-semibold mb-1 flex items-center gap-2">{icon || <BookOpen className="h-4 w-4 text-primary" />} {title}</h3>
       {subtitle && <p className="text-xs text-muted-foreground mb-3">{subtitle}</p>}
-      {/* When a PDF is offered, the long analysis lives in the download (not inline). */}
-      {data.analysis && !pdfHref && <div className="text-sm text-muted-foreground mb-4"><Markdown>{data.analysis}</Markdown></div>}
+      {/* When a PDF is offered, the long analysis lives in the download (not inline).
+          Otherwise render it as clean heading + paragraph sections. */}
+      {data.analysis && !pdfHref && (() => {
+        const secs = parseAnalysisSections(data.analysis);
+        if (!secs.length) {
+          return <div className="mb-4 text-sm text-muted-foreground"><Markdown>{(data.analysis || "").replace(/\\n/g, "\n")}</Markdown></div>;
+        }
+        return (
+          <div className="mb-4 space-y-3">
+            {secs.map((s, i) => (
+              <div key={i}>
+                <h4 className="mb-1 text-sm font-semibold text-foreground/90">{s.heading}</h4>
+                <p className="text-sm leading-relaxed text-muted-foreground">{s.body.replace(/\*\*(.+?)\*\*/g, "$1")}</p>
+              </div>
+            ))}
+          </div>
+        );
+      })()}
       {data.analysis && pdfHref && (
         <div className="mb-4 flex flex-col gap-3 rounded-lg border border-primary/15 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm text-muted-foreground">
