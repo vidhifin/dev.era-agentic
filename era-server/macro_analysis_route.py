@@ -347,6 +347,25 @@ def sector_analysis_pdf(sector: str = ""):
     h_eyebrow = ParagraphStyle("IEye", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=8, textColor=MUTE, spaceBefore=8, spaceAfter=6, leading=10)
 
     def _header_footer(canvas, d):
+        # Faint diagonal brand watermark behind the text — "intryns" in ink, "ic.ai"
+        # in gold, echoing the Intrynsic wordmark (logo highlights the "ic").
+        canvas.saveState()
+        canvas.translate(105 * mm, 148 * mm)
+        canvas.rotate(45)
+        canvas.setFont("Helvetica-Bold", 64)
+        try:
+            canvas.setFillAlpha(0.06)
+        except Exception:
+            pass
+        w_a = canvas.stringWidth("intryns", "Helvetica-Bold", 64)
+        w_b = canvas.stringWidth("ic.ai", "Helvetica-Bold", 64)
+        x0 = -(w_a + w_b) / 2.0
+        canvas.setFillColor(INK)
+        canvas.drawString(x0, -22, "intryns")
+        canvas.setFillColor(GOLD)
+        canvas.drawString(x0 + w_a, -22, "ic.ai")
+        canvas.restoreState()
+
         canvas.saveState()
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(MUTE)
@@ -354,7 +373,7 @@ def sector_analysis_pdf(sector: str = ""):
         canvas.drawRightString(192 * mm, 287 * mm, date_str)
         canvas.setStrokeColor(colors.HexColor("#dddddd"))
         canvas.line(18 * mm, 285 * mm, 192 * mm, 285 * mm)
-        canvas.drawCentredString(105 * mm, 10 * mm, f"Page {d.page}  ·  Intrynsic — generated {date.today().strftime('%d %b %Y')}")
+        canvas.drawCentredString(105 * mm, 10 * mm, f"Page {d.page}  ·  intrynsic.ai — generated {date.today().strftime('%d %b %Y')}")
         canvas.restoreState()
 
     buf = io.BytesIO()
