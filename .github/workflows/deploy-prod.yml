@@ -1,0 +1,71 @@
+name: Deploy prod (intrynsic.ai)
+
+# Prod environment on the r7g box. Lives in the ~/era-agentic checkout (tracks
+# `main`), running era-api-prod :5050 / era-web-prod :3000. Dev is a SEPARATE
+# checkout (~/era-dev, tracks `development`) deployed by deploy-dev.yml — this
+# workflow never touches dev procs. Promote dev → prod by merging development
+# into main.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'era-server/**'
+      - 'frontend/**'
+      - 'india_market.py'
+      - 'scripts/**'
+      - 'ecosystem.config.cjs'
+      - '.github/workflows/deploy-prod.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy era-api-prod + era-web-prod
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.R7G_HOST }}
+          username: ${{ secrets.R7G_USER }}
+          key: ${{ secrets.R7G_SSH_KEY }}
+          port: 22
+          command_timeout: 30m
+          script_stop: true
+          script: |
+            set -e
+            export PYENV_ROOT="$HOME/.pyenv"
+            export PATH="$PYENV_ROOT/bin:$PATH"
+            eval "$(pyenv init -)" || true
+            cd ~/era-agentic
+            export GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=accept-new"
+
+            BEFORE=$(git rev-parse HEAD)
+            git fetch origin main
+            git checkout -B main origin/main
+            git reset --hard origin/main
+            AFTER=$(git rev-parse HEAD)
+            echo "Deploying prod $BEFORE -> $AFTER"
+
+            # Shared analytics DuckDB files (read-only) — re-assert symlinks.
+            ln -sf /home/ubuntu/era_docs.duckdb     era_docs.duckdb
+            ln -sf /home/ubuntu/india_market.duckdb india_market.duckdb
+            ln -sf /home/ubuntu/in_guidance.duckdb  in_guidance.duckdb
+
+            echo "pip install (idempotent)"
+            ./venv/bin/pip install -r era-server/requirements.txt
+
+            echo "alembic upgrade head (prod)"
+            ( cd era-server && DB_TARGET=prod ../venv/bin/alembic -c alembic.ini upgrade head )
+
+            echo "frontend: clean install + build"
+            ( cd frontend && rm -rf node_modules package-lock.json && npm install && npm run build )
+
+            # ecosystem.config.cjs infers role=prod from the ~/era-agentic path.
+            pm2 startOrReload ecosystem.config.cjs --update-env
+            pm2 save
+            echo "Prod deploy complete."

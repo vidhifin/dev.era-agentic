@@ -2,8 +2,14 @@ name: frontend-ci
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, development]
     # Only run when the Next.js app (or this workflow) changes.
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/frontend-ci.yml'
+  push:
+    # Also gate direct pushes to development.
+    branches: [development]
     paths:
       - 'frontend/**'
       - '.github/workflows/frontend-ci.yml'
