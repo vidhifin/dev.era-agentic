@@ -124,9 +124,7 @@ export function DashboardLayout({
             <Menu className="h-5 w-5" />
           </button>
           <div className="flex items-center gap-1.5 shrink-0">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/20">
-              <IntrynsicMark className="h-4 w-4 text-primary" />
-            </div>
+            <IntrynsicMark className="h-7 w-7" />
             <span className="text-base font-semibold tracking-tight">
               Intryns<span className="text-primary">ic</span>
             </span>
