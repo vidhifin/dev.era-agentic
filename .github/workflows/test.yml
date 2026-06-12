@@ -47,6 +47,9 @@ jobs:
     env:
       DB_TARGET: dev
       DATABASE_URL_DEV: postgresql+psycopg://era:era@localhost:5432/era_test
+      # The server fails closed without JWT_SECRET. CI-only throwaway value —
+      # never used outside this ephemeral test run.
+      JWT_SECRET: ci-test-only-jwt-secret-0000000000000000000000000000000000000000
     steps:
       - uses: actions/checkout@v4
 

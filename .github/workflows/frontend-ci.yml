@@ -53,7 +53,12 @@ jobs:
           "
 
       - name: Install dependencies
-        run: npm ci
+        # NOT `npm ci`: Tailwind v4's lightningcss/@tailwindcss/oxide native
+        # binaries are per-platform optionalDependencies that the committed
+        # lockfile can't carry for every OS, so `npm ci` fails on linux-x64
+        # ("Cannot find module ../lightningcss.linux-x64-gnu.node"). A fresh
+        # resolve fetches the right natives — same approach the deploys use.
+        run: rm -f package-lock.json && npm install
 
       # Informational only — does not fail the PR. There is a known outstanding
       # error (landing-page components shared across ~13 routes from app/page.tsx)
