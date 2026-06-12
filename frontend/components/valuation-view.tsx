@@ -18,7 +18,7 @@ import {
 let _lastValuation: { result: any; ticker: string; rfr: string; erp: string; tg: string } | null = null;
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip,
-  ResponsiveContainer, ReferenceLine, Cell,
+  ResponsiveContainer, ReferenceLine, Cell, LabelList,
 } from "recharts";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "";
@@ -211,6 +211,78 @@ function ReverseDcfCards({ rd }: { rd: Record<string, any> }) {
   );
 }
 
+// ── Overview presentation (restored old-site chips + receipt cards) ──────────
+function MetricChips({ r }: { r: any }) {
+  const chips: { label: string; value: string }[] = [];
+  const push = (label: string, value: string | null) => { if (value) chips.push({ label, value }); };
+  push("P/E", r.pe_ratio != null ? `${fmt(r.pe_ratio)}x` : null);
+  push("ROE", r.roe != null ? `${fmt(r.roe)}%` : null);
+  push("EPS", r.eps != null ? `₹${fmt(r.eps)}` : null);
+  push("Book", r.book_value != null ? `₹${fmt(r.book_value)}` : null);
+  push("Mkt Cap", r.market_cap_cr != null ? (r.market_cap_cr >= 1000 ? `₹${(r.market_cap_cr / 1000).toFixed(1)}K Cr` : `₹${fmt(r.market_cap_cr)} Cr`) : null);
+  push("52W H", r.high_52w != null ? `₹${fmt(r.high_52w)}` : null);
+  push("52W L", r.low_52w != null ? `₹${fmt(r.low_52w)}` : null);
+  if (!chips.length) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {chips.map((c) => (
+        <span key={c.label} className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-secondary/30 px-3 py-1 text-xs">
+          <span className="text-muted-foreground">{c.label}:</span>
+          <span className="font-mono font-semibold">{c.value}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+const _verdictAccent = (v = "") => {
+  const x = v.toLowerCase();
+  if (x.includes("under")) return "border-l-green-500";
+  if (x.includes("over")) return "border-l-destructive";
+  return "border-l-amber-500";
+};
+
+function MethodReceipts({ models, onPick }: { models: any[]; onPick: (i: number) => void }) {
+  if (!models?.length) return null;
+  return (
+    <div className="space-y-3">
+      {models.map((m, i) => (
+        <button
+          key={i}
+          onClick={() => onPick(i)}
+          className={cn("block w-full rounded-lg border border-l-4 border-border/50 bg-secondary/20 p-4 text-left transition-colors hover:bg-secondary/40", _verdictAccent(m.verdict))}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">{m.plain?.[0] || m.method}</span>
+              {m.verdict && <span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider", getVerdictColor(m.verdict))}>{m.verdict}</span>}
+            </div>
+            <span className={cn("whitespace-nowrap font-mono font-bold", m.upside >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive")}>{m.upside >= 0 ? "+" : ""}{fmt(m.upside)}%</span>
+          </div>
+          {m.plain?.[1] && <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{m.plain[1]}</p>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ValuationDisclaimer() {
+  const lines = [
+    "This is an automated analysis, not investment advice.",
+    "Models rely on assumptions (WACC, growth rates, multiples) which may be wrong.",
+    "Past financial performance does not guarantee future results.",
+    "Stock prices are influenced by macro factors not captured here.",
+    "Please consult a SEBI-registered investment advisor before investing.",
+  ];
+  return (
+    <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-4">
+      <ul className="space-y-1 text-xs text-amber-700 dark:text-amber-400/90">
+        {lines.map((l, i) => <li key={i}>⚠️ {l}</li>)}
+      </ul>
+    </div>
+  );
+}
+
 function GapReceiptCards({ reasons }: { reasons: any[] }) {
   if (!Array.isArray(reasons) || !reasons.length) return null;
   const sevCls = (s: string) =>
@@ -245,51 +317,75 @@ function GapReceiptCards({ reasons }: { reasons: any[] }) {
 }
 
 // ── Forward & Broker (restored rich tables) ──────────────────────────────────
-const _PERIOD_ORDER = ["-1y", "0y", "+1y", "+2y", "+3y", "-1q", "0q", "+1q", "+2q", "+3q"];
-function _periodSort(a: string, b: string) {
-  const ia = _PERIOD_ORDER.indexOf(a), ib = _PERIOD_ORDER.indexOf(b);
-  return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-}
-const _METRIC_LABELS: Record<string, string> = { eps: "EPS (₹)", revenue: "Revenue (₹ Cr)", ebitda: "EBITDA (₹ Cr)", net_income: "Net income (₹ Cr)" };
+const _METRIC_LABELS: Record<string, string> = { eps: "EPS", revenue: "Revenue", ebitda: "EBITDA", net_income: "Net income" };
+const _REV_METRICS = new Set(["revenue", "ebitda", "net_income", "sales"]);
 
-function EstimateTable({ metric, periods }: { metric: string; periods: Record<string, any> }) {
-  const keys = Object.keys(periods || {}).sort(_periodSort);
-  if (!keys.length) return null;
+// Friendly column sets — prefer annual (This FY / Next FY); fall back to quarterly.
+const _ANNUAL_COLS = [
+  { key: "0y", label: "This FY" },
+  { key: "+1y", label: "Next FY" },
+  { key: "+2y", label: "FY +2" },
+];
+const _QUARTER_COLS = [
+  { key: "0q", label: "This quarter" },
+  { key: "+1q", label: "Next quarter" },
+];
+
+function _fmtEstVal(metric: string, v: any): string {
+  if (typeof v !== "number" || !isFinite(v)) return "—";
+  if (_REV_METRICS.has(metric)) return v >= 100000 ? `₹${(v / 100000).toFixed(2)}L Cr` : `₹${fmt(v)} Cr`;
+  return `₹${v.toFixed(2)}`; // EPS / per-share
+}
+
+function GrowthChip({ g }: { g: any }) {
+  if (typeof g !== "number" || !isFinite(g)) return null;
+  return <span className={cn("text-xs font-medium", g >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive")}>{g >= 0 ? "+" : ""}{g.toFixed(1)}% YoY</span>;
+}
+
+function AnalystEstimates({ est, asOf }: { est: Record<string, any>; asOf?: string }) {
+  // Order metrics: revenue, eps, then anything else present.
+  const order = ["revenue", "eps", ...Object.keys(est).filter((m) => !["revenue", "eps"].includes(m))].filter((m) => est[m]);
+  const has = (cols: { key: string; label: string }[]) => cols.filter((c) => order.some((m) => est[m]?.[c.key]?.avg != null));
+  const annual = has(_ANNUAL_COLS);
+  const cols = annual.length ? annual : has(_QUARTER_COLS);
+  if (!cols.length || !order.length) return null;
+  const maxAnalysts = Math.max(0, ...order.flatMap((m) => Object.values(est[m] || {}).map((p: any) => p.analysts || 0)));
+
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b border-border/50 text-xs uppercase text-muted-foreground">
-            <th className="px-3 py-2 text-left font-semibold">{_METRIC_LABELS[metric] || humanize(metric)}</th>
-            <th className="px-3 py-2 text-right font-semibold">Avg</th>
-            <th className="px-3 py-2 text-right font-semibold">Low</th>
-            <th className="px-3 py-2 text-right font-semibold">High</th>
-            <th className="px-3 py-2 text-right font-semibold"># Analysts</th>
-            <th className="px-3 py-2 text-right font-semibold">Growth</th>
-          </tr>
-        </thead>
-        <tbody>
-          {keys.map((k) => {
-            const p = periods[k] || {};
-            const g = p.growth_pct;
-            return (
-              <tr key={k} className="border-b border-border/20 hover:bg-secondary/20">
-                <td className="px-3 py-2 font-medium whitespace-nowrap">{p.period_label || k}</td>
-                <td className="px-3 py-2 text-right font-mono">{fmt(p.avg)}</td>
-                <td className="px-3 py-2 text-right font-mono text-muted-foreground">{fmt(p.low)}</td>
-                <td className="px-3 py-2 text-right font-mono text-muted-foreground">{fmt(p.high)}</td>
-                <td className="px-3 py-2 text-right font-mono">{p.analysts ?? "—"}</td>
-                <td className="px-3 py-2 text-right font-mono">
-                  {typeof g === "number" && isFinite(g)
-                    ? <span className={g >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive"}>{g >= 0 ? "+" : ""}{g.toFixed(1)}%</span>
-                    : <span className="text-muted-foreground">—</span>}
+    <Card title="What analysts expect">
+      <p className="-mt-2 mb-4 text-xs text-muted-foreground">
+        Consensus of up to {maxAnalysts} analyst{maxAnalysts === 1 ? "" : "s"} · via yfinance{asOf ? ` · as of ${asOf}` : ""}
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-border/50 text-xs uppercase text-muted-foreground">
+              <th className="px-3 py-2 text-left font-semibold">Metric</th>
+              {cols.map((c) => <th key={c.key} className="px-3 py-2 text-right font-semibold whitespace-nowrap">{c.label}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {order.map((m) => (
+              <tr key={m} className="border-b border-border/20">
+                <td className="px-3 py-3 whitespace-nowrap">
+                  <span className="font-medium">{_METRIC_LABELS[m] || humanize(m)}</span>
+                  <span className="block text-[11px] text-muted-foreground">{_REV_METRICS.has(m) ? "Total annual sales" : "Per share"}</span>
                 </td>
+                {cols.map((c) => {
+                  const p = est[m]?.[c.key] || {};
+                  return (
+                    <td key={c.key} className="px-3 py-3 text-right align-top">
+                      <div className="font-mono font-semibold">{_fmtEstVal(m, p.avg)}</div>
+                      <GrowthChip g={p.growth_pct} />
+                    </td>
+                  );
+                })}
               </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
   );
 }
 
@@ -310,6 +406,19 @@ function ForwardBroker({ d, cmp }: { d: Record<string, any>; cmp?: number }) {
   const hasAny = pt || Object.keys(est).length || mg || ob || calls.length || d.narrative;
   if (!hasAny) return <Card><p className="text-sm text-muted-foreground">No forward guidance or broker coverage available.</p></Card>;
 
+  const guidanceChip = (x: any): string => {
+    if (typeof x === "string") return x;
+    const metric = x?.metric != null ? humanize(String(x.metric)) : "";
+    const value = x?.value ?? x?.target ?? "";
+    const period = x?.period ? ` (${x.period})` : "";
+    return [metric, value !== "" ? `: ${value}` : "", period].join("");
+  };
+  const sentiment = typeof mg?.outlook === "string" ? mg.outlook.trim() : "";
+  const sentimentIsBadge = sentiment && sentiment.split(/\s+/).length <= 2;
+  const sentCls = /bull|positive|strong|upbeat/i.test(sentiment) ? "border-green-500/40 text-green-600 dark:text-green-500"
+    : /bear|negative|weak|cautious/i.test(sentiment) ? "border-destructive/40 text-destructive"
+    : "border-amber-500/40 text-amber-600 dark:text-amber-500";
+
   return (
     <div className="space-y-6">
       {d.narrative && (
@@ -319,46 +428,42 @@ function ForwardBroker({ d, cmp }: { d: Record<string, any>; cmp?: number }) {
         </Card>
       )}
 
-      {pt && (
-        <Card title="Broker price targets">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard label="Mean target" value={pt.mean != null ? `₹${fmt(pt.mean)}` : "—"} sub={upside(pt.mean) != null ? <span className={upside(pt.mean)! >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive"}>{upside(pt.mean)! >= 0 ? "+" : ""}{upside(pt.mean)!.toFixed(1)}% vs CMP</span> : undefined} />
-            <StatCard label="Median target" value={pt.median != null ? `₹${fmt(pt.median)}` : "—"} />
-            <StatCard label="High / Low" value={`₹${fmt(pt.high)} / ₹${fmt(pt.low)}`} />
-            <StatCard label="Analysts" value={pt.analysts ?? "—"} />
+      {mg && (sentiment || (mg.guidance || []).length || (mg.highlights || []).length) && (
+        <Card title="What management said">
+          <div className="-mt-2 mb-4 flex items-center gap-2 text-xs text-muted-foreground">
+            <span>Latest earnings call{mg.transcript_date ? ` · ${mg.transcript_date}` : ""}</span>
+            {sentimentIsBadge && <span className={cn("rounded-full border px-2 py-0.5 font-bold uppercase tracking-wider", sentCls)}>{sentiment}</span>}
           </div>
-        </Card>
-      )}
-
-      {Object.keys(est).length > 0 && (
-        <Card title="Analyst consensus estimates">
-          <div className="space-y-6">
-            {Object.entries(est).sort(([a], [b]) => (a === "revenue" ? -1 : b === "revenue" ? 1 : 0)).map(([metric, periods]) => (
-              <EstimateTable key={metric} metric={metric} periods={periods as Record<string, any>} />
-            ))}
-          </div>
-        </Card>
-      )}
-
-      {mg && (mg.outlook || (mg.guidance || []).length || (mg.highlights || []).length) && (
-        <Card title="Management guidance">
-          {mg.outlook && <p className="text-sm leading-relaxed whitespace-pre-wrap mb-4">{mg.outlook}</p>}
+          {sentiment && !sentimentIsBadge && <p className="mb-4 text-sm leading-relaxed whitespace-pre-wrap">{sentiment}</p>}
           {Array.isArray(mg.guidance) && mg.guidance.length > 0 && (
-            <div className="mb-4">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Guidance</p>
-              <ul className="space-y-1 text-sm">{mg.guidance.map((x: any, i: number) => <li key={i} className="text-muted-foreground">• {typeof x === "string" ? x : JSON.stringify(x)}</li>)}</ul>
+            <div className="mb-4 flex flex-wrap gap-2">
+              {mg.guidance.map((x: any, i: number) => (
+                <span key={i} className="rounded-full border border-primary/30 bg-primary/5 px-3 py-1 text-xs font-medium">{guidanceChip(x)}</span>
+              ))}
             </div>
           )}
           {Array.isArray(mg.highlights) && mg.highlights.length > 0 && (
-            <div className="mb-2">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Highlights</p>
-              <ul className="space-y-1 text-sm">{mg.highlights.map((x: any, i: number) => <li key={i} className="text-muted-foreground">• {typeof x === "string" ? x : JSON.stringify(x)}</li>)}</ul>
-            </div>
+            <ul className="space-y-1 text-sm">
+              {mg.highlights.map((x: any, i: number) => <li key={i} className="text-muted-foreground">• {typeof x === "string" ? x : guidanceChip(x)}</li>)}
+            </ul>
           )}
-          <p className="mt-2 text-xs text-muted-foreground">
-            {mg.transcript_date ? `From concall dated ${mg.transcript_date}. ` : ""}
-            {mg.source_url && <a href={mg.source_url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">Source ↗</a>}
-          </p>
+          {mg.source_url && (
+            <p className="mt-3 text-xs">
+              <a href={mg.source_url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">View transcript ↗</a>
+            </p>
+          )}
+        </Card>
+      )}
+
+      {Object.keys(est).length > 0 && <AnalystEstimates est={est} asOf={d.data_as_of} />}
+
+      {pt && (
+        <Card title="Broker price targets">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <StatCard label="Mean target" value={pt.mean != null ? `₹${fmt(pt.mean)}` : "—"} sub={upside(pt.mean) != null ? <span className={upside(pt.mean)! >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive"}>{upside(pt.mean)! >= 0 ? "+" : ""}{upside(pt.mean)!.toFixed(1)}% vs CMP</span> : undefined} />
+            <StatCard label="Median target" value={pt.median != null ? `₹${fmt(pt.median)}` : "—"} />
+            <StatCard label="Range (low → high)" value={`₹${fmt(pt.low)} → ₹${fmt(pt.high)}`} sub={pt.analysts != null ? `${pt.analysts} analysts` : undefined} />
+          </div>
         </Card>
       )}
 
@@ -1026,45 +1131,38 @@ export function ValuationView() {
 
             {/* OVERVIEW */}
             <TabsContent value="overview" className="space-y-6 pt-4">
-              <div className="grid lg:grid-cols-2 gap-6">
-                <Card title="Intrinsic Value vs Current Price">
-                  <div className="h-[300px]">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={models} margin={{ top: 20, right: 20, left: 10, bottom: 5 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                        <XAxis dataKey="method" axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }} interval={0} angle={-20} textAnchor="end" height={60} />
-                        <YAxis axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 12 }} />
-                        <RechartsTooltip cursor={{ fill: "var(--muted)", opacity: 0.4 }}
-                          contentStyle={{ backgroundColor: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px" }}
-                          formatter={(v: number) => [`₹${v.toLocaleString()}`, "Intrinsic Value"]} />
-                        <ReferenceLine y={result.current_price} stroke="oklch(0.80 0.155 82)" strokeDasharray="3 3" />
-                        <Bar dataKey="iv" radius={[4, 4, 0, 0]}>
-                          {models.map((e: any, i: number) => <Cell key={i} fill={e.upside > 0 ? "oklch(0.62 0.19 160)" : "oklch(0.62 0.19 25)"} />)}
-                        </Bar>
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                </Card>
-                <Card title="Valuation Models">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm text-left">
-                      <thead className="text-xs text-muted-foreground uppercase border-b border-border/50">
-                        <tr><th className="px-3 py-2">Model</th><th className="px-3 py-2">IV</th><th className="px-3 py-2">Upside</th><th className="px-3 py-2">Verdict</th></tr>
-                      </thead>
-                      <tbody>
-                        {models.map((m: any, i: number) => (
-                          <tr key={i} className="border-b border-border/40 hover:bg-secondary/20 cursor-pointer" onClick={() => setTab(`model-${i}`)}>
-                            <td className="px-3 py-3 font-medium">{m.method}</td>
-                            <td className="px-3 py-3 font-mono">₹{fmt(m.iv)}</td>
-                            <td className={cn("px-3 py-3 font-bold", m.upside >= 0 ? "text-green-500" : "text-destructive")}>{m.upside > 0 ? "+" : ""}{fmt(m.upside)}%</td>
-                            <td className="px-3 py-3"><span className={cn("px-2 py-1 rounded-full text-xs font-semibold border", getVerdictColor(m.verdict))}>{m.verdict}</span></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </Card>
-              </div>
+              <MetricChips r={result} />
+
+              <Card title="Intrinsic value vs current price">
+                <div className="h-[320px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={models.map((m: any) => ({ ...m, label: shortMethod(m.method) }))} margin={{ top: 28, right: 16, left: 8, bottom: 8 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                      <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 12 }} interval={0} height={28} />
+                      <YAxis axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 12 }} width={48} />
+                      <RechartsTooltip cursor={{ fill: "var(--muted)", opacity: 0.3 }}
+                        contentStyle={{ backgroundColor: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px" }}
+                        formatter={(v: number) => [`₹${v.toLocaleString()}`, "Intrinsic value"]} />
+                      <ReferenceLine y={result.current_price} stroke="oklch(0.80 0.155 82)" strokeDasharray="5 4"
+                        label={{ value: `CMP ₹${fmt(result.current_price)}`, position: "insideTopRight", fill: "oklch(0.80 0.155 82)", fontSize: 11, fontWeight: 600 }} />
+                      <Bar dataKey="iv" radius={[6, 6, 0, 0]} maxBarSize={84}>
+                        <LabelList dataKey="iv" position="top" formatter={(v: number) => `₹${Math.round(v).toLocaleString()}`}
+                          style={{ fill: "var(--muted-foreground)", fontSize: 11, fontWeight: 600 }} />
+                        {models.map((e: any, i: number) => <Cell key={i} fill={e.upside > 0 ? "oklch(0.62 0.19 160)" : "oklch(0.62 0.19 25)"} />)}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+                <p className="mt-2 text-center text-xs text-muted-foreground">
+                  Green bars sit above the current price (undervalued by that method); red bars sit below (overvalued). Dashed line = current market price.
+                </p>
+              </Card>
+
+              <Card title="How each method sees it">
+                <p className="-mt-2 mb-4 text-xs text-muted-foreground">Tap any method to see the full working.</p>
+                <MethodReceipts models={models} onPick={(i) => setTab(`model-${i}`)} />
+              </Card>
+
               {Array.isArray(result.risks) && result.risks.length > 0 && (
                 <Card title="Key Risks">
                   <ul className="space-y-2 text-sm">
@@ -1074,6 +1172,9 @@ export function ValuationView() {
                   </ul>
                 </Card>
               )}
+
+              <ValuationDisclaimer />
+
               <div className="flex justify-end">
                 <Button variant="outline" className="gap-2" asChild>
                   <a href={`${API}/api/valuation/${encodeURIComponent(sym)}/excel`} target="_blank" rel="noopener noreferrer">
