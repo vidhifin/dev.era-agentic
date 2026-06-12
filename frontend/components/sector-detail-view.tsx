@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ArrowLeft, Building2, TrendingUp, TrendingDown, BookOpen, Activity, Calendar } from "lucide-react";
+import { useEffect, useState, Fragment } from "react";
+import { Building2, TrendingUp, TrendingDown, BookOpen, Activity, Calendar, ChevronDown, ChevronUp, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -12,6 +12,63 @@ interface SectorDetailProps {
   sectorSlug: string;
 }
 
+// Document-grounded synthesis card (ratings-agency outlook / macro research).
+// Renders the analysis text, key points (grouped by india/sector when tagged),
+// and a "Sources: … • N docs" footer with clickable links where available.
+function MacroDocCard({
+  title, subtitle, icon, data, sources,
+}: {
+  title: string; subtitle?: string; icon?: React.ReactNode;
+  data: any; sources?: Record<string, { url?: string; title?: string }>;
+}) {
+  if (!data || (!data.analysis && !(data.key_points || []).length)) return null;
+  const kps: any[] = Array.isArray(data.key_points) ? data.key_points : [];
+  const hasCat = kps.some((k) => k?.category);
+  const groups = hasCat
+    ? [{ id: "india", label: "India macro" }, { id: "sector", label: "Sector-specific" }]
+        .map((g) => ({ ...g, items: kps.filter((k) => (k.category || "").toLowerCase() === g.id) }))
+        .filter((g) => g.items.length)
+    : [{ id: "all", label: "", items: kps }];
+  const used: string[] = Array.isArray(data.sources_used) ? data.sources_used : [];
+  return (
+    <div className="glass-card rounded-xl p-6 border-primary/10">
+      <h3 className="font-semibold mb-1 flex items-center gap-2">{icon || <BookOpen className="h-4 w-4 text-primary" />} {title}</h3>
+      {subtitle && <p className="text-xs text-muted-foreground mb-3">{subtitle}</p>}
+      {data.analysis && <div className="text-sm text-muted-foreground mb-4"><Markdown>{data.analysis}</Markdown></div>}
+      {groups.map((g) => (
+        <div key={g.id} className="mb-3 last:mb-0">
+          {g.label && <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">{g.label}</p>}
+          <ul className="space-y-1.5 text-sm">
+            {g.items.map((k: any, i: number) => (
+              <li key={i} className="flex gap-2">
+                <span className="text-primary">•</span>
+                <span className="text-foreground/90">
+                  {typeof k === "string" ? k : k.point}
+                  {k?.source && <span className="ml-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">— {k.source}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {(used.length > 0 || data.total_docs) && (
+        <div className="mt-4 pt-3 border-t border-border/40 text-xs text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          <span className="font-semibold">Sources:</span>
+          {used.map((s, i) => {
+            const link = sources?.[s]?.url;
+            const comma = i < used.length - 1 ? "," : "";
+            return link
+              ? <a key={s} href={link} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{s}{comma}</a>
+              : <span key={s}>{s}{comma}</span>;
+          })}
+          {data.total_docs ? <span className="ml-1">• {data.total_docs} docs</span> : null}
+          {data.analyzed_at ? <span className="ml-1 opacity-70">· {String(data.analyzed_at).slice(0, 10)}</span> : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -20,6 +77,7 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
   const [cmpSel, setCmpSel] = useState<string[]>([]);
   const [cmpData, setCmpData] = useState<any>(null);
   const [cmpLoading, setCmpLoading] = useState(false);
+  const [showAllCmp, setShowAllCmp] = useState(false);
 
   const runCompare = async (syms: string[]) => {
     setCmpLoading(true);
@@ -48,21 +106,46 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
   const pct = (v: any) => (v == null || Number.isNaN(Number(v))) ? "—" : Number(v).toFixed(1) + "%";
   const x = (v: any) => (v == null || Number.isNaN(Number(v))) ? "—" : fnum(v) + "x";
 
-  // Comparison matrix rows (metric → how to format → which direction is "better")
-  const CMP_METRICS: { k: string; label: string; fmt: (v: any) => string; better?: "high" | "low" }[] = [
-    { k: "price", label: "Price", fmt: (v) => (v != null ? "₹" + fnum(v) : "—") },
-    { k: "market_cap_cr", label: "Market Cap (Cr)", fmt: fnum },
-    { k: "revenue_cr", label: "Revenue (Cr)", fmt: fnum, better: "high" },
-    { k: "ebitda_margin", label: "EBITDA Margin", fmt: pct, better: "high" },
-    { k: "pat_margin", label: "PAT Margin", fmt: pct, better: "high" },
-    { k: "roe", label: "ROE", fmt: pct, better: "high" },
-    { k: "de_ratio", label: "D/E", fmt: fnum, better: "low" },
-    { k: "pe", label: "P/E", fmt: x, better: "low" },
-    { k: "pb", label: "P/B", fmt: x, better: "low" },
-    { k: "ev_ebitda", label: "EV/EBITDA", fmt: x, better: "low" },
-    { k: "div_yield", label: "Div Yield", fmt: pct, better: "high" },
-    { k: "promoter_pct", label: "Promoter %", fmt: pct },
-    { k: "fii_pct", label: "FII %", fmt: pct },
+  const rupee = (v: any) => (v != null ? "₹" + fnum(v) : "—");
+  type CmpMetric = { k: string; label: string; fmt: (v: any) => string; better?: "high" | "low"; sig?: string };
+
+  // The 6 headline metrics a retail investor actually reads first, each with a
+  // one-line plain-English "why it matters". Shown by default.
+  const CORE_METRICS: CmpMetric[] = [
+    { k: "market_cap_cr", label: "Market Cap (Cr)", fmt: fnum, sig: "Overall size of the company" },
+    { k: "revenue_cr", label: "Revenue (Cr)", fmt: fnum, better: "high", sig: "Annual sales — the top line" },
+    { k: "pat_margin", label: "PAT Margin", fmt: pct, better: "high", sig: "Profit kept per ₹100 of sales" },
+    { k: "roe", label: "ROE", fmt: pct, better: "high", sig: "Return on shareholders' money" },
+    { k: "pe", label: "P/E", fmt: x, better: "low", sig: "Price paid per ₹1 of earnings" },
+    { k: "div_yield", label: "Div Yield", fmt: pct, better: "high", sig: "Annual dividend vs share price" },
+  ];
+
+  // Everything else, grouped the way a statement is laid out. Revealed on expand.
+  const MORE_GROUPS: { group: string; rows: CmpMetric[] }[] = [
+    { group: "Profit & Loss", rows: [
+      { k: "ebitda_cr", label: "EBITDA (Cr)", fmt: fnum, better: "high" },
+      { k: "ebitda_margin", label: "EBITDA Margin", fmt: pct, better: "high" },
+      { k: "net_profit_cr", label: "Net Profit (Cr)", fmt: fnum, better: "high" },
+      { k: "eps", label: "EPS", fmt: rupee, better: "high" },
+      { k: "rev_cagr_3yr", label: "Revenue CAGR (3yr)", fmt: pct, better: "high" },
+    ]},
+    { group: "Balance Sheet", rows: [
+      { k: "equity_cr", label: "Net Worth (Cr)", fmt: fnum, better: "high" },
+      { k: "debt_cr", label: "Total Debt (Cr)", fmt: fnum, better: "low" },
+      { k: "de_ratio", label: "D/E", fmt: fnum, better: "low" },
+      { k: "promoter_pct", label: "Promoter %", fmt: pct },
+      { k: "fii_pct", label: "FII %", fmt: pct },
+    ]},
+    { group: "Cash Flow", rows: [
+      { k: "ocf_cr", label: "Operating Cash Flow (Cr)", fmt: fnum, better: "high" },
+      { k: "capex_cr", label: "Capex (Cr)", fmt: fnum },
+      { k: "fcf_cr", label: "Free Cash Flow (Cr)", fmt: fnum, better: "high" },
+    ]},
+    { group: "Valuation & Price", rows: [
+      { k: "price", label: "Price", fmt: rupee },
+      { k: "pb", label: "P/B", fmt: x, better: "low" },
+      { k: "ev_ebitda", label: "EV/EBITDA", fmt: x, better: "low" },
+    ]},
   ];
 
   useEffect(() => {
@@ -70,12 +153,16 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
       setLoading(true);
       setError("");
       try {
-        const [companiesRes, compareRes, outlookRes, macroRes, calendarRes] = await Promise.all([
+        const [companiesRes, compareRes, outlookRes, macroRes, calendarRes, ratingRes, researchRes, sourcesRes] = await Promise.all([
           fetch(`/api/sector-hub/${sectorSlug}/companies`),
           fetch(`/api/sector-hub/${sectorSlug}/compare`),
           fetch(`/api/sector-hub/${sectorSlug}/outlook`),
           fetch(`/api/sector-hub/${sectorSlug}/macro`),
           fetch(`/api/sector-hub/${sectorSlug}/calendar`),
+          // Document-grounded synthesis (era_docs.duckdb) — ratings agencies + macro research.
+          fetch(`/api/macro/outlook?sector=${encodeURIComponent(sectorSlug)}`),
+          fetch(`/api/macro/sector-analysis?sector=${encodeURIComponent(sectorSlug)}`),
+          fetch(`/api/macro/source-info?sector=${encodeURIComponent(sectorSlug)}`),
         ]);
 
         const companies = companiesRes.ok ? await companiesRes.json() : null;
@@ -83,8 +170,11 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
         const outlook = outlookRes.ok ? await outlookRes.json() : null;
         const macro = macroRes.ok ? await macroRes.json() : null;
         const calendar = calendarRes.ok ? await calendarRes.json() : null;
+        const ratingOutlook = ratingRes.ok ? (await ratingRes.json())?.outlook ?? null : null;
+        const macroResearch = researchRes.ok ? ((await researchRes.json())?.sectors || [])[0] ?? null : null;
+        const macroSources = sourcesRes.ok ? (await sourcesRes.json())?.sources ?? null : null;
 
-        setData({ companies, compare, outlook, macro, calendar });
+        setData({ companies, compare, outlook, macro, calendar, ratingOutlook, macroResearch, macroSources });
       } catch (err) {
         console.error("Failed to load sector data", err);
         setError("Failed to load live sector data from backend.");
@@ -125,7 +215,7 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
     );
   }
 
-  const { companies, compare, outlook, macro, calendar } = data;
+  const { companies, compare, outlook, macro, calendar, ratingOutlook, macroResearch, macroSources } = data;
   const cmpCompanies: any[] = ((cmpData?.companies as any[]) || compare?.companies || []).slice(0, 6);
   // Pool of selectable companies for the custom compare picker (the sector's companies).
   const cmpPool: { symbol: string; name?: string }[] = (companies?.companies || compare?.companies || [])
@@ -224,6 +314,14 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
                 : <p className="text-muted-foreground leading-relaxed text-base">AI is currently analyzing the latest news and earnings for this sector...</p>}
             </div>
           )}
+          {/* Ratings-agency outlook — CRISIL / ICRA / CARE (era_docs synthesis) */}
+          <MacroDocCard
+            title="Rating agency outlook"
+            subtitle="Synthesised from CRISIL, ICRA & CARE Ratings research"
+            icon={<ShieldCheck className="h-4 w-4 text-primary" />}
+            data={ratingOutlook}
+            sources={macroSources}
+          />
           {renderMacroOutlook()}
         </TabsContent>
 
@@ -305,13 +403,21 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
             </div>
           )}
 
-          {/* Macro Analysis (Intrynsic Research) — always shown when available */}
+          {/* Quick AI read of the correlations + indicators above */}
           {macro?.narration && (
             <div className="glass-card rounded-xl p-6 border-primary/10">
-              <h3 className="font-semibold mb-2 flex items-center gap-2"><BookOpen className="h-4 w-4 text-primary" /> Macro Analysis (Intrynsic Research)</h3>
+              <h3 className="font-semibold mb-2 flex items-center gap-2"><Activity className="h-4 w-4 text-primary" /> What this means for the sector</h3>
               <div className="text-sm text-muted-foreground"><Markdown>{macro.narration}</Markdown></div>
             </div>
           )}
+
+          {/* Document-grounded macro research — Economic Survey / IBEF / RBI / Invest India */}
+          <MacroDocCard
+            title="Macro analysis — Intrynsic Research"
+            subtitle="Grounded in Economic Survey, IBEF, RBI & Invest India publications"
+            data={macroResearch}
+            sources={macroSources}
+          />
 
           {/* India Macro Outlook */}
           {renderMacroOutlook()}
@@ -347,42 +453,65 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
           </div>
           {cmpCompanies.length === 0 ? (
             <div className="p-6 glass-card rounded-xl text-center text-muted-foreground">Select companies above to compare.</div>
-          ) : (
-            <div className="glass-card rounded-xl overflow-hidden border-primary/10">
-              <div className="p-4 bg-primary/5 font-semibold border-b border-primary/10 text-sm text-muted-foreground">
-                Comparing {cmpCompanies.length} {cmpData ? "selected" : "top"} companies · green = best, amber = weakest per metric
+          ) : (() => {
+            // Renders one metric row with best/worst colouring + optional significance subtitle.
+            const renderRow = (m: CmpMetric) => {
+              const vals = cmpCompanies.map((c) => c[m.k]).filter((v) => v != null && !Number.isNaN(Number(v))).map(Number);
+              const best = m.better === "high" ? Math.max(...vals) : m.better === "low" ? Math.min(...vals) : null;
+              const worst = m.better === "high" ? Math.min(...vals) : m.better === "low" ? Math.max(...vals) : null;
+              return (
+                <tr key={m.k} className="hover:bg-primary/5">
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    <span className="font-medium text-muted-foreground">{m.label}</span>
+                    {m.sig && <span className="block text-[11px] text-muted-foreground/70">{m.sig}</span>}
+                  </td>
+                  {cmpCompanies.map((c) => {
+                    const v = c[m.k];
+                    const n = v != null ? Number(v) : null;
+                    const cls = vals.length > 1 && best != null && n === best ? "text-primary font-semibold"
+                      : vals.length > 1 && worst != null && n === worst ? "text-muted-foreground" : "";
+                    return <td key={c.symbol} className={"px-4 py-3 text-right font-mono " + cls}>{m.fmt(v)}</td>;
+                  })}
+                </tr>
+              );
+            };
+            return (
+              <div className="glass-card rounded-xl overflow-hidden border-primary/10">
+                <div className="p-4 bg-primary/5 font-semibold border-b border-primary/10 text-sm text-muted-foreground">
+                  Comparing {cmpCompanies.length} {cmpData ? "selected" : "top"} companies · green = best, grey = weakest per metric
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead className="text-xs text-muted-foreground bg-primary/5 uppercase">
+                      <tr>
+                        <th className="px-4 py-3">Metric</th>
+                        {cmpCompanies.map((c) => <th key={c.symbol} className="px-4 py-3 text-right whitespace-nowrap">{c.symbol}</th>)}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-primary/5">
+                      {CORE_METRICS.map(renderRow)}
+                      {showAllCmp && MORE_GROUPS.map((grp) => (
+                        <Fragment key={grp.group}>
+                          <tr className="bg-primary/5">
+                            <td colSpan={cmpCompanies.length + 1} className="px-4 py-2 text-[11px] font-semibold uppercase tracking-wider text-primary/80">{grp.group}</td>
+                          </tr>
+                          {grp.rows.map(renderRow)}
+                        </Fragment>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <button
+                  onClick={() => setShowAllCmp((s) => !s)}
+                  className="w-full flex items-center justify-center gap-1.5 border-t border-primary/10 py-3 text-xs font-semibold text-primary hover:bg-primary/5 transition-colors"
+                >
+                  {showAllCmp
+                    ? <>Show fewer metrics <ChevronUp className="h-3.5 w-3.5" /></>
+                    : <>Show all metrics — P&amp;L, Balance Sheet & Cash Flow <ChevronDown className="h-3.5 w-3.5" /></>}
+                </button>
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="text-xs text-muted-foreground bg-primary/5 uppercase">
-                    <tr>
-                      <th className="px-4 py-3">Metric</th>
-                      {cmpCompanies.map((c) => <th key={c.symbol} className="px-4 py-3 text-right whitespace-nowrap">{c.symbol}</th>)}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-primary/5">
-                    {CMP_METRICS.map((m) => {
-                      const vals = cmpCompanies.map((c) => c[m.k]).filter((v) => v != null && !Number.isNaN(Number(v))).map(Number);
-                      const best = m.better === "high" ? Math.max(...vals) : m.better === "low" ? Math.min(...vals) : null;
-                      const worst = m.better === "high" ? Math.min(...vals) : m.better === "low" ? Math.max(...vals) : null;
-                      return (
-                        <tr key={m.k} className="hover:bg-primary/5">
-                          <td className="px-4 py-3 font-medium text-muted-foreground whitespace-nowrap">{m.label}</td>
-                          {cmpCompanies.map((c) => {
-                            const v = c[m.k];
-                            const n = v != null ? Number(v) : null;
-                            const cls = vals.length > 1 && best != null && n === best ? "text-primary font-semibold"
-                              : vals.length > 1 && worst != null && n === worst ? "text-muted-foreground" : "";
-                            return <td key={c.symbol} className={"px-4 py-3 text-right font-mono " + cls}>{m.fmt(v)}</td>;
-                          })}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+            );
+          })()}
         </TabsContent>
 
         <TabsContent value="calendar" className="space-y-4">
