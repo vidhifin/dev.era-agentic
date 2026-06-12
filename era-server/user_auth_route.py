@@ -7,6 +7,7 @@ import datetime
 import base64
 import json
 import httpx
+from typing import Optional
 from fastapi import APIRouter, HTTPException, status, BackgroundTasks, Depends, Request, Response
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, EmailStr
@@ -94,6 +95,12 @@ class GoogleLoginRequest(BaseModel):
 
 class GithubLoginRequest(BaseModel):
     code: str
+    # The exact redirect_uri the frontend used in the OAuth consent request.
+    # Google's token exchange requires it to match byte-for-byte, so the client
+    # sends it (window.location.origin + "/login") rather than the server
+    # assuming a single host — this is what lets dev and prod each use their own
+    # callback. Optional for backward compatibility / GitHub (which omits it).
+    redirect_uri: Optional[str] = None
 
 class LoginRequest(BaseModel):
     email: str
@@ -283,7 +290,7 @@ async def send_welcome_email(email: str, name: str = ""):
         return
 
     first = (name or "").strip().split(" ")[0] if name else "there"
-    app_url = os.getenv("APP_BASE_URL", "https://era-app.fintervue.com")
+    app_url = os.getenv("APP_BASE_URL", "https://intrynsic.ai")
     html_content = _email_layout(f"""
         <h2 style="margin:0 0 8px;font-size:18px;">Welcome to ERA, {first} 👋</h2>
         <p style="margin:0 0 16px;color:#4b5563;">Your account is all set. ERA gives you research-grade analytics on
@@ -403,6 +410,11 @@ async def google_login(req: GithubLoginRequest, response: Response, background_t
     if not client_id or not client_secret:
         raise HTTPException(status_code=500, detail="Google Client ID/Secret not configured on server")
 
+    # Must match the redirect_uri the frontend used in the consent request
+    # exactly. Prefer the client-supplied value (per-host: intrynsic.ai vs
+    # dev.intrynsic.ai); fall back to FRONTEND_URL/login for older clients.
+    redirect_uri = req.redirect_uri or f"{os.getenv('FRONTEND_URL', 'http://localhost:3000')}/login"
+
     # 1. Exchange code for access token
     async with httpx.AsyncClient() as client:
         token_res = await client.post(
@@ -412,7 +424,7 @@ async def google_login(req: GithubLoginRequest, response: Response, background_t
                 "client_secret": client_secret,
                 "code": req.code,
                 "grant_type": "authorization_code",
-                "redirect_uri": f"{os.getenv('FRONTEND_URL', 'http://localhost:3000')}/login"
+                "redirect_uri": redirect_uri
             }
         )
         token_data = token_res.json()
@@ -819,7 +831,7 @@ _webauthn_challenges = {}
 
 def _rp_params(request: Request):
     """Derive (rp_id, origin) from the request host so WebAuthn works on any
-    deployed domain (era-dev / era-app.fintervue.com) without per-env config.
+    deployed domain (intrynsic.ai / dev.intrynsic.ai) without per-env config.
     Falls back to the RP_ID/ORIGIN env (localhost) for local dev."""
     host = (request.headers.get("host") or "").split(":")[0].strip().lower()
     proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()

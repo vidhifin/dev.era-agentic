@@ -146,9 +146,9 @@ export default function SecurityPage() {
               </div>
               <h2 className="mb-2 text-2xl font-bold">Found a vulnerability?</h2>
               <p className="mb-6 text-sm text-muted-foreground">Report it responsibly and we&apos;ll respond within 48 hours. Valid reports are rewarded.</p>
-              <a href="mailto:security@erainvest.ai" className="inline-flex items-center gap-2 rounded-xl bg-primary px-7 py-3.5 text-sm font-bold text-primary-foreground transition-all hover:opacity-90">
+              <a href="mailto:security@intrynsic.ai" className="inline-flex items-center gap-2 rounded-xl bg-primary px-7 py-3.5 text-sm font-bold text-primary-foreground transition-all hover:opacity-90">
                 <Mail className="h-4 w-4" />
-                security@erainvest.ai
+                security@intrynsic.ai
               </a>
             </div>
           </motion.div>

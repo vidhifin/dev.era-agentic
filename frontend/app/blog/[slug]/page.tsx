@@ -4,7 +4,7 @@ import ArticleClient, { type BlogPost } from "./ArticleClient";
 import { BLOG_POSTS } from "@/lib/blog-data";
 
 const BACKEND   = process.env.BACKEND_URL?.replace(/\/$/, "") ?? "";
-const SITE_URL  = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://era-dev.fintervue.com").replace(/\/$/, "");
+const SITE_URL  = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://intrynsic.ai").replace(/\/$/, "");
 const SITE_NAME = "Intrynsic Finance";
 
 // ── Shared data-fetching (server-only) ────────────────────────────────────────

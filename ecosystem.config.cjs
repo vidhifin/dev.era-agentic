@@ -2,6 +2,11 @@
 // files (opened read-only). Backends differ only by PORT + DB_TARGET, which
 // selects the RDS database (era_dev vs era_prod). Frontends are two Next
 // instances; nginx routes /api per-vhost to the matching backend.
+//
+// DB_TARGET also drives the per-environment env overlay: main.py loads
+// era-server/.env then era-server/.env.{dev,prod} on top. That's where the
+// SEPARATE dev/prod Google OAuth client creds live (gitignored) — no secrets
+// in this committed file.
 module.exports = {
   apps: [
     {

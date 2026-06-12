@@ -363,11 +363,19 @@ export default function SignupPage() {
     }
   };
 
-  const handleGoogleLogin = () => {
-    const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
-    if (!clientId) return alert("Google Client ID not configured");
+  const handleGoogleLogin = async () => {
     const redirectUri = window.location.origin + "/login";
-    window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=email%20profile&state=google`;
+    // Fetch the client_id at runtime so each host (intrynsic.ai vs
+    // dev.intrynsic.ai) uses its own Google OAuth client — a single Next build
+    // serves both, so it can't be baked in via NEXT_PUBLIC_*.
+    try {
+      const res = await fetch("/api/google/client_id");
+      const { client_id } = await res.json();
+      if (!client_id) return alert("Google Client ID not configured");
+      window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${client_id}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=email%20profile&state=google`;
+    } catch {
+      alert("Could not start Google sign-in. Please try again.");
+    }
   };
 
   const handleGithubLogin = () => {
@@ -388,11 +396,14 @@ export default function SignupPage() {
         setLoading(true);
         window.history.replaceState({}, document.title, window.location.pathname);
         const endpoint = state === "google" ? "/api/auth/google-login" : "/api/auth/github-login";
+        // Send the exact redirect_uri used for consent (always /login) so
+        // Google's token exchange matches per-host.
+        const redirectUri = window.location.origin + "/login";
         fetch(endpoint, {
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code })
+          body: JSON.stringify({ code, redirect_uri: redirectUri })
         })
         .then(res => res.json().then(data => ({ ok: res.ok, data })))
         .then(({ ok, data }) => {

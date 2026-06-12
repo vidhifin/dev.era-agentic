@@ -36,6 +36,17 @@ for _env_candidate in [_HERE / ".env", _HERE.parent / ".env", _HERE.parent.paren
 if not _loaded_any:
     load_dotenv()  # fallback: search from cwd
 
+# Per-environment overlay: dev and prod run from the SAME checkout and share the
+# base .env above, distinguished only by DB_TARGET (set per pm2 proc). Load an
+# optional era-server/.env.{dev,prod} on top with override=True so env-specific
+# secrets — notably the separate dev vs prod Google OAuth client — win over the
+# shared base. These overlay files are gitignored (see .env.production.example).
+_DB_TARGET = os.getenv("DB_TARGET", "").strip().lower()
+if _DB_TARGET in ("dev", "prod"):
+    _overlay = _HERE / f".env.{_DB_TARGET}"
+    if _overlay.exists():
+        load_dotenv(_overlay, override=True)
+
 # ── Sub-routers (new unified modules) ────────────────────────────────────────
 from db_routes            import router as db_router
 from zerodha_oauth        import router as zerodha_router
@@ -108,8 +119,8 @@ def _html(name: str) -> Path:
 
 # ── Production config (injected into HTML at serve time) ─────────────────────
 # Set these in .env for production:
-#   FINRPT_BASE_URL  = https://era.fintervue.com/report   (or your Vercel URL)
-#   ALLOWED_ORIGIN   = https://era.fintervue.com
+#   FINRPT_BASE_URL  = https://intrynsic.ai/report   (or your Vercel URL)
+#   ALLOWED_ORIGIN   = https://intrynsic.ai
 _FINRPT_BASE = os.getenv("FINRPT_BASE_URL", "http://localhost:3000")
 
 

@@ -1,6 +1,6 @@
 """Production probe — gated by TEST_PROD=1.
 
-Thin sanity check against the deployed era.fintervue.com. Not run in PR CI;
+Thin sanity check against the deployed intrynsic.ai. Not run in PR CI;
 intended for post-deploy verification or manual `--include-prod` runs.
 """
 from __future__ import annotations

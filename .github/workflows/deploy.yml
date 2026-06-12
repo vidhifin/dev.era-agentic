@@ -101,7 +101,7 @@ jobs:
       - name: Health check via public domain
         run: |
           set -euo pipefail
-          URL="https://era.fintervue.com/health"
+          URL="https://intrynsic.ai/health"
           echo "==> Probing $URL"
           for attempt in 1 2 3 4 5; do
             CODE=$(curl --silent --show-error --output /tmp/health.json \

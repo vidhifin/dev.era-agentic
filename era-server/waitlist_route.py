@@ -82,7 +82,7 @@ def _position_info(email: str) -> dict:
         }
 
 
-_BASE_URL = os.getenv("ERA_BASE_URL", "https://era.fintervue.com")
+_BASE_URL = os.getenv("ERA_BASE_URL", "https://intrynsic.ai")
 
 
 def _send_whatsapp(name: str, phone: str, position: int, code: str):
@@ -108,7 +108,7 @@ def _send_whatsapp(name: str, phone: str, position: int, code: str):
         f"ERA is India's most obsessive equity research assistant — built for investors like you.\n\n"
         f"👇 *Jump the queue* — share your referral link:\n{referral_url}\n\n"
         f"📍 Track your position anytime:\n{_BASE_URL}/waitlist/status\n\n"
-        f"_ERA — Equity Research Assistant · era.fintervue.com_"
+        f"_ERA — Equity Research Assistant · intrynsic.ai_"
     )
 
     try:
@@ -178,7 +178,7 @@ def _send_email(name: str, email: str, code: str, position: int):
   </a>
   <p style="font-size:.7rem;color:#556070;text-align:center;margin-top:24px;line-height:1.6;">
     ERA is for informational purposes only. Not financial advice.<br>
-    You signed up at era.fintervue.com
+    You signed up at intrynsic.ai
   </p>
 </div>
 </body>
@@ -188,7 +188,7 @@ def _send_email(name: str, email: str, code: str, position: int):
         import resend
         resend.api_key = api_key
         resend.Emails.send({
-            "from":    "ERA Early Access <era@fintervue.com>",
+            "from":    "Intrynsic <hello@intrynsic.ai>",
             "to":      [email],
             "subject": f"You're #{position} on the ERA waitlist 🚀",
             "html":    html,

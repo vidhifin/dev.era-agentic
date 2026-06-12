@@ -103,7 +103,7 @@ def _search_subreddit_rss(subreddit: str, ticker: str, company_name: str) -> lis
     Returns a list of {title, url, source} dicts.
     """
     headers = {
-        "User-Agent": "ERA-StockLens/1.0 (Indian equity research bot; contact: era@fintervue.com)",
+        "User-Agent": "ERA-StockLens/1.0 (Indian equity research bot; contact: hello@intrynsic.ai)",
     }
     results = []
     seen    = set()

@@ -18,8 +18,8 @@ backend over a Next.js app.
 ```
                               ┌───────────────────────────────────────────────┐
    Browser ──── HTTPS ───────▶│  nginx (vhosts)                                │
-                              │   era-app.fintervue.com   → prod web :3000     │
-                              │   era-dev.fintervue.com   → dev  web :3001     │
+                              │   intrynsic.ai            → prod web :3000     │
+                              │   dev.intrynsic.ai        → dev  web :3001     │
                               └───────────────┬───────────────────────────────┘
                                               │
                        ┌──────────────────────┴───────────────────────┐
@@ -196,7 +196,7 @@ Managed via `era-server/db/` (`base.py`, `engine.py`, `models.py`) + Alembic
 ## Deployment & CI
 
 - **Host:** single `r7g.large` (Graviton/arm64) EC2 box running dev + prod.
-- **Domains:** `era-app.fintervue.com` (prod) · `era-dev.fintervue.com` (dev), fronted by nginx.
+- **Domains:** `intrynsic.ai` (prod) · `dev.intrynsic.ai` (dev), fronted by nginx.
 - **Process manager:** pm2 via [`ecosystem.config.cjs`](./ecosystem.config.cjs) (4 procs above).
 - **CI:** [`.github/workflows/deploy-r7g.yml`](./.github/workflows/deploy-r7g.yml) on push to
   `development`:

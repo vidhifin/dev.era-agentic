@@ -18,7 +18,7 @@ def base_url() -> str:
 
 @pytest.fixture(scope="session")
 def prod_url() -> str:
-    return os.environ.get("PROD_URL", "https://era.fintervue.com").rstrip("/")
+    return os.environ.get("PROD_URL", "https://intrynsic.ai").rstrip("/")
 
 
 @pytest.fixture(scope="session")

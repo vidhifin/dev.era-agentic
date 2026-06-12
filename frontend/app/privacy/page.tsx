@@ -55,14 +55,14 @@ We do not share your personal data with data brokers, financial data resellers, 
     title: "6. Data Retention & Deletion",
     body: `We retain account data for the duration of your subscription plus a 90-day post-cancellation period (to enable reactivation). After this period, personal and portfolio data is permanently deleted from active systems.
 
-You may request deletion of your account and all associated data at any time by emailing privacy@erainvest.ai. Requests are processed within 30 days.`,
+You may request deletion of your account and all associated data at any time by emailing privacy@intrynsic.ai. Requests are processed within 30 days.`,
   },
   {
     id: "rights",
     title: "7. Your Rights",
     body: `You have the right to access, correct, or export the personal data we hold about you. You may also object to specific processing activities or withdraw consent where consent is the legal basis for processing.
 
-To exercise any of these rights, contact privacy@erainvest.ai. We will respond within 30 days and never charge a fee for a first request.`,
+To exercise any of these rights, contact privacy@intrynsic.ai. We will respond within 30 days and never charge a fee for a first request.`,
   },
   {
     id: "cookies",

@@ -1,6 +1,6 @@
 name: Deploy to r7g (dev + prod)
 
-# New single-host box (era-app.fintervue.com / era-dev.fintervue.com) runs BOTH
+# New single-host box (intrynsic.ai / dev.intrynsic.ai) runs BOTH
 # the dev and prod environments, sharing the DuckDB files read-only. For now a
 # push to `development` redeploys both envs. Later, prod will be driven from
 # `main` (add a branch filter / second job when that split happens).

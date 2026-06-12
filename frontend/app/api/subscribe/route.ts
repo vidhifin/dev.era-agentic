@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
 
   try {
     await resend.emails.send({
-      from: "Intrynsic <era@fintervue.com>",
+      from: "Intrynsic <hello@intrynsic.ai>",
       to: [email],
       subject: "Welcome to Intrynsic updates",
       html: `<!DOCTYPE html>
@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
   <p style="color:#8892a4;line-height:1.7;margin:0 0 24px;">
     Thanks for subscribing to Intrynsic updates. You'll get the latest news, features, and market insights delivered straight to your inbox.
   </p>
-  <a href="https://era.fintervue.com" style="display:block;text-align:center;background:#f0b429;color:#07091a;font-weight:800;padding:15px;border-radius:10px;text-decoration:none;font-size:.95rem;letter-spacing:.02em;">
+  <a href="https://intrynsic.ai" style="display:block;text-align:center;background:#f0b429;color:#07091a;font-weight:800;padding:15px;border-radius:10px;text-decoration:none;font-size:.95rem;letter-spacing:.02em;">
     Explore Intrynsic →
   </a>
   <p style="font-size:.7rem;color:#556070;text-align:center;margin-top:24px;line-height:1.6;">

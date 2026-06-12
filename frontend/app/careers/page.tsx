@@ -66,7 +66,7 @@ function JobCard({ job }: { job: typeof JOBS[0] }) {
       >
         <div className="border-t border-border px-6 pb-6 pt-4">
           <p className="mb-5 text-sm leading-relaxed text-muted-foreground">{job.body}</p>
-          <a href={`mailto:careers@erainvest.ai?subject=Application: ${job.title}`} className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-primary-foreground transition-all hover:opacity-90">
+          <a href={`mailto:careers@intrynsic.ai?subject=Application: ${job.title}`} className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-primary-foreground transition-all hover:opacity-90">
             Apply Now <ArrowRight className="h-4 w-4" />
           </a>
         </div>
@@ -138,7 +138,7 @@ export default function CareersPage() {
             <div className="pointer-events-none absolute -inset-1 opacity-30" style={{ background: "radial-gradient(60% 80% at 50% 0%, var(--primary), transparent 70%)", filter: "blur(40px)" }} />
             <h3 className="mb-2 text-xl font-bold">Don't see your role?</h3>
             <p className="mb-5 text-sm text-muted-foreground">We hire exceptional people regardless of the current opening. Send us your story.</p>
-            <a href="mailto:careers@erainvest.ai" className="inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-bold text-primary-foreground transition-all hover:opacity-90">
+            <a href="mailto:careers@intrynsic.ai" className="inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-bold text-primary-foreground transition-all hover:opacity-90">
               Get in Touch <ArrowRight className="h-4 w-4" />
             </a>
           </motion.div>

@@ -64,6 +64,12 @@ config/secrets*
 .env
 era-server/.env
 .env.production
+# Per-environment overlays loaded by DB_TARGET (hold env-specific secrets,
+# e.g. dev vs prod Google OAuth client). Templates (*.example) stay tracked.
+.env.dev
+.env.prod
+era-server/.env.dev
+era-server/.env.prod
 
 # ── IDE ──────────────────────────────────────────────────────────
 .vscode/

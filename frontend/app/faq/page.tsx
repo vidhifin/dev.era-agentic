@@ -375,7 +375,7 @@ function HelpCTA() {
           </p>
         </div>
 
-        <a href="mailto:support@era-dev.fintervue.com" className="faq-cta-btn">
+        <a href="mailto:support@intrynsic.ai" className="faq-cta-btn">
           <span className="relative z-10 flex items-center justify-center gap-2">
             Contact Support
             <ArrowRight className="faq-cta-arrow h-4 w-4" />
