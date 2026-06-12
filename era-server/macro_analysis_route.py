@@ -353,17 +353,21 @@ def sector_analysis_pdf(sector: str = ""):
         canvas.translate(105 * mm, 148 * mm)
         canvas.rotate(45)
         canvas.setFont("Helvetica-Bold", 64)
-        try:
-            canvas.setFillAlpha(0.06)
-        except Exception:
-            pass
         w_a = canvas.stringWidth("intryns", "Helvetica-Bold", 64)
         w_b = canvas.stringWidth("ic.ai", "Helvetica-Bold", 64)
         x0 = -(w_a + w_b) / 2.0
-        canvas.setFillColor(INK)
-        canvas.drawString(x0, -22, "intryns")
-        canvas.setFillColor(GOLD)
-        canvas.drawString(x0 + w_a, -22, "ic.ai")
+        # Pass alpha INTO setFillColor — otherwise the colour resets alpha to 1.0
+        # (opaque). ~0.05 keeps it a faint background tint behind the text.
+        try:
+            canvas.setFillColor(INK, 0.05)
+            canvas.drawString(x0, -22, "intryns")
+            canvas.setFillColor(GOLD, 0.06)
+            canvas.drawString(x0 + w_a, -22, "ic.ai")
+        except TypeError:
+            # Older reportlab without the alpha arg: use a pre-diluted light grey.
+            canvas.setFillColor(colors.HexColor("#eeeae0"))
+            canvas.drawString(x0, -22, "intryns")
+            canvas.drawString(x0 + w_a, -22, "ic.ai")
         canvas.restoreState()
 
         canvas.saveState()
