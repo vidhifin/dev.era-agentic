@@ -9,12 +9,16 @@ Endpoints:
   GET /api/macro/outlook                  → FY2026-27 economic outlook
 """
 
+import io
 import json
+import re
+from datetime import date, datetime
 from pathlib import Path
+from xml.sax.saxutils import escape as _xml_escape
 
 import duckdb
 from fastapi import APIRouter
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 router = APIRouter(prefix="/api/macro", tags=["macro-analysis"])
 
@@ -232,3 +236,148 @@ def macro_source_info(sector: str = ""):
     except Exception as e:
         print(f"  /api/macro/source-info error: {e}", flush=True)
         return JSONResponse({"error": str(e)}, status_code=500)
+
+
+# ── Downloadable, formatted PDF of the macro analysis ─────────────────────────
+def _parse_md_sections(analysis: str):
+    """Split synthesis markdown into (heading, body) sections.
+
+    Handles literal '\\n' escapes, '##' headings and a leading heading line.
+    Sections whose body is empty (not fetched) are dropped so nothing renders
+    blank in the PDF.
+    """
+    raw = (analysis or "").replace("\\r", " ").replace("\\n", "\n")
+    raw = raw.replace("\r\n", "\n").strip()
+    if not raw:
+        return []
+    parts = re.split(r"\n\s*#{1,4}[ \t]*", raw)
+    sections = []
+    for part in parts:
+        heading = None
+        body_lines = []
+        for ln in part.split("\n"):
+            if heading is None:
+                if ln.strip():
+                    heading = ln.strip().lstrip("#").strip()
+            else:
+                body_lines.append(ln)
+        body = re.sub(r"\s*\n\s*", " ", "\n".join(body_lines)).strip()
+        body = re.sub(r"[ \t]{2,}", " ", body)
+        if heading and body:          # skip incomplete / unfetched sections
+            sections.append((heading, body))
+    return sections
+
+
+def _pdf_text(s: str) -> str:
+    """Make text safe for a reportlab Paragraph: drop the ₹ glyph (Helvetica
+    lacks it → 'Rs.'), XML-escape, then re-enable **bold**."""
+    s = (s or "").replace("₹", "Rs.").replace("₹", "Rs.")
+    s = _xml_escape(s)
+    s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
+    return s
+
+
+@router.get("/sector-analysis/pdf")
+def sector_analysis_pdf(sector: str = ""):
+    """Formatted, downloadable PDF of the document-grounded macro analysis."""
+    try:
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.units import mm
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib.enums import TA_JUSTIFY
+        from reportlab.lib import colors
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, HRFlowable
+    except Exception:
+        return JSONResponse({"error": "PDF generation unavailable (reportlab not installed)."}, status_code=503)
+
+    sector = sector.strip()
+    try:
+        con = _get_db()
+        display = _slug_to_name(sector) if sector else ""
+        row = None
+        if display:
+            r = con.execute(
+                "SELECT sector, analysis, key_points, sources_used, total_docs, analyzed_at "
+                "FROM macro_sector_analysis WHERE lower(sector) = lower(?) LIMIT 1", [display]
+            ).fetchall()
+            if not r:
+                fw = display.split()[0]
+                r = con.execute(
+                    "SELECT sector, analysis, key_points, sources_used, total_docs, analyzed_at "
+                    "FROM macro_sector_analysis WHERE lower(sector) LIKE lower(?) LIMIT 1", [f"%{fw}%"]
+                ).fetchall()
+            row = r[0] if r else None
+        con.close()
+    except Exception as e:
+        print(f"  /api/macro/sector-analysis/pdf db error: {e}", flush=True)
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+    if not row:
+        return JSONResponse({"error": f"No macro analysis for '{sector}'."}, status_code=404)
+
+    sector_name  = row[0] or display or "Sector"
+    sections     = _parse_md_sections(row[1])
+    sources_used = json.loads(row[3]) if row[3] else []
+    total_docs   = row[4]
+    analyzed_at  = row[5]
+    if not sections:
+        return JSONResponse({"error": "Analysis text empty."}, status_code=404)
+
+    try:
+        dt = analyzed_at if isinstance(analyzed_at, (date, datetime)) else datetime.fromisoformat(str(analyzed_at)[:10])
+        date_str = dt.strftime("%d %B %Y")
+    except Exception:
+        date_str = date.today().strftime("%d %B %Y")
+
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import mm
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.enums import TA_JUSTIFY
+    from reportlab.lib import colors
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, HRFlowable
+
+    GOLD = colors.HexColor("#b8860b")
+    INK  = colors.HexColor("#1a1a1a")
+    MUTE = colors.HexColor("#666666")
+    styles = getSampleStyleSheet()
+    h_title   = ParagraphStyle("ITitle", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=15, textColor=INK, spaceAfter=2, leading=18)
+    h_sub     = ParagraphStyle("ISub", parent=styles["Normal"], fontName="Helvetica", fontSize=9, textColor=MUTE, spaceAfter=2, leading=12)
+    h_sect    = ParagraphStyle("ISect", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=11.5, textColor=GOLD, spaceBefore=12, spaceAfter=4, leading=14)
+    h_body    = ParagraphStyle("IBody", parent=styles["Normal"], fontName="Helvetica", fontSize=9.5, textColor=INK, alignment=TA_JUSTIFY, leading=14, spaceAfter=4)
+    h_eyebrow = ParagraphStyle("IEye", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=8, textColor=MUTE, spaceBefore=8, spaceAfter=6, leading=10)
+
+    def _header_footer(canvas, d):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7.5)
+        canvas.setFillColor(MUTE)
+        canvas.drawString(18 * mm, 287 * mm, f"Intrynsic Research  |  {sector_name} Sector  |  Macro Impact Analysis")
+        canvas.drawRightString(192 * mm, 287 * mm, date_str)
+        canvas.setStrokeColor(colors.HexColor("#dddddd"))
+        canvas.line(18 * mm, 285 * mm, 192 * mm, 285 * mm)
+        canvas.drawCentredString(105 * mm, 10 * mm, f"Page {d.page}  ·  Intrynsic — generated {date.today().strftime('%d %b %Y')}")
+        canvas.restoreState()
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm,
+                            topMargin=22 * mm, bottomMargin=18 * mm,
+                            title=f"Intrynsic Macro Analysis — {sector_name}")
+    story = [
+        Paragraph("Intrynsic Research  |  Macro Impact Analysis", h_title),
+        Paragraph(f"{_pdf_text(sector_name)} Sector", h_sub),
+    ]
+    src_line  = ", ".join(sources_used) if sources_used else "Economic Survey, IBEF, RBI"
+    docs_line = f"  |  {total_docs} documents analysed" if total_docs else ""
+    story.append(Paragraph(f"Sources: {_pdf_text(src_line)}{docs_line}", h_sub))
+    story.append(Spacer(1, 4))
+    story.append(HRFlowable(width="100%", thickness=0.8, color=GOLD, spaceAfter=6))
+    story.append(Paragraph("SECTOR ANALYSIS", h_eyebrow))
+    for heading, body in sections:
+        story.append(Paragraph(_pdf_text(heading), h_sect))
+        story.append(Paragraph(_pdf_text(body), h_body))
+    doc.build(story, onFirstPage=_header_footer, onLaterPages=_header_footer)
+    buf.seek(0)
+
+    safe_sector = re.sub(r"[^A-Za-z0-9]+", "_", sector_name).strip("_") or "Sector"
+    fname = f"Intrynsic_Macro_{safe_sector}_{date.today().isoformat()}.pdf"
+    return StreamingResponse(buf, media_type="application/pdf",
+                             headers={"Content-Disposition": f'attachment; filename="{fname}"'})

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, Fragment } from "react";
-import { Building2, TrendingUp, TrendingDown, BookOpen, Activity, Calendar, ChevronDown, ChevronUp, ShieldCheck } from "lucide-react";
+import { Building2, TrendingUp, TrendingDown, BookOpen, Activity, Calendar, ChevronDown, ChevronUp, ShieldCheck, Download } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -16,10 +16,11 @@ interface SectorDetailProps {
 // Renders the analysis text, key points (grouped by india/sector when tagged),
 // and a "Sources: … • N docs" footer with clickable links where available.
 function MacroDocCard({
-  title, subtitle, icon, data, sources,
+  title, subtitle, icon, data, sources, pdfHref,
 }: {
   title: string; subtitle?: string; icon?: React.ReactNode;
   data: any; sources?: Record<string, { url?: string; title?: string }>;
+  pdfHref?: string;
 }) {
   if (!data || (!data.analysis && !(data.key_points || []).length)) return null;
   const kps: any[] = Array.isArray(data.key_points) ? data.key_points : [];
@@ -34,7 +35,23 @@ function MacroDocCard({
     <div className="glass-card rounded-xl p-6 border-primary/10">
       <h3 className="font-semibold mb-1 flex items-center gap-2">{icon || <BookOpen className="h-4 w-4 text-primary" />} {title}</h3>
       {subtitle && <p className="text-xs text-muted-foreground mb-3">{subtitle}</p>}
-      {data.analysis && <div className="text-sm text-muted-foreground mb-4"><Markdown>{data.analysis}</Markdown></div>}
+      {/* When a PDF is offered, the long analysis lives in the download (not inline). */}
+      {data.analysis && !pdfHref && <div className="text-sm text-muted-foreground mb-4"><Markdown>{data.analysis}</Markdown></div>}
+      {data.analysis && pdfHref && (
+        <div className="mb-4 flex flex-col gap-3 rounded-lg border border-primary/15 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-muted-foreground">
+            A detailed, document-grounded macro report{data.total_docs ? ` across ${data.total_docs} sources` : ""} is available as a formatted PDF.
+          </p>
+          <a
+            href={pdfHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+          >
+            <Download className="h-4 w-4" /> Download full analysis (PDF)
+          </a>
+        </div>
+      )}
       {groups.map((g) => (
         <div key={g.id} className="mb-3 last:mb-0">
           {g.label && <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">{g.label}</p>}
@@ -417,6 +434,7 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
             subtitle="Grounded in Economic Survey, IBEF, RBI & Invest India publications"
             data={macroResearch}
             sources={macroSources}
+            pdfHref={`/api/macro/sector-analysis/pdf?sector=${encodeURIComponent(sectorSlug)}`}
           />
 
           {/* India Macro Outlook */}

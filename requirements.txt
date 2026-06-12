@@ -5,6 +5,7 @@ beautifulsoup4
 lxml
 yfinance
 pypdf
+reportlab
 openai
 tiktoken
 anthropic
