@@ -9,6 +9,7 @@ import { SectorBenchmarks } from "@/components/sector-benchmarks";
 import { SymbolSearch } from "@/components/symbol-search";
 import { ScanLoader } from "@/components/scan-loader";
 import { EraIntelligence } from "@/components/era-intelligence";
+import { useViewMode } from "@/components/view-mode-provider";
 import {
   Calculator, TrendingUp, AlertTriangle, Download, Loader2, History,
 } from "lucide-react";
@@ -912,9 +913,79 @@ function SegmentSotp({ d }: { d: any }) {
   );
 }
 
+// ── Simple-mode valuation summary (beginner view) ────────────────────────────
+function SimpleValuation({ result, onSeeFull, onWhy }: { result: any; onSeeFull: () => void; onWhy: () => void }) {
+  const cmp = Number(result.current_price) || 0;
+  const lo = Number(result.iv_low), hi = Number(result.iv_high), avg = Number(result.iv_avg);
+  const up = Number(result.upside);
+  const name = result.company_name || result.ticker;
+
+  // Plain-English takeaway from the upside.
+  const takeaway =
+    up >= 15 ? `The numbers suggest ${name} is worth meaningfully more than today's price — it looks undervalued. There may be upside if it performs as expected.`
+    : up <= -15 ? `The numbers suggest ${name} is priced well above what its fundamentals currently support — it looks expensive today.`
+    : `${name} is trading close to what the numbers say it's worth — roughly fair value, with no big mispricing either way.`;
+
+  // Fair-value bar domain (pad around the range + current price).
+  const dLo = Math.min(lo, cmp), dHi = Math.max(hi, cmp);
+  const pad = Math.max((dHi - dLo) * 0.15, 1);
+  const a = dLo - pad, b = dHi + pad;
+  const pos = (x: number) => (b > a ? Math.max(0, Math.min(100, ((x - a) / (b - a)) * 100)) : 50);
+  const bandL = pos(lo), bandW = Math.max(2, pos(hi) - pos(lo)), cmpP = pos(cmp);
+
+  const models: any[] = Array.isArray(result.models) ? result.models : [];
+  const agree = models.filter((m) => (m.verdict || "").toUpperCase() === (result.overall_verdict || "").toUpperCase()).length;
+
+  return (
+    <div className="space-y-6 max-w-2xl mx-auto">
+      <div className="text-center">
+        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">The verdict</p>
+        <h2 className={cn("mt-1 text-3xl font-extrabold", up <= -15 ? "text-destructive" : up >= 15 ? "text-green-600 dark:text-green-500" : "text-primary")}>
+          {result.overall_verdict}
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {up >= 0 ? "+" : ""}{fmt(up)}% vs today's price{models.length ? ` · ${agree} of ${models.length} methods agree` : ""}
+        </p>
+      </div>
+
+      {/* Fair value vs price */}
+      <Card>
+        <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
+          <span>What the numbers say it's worth</span>
+          <span>Today: ₹{fmt(cmp)}</span>
+        </div>
+        <div className="relative h-4 rounded-full bg-secondary/40 border border-border/40">
+          <div className="absolute top-0 bottom-0 rounded-full bg-primary/25 border-x border-primary" style={{ left: `${bandL}%`, width: `${bandW}%` }} />
+          <div className="absolute -top-1 -bottom-1 w-0.5 bg-foreground" style={{ left: `${cmpP}%` }} />
+        </div>
+        <div className="mt-1.5 flex justify-between text-[11px] text-muted-foreground">
+          <span>Fair: ₹{fmt(lo)}</span><span>₹{fmt(hi)}</span>
+        </div>
+      </Card>
+
+      <div className="grid grid-cols-3 gap-3">
+        <StatCard label="Today's price" value={`₹${fmt(cmp)}`} />
+        <StatCard label="Looks worth (avg)" value={`₹${fmt(avg)}`} />
+        <StatCard label="Upside" value={<span className={up >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive"}>{up >= 0 ? "+" : ""}{fmt(up)}%</span>} />
+      </div>
+
+      <Card>
+        <p className="text-sm leading-relaxed text-foreground/90">{takeaway}</p>
+        <p className="mt-2 text-xs text-muted-foreground">This is an automated estimate, not investment advice. Models rely on assumptions that may be wrong.</p>
+      </Card>
+
+      <div className="flex flex-wrap justify-center gap-3">
+        <Button onClick={onWhy} className="gap-2"><Calculator className="h-4 w-4" /> Why is it {(result.overall_verdict || "").toLowerCase()}?</Button>
+        <Button variant="outline" onClick={onSeeFull}>See the full analysis →</Button>
+      </div>
+    </div>
+  );
+}
+
 // ── main ───────────────────────────────────────────────────────────────────
 
 export function ValuationView() {
+  const { isSimple, setMode } = useViewMode();
   const [ticker, setTicker] = useState("");
   const [rfr, setRfr] = useState("7.0");
   const [erp, setErp] = useState("5.5");
@@ -1130,6 +1201,14 @@ export function ValuationView() {
 
       {result && (
         <div className="space-y-6 animate-fade-in-up">
+          {isSimple ? (
+            <SimpleValuation
+              result={result}
+              onSeeFull={() => setMode("pro")}
+              onWhy={() => { setMode("pro"); setTab("gap"); }}
+            />
+          ) : (
+          <>
           <div className={cn("rounded-xl border p-6 text-center", getVerdictColor(result.overall_verdict))}>
             <h2 className="text-2xl font-bold mb-2">{result.overall_verdict} — {result.company_name} ({result.ticker})</h2>
             <p className="opacity-80 text-sm">
@@ -1319,6 +1398,8 @@ export function ValuationView() {
               )}
             </TabsContent>
           </Tabs>
+          </>
+          )}
         </div>
       )}
     </div>
