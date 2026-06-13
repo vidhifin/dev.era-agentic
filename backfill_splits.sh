@@ -30,5 +30,20 @@ RC=$?
 pm2 restart $PM2_APPS >> "$LOG" 2>&1
 echo "$(date '+%F %T')  splits back-fill done (rc=$RC)" >> "$LOG"
 
+# ── Slack summary (always) ──
+SB=$("$PY" - <<'PYEOF'
+import duckdb
+try:
+    c = duckdb.connect("/home/ubuntu/india_market.duckdb", read_only=True)
+    n = c.execute("SELECT COUNT(*) FROM corporate_actions WHERE action_type IN ('split','bonus')").fetchone()[0]
+    sym = c.execute("SELECT COUNT(DISTINCT symbol) FROM corporate_actions WHERE action_type IN ('split','bonus')").fetchone()[0]
+    c.close(); print(f"{n}|{sym}")
+except Exception:
+    print("?|?")
+PYEOF
+)
+ICON="✅"; [ "$RC" = "0" ] || ICON="⚠️"
+bash "$REPO/notify_slack.sh" "$ICON ERA splits/bonuses back-fill done (rc=$RC). ${SB%%|*} split/bonus rows across ${SB##*|} symbols."
+
 # One-shot: remove this job from crontab so it doesn't repeat.
 crontab -l 2>/dev/null | grep -v 'backfill_splits.sh' | crontab - 2>/dev/null || true

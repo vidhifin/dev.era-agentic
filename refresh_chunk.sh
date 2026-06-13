@@ -46,3 +46,8 @@ pm2 restart $PM2_APPS >> "$LOG" 2>&1
     --trigger manual --no-alert >> "$LOG" 2>&1 || true
 
 echo "$(date '+%F %T')  chunked refresh done (rc=$RC)" >> "$LOG"
+
+# ── Slack summary (always) ── pull the chunk line we just logged.
+CHUNK_LINE=$(grep -E 'Chunked refresh|chunk done|nothing to do' "$LOG" | tail -1)
+ICON="✅"; [ "$RC" = "0" ] || ICON="⚠️"
+bash "$REPO/notify_slack.sh" "$ICON ERA nightly chunked financials refresh done (rc=$RC). ${CHUNK_LINE:-no chunk line logged}"

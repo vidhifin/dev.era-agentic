@@ -47,6 +47,22 @@ echo "$(date '+%Y-%m-%d %H:%M:%S')  [2/2] BSE company list…" >> "$LOG_FILE"
 echo "$(date '+%Y-%m-%d %H:%M:%S')  Restarting API…" >> "$LOG_FILE"
 pm2 restart $PM2_APPS >> "$LOG_FILE" 2>&1
 
+# ── Slack summary (always) ──
+UNIV=$("$PYTHON" - <<'PYEOF'
+import duckdb
+try:
+    c = duckdb.connect("/home/ubuntu/era-agentic/india_market.duckdb", read_only=True)
+    tot = c.execute("SELECT COUNT(*) FROM companies").fetchone()[0]
+    nse = c.execute("SELECT COUNT(*) FROM companies WHERE exchange IS NULL OR exchange='NSE'").fetchone()[0]
+    bse = c.execute("SELECT COUNT(*) FROM companies WHERE exchange='BSE'").fetchone()[0]
+    c.close(); print(f"{tot}|{nse}|{bse}")
+except Exception:
+    print("?|?|?")
+PYEOF
+)
+IFS='|' read -r U_TOT U_NSE U_BSE <<< "$UNIV"
+bash "$REPO_DIR/notify_slack.sh" "✅ ERA weekly universe refresh done. ${U_TOT} companies (${U_NSE} NSE + ${U_BSE} BSE-only)."
+
 echo "$(date '+%Y-%m-%d %H:%M:%S')  Universe refresh complete" >> "$LOG_FILE"
 echo "════════════════════════════════════════" >> "$LOG_FILE"
 exit 0
