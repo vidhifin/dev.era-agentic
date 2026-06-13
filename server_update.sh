@@ -136,6 +136,22 @@ case "$DQ_CODE" in
   *) echo "$(date '+%Y-%m-%d %H:%M:%S')  [4/4] Data quality: run failed (exit $DQ_CODE)" >> "$LOG_FILE" ;;
 esac
 
+# ── Slack summary (always — so we have proof the auto-run happened) ──
+LATEST=$("$PYTHON" - <<'PYEOF'
+import duckdb
+try:
+    c = duckdb.connect("/home/ubuntu/era-agentic/india_market.duckdb", read_only=True)
+    d = c.execute("SELECT MAX(date) FROM prices").fetchone()[0]
+    n = c.execute("SELECT COUNT(*) FROM prices WHERE date >= CURRENT_DATE - INTERVAL 7 DAY").fetchone()[0]
+    c.close(); print(f"{str(d)[:10]}|{n}")
+except Exception:
+    print("?|?")
+PYEOF
+)
+DQ_TXT="clean ✅"; [ "$DQ_CODE" = "2" ] && DQ_TXT="WARNINGS ⚠️"; [ "$DQ_CODE" = "3" ] && DQ_TXT="ERRORS ❌"
+ICON="✅"; [ "$DQ_CODE" = "3" ] && ICON="❌"
+bash "$REPO_DIR/notify_slack.sh" "$ICON ERA daily price update done. Latest price date: ${LATEST%%|*} (${LATEST##*|} rows in last 7d). MotherDuck rc=${MD_CODE:-skip}, S3 rc=${S3_CODE:-skip}. Data quality: $DQ_TXT."
+
 echo "$(date '+%Y-%m-%d %H:%M:%S')  ERA server update complete" >> "$LOG_FILE"
 echo "════════════════════════════════════════" >> "$LOG_FILE"
 exit 0

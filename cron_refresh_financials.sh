@@ -29,3 +29,18 @@ RC=$?
 echo "$(date '+%H:%M:%S')  restarting API (rc=$RC)…" >> "$LOG_FILE"
 pm2 restart $PM2_APPS >> "$LOG_FILE" 2>&1
 echo "$(date '+%Y-%m-%d %H:%M:%S UTC')  financials refresh done (rc=$RC)" >> "$LOG_FILE"
+
+# ── Slack summary (always) ──
+CURFY=$("$PYTHON" - <<'PYEOF'
+import duckdb, datetime
+try:
+    t = datetime.date.today(); fy = t.year if t.month >= 4 else t.year - 1
+    c = duckdb.connect("/home/ubuntu/era-agentic/india_market.duckdb", read_only=True)
+    cur = c.execute("SELECT COUNT(DISTINCT symbol) FROM financials WHERE quarter=0 AND year>=?", [fy]).fetchone()[0]
+    c.close(); print(f"{cur}|FY{fy}")
+except Exception:
+    print("?|?")
+PYEOF
+)
+ICON="✅"; [ "$RC" = "0" ] || ICON="⚠️"
+bash "$REPO_DIR/notify_slack.sh" "$ICON ERA monthly financials refresh done (rc=$RC). ${CURFY%%|*} companies now at ${CURFY##*|}+."

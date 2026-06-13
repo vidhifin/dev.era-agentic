@@ -86,6 +86,42 @@ _SCR_HDR = {
     "Accept-Language": "en-US,en;q=0.9",
 }
 
+# Keep-alive session reused across Screener requests.
+_SCR_SESSION = req.Session()
+
+
+def _screener_get(url, headers=None, tries=5, base_delay=2.0, timeout=25):
+    """GET a Screener URL with **exponential backoff + jitter**.
+
+    Retries on 429 (rate-limit) and 5xx, and on connection errors (incl. the
+    IP-block 'connection refused / network unreachable' that a request burst
+    triggers). Honors a numeric Retry-After header. Backoff doubles per attempt
+    (2s → 4 → 8 → 16 → 32, capped 90s). Returns the 200 Response, else None.
+
+    Without this, a single 429/blip made the scraper skip a URL and fall back to
+    the stale consolidated page (see COLPAL freeze) — or drop the company entirely.
+    """
+    headers = headers or _SCR_HDR
+    delay = base_delay
+    for attempt in range(tries):
+        try:
+            r = _SCR_SESSION.get(url, headers=headers, timeout=timeout)
+            if r.status_code == 200:
+                return r
+            if r.status_code in (429, 500, 502, 503, 504):
+                ra = r.headers.get("Retry-After", "")
+                wait = float(ra) if ra.isdigit() else delay
+                time.sleep(min(wait, 90) + random.random())
+                delay = min(delay * 2, 90)
+                continue
+            return None                      # other 4xx → don't retry
+        except Exception:                    # conn refused / unreachable / timeout
+            if attempt == tries - 1:
+                return None
+            time.sleep(min(delay, 90) + random.random())
+            delay = min(delay * 2, 90)
+    return None
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  DATABASE
@@ -933,6 +969,12 @@ def _scrape_financials(symbol: str) -> dict:
     """
     result = {"annual": [], "quarterly": [], "sector": None, "industry": None}
     slugs  = [symbol, symbol.replace("&", "AND")]
+    # Pick the source (consolidated vs standalone) with the MOST RECENT data, not
+    # just the first that parses. A company that stopped reporting CONSOLIDATED
+    # leaves a stale consolidated page (e.g. COLPAL froze at Mar 2010) while its
+    # standalone page is current — the old "return on first data" captured the
+    # stale one. Tie → consolidated (tried first) wins.
+    best_annual, best_quarterly, best_year, best_set = [], [], -1, False
 
     for slug in slugs:
         for url in (
@@ -940,11 +982,14 @@ def _scrape_financials(symbol: str) -> dict:
             f"https://www.screener.in/company/{slug}/",
         ):
             try:
-                r = req.get(url, headers=_SCR_HDR, timeout=20)
-                if not r.ok:
+                r = _screener_get(url)          # exponential backoff on 429/5xx/conn errors
+                if r is None:
                     continue
                 soup = BeautifulSoup(r.text, "lxml")
                 annual_by_year = {}
+                # Per-URL candidate (don't accumulate across consolidated/standalone).
+                result["annual"] = []
+                result["quarterly"] = []
 
                 # Extract sector/industry from page links
                 sec, ind = _extract_sector_from_soup(soup)
@@ -1228,12 +1273,23 @@ def _scrape_financials(symbol: str) -> dict:
                         if eq is not None and sh is not None and sh > 0:
                             rec["book_value_per_share"] = _sf(eq * 1e7 / sh)
 
-                if result["annual"] or result["quarterly"]:
-                    return result
+                # Keep this source if it's the most recent seen so far (by latest
+                # annual/quarterly year). Don't return early — a later URL may be
+                # fresher (stale-consolidated vs current-standalone).
+                _yrs = [a["year"] for a in result["annual"] if a.get("year")] \
+                     + [q["year"] for q in result["quarterly"] if q.get("year")]
+                _myr = max(_yrs) if _yrs else -1
+                if (result["annual"] or result["quarterly"]) and (not best_set or _myr > best_year):
+                    best_set, best_year = True, _myr
+                    best_annual = list(result["annual"])
+                    best_quarterly = list(result["quarterly"])
 
             except Exception:
                 continue
 
+    if best_set:
+        result["annual"] = best_annual
+        result["quarterly"] = best_quarterly
     return result
 
 
@@ -1313,7 +1369,8 @@ def save_financials(symbol: str, data: dict):
     return len(all_records)
 
 
-def build_financials(symbols: list, batch_size: int = 50, force: bool = False):
+def build_financials(symbols: list, batch_size: int = 50, force: bool = False,
+                     delay: float | None = None):
     """
     Scrape Screener.in for every symbol. ~1-2s per company → 2-4 hrs for 2000.
     Checkpoints every 50 companies so you can resume if interrupted.
@@ -1365,10 +1422,96 @@ def build_financials(symbols: list, batch_size: int = 50, force: bool = False):
             pbar.set_postfix(ok=success, fail=fail, sec=sector_filled)
         except Exception:
             fail += 1
-        time.sleep(SCRAPE_DELAY)
+        # Throttle: configurable delay + jitter (chunked refresh passes a larger
+        # value to stay well under Screener's rate limit on bulk runs).
+        _d = SCRAPE_DELAY if delay is None else delay
+        time.sleep(_d + random.random() * 0.5)
 
     print(f"\n   ✅  Financials done — {success:,} companies with data, {fail:,} with none, "
           f"{sector_filled:,} with sector filled.\n", flush=True)
+
+
+# Attempts ledger for the chunked refresh — symbol → last-attempt ISO date.
+# Lets a nightly run pick up where the last left off and avoid re-hammering
+# companies that genuinely can't advance (re-tried only every --max-age-days).
+_REFRESH_LEDGER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "refresh_attempts.json")
+
+
+def refresh_financials_chunked(chunk_size: int = 400, delay: float = 2.5,
+                               cutoff_year: int | None = None,
+                               max_age_days: int = 10,
+                               include_uncapped: bool = False) -> dict:
+    """Throttled, resumable bulk re-scrape — designed to refresh the whole
+    universe to its latest FY over several nights WITHOUT tripping Screener's
+    rate limit / IP block.
+
+    Each run re-scrapes up to `chunk_size` companies whose latest annual year is
+    below `cutoff_year` (default = current Indian FY), **most-behind first**, that
+    haven't been attempted in the last `max_age_days`. A larger `delay` (+jitter)
+    keeps throughput low; `_screener_get`'s backoff handles any transient 429/5xx.
+    Companies that advance to the latest FY drop out of the target naturally;
+    unrecoverable ones are retried at most once per `max_age_days`.
+
+    Run with the API stopped (it needs the DuckDB write lock). Returns a summary.
+    """
+    import json as _json
+    today = datetime.now().date()
+    cur_fy = today.year if today.month >= 4 else today.year - 1
+    cutoff = cur_fy if cutoff_year is None else cutoff_year
+
+    try:
+        with open(_REFRESH_LEDGER) as fh:
+            ledger = _json.load(fh)
+    except Exception:
+        ledger = {}
+    stale_before = (today - timedelta(days=max_age_days)).isoformat()
+
+    cap_clause = "" if include_uncapped else "AND co.cap_category IS NOT NULL"
+    con = get_db()
+    rows = con.execute(f"""
+        SELECT co.symbol, MAX(f.year) AS my
+        FROM companies co
+        JOIN financials f ON f.symbol = co.symbol AND f.quarter = 0
+        WHERE co.symbol IN (
+            SELECT DISTINCT symbol FROM prices
+            WHERE date >= CURRENT_DATE - INTERVAL 400 DAY
+        ) {cap_clause}
+        GROUP BY co.symbol
+        HAVING MAX(f.year) < ?
+        ORDER BY MAX(f.year) ASC, co.symbol
+    """, [cutoff]).fetchall()
+    con.close()
+
+    target = [s for s, _my in rows]
+    eligible = [s for s in target if ledger.get(s, "0000-00-00") < stale_before]
+    chunk = eligible[:chunk_size]
+
+    print(f"🧩  Chunked refresh → FY{cutoff}: {len(target)} below cutoff, "
+          f"{len(eligible)} eligible (idle ≥{max_age_days}d), doing {len(chunk)} "
+          f"this run @ {delay}s/req.", flush=True)
+    if not chunk:
+        print("   nothing to do this run.", flush=True)
+        return {"target": len(target), "eligible": 0, "done": 0, "pending": 0}
+
+    init_db()
+    build_financials(chunk, force=True, delay=delay)
+    populate_sector_benchmarks()
+
+    now_iso = today.isoformat()
+    for s in chunk:
+        ledger[s] = now_iso
+    try:
+        with open(_REFRESH_LEDGER, "w") as fh:
+            _json.dump(ledger, fh)
+    except Exception as e:
+        print(f"   ⚠️  could not write {_REFRESH_LEDGER}: {e}", flush=True)
+
+    pending = len(eligible) - len(chunk)
+    print(f"   ✅  chunk done ({len(chunk)}); ~{pending} eligible still pending "
+          f"(+ {len(target) - len(eligible)} attempted recently).", flush=True)
+    return {"target": len(target), "eligible": len(eligible),
+            "done": len(chunk), "pending": pending}
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -2343,6 +2486,11 @@ def build_splits_from_yfinance(symbols: list[str] | None = None, delay: float = 
             sp = yf.Ticker(_yahoo(sym)).splits
         except Exception:
             time.sleep(delay); continue
+        # yfinance returns None (not an empty Series) for some tickers — e.g.
+        # rights-entitlement symbols like SHAH-RE1 ("Period 'max' is invalid").
+        # Guard so one bad ticker can't crash the whole back-fill.
+        if sp is None or len(sp) == 0:
+            time.sleep(delay); continue
         for dt, ratio in sp.items():
             try:
                 r = float(ratio)
@@ -2691,6 +2839,14 @@ def main():
     parser.add_argument("--shareholding",action="store_true", help="Refresh shareholding only")
     parser.add_argument("--actions",     action="store_true", help="Refresh corporate actions only")
     parser.add_argument("--splits",      action="store_true", help="Ingest splits+bonuses: yfinance historical (Layer 1) + NSE/BSE bonus/split labels (Layer 2)")
+    parser.add_argument("--refresh-chunk", action="store_true",
+                        help="Throttled, resumable bulk financials refresh — re-scrape one "
+                             "chunk of companies below the latest FY (most-behind first), "
+                             "IP-safe. Schedule nightly to converge the whole universe.")
+    parser.add_argument("--chunk-size",  type=int,   default=400, help="Companies per --refresh-chunk run (default 400)")
+    parser.add_argument("--chunk-delay", type=float, default=2.5, help="Per-request delay (s) for --refresh-chunk; +jitter (default 2.5)")
+    parser.add_argument("--chunk-cutoff",type=int,   default=None, help="Refresh companies whose latest annual year < this (default: current FY)")
+    parser.add_argument("--chunk-max-age", type=int, default=10, help="Don't re-attempt a company seen within this many days (default 10)")
     parser.add_argument("--mergers",     action="store_true", help="Fetch merger/amalgamation announcements from NSE per-symbol (~47 min)")
     parser.add_argument("--prices",      action="store_true", help="(Re)build price history only")
     parser.add_argument("--reprice",     action="store_true", help="Clear empty fetched_dates and retry missing price dates")
@@ -2766,6 +2922,13 @@ def main():
     if getattr(args, "splits", False):
         # Both layers: yfinance historical splits/bonuses + NSE/BSE bonus/split labels.
         build_corp_splits_bonuses(load_companies())
+        print_stats()
+        return
+
+    if getattr(args, "refresh_chunk", False):
+        refresh_financials_chunked(
+            chunk_size=args.chunk_size, delay=args.chunk_delay,
+            cutoff_year=args.chunk_cutoff, max_age_days=args.chunk_max_age)
         print_stats()
         return
 
