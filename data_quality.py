@@ -50,7 +50,7 @@ def sync_to_postgres(flags: list[dict], run_ts: datetime, trigger: str) -> dict 
         from db.engine import CacheSessionLocal       # type: ignore
         from db.models import DqIssue, DqRun           # type: ignore
     except Exception as e:  # noqa: BLE001
-        print(f"[dq] Postgres sync skipped (import): {e}", flush=True)
+        print(f"[dq] Postgres sync skipped (import): {e}", file=sys.stderr, flush=True)
         return None
 
     tracked = [f for f in flags if f["severity"] in ("ERROR", "WARN")]
@@ -82,10 +82,10 @@ def sync_to_postgres(flags: list[dict], run_ts: datetime, trigger: str) -> dict 
             s.add(DqRun(run_ts=run_ts, trigger=trigger, total=len(flags),
                         errors=errors, warns=warns, resolved=resolved))
             s.commit()
-        print(f"[dq] Postgres sync OK: {len(tracked)} open, {resolved} resolved", flush=True)
+        print(f"[dq] Postgres sync OK: {len(tracked)} open, {resolved} resolved", file=sys.stderr, flush=True)
         return {"open": len(tracked), "resolved": resolved, "errors": errors, "warns": warns}
     except Exception as e:  # noqa: BLE001
-        print(f"[dq] Postgres sync failed: {e}", flush=True)
+        print(f"[dq] Postgres sync failed: {e}", file=sys.stderr, flush=True)
         return None
 
 # Fields whose null-rate we track for scraper-regression detection (latest FY).
@@ -415,7 +415,7 @@ def send_alerts(errs: list[dict], warns: list[dict], run_ts: datetime) -> None:
             import requests
             requests.post(hook, json={"text": line}, timeout=10)
         except Exception as e:  # noqa: BLE001
-            print(f"[dq] slack alert failed: {e}", flush=True)
+            print(f"[dq] slack alert failed: {e}", file=sys.stderr, flush=True)
     key = os.getenv("RESEND_API_KEY", "").strip()
     to = os.getenv("ERA_ADMIN_EMAIL", "").strip()
     if key and to:
@@ -433,7 +433,7 @@ def send_alerts(errs: list[dict], warns: list[dict], run_ts: datetime) -> None:
                 "from": "Intrynsic <hello@intrynsic.ai>", "to": [to],
                 "subject": f"⚠️ ERA data-quality: {len(errs)} errors", "html": html})
         except Exception as e:  # noqa: BLE001
-            print(f"[dq] email alert failed: {e}", flush=True)
+            print(f"[dq] email alert failed: {e}", file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":

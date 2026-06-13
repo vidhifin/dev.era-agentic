@@ -8,6 +8,7 @@ on:
     paths:
       - 'era-server/**'
       - 'india_market.py'
+      - 'data_quality.py'
       - 'scripts/**'
       - 'tests/**'
       - '.github/workflows/test.yml'
@@ -17,6 +18,7 @@ on:
     paths:
       - 'era-server/**'
       - 'india_market.py'
+      - 'data_quality.py'
       - 'scripts/**'
       - 'tests/**'
       - '.github/workflows/test.yml'
