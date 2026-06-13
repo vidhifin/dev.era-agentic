@@ -86,6 +86,42 @@ _SCR_HDR = {
     "Accept-Language": "en-US,en;q=0.9",
 }
 
+# Keep-alive session reused across Screener requests.
+_SCR_SESSION = req.Session()
+
+
+def _screener_get(url, headers=None, tries=5, base_delay=2.0, timeout=25):
+    """GET a Screener URL with **exponential backoff + jitter**.
+
+    Retries on 429 (rate-limit) and 5xx, and on connection errors (incl. the
+    IP-block 'connection refused / network unreachable' that a request burst
+    triggers). Honors a numeric Retry-After header. Backoff doubles per attempt
+    (2s → 4 → 8 → 16 → 32, capped 90s). Returns the 200 Response, else None.
+
+    Without this, a single 429/blip made the scraper skip a URL and fall back to
+    the stale consolidated page (see COLPAL freeze) — or drop the company entirely.
+    """
+    headers = headers or _SCR_HDR
+    delay = base_delay
+    for attempt in range(tries):
+        try:
+            r = _SCR_SESSION.get(url, headers=headers, timeout=timeout)
+            if r.status_code == 200:
+                return r
+            if r.status_code in (429, 500, 502, 503, 504):
+                ra = r.headers.get("Retry-After", "")
+                wait = float(ra) if ra.isdigit() else delay
+                time.sleep(min(wait, 90) + random.random())
+                delay = min(delay * 2, 90)
+                continue
+            return None                      # other 4xx → don't retry
+        except Exception:                    # conn refused / unreachable / timeout
+            if attempt == tries - 1:
+                return None
+            time.sleep(min(delay, 90) + random.random())
+            delay = min(delay * 2, 90)
+    return None
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  DATABASE
@@ -946,8 +982,8 @@ def _scrape_financials(symbol: str) -> dict:
             f"https://www.screener.in/company/{slug}/",
         ):
             try:
-                r = req.get(url, headers=_SCR_HDR, timeout=20)
-                if not r.ok:
+                r = _screener_get(url)          # exponential backoff on 429/5xx/conn errors
+                if r is None:
                     continue
                 soup = BeautifulSoup(r.text, "lxml")
                 annual_by_year = {}
