@@ -79,13 +79,27 @@ sector_benchmarks (sector, metric PK, value, updated_date)
 
 | Table | Source | Coverage |
 |---|---|---|
-| companies | NSE EQUITY_L.csv | 2,364 symbols |
-| prices | NSE Bhavcopy archives + yfinance gap-fill | 1996–present, ~9.5M rows |
-| financials | Screener.in scrape | 2,360 companies, ~24,800 records |
-| shareholding | Screener.in scrape | ~26,400 records |
-| corporate_actions | NSE API (partially working) | ~14 records only |
+| companies | NSE EQUITY_L.csv (`load_companies`) + BSE List-of-Scrips API (`load_bse_companies.py`) | ~5,013 symbols: ~2,393 NSE + ~2,620 BSE-only |
+| prices | yfinance daily (`.NS`/`.BO`) on top of a frozen NSE-bhavcopy history | 1996–present, ~18.5M rows, ~7,000 symbols |
+| financials | Screener.in scrape (NSE slug, or `bse_code` for BSE) | ~4,700 companies (NSE + BSE) |
+| shareholding | Screener.in scrape | quarterly |
+| corporate_actions | NSE API (partially working) | dividends only; splits/bonuses ≈ 0 |
 
-Price data: Bhavcopy (NSE archives) covers up to ~Jul 2024. Gap from Jul 2024 → present is filled via yfinance (`fill_recent_gap()`). Bhavcopy data is **unadjusted** (raw prices — splits and bonus issues appear as sudden drops).
+### Live data pipeline (what actually runs — read this before trusting older notes)
+- **Prices are pulled DAILY via yfinance**, not bhavcopy. The EC2 crontab runs
+  `server_update.sh` (`30 11 * * 1-5`, 5 PM IST): stop API → `india_market.py
+  --fill-gap --gap-from <last_date>` (yfinance, both `.NS` and `.BO`) → recompute
+  benchmarks → restart API → MotherDuck sync → S3 backup. **Bhavcopy is now only
+  the frozen 1996–~2024 historical base** already in the DB; the bhavcopy path
+  (`--update`) and `update_daily.sh`/`install_cron.sh` (macOS launchd) are
+  **DEPRECATED** and not used.
+- **yfinance is also** the cash/capex fallback for financials. **Screener.in has
+  no price role** — it is the source for financials + shareholding only.
+- **Financials**: monthly `cron_refresh_financials.sh` (9th, non-destructive
+  reconciliation). **Cap category**: semi-annual `cap_refresh.sh` (AMFI). **BSE
+  universe**: run `load_bse_companies.py` (idempotent; refresh periodically to
+  pick up new BSE listings — it was historically a manual one-off, now committed).
+- Bhavcopy/yfinance prices are **unadjusted** (splits/bonuses show as sudden drops).
 
 ## Architecture Notes
 
