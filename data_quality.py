@@ -32,6 +32,23 @@ from pathlib import Path
 import duckdb
 
 
+def _load_env() -> None:
+    """Load .env from the same levels main.py does (era-server/, repo root, $HOME)
+    so standalone/cron runs see DATABASE_URL_*, RESEND_API_KEY, ERA_ALERT_* etc.
+    (DB URLs + Resend key live in the repo-root .env, not era-server/.env.)"""
+    try:
+        from dotenv import load_dotenv
+    except Exception:  # noqa: BLE001
+        return
+    here = Path(__file__).resolve().parent
+    for p in (here / "era-server" / ".env", here / ".env", Path.home() / ".env"):
+        try:
+            if p.exists():
+                load_dotenv(p, override=False)
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def _issue_key(check: str, scope: str, symbol: str | None) -> str:
     """Stable key so an issue is tracked across runs (and resolved when gone)."""
     raw = f"{check}|{scope}|{symbol or ''}"
@@ -48,13 +65,7 @@ def sync_to_postgres(flags: list[dict], run_ts: datetime, trigger: str) -> dict 
     try:
         _era = Path(__file__).resolve().parent / "era-server"
         sys.path.insert(0, str(_era))
-        # Standalone/cron runs don't go through main.py, so load era-server/.env
-        # to pick up DATABASE_URL_PROD / CACHE_DATABASE_URL for the cache engine.
-        try:
-            from dotenv import load_dotenv
-            load_dotenv(_era / ".env")
-        except Exception:  # noqa: BLE001
-            pass
+        _load_env()   # ensure DATABASE_URL_PROD etc. are present for the cache engine
         from db.engine import CacheSessionLocal       # type: ignore
         from db.models import DqIssue, DqRun           # type: ignore
     except Exception as e:  # noqa: BLE001
@@ -414,6 +425,7 @@ def main() -> int:
 
 def send_alerts(errs: list[dict], warns: list[dict], run_ts: datetime) -> None:
     import os
+    _load_env()   # make sure RESEND_API_KEY / ERA_ALERT_* are loaded (repo-root .env)
     panel = os.getenv("ERA_PANEL_URL", "https://intrynsic.ai/admin/data-quality")
     line = (f"⚠️ ERA data-quality: {len(errs)} ERROR, {len(warns)} WARN "
             f"({run_ts:%Y-%m-%d %H:%M}). Panel: {panel}")
@@ -425,8 +437,10 @@ def send_alerts(errs: list[dict], warns: list[dict], run_ts: datetime) -> None:
         except Exception as e:  # noqa: BLE001
             print(f"[dq] slack alert failed: {e}", file=sys.stderr, flush=True)
     key = os.getenv("RESEND_API_KEY", "").strip()
-    to = os.getenv("ERA_ADMIN_EMAIL", "").strip()
-    if key and to:
+    # Recipients: ERA_ALERT_EMAILS (comma-separated) preferred; else ERA_ADMIN_EMAIL.
+    raw = os.getenv("ERA_ALERT_EMAILS", "").strip() or os.getenv("ERA_ADMIN_EMAIL", "").strip()
+    recipients = [e.strip() for e in raw.split(",") if e.strip() and "@" in e]
+    if key and recipients:
         try:
             import resend
             resend.api_key = key
@@ -438,7 +452,7 @@ def send_alerts(errs: list[dict], warns: list[dict], run_ts: datetime) -> None:
                     f"<ul>{items}</ul>"
                     f'<p><a href="{panel}">Open the Data-Quality panel →</a></p>')
             resend.Emails.send({
-                "from": "Intrynsic <hello@intrynsic.ai>", "to": [to],
+                "from": "Intrynsic <hello@intrynsic.ai>", "to": recipients,
                 "subject": f"⚠️ ERA data-quality: {len(errs)} errors", "html": html})
         except Exception as e:  # noqa: BLE001
             print(f"[dq] email alert failed: {e}", file=sys.stderr, flush=True)
