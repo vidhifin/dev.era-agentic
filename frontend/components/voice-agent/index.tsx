@@ -430,7 +430,7 @@ export function VoiceAgent() {
             transition={{ type: 'spring', stiffness: 400, damping: 25 }}
             onClick={handleOpen}
             aria-label="Open Intrynsic Voice Assistant"
-            className="fixed bottom-6 right-6 z-50 flex items-center justify-center w-14 h-14 rounded-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="fixed bottom-6 left-6 z-50 flex items-center justify-center w-14 h-14 rounded-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
             style={{
               background: 'rgba(10,16,18,0.88)',
               border: `1px solid ${GOLD}88`,
@@ -465,7 +465,7 @@ export function VoiceAgent() {
             transition={{ type: 'spring', stiffness: 420, damping: 28 }}
             onClick={handleClose}
             aria-label="Dismiss Intrynsic Voice Agent"
-            className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-3 py-2 rounded-full cursor-pointer focus:outline-none"
+            className="fixed bottom-6 left-6 z-50 flex items-center gap-2 px-3 py-2 rounded-full cursor-pointer focus:outline-none"
             style={{
               background: 'rgba(10,16,18,0.90)',
               border: '1px solid rgba(240,180,41,0.40)',
