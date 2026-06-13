@@ -671,6 +671,7 @@ def get_current_user(request: Request, credentials: HTTPAuthorizationCredentials
     has_passkey = len(get_webauthn_credentials_by_user(user_id)) > 0
     return {"id": user["id"], "name": user["name"], "email": user["email"], "phone": user["phone"],
             "role": user.get("role", "customer"), "is_admin": user.get("role") == "admin",
+            "is_data_admin": user.get("role") in ("admin", "data_admin"),
             "has_passkey": has_passkey, "created_at": None}
 
 
@@ -714,6 +715,24 @@ def require_admin(request: Request, credentials: HTTPAuthorizationCredentials = 
     user = _require_auth(request, credentials)
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
+    return user
+
+
+# Roles allowed into the Data-Operations console. 'admin' is the superset;
+# 'data_admin' is the dedicated privileged-data-ops role.
+DATA_OPS_ROLES = ("admin", "data_admin")
+
+
+def require_data_admin(request: Request, credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
+    """FastAPI dependency for the Data-Operations console: 401 if unauthenticated,
+    403 unless the user's role (read fresh from the DB) is admin or data_admin.
+
+    The role is verified SERVER-SIDE on every request from the signed JWT — a
+    user editing a frontend `is_admin`/`is_data_admin` flag gains nothing.
+    """
+    user = _require_auth(request, credentials)
+    if user.get("role") not in DATA_OPS_ROLES:
+        raise HTTPException(status_code=403, detail="Data-admin access required")
     return user
 
 

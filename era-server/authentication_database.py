@@ -54,7 +54,9 @@ def update_user_name(user_id: str, name: str):
         s.commit()
 
 
-VALID_ROLES = ("customer", "admin")
+# 'data_admin' = privileged data-operations access (Data-Ops console: trigger
+# fetches, edit/revert market data). 'admin' is the superset (also gets data ops).
+VALID_ROLES = ("customer", "admin", "data_admin")
 
 
 def set_user_role(email: str, role: str) -> bool:

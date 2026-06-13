@@ -1,0 +1,113 @@
+"""Registry of data-fetch job types for the Data-Operations console.
+
+Single source of truth mapping a job_type key → how it runs and what inputs it
+accepts. Used by:
+  - cron_run_logger.py  — to label/validate cron runs written to data_runs
+  - data_ops_route.py   — GET /api/admin/data/job-types (drives the UI inputs)
+  - data_worker.py (Phase 2) — to build the india_market.py invocation
+
+Kept as a plain dict (not a DB enum) so adding a job is a one-line change and the
+`data_runs.job_type` column stays a free String for forward-compat.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, asdict
+from typing import Optional
+
+
+@dataclass(frozen=True)
+class JobSpec:
+    key: str
+    label: str
+    description: str
+    # The india_market.py / script invocation template (argv after the python exe).
+    # Phase-1 is read-only — these are recorded for the worker built in Phase 2.
+    argv: tuple[str, ...]
+    needs_write_lock: bool       # writes DuckDB → must go through the copy-swap worker
+    supports_symbols: bool       # accepts a company subset (--symbols-file)
+    supports_date_range: bool    # accepts --date-from / --date-to
+    supports_merge_mode: bool    # accepts --merge-mode overwrite|append|coalesce
+    est_minutes: int
+    schedule: Optional[str] = None   # human note on the cron cadence, if any
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+_SPECS: tuple[JobSpec, ...] = (
+    JobSpec("price_fill_gap", "Daily price fill",
+            "Fill the price gap (last date → today) via yfinance.",
+            ("india_market.py", "--fill-gap"),
+            needs_write_lock=True, supports_symbols=True, supports_date_range=True,
+            supports_merge_mode=False, est_minutes=10, schedule="weekdays 11:30 UTC"),
+    JobSpec("financials_refresh", "Financials refresh (chunked)",
+            "Throttled, resumable Screener re-scrape of companies below the latest FY.",
+            ("india_market.py", "--refresh-chunk"),
+            needs_write_lock=True, supports_symbols=True, supports_date_range=False,
+            supports_merge_mode=True, est_minutes=45),
+    JobSpec("financials_reconcile", "Financials reconcile (monthly)",
+            "Non-destructive monthly Screener reconciliation.",
+            ("cron_refresh_financials.py",),
+            needs_write_lock=True, supports_symbols=True, supports_date_range=False,
+            supports_merge_mode=True, est_minutes=60, schedule="9th of month"),
+    JobSpec("companies_nse", "NSE universe refresh",
+            "Refresh the NSE company list (new listings).",
+            ("india_market.py", "--companies"),
+            needs_write_lock=True, supports_symbols=False, supports_date_range=False,
+            supports_merge_mode=False, est_minutes=3, schedule="weekly Sun 03:00 UTC"),
+    JobSpec("companies_bse", "BSE universe refresh",
+            "Refresh the BSE-only universe from the BSE List-of-Scrips API.",
+            ("load_bse_companies.py",),
+            needs_write_lock=True, supports_symbols=False, supports_date_range=False,
+            supports_merge_mode=False, est_minutes=3, schedule="weekly Sun 03:00 UTC"),
+    JobSpec("shareholding", "Shareholding refresh",
+            "Scrape quarterly promoter/FII/DII/public % from Screener.",
+            ("india_market.py", "--shareholding"),
+            needs_write_lock=True, supports_symbols=True, supports_date_range=False,
+            supports_merge_mode=True, est_minutes=90),
+    JobSpec("splits_bonuses", "Splits & bonuses",
+            "Ingest splits/bonuses (yfinance history + NSE/BSE labels).",
+            ("india_market.py", "--splits"),
+            needs_write_lock=True, supports_symbols=True, supports_date_range=False,
+            supports_merge_mode=False, est_minutes=20),
+    JobSpec("benchmarks", "Sector benchmarks",
+            "Recompute sector benchmark medians from existing financials.",
+            ("india_market.py", "--benchmarks"),
+            needs_write_lock=True, supports_symbols=False, supports_date_range=False,
+            supports_merge_mode=False, est_minutes=1),
+    JobSpec("corp_actions", "Corporate actions",
+            "Fetch dividend/corporate-action feeds (NSE).",
+            ("india_market.py", "--actions"),
+            needs_write_lock=True, supports_symbols=True, supports_date_range=False,
+            supports_merge_mode=False, est_minutes=10),
+    JobSpec("fix_cash", "Cash fallback (yfinance)",
+            "Backfill null cash_equivalents from yfinance.",
+            ("india_market.py", "--fix-cash"),
+            needs_write_lock=True, supports_symbols=True, supports_date_range=False,
+            supports_merge_mode=True, est_minutes=25),
+    JobSpec("enrich_gaps", "Enrich valuation gaps",
+            "Targeted re-scrape for companies missing valuation fields in the latest FY.",
+            ("india_market.py", "--enrich-gaps"),
+            needs_write_lock=True, supports_symbols=True, supports_date_range=False,
+            supports_merge_mode=True, est_minutes=60),
+    JobSpec("cap_refresh", "AMFI cap categories",
+            "Refresh Large/Mid/Small cap categories from AMFI.",
+            ("cap_refresh.py",),
+            needs_write_lock=True, supports_symbols=False, supports_date_range=False,
+            supports_merge_mode=False, est_minutes=1, schedule="semi-annual"),
+    JobSpec("data_quality", "Data-quality validation",
+            "Run the read-only DQ validation + reconcile the panel.",
+            ("data_quality.py",),
+            needs_write_lock=False, supports_symbols=False, supports_date_range=False,
+            supports_merge_mode=False, est_minutes=3, schedule="daily, post price fill"),
+)
+
+JOB_TYPES: dict[str, JobSpec] = {s.key: s for s in _SPECS}
+
+
+def get_spec(key: str) -> Optional[JobSpec]:
+    return JOB_TYPES.get(key)
+
+
+def all_specs() -> list[dict]:
+    return [s.to_dict() for s in _SPECS]

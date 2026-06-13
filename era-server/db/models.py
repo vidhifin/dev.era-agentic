@@ -544,3 +544,59 @@ class DqIssue(Base):
         DateTime(timezone=True), server_default=func.now())
     last_seen:   Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+
+# ── Data Operations Console (shared-cache Postgres) ──────────────────────────
+# One row per data-fetch run — cron or manual, dev or prod — so the admin
+# Data-Ops console shows when each section last ran, how it was triggered, how
+# much it fetched, whether it reached S3, and any error. Lives in the shared
+# cache DB (like dq_*), with an `env` column, so both env APIs enqueue/read one
+# unified history. Written by cron_run_logger.py and (later) the job worker.
+class DataRun(Base):
+    __tablename__ = "data_runs"
+    id:                 Mapped[str] = mapped_column(String, primary_key=True)  # uuid4 hex
+    job_type:           Mapped[str] = mapped_column(String, index=True)
+    status:             Mapped[str] = mapped_column(
+        String, nullable=False, default="queued", index=True)
+    # queued | running | success | failed | cancelled | needs_review | applied
+    trigger:            Mapped[Optional[str]] = mapped_column(String)          # manual | cron
+    host:               Mapped[Optional[str]] = mapped_column(String)
+    env:                Mapped[Optional[str]] = mapped_column(String)          # dev | prod
+    triggered_by:       Mapped[Optional[str]] = mapped_column(String)          # user id | 'cron'
+    triggered_by_email: Mapped[Optional[str]] = mapped_column(String)
+    params:             Mapped[Optional[dict]] = mapped_column(JSONB)
+    symbols_count:      Mapped[Optional[int]] = mapped_column(Integer)
+    rows_fetched:       Mapped[Optional[int]] = mapped_column(Integer)
+    rows_affected:      Mapped[Optional[int]] = mapped_column(Integer)
+    s3_uploaded:        Mapped[Optional[bool]] = mapped_column(Boolean, default=False)
+    s3_path:            Mapped[Optional[str]] = mapped_column(String)
+    changelog_path:     Mapped[Optional[str]] = mapped_column(String)
+    log_excerpt:        Mapped[Optional[str]] = mapped_column(Text)
+    log_path:           Mapped[Optional[str]] = mapped_column(String)
+    error:              Mapped[Optional[str]] = mapped_column(Text)
+    exit_code:          Mapped[Optional[int]] = mapped_column(Integer)
+    queued_at:          Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True)
+    started_at:         Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    finished_at:        Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    cancel_requested:   Mapped[Optional[bool]] = mapped_column(Boolean, default=False)
+    worker_pid:         Mapped[Optional[int]] = mapped_column(Integer)
+
+
+# Append-only audit of every admin action on the Data-Ops / changelog surface
+# (who / what / when / params / result). Distinct from the data change-log
+# (which records DATA diffs); this records WHO-DID-WHAT. Never updated/deleted.
+class AdminAudit(Base):
+    __tablename__ = "admin_audit"
+    id:          Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    actor:       Mapped[Optional[str]] = mapped_column(String, index=True)   # user id
+    actor_email: Mapped[Optional[str]] = mapped_column(String)
+    action:      Mapped[Optional[str]] = mapped_column(String)               # e.g. "data.run", "changelog.revert"
+    method:      Mapped[Optional[str]] = mapped_column(String)               # HTTP verb
+    endpoint:    Mapped[Optional[str]] = mapped_column(String)
+    params_json: Mapped[Optional[dict]] = mapped_column(JSONB)
+    result:      Mapped[Optional[str]] = mapped_column(String)               # ok | error:<status>
+    ip:          Mapped[Optional[str]] = mapped_column(String)
+    user_agent:  Mapped[Optional[str]] = mapped_column(String)
+    ts:          Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True)
