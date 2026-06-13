@@ -163,9 +163,9 @@ export function AgentChatBox({ ticker = "", initialQuestion = "" }: { ticker?: s
           </button>
           <Badge
             variant="outline"
-            className="border-accent/30 text-accent text-xs hidden sm:inline-flex"
+            className="border-emerald-500/30 text-emerald-600 dark:text-emerald-500 text-xs hidden sm:inline-flex"
           >
-            <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
+            <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
             Online
           </Badge>
         </div>

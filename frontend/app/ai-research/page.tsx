@@ -44,10 +44,10 @@ export default function AIResearchPage() {
             </div>
           </div>
           <div className="flex flex-wrap gap-2 shrink-0">
-            <Badge variant="outline" className="border-accent/30 text-accent text-xs gap-1">
+            <Badge variant="outline" className="border-emerald-500/30 text-emerald-600 dark:text-emerald-500 text-xs gap-1">
               <span className="relative flex h-1.5 w-1.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-75" />
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-accent" />
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-75" />
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
               </span>
               Live
             </Badge>

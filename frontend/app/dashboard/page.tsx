@@ -5,117 +5,15 @@ import { MacroTicker } from "@/components/macro-ticker";
 import { StockHeader } from "@/components/stock-header";
 import { MetricsCard } from "@/components/metrics-card";
 import { StockChart } from "@/components/stock-chart";
-import { SectorBenchmarks } from "@/components/sector-benchmarks";
 import { AnalystFriend } from "@/components/analyst-friend";
-import { PeerLens } from "@/components/peer-lens";
 import { ShareholdingChart } from "@/components/shareholding-chart";
 import { IndexComparisonChart } from "@/components/index-comparison-chart";
 import { SymbolSearch } from "@/components/symbol-search";
 import { MarketOverview } from "@/components/market-overview";
-import { StatementTable, type RowDef } from "@/components/statement-table";
+import { StatementTable, plRows, _cagr } from "@/components/financials-view";
 import { DocumentQA } from "@/components/report-analysis-view";
 import { api, ApiError } from "@/lib/api";
 import { fmtCrore } from "@/lib/format";
-
-// ── Screener-style statement row configs (driven by /api/financials) ──────────
-const _div = (a: any, b: any): number | null =>
-  a != null && b != null && Number(b) !== 0 ? (Number(a) / Number(b)) : null;
-const _pct = (a: any, b: any): number | null => { const r = _div(a, b); return r == null ? null : r * 100; };
-
-// Compound annual growth rate (%) over `years`, from an ascending-by-year rows array.
-const _cagr = (rows: any[], key: string, years: number): number | null => {
-  if (!rows || rows.length < years + 1) return null;
-  const end = Number(rows[rows.length - 1]?.[key]);
-  const start = Number(rows[rows.length - 1 - years]?.[key]);
-  if (!isFinite(end) || !isFinite(start) || start <= 0 || end <= 0) return null;
-  return (Math.pow(end / start, 1 / years) - 1) * 100;
-};
-
-// P&L row order mirrors the main-branch Screener layout:
-// Sales → Expenses → Operating Profit → EBITDA → EBITDA Margin % → OPM % →
-// Other Income → Interest → Depreciation → EBIT → PBT → Tax % → Net Profit → EPS → Dividend Payout %.
-const PL_ROWS: RowDef[] = [
-  { label: "Sales", key: "revenue", bold: true },
-  { label: "Expenses", derive: (r) =>
-      r.revenue != null && r.operating_profit != null ? Number(r.revenue) - Number(r.operating_profit) : null },
-  { label: "Operating profit", key: "operating_profit" },
-  { label: "EBITDA", key: "ebitda" },
-  { label: "EBITDA margin %", derive: (r) => _pct(r.ebitda, r.revenue), fmt: "pct", muted: true },
-  { label: "OPM %", derive: (r) => _pct(r.operating_profit, r.revenue), fmt: "pct", muted: true },
-  { label: "Other income", key: "other_income" },
-  { label: "Interest", key: "interest_expense" },
-  { label: "Depreciation", key: "depreciation_amortisation" },
-  { label: "EBIT", key: "ebit" },
-  { label: "Profit before tax", key: "profit_before_tax" },
-  { label: "Tax %", derive: (r) => _pct(r.tax_expense, r.profit_before_tax), fmt: "pct", muted: true },
-  { label: "Net profit", key: "net_profit", bold: true },
-  { label: "EPS", key: "eps", fmt: "rs" },
-  { label: "Dividend payout %", key: "dividend_payout_pct", fmt: "pct", muted: true },
-];
-// Banks / NBFCs / insurers report "Financing Profit" (not Operating Profit), and
-// EBITDA / EBIT / OPM aren't meaningful for them — omit those rows and relabel,
-// mirroring the main-branch P&L (commit 0c9b64e, FIN_SKIP).
-const _FIN_SECTORS = new Set(["Banks", "Finance", "Insurance"]);
-const PL_ROWS_FIN: RowDef[] = [
-  { label: "Revenue", key: "revenue", bold: true },
-  { label: "Interest", key: "interest_expense" },
-  { label: "Expenses", derive: (r) =>
-      r.revenue != null && r.operating_profit != null ? Number(r.revenue) - Number(r.operating_profit) : null },
-  { label: "Financing profit", key: "operating_profit" },
-  { label: "Financing margin %", derive: (r) => _pct(r.operating_profit, r.revenue), fmt: "pct", muted: true },
-  { label: "Other income", key: "other_income" },
-  { label: "Depreciation", key: "depreciation_amortisation" },
-  { label: "Profit before tax", key: "profit_before_tax" },
-  { label: "Tax %", derive: (r) => _pct(r.tax_expense, r.profit_before_tax), fmt: "pct", muted: true },
-  { label: "Net profit", key: "net_profit", bold: true },
-  { label: "EPS", key: "eps", fmt: "rs" },
-  { label: "Dividend payout %", key: "dividend_payout_pct", fmt: "pct", muted: true },
-];
-const plRows = (sector?: string): RowDef[] =>
-  sector && _FIN_SECTORS.has(sector) ? PL_ROWS_FIN : PL_ROWS;
-const BS_ROWS: RowDef[] = [
-  { label: "Equity capital", key: "equity_capital" },
-  { label: "Reserves", key: "reserves" },
-  { label: "Borrowings", key: "debt" },
-  // Other Liabilities = Total Liabilities − Equity (capital+reserves) − Borrowings
-  { label: "Other liabilities", derive: (r) =>
-      r.liabilities != null && r.equity != null && r.debt != null
-        ? Number(r.liabilities) - Number(r.equity) - Number(r.debt) : null },
-  { label: "Total liabilities", key: "liabilities", bold: true },
-  { label: "Fixed assets", key: "fixed_assets" },
-  { label: "CWIP", key: "cwip" },
-  { label: "Investments", key: "investments_bs" },
-  // Other Assets = Total Assets − Fixed Assets − CWIP − Investments
-  { label: "Other assets", derive: (r) =>
-      r.assets != null
-        ? Number(r.assets) - (Number(r.fixed_assets) || 0) - (Number(r.cwip) || 0) - (Number(r.investments_bs) || 0) : null },
-  { label: "Cash & equivalents", key: "cash_equivalents" },
-  { label: "Total assets", key: "assets", bold: true },
-  { label: "Book value / share", key: "book_value_per_share", fmt: "rs" },
-];
-const CF_ROWS: RowDef[] = [
-  { label: "Cash from operations", key: "operating_cash_flow" },
-  { label: "Cash from investing", key: "investing_cf" },
-  { label: "Cash from financing", key: "cash_from_financing" },
-  { label: "Net cash flow", key: "net_cash_flow", bold: true },
-  { label: "Free cash flow", derive: (r) => r.free_cash_flow ?? (r.operating_cash_flow != null && r.capital_expenditure != null ? Number(r.operating_cash_flow) - Number(r.capital_expenditure) : null), bold: true },
-  { label: "Capital expenditure", key: "capital_expenditure" },
-];
-const RATIO_ROWS: RowDef[] = [
-  { label: "ROE", derive: (r) => _pct(r.net_profit, r.equity), fmt: "pct", bold: true },
-  { label: "ROCE", derive: (r) => _pct((r.profit_before_tax ?? 0) + (r.interest_expense ?? 0), (r.equity ?? 0) + (r.debt ?? 0)), fmt: "pct", bold: true },
-  { label: "Debt / Equity", derive: (r) => _div(r.debt, r.equity), fmt: "x" },
-  { label: "EBITDA margin", derive: (r) => _pct(r.ebitda, r.revenue), fmt: "pct" },
-  { label: "Net margin", derive: (r) => _pct(r.net_profit, r.revenue), fmt: "pct" },
-  { label: "Interest coverage", derive: (r) => _div((r.profit_before_tax ?? 0) + (r.interest_expense ?? 0), r.interest_expense), fmt: "x" },
-  { label: "Effective tax", derive: (r) => _pct(r.tax_expense, r.profit_before_tax), fmt: "pct" },
-  { label: "Dividend payout", key: "dividend_payout_pct", fmt: "pct" },
-];
-const QUARTER_ROWS: RowDef[] = [
-  { label: "Revenue", key: "revenue", bold: true },
-  { label: "Net profit", key: "net_profit", bold: true },
-  { label: "EPS", key: "eps", fmt: "rs" },
-];
 
 // Single-page section navigation (replaces the old tab set). All sections render
 // on one scrollable page; the nav sticks to the top, click scrolls to a section,
@@ -123,12 +21,6 @@ const QUARTER_ROWS: RowDef[] = [
 const SECTIONS: { id: string; label: string; pro?: boolean }[] = [
   { id: "overview", label: "Overview" },
   { id: "analysis", label: "Analysis" },
-  { id: "peers", label: "Peers" },
-  { id: "quarters", label: "Quarters", pro: true },
-  { id: "pnl", label: "Profit & Loss", pro: true },
-  { id: "balance", label: "Balance Sheet", pro: true },
-  { id: "cashflow", label: "Cash Flow", pro: true },
-  { id: "ratios", label: "Ratios", pro: true },
   { id: "documents", label: "Documents" },
 ];
 
@@ -797,7 +689,7 @@ function DashboardContent() {
                       ))}
                     </div>
                   )}
-                  <StatementTable periods={fin.annual} rows={plRows(stockData.sector)} />
+                  <StatementTable periods={fin.annual.slice(-6)} rows={plRows(stockData.sector)} />
                 </div>
               </section>
 
@@ -808,41 +700,6 @@ function DashboardContent() {
                     <AnalystFriend ticker={ticker} />
                   </div>
                 </MountOnView>
-              </section>
-
-              <section id="sec-peers" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-6">
-                <SectionHeading>Peers</SectionHeading>
-                <MountOnView minHeight={420}>
-                  <div className="space-y-6">
-                    <PeerLens ticker={ticker} />
-                    <SectorBenchmarks ticker={ticker} />
-                  </div>
-                </MountOnView>
-              </section>
-
-              <section id="sec-quarters" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4 pro-only">
-                <SectionHeading>Quarters</SectionHeading>
-                <StatementTable periods={fin.quarterly} rows={QUARTER_ROWS} />
-              </section>
-
-              <section id="sec-pnl" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4 pro-only">
-                <SectionHeading>Profit &amp; Loss</SectionHeading>
-                <StatementTable periods={fin.annual} rows={plRows(stockData.sector)} />
-              </section>
-
-              <section id="sec-balance" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4 pro-only">
-                <SectionHeading>Balance Sheet</SectionHeading>
-                <StatementTable periods={fin.annual} rows={BS_ROWS} />
-              </section>
-
-              <section id="sec-cashflow" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4 pro-only">
-                <SectionHeading>Cash Flow</SectionHeading>
-                <StatementTable periods={fin.annual} rows={CF_ROWS} />
-              </section>
-
-              <section id="sec-ratios" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4 pro-only">
-                <SectionHeading>Ratios</SectionHeading>
-                <StatementTable periods={fin.annual} rows={RATIO_ROWS} />
               </section>
 
               <section id="sec-documents" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4">

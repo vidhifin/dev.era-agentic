@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { SectorBenchmarks } from "@/components/sector-benchmarks";
+import { PeerLens } from "@/components/peer-lens";
 import { SymbolSearch } from "@/components/symbol-search";
 import { ScanLoader } from "@/components/scan-loader";
 import { EraIntelligence } from "@/components/era-intelligence";
@@ -1188,6 +1189,7 @@ export function ValuationView() {
     { id: "financials", label: "Financials" },
     { id: "forward", label: "Forward & Broker" },
     { id: "sector", label: "vs Sector" },
+    { id: "peers", label: "Peer Lens" },
     ...(hasReverse ? [{ id: "reverse", label: "Reverse DCF" }] : []),
     { id: "assumptions", label: "Assumptions" },
     { id: "sotp", label: "SOTP" },
@@ -1419,6 +1421,9 @@ export function ValuationView() {
 
             {/* VS SECTOR */}
             <TabsContent value="sector" className="pt-4"><SectorBenchmarks ticker={sym} /></TabsContent>
+
+            {/* PEER LENS */}
+            <TabsContent value="peers" className="pt-4"><PeerLens ticker={sym} /></TabsContent>
 
             {/* REVERSE DCF */}
             {hasReverse && (
