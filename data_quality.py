@@ -46,7 +46,15 @@ def sync_to_postgres(flags: list[dict], run_ts: datetime, trigger: str) -> dict 
     Returns a summary dict, or None if the sync was skipped.
     """
     try:
-        sys.path.insert(0, str(Path(__file__).resolve().parent / "era-server"))
+        _era = Path(__file__).resolve().parent / "era-server"
+        sys.path.insert(0, str(_era))
+        # Standalone/cron runs don't go through main.py, so load era-server/.env
+        # to pick up DATABASE_URL_PROD / CACHE_DATABASE_URL for the cache engine.
+        try:
+            from dotenv import load_dotenv
+            load_dotenv(_era / ".env")
+        except Exception:  # noqa: BLE001
+            pass
         from db.engine import CacheSessionLocal       # type: ignore
         from db.models import DqIssue, DqRun           # type: ignore
     except Exception as e:  # noqa: BLE001
