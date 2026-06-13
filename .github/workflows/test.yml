@@ -58,6 +58,10 @@ jobs:
           python-version: '3.11'
           cache: 'pip'
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
       - name: Install Python deps
         run: |
           python -m pip install --upgrade pip
@@ -96,6 +100,49 @@ jobs:
           done
           curl -sf -m 5 http://localhost:5050/health || { echo "server failed to start"; tail -100 /tmp/server.log; exit 1; }
 
+      - name: Seed e2e user + mint session JWT
+        # The dashboard is auth-gated. User creation is OTP-only, so seed a user
+        # directly via the app's create_user() and mint a matching JWT with the
+        # same JWT_SECRET the server uses. Exported for the Playwright tests.
+        run: |
+          cd era-server
+          python - <<'PY'
+          import os, time, uuid, jwt
+          from authentication_database import create_user
+          uid = str(uuid.uuid4())
+          email = f"e2e+{uid[:8]}@intrynsic.test"
+          create_user(uid, "E2E Tester", email, None, "", time.time())
+          tok = jwt.encode({"sub": uid, "email": email, "exp": int(time.time()) + 86400},
+                           os.environ["JWT_SECRET"], algorithm="HS256")
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"E2E_SESSION_JWT={tok}\n")
+          print("seeded e2e user", uid)
+          PY
+
+      - name: Build & start Next frontend
+        # Next proxies /api/* → BACKEND_URL (next.config.mjs), so :3000 is
+        # same-origin with the backend — the era_session cookie + public data
+        # endpoints both work. npm install (not ci) for the lightningcss native.
+        env:
+          BACKEND_URL: http://127.0.0.1:5050
+          NEXT_PUBLIC_GOOGLE_CLIENT_ID: placeholder-google-client-id
+          NEXT_PUBLIC_GITHUB_CLIENT_ID: placeholder-github-client-id
+        run: |
+          cd frontend
+          rm -f package-lock.json && npm install
+          npm run build
+          npm run start -- -p 3000 -H 127.0.0.1 > /tmp/web.log 2>&1 &
+          echo $! > /tmp/web.pid
+          cd ..
+          for i in $(seq 1 60); do
+            if curl -sf -m 5 http://localhost:3000/ > /dev/null; then
+              echo "frontend ready after ${i}s"; break
+            fi
+            sleep 2
+          done
+          curl -sf -m 5 http://localhost:3000/ > /dev/null || { echo "frontend failed to start"; tail -100 /tmp/web.log; exit 1; }
+          echo "E2E_WEB_URL=http://localhost:3000" >> "$GITHUB_ENV"
+
       - name: Run pytest
         id: pytest
         continue-on-error: true
@@ -109,6 +156,13 @@ jobs:
         run: |
           if [ -f /tmp/server.pid ]; then
             kill "$(cat /tmp/server.pid)" 2>/dev/null || true
+          fi
+
+      - name: Stop frontend
+        if: always()
+        run: |
+          if [ -f /tmp/web.pid ]; then
+            kill "$(cat /tmp/web.pid)" 2>/dev/null || true
           fi
 
       - name: Upload CSV artifact
