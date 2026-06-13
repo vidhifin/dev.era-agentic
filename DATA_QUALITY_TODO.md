@@ -35,8 +35,11 @@ land on prod immediately; only check **code**/panel needs a `development→main`
       backoff+jitter `_screener_get` (`903a9e4`). One-shot **`rescrape_stale.sh` scheduled 23:00 UTC**
       (after IP cooldown). *Done when:* COLPAL etc. show FY2025 in the DB and recoverable
       `stale_financials` → ~0. Verify `~/era-dev/rescrape_stale.log`.
-- [ ] **Verify tonight's splits back-fill** (`backfill_splits.sh`, 21:00 UTC). Check
-      `~/era-dev/backfill_splits.log`; MOBAVENUE 5:1 should auto-resolve; TECHCON stays for review.
+- [ ] **Verify splits back-fill** (`backfill_splits.sh`). First run (21:00 UTC) **failed** — a
+      rights-entitlement ticker (`SHAH-RE1`) made yfinance `.splits` return `None`, crashing the
+      whole loop at ~1750/2368 (1529 rows/905 symbols saved via auto-commit). **Fixed** (None/empty
+      guard, `18453a0`) + **re-scheduled 00:30 UTC** (after the 23:00 re-scrape). Now posts a Slack
+      summary. Check it completes + MOBAVENUE 5:1 auto-resolves; TECHCON stays for review.
 - [x] **Chunked/throttled bulk-refresh mode** (instead of IP rotation, which evades Screener's
       controls). `india_market.py --refresh-chunk` re-scrapes one IP-safe chunk/run (most-behind
       first, attempts-ledger, ~2.5s/req +jitter +`_screener_get` backoff). Recurring nightly
@@ -69,7 +72,14 @@ land on prod immediately; only check **code**/panel needs a `development→main`
 - [ ] **True tax identity check** — scrape an independent tax figure (see tax_consistency above).
 
 ### OPS
-- [ ] **Promote `development → main`** so the recalibrated checks + panel reach the prod API
-      (data already shared). Prefer a PR (branch protection blocked on the free plan).
-- [ ] **Set `ERA_ALERT_WEBHOOK`** on the box for Slack DQ alerts (email already works; admin =
-      `vipin@fintervue.com` in era_prod).
+- [ ] **Merge PR #6 (`development → main`)** at a quiet time (no one-shots mid-write) to make the
+      prod-checkout (`~/era-agentic`) scripts **durable** + ship the scraper freeze-fix/backoff/
+      chunked mode to prod. Scripts were hot-copied to `~/era-agentic` (Option B), but a future
+      prod deploy reverts them until main has them.
+- [x] **Slack DQ alerts wired** — `ERA_ALERT_WEBHOOK` → **#era-data-quality** set in box + local
+      `.env`. Daily `server_update.sh` DQ pass alerts on ERRORS automatically.
+- [x] **Slack summary for EVERY auto data-fetch job** — shared `notify_slack.sh` (reads webhook
+      from `.env`) + generic `cron_notify.sh` wrapper. Wired into server_update (daily prices),
+      cron_refresh_financials (monthly), refresh_universe (weekly), cap_refresh (semi-annual),
+      backfill_splits, refresh_chunk, rescrape_stale, and all 4 era-server python crons (crontab
+      rewritten to route through `cron_notify.sh`). Webhook is a secret — gitignored `.env` only.
