@@ -2580,6 +2580,7 @@ def main():
     parser = argparse.ArgumentParser(description="India Market Database Builder")
     parser.add_argument("--update",      action="store_true", help="Daily update (prices only)")
     parser.add_argument("--status",      action="store_true", help="Print DB stats")
+    parser.add_argument("--companies",   action="store_true", help="Refresh the NSE company list only (load_companies); BSE via load_bse_companies.py")
     parser.add_argument("--financials",  action="store_true", help="Refresh financials only")
     parser.add_argument("--shareholding",action="store_true", help="Refresh shareholding only")
     parser.add_argument("--actions",     action="store_true", help="Refresh corporate actions only")
@@ -2616,6 +2617,12 @@ def main():
     init_db()
 
     if args.status:
+        print_stats()
+        return
+
+    if getattr(args, "companies", False):
+        print("🏢  Refreshing NSE company list…\n")
+        load_companies()
         print_stats()
         return
 
