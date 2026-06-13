@@ -915,7 +915,7 @@ function SegmentSotp({ d }: { d: any }) {
 }
 
 // ── Simple-mode valuation summary (beginner view) ────────────────────────────
-function SimpleValuation({ result, onSeeFull, onWhy }: { result: any; onSeeFull: () => void; onWhy: () => void }) {
+function SimpleValuation({ result, gapStory, forward, onSeeFull, onWhy }: { result: any; gapStory?: any; forward?: any; onSeeFull: () => void; onWhy: () => void }) {
   const cmp = Number(result.current_price) || 0;
   const lo = Number(result.iv_low), hi = Number(result.iv_high), avg = Number(result.iv_avg);
   const up = Number(result.upside);
@@ -956,6 +956,36 @@ function SimpleValuation({ result, onSeeFull, onWhy }: { result: any; onSeeFull:
   // Cheap or pricey vs peers.
   const myPE = result.pe_ratio, secPE = result.assumptions?.sector_multiples?.pe;
 
+  // The plain-English "story" behind the gap (from the gap-story RAG note).
+  const thesis: string | null = (gapStory && typeof gapStory.thesis === "string" && gapStory.thesis.trim()) ? gapStory.thesis.trim() : null;
+
+  // What analysts expect (forward / broker consensus).
+  const pt = forward && !forward.error ? forward.price_targets : null;
+  const ptMean = pt && typeof pt.mean === "number" ? pt.mean : null;
+  const ptN = pt && pt.analysts != null ? pt.analysts
+    : forward?.analyst_estimates?.eps?.["0y"]?.analysts ?? null;
+  const ptUp = (ptMean != null && cmp > 0) ? ((ptMean - cmp) / cmp) * 100 : null;
+  const epsNextG = forward?.analyst_estimates?.eps?.["+1y"]?.growth_pct ?? null;
+
+  // Key insights mined from the financial statements (P&L / B-S / Cash flow).
+  const _rows = (k: string): Record<string, any[]> => (result.financials?.[k]?.rows || {});
+  const _find = (rows: Record<string, any[]>, re: RegExp) => { const k = Object.keys(rows).find((x) => re.test(x)); return k ? rows[k] : null; };
+  const _last = (arr: any): number | null => { if (!Array.isArray(arr)) return null; for (let i = arr.length - 1; i >= 0; i--) { const n = Number(arr[i]); if (isFinite(n)) return n; } return null; };
+  const plR = _rows("profit_loss"), bsR = _rows("balance_sheet"), cfR = _rows("cash_flow");
+  const _sales = _last(_find(plR, /^(sales|revenue|net sales|total revenue|total income)/i));
+  const _np = _last(_find(plR, /net profit|^pat$|profit after tax|profit for the/i));
+  const _margin = (_sales && _np != null && _sales > 0) ? (_np / _sales) * 100 : null;
+  const _debt = _last(_find(bsR, /borrowing|^debt$|total debt/i));
+  const _res = _last(_find(bsR, /reserves/i));
+  const _eqcap = _last(_find(bsR, /equity capital|share capital/i));
+  const _nw = (_res != null || _eqcap != null) ? (Number(_res || 0) + Number(_eqcap || 0)) : null;
+  const _de = (_debt != null && _nw && _nw > 0) ? _debt / _nw : null;
+  const _ocf = _last(_find(cfR, /cash from operating|operating activities|cash from operation/i));
+  const insights: string[] = [];
+  if (_margin != null) insights.push(`Keeps about ₹${_margin.toFixed(0)} of profit out of every ₹100 of sales (${_margin.toFixed(1)}% net margin).`);
+  if (_de != null) insights.push(_de < 0.3 ? `Low debt — borrowings are small versus its own funds (D/E ${_de.toFixed(2)}).` : _de > 1 ? `Carries meaningful debt (D/E ${_de.toFixed(2)}) — keep an eye on interest costs.` : `Moderate debt load (D/E ${_de.toFixed(2)}).`);
+  if (_ocf != null) insights.push(_ocf > 0 ? `Generates positive cash from operations (₹${fmt(Math.round(_ocf))} cr last year) — it largely funds itself.` : `Operating cash flow was negative last year — worth watching.`);
+
   const chatHref = `/ai-research?ticker=${encodeURIComponent(sym)}&q=${encodeURIComponent(`Explain me the valuation and growth potential of ${sym} in simple easy to consume chunks.`)}`;
 
   return (
@@ -991,16 +1021,19 @@ function SimpleValuation({ result, onSeeFull, onWhy }: { result: any; onSeeFull:
         <StatCard label="Upside" value={<span className={up >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive"}>{up >= 0 ? "+" : ""}{fmt(up)}%</span>} />
       </div>
 
-      {reasons.length > 0 && (
-        <Card title="Why?">
-          <ul className="space-y-2">
-            {reasons.map((r, i) => (
-              <li key={i} className="flex gap-2 text-sm">
-                <span className="text-primary">•</span>
-                <span><span className="font-medium">{r.title}</span>{r.detail ? ` — ${r.detail}` : ""}</span>
-              </li>
-            ))}
-          </ul>
+      {(reasons.length > 0 || thesis) && (
+        <Card title="Why the gap?">
+          {thesis && <p className="mb-3 text-sm leading-relaxed text-foreground/90">{thesis}</p>}
+          {reasons.length > 0 && (
+            <ul className="space-y-2">
+              {reasons.map((r, i) => (
+                <li key={i} className="flex gap-2 text-sm">
+                  <span className="text-primary">•</span>
+                  <span><span className="font-medium">{r.title}</span>{r.detail ? ` — ${r.detail}` : ""}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
       )}
 
@@ -1012,6 +1045,27 @@ function SimpleValuation({ result, onSeeFull, onWhy }: { result: any; onSeeFull:
             {result.roe != null && <Row label="Return on equity" value={`${fmt(result.roe)}%`} />}
             {result.dividend_yield != null && <Row label="Dividend yield" value={`${fmt(result.dividend_yield)}%`} />}
           </div>
+        </Card>
+      )}
+
+      {insights.length > 0 && (
+        <Card title="Financial health">
+          <ul className="space-y-2">
+            {insights.map((t, i) => (
+              <li key={i} className="flex gap-2 text-sm text-foreground/90"><span className="text-primary">•</span><span>{t}</span></li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {ptMean != null && (
+        <Card title="What analysts expect">
+          <p className="text-sm leading-relaxed text-foreground/90">
+            Brokerages have an average price target of <span className="font-semibold">₹{fmt(ptMean)}</span>
+            {ptUp != null ? <> (<span className={ptUp >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive"}>{ptUp >= 0 ? "+" : ""}{ptUp.toFixed(0)}%</span> from today)</> : null}
+            {ptN != null ? `, based on ${ptN} analyst${ptN === 1 ? "" : "s"}` : ""}.
+            {typeof epsNextG === "number" && isFinite(epsNextG) ? ` They expect earnings to ${epsNextG >= 0 ? "grow" : "fall"} about ${Math.abs(epsNextG).toFixed(0)}% next year.` : ""}
+          </p>
         </Card>
       )}
 
@@ -1139,7 +1193,7 @@ export function ValuationView() {
   // Lazy fetches when their tab first opens
   useEffect(() => {
     if (!result) return;
-    if (tab === "gap" && !gap.data && !gap.loading) {
+    if ((tab === "gap" || isSimple) && !gap.data && !gap.loading) {
       setGap({ loading: true, data: null });
       fetch(`${API}/api/valuation/gap-story`, {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -1150,7 +1204,7 @@ export function ValuationView() {
       }).then((r) => r.json()).then((d) => setGap({ loading: false, data: d.story || {} }))
         .catch(() => setGap({ loading: false, data: { error: true } }));
     }
-    if (tab === "forward" && !forward.data && !forward.loading) {
+    if ((tab === "forward" || isSimple) && !forward.data && !forward.loading) {
       setForward({ loading: true, data: null });
       fetch(`${API}/api/in-guidance/${encodeURIComponent(sym)}`)
         .then((r) => r.json()).then((d) => setForward({ loading: false, data: d }))
@@ -1171,7 +1225,7 @@ export function ValuationView() {
         setSotp({ loading: false, data: { stakes, segments } });
       }).catch(() => setSotp({ loading: false, data: { error: true } }));
     }
-  }, [tab, result, sym, gap, forward, sotp]);
+  }, [tab, result, sym, gap, forward, sotp, isSimple]);
 
   const models: any[] = result?.models || [];
   const hasReverse = result?.reverse_dcf && Object.keys(result.reverse_dcf).length;
@@ -1268,6 +1322,8 @@ export function ValuationView() {
           {isSimple ? (
             <SimpleValuation
               result={result}
+              gapStory={gapStory}
+              forward={forward.data}
               onSeeFull={() => setMode("pro")}
               onWhy={() => { setMode("pro"); setTab("gap"); }}
             />
