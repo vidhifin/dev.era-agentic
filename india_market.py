@@ -933,6 +933,12 @@ def _scrape_financials(symbol: str) -> dict:
     """
     result = {"annual": [], "quarterly": [], "sector": None, "industry": None}
     slugs  = [symbol, symbol.replace("&", "AND")]
+    # Pick the source (consolidated vs standalone) with the MOST RECENT data, not
+    # just the first that parses. A company that stopped reporting CONSOLIDATED
+    # leaves a stale consolidated page (e.g. COLPAL froze at Mar 2010) while its
+    # standalone page is current — the old "return on first data" captured the
+    # stale one. Tie → consolidated (tried first) wins.
+    best_annual, best_quarterly, best_year, best_set = [], [], -1, False
 
     for slug in slugs:
         for url in (
@@ -945,6 +951,9 @@ def _scrape_financials(symbol: str) -> dict:
                     continue
                 soup = BeautifulSoup(r.text, "lxml")
                 annual_by_year = {}
+                # Per-URL candidate (don't accumulate across consolidated/standalone).
+                result["annual"] = []
+                result["quarterly"] = []
 
                 # Extract sector/industry from page links
                 sec, ind = _extract_sector_from_soup(soup)
@@ -1228,12 +1237,23 @@ def _scrape_financials(symbol: str) -> dict:
                         if eq is not None and sh is not None and sh > 0:
                             rec["book_value_per_share"] = _sf(eq * 1e7 / sh)
 
-                if result["annual"] or result["quarterly"]:
-                    return result
+                # Keep this source if it's the most recent seen so far (by latest
+                # annual/quarterly year). Don't return early — a later URL may be
+                # fresher (stale-consolidated vs current-standalone).
+                _yrs = [a["year"] for a in result["annual"] if a.get("year")] \
+                     + [q["year"] for q in result["quarterly"] if q.get("year")]
+                _myr = max(_yrs) if _yrs else -1
+                if (result["annual"] or result["quarterly"]) and (not best_set or _myr > best_year):
+                    best_set, best_year = True, _myr
+                    best_annual = list(result["annual"])
+                    best_quarterly = list(result["quarterly"])
 
             except Exception:
                 continue
 
+    if best_set:
+        result["annual"] = best_annual
+        result["quarterly"] = best_quarterly
     return result
 
 
