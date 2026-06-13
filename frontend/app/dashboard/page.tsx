@@ -16,7 +16,7 @@ import { useStockData } from "@/hooks/useStockData";
 import { cn } from "@/lib/utils";
 import {
   Wallet, TrendingUp, PiggyBank, CircleDollarSign, Percent, Scale,
-  LayoutDashboard, BarChart3, Table2, Newspaper,
+  LayoutDashboard, Table2, Newspaper,
   AlertTriangle, RefreshCw, BookmarkPlus, Bell, ArrowUpRight, Coins,
 } from "lucide-react";
 import { Suspense, useState, useEffect, useRef, useCallback } from "react";
@@ -140,7 +140,6 @@ function QuickActions({ onAction, onWatchlist, onMarketOverview }: { onAction: (
 // Per-stock sub-navigation (Yahoo-style): switches the section shown below the header.
 const STOCK_TABS = [
   { id: "summary",    label: "Summary",    icon: LayoutDashboard },
-  { id: "chart",      label: "Chart",      icon: BarChart3       },
   { id: "financials", label: "Financials", icon: Table2          },
   { id: "news",       label: "News",       icon: Newspaper       },
 ] as const;
@@ -272,30 +271,22 @@ function DashboardContent() {
 
                   {/* Key metrics */}
                   <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
-                    <MetricsCard title="Market Cap" value={stockData.marketCap || "N/A"} subtitle={stockData.capCategory ? `${stockData.capCategory}${/cap/i.test(stockData.capCategory) ? "" : " Cap"}` : "—"} icon={<Wallet className="h-4 w-4" />} tooltip="Total market value of outstanding shares · AMFI cap category" delay={0} />
-                    <MetricsCard title="P/E Ratio" value={stockData.pe || "N/A"} subtitle="TTM Basis" icon={<TrendingUp className="h-4 w-4" />} tooltip="Price to Earnings ratio (Trailing Twelve Months)" delay={1} />
-                    <MetricsCard title="ROE" value={stockData.roe && stockData.roe !== "-" ? `${stockData.roe}%` : "N/A"} subtitle="Return on Equity" icon={<Percent className="h-4 w-4" />} tooltip="Net income divided by shareholders' equity" delay={2} />
-                    <MetricsCard title="Book Value" value={stockData.bookValue != null ? `₹${Number(stockData.bookValue).toLocaleString("en-IN")}` : "N/A"} subtitle="Per Share" icon={<PiggyBank className="h-4 w-4" />} tooltip="Net asset value per share" delay={3} />
-                    <MetricsCard title="Debt/Equity" value={stockData.debtToEquity || "N/A"} subtitle="Leverage Ratio" icon={<Scale className="h-4 w-4" />} tooltip="Total debt divided by total equity" delay={4} />
-                    <MetricsCard title="Cash" value={stockData.cashEquivalents || "N/A"} subtitle="Cash & Equivalents" icon={<CircleDollarSign className="h-4 w-4" />} tooltip="Liquid assets on balance sheet" delay={5} />
-                    <MetricsCard title="Dividend Yield" value={stockData.dividendYield && stockData.dividendYield !== "-" ? stockData.dividendYield : "N/A"} subtitle="Trailing 12M" icon={<Coins className="h-4 w-4" />} tooltip="Dividends paid over the last 12 months as a % of current price" delay={6} />
+                    <MetricsCard title="Market Cap" value={stockData.marketCap || "N/A"} subtitle={stockData.capCategory ? `${stockData.capCategory}${/cap/i.test(stockData.capCategory) ? "" : " Cap"}` : "—"} icon={<Wallet className="h-4 w-4" />} tooltip="What the whole company is worth at today's price. Bigger usually means a larger, more established business." delay={0} />
+                    <MetricsCard title="P/E Ratio" value={stockData.pe || "N/A"} subtitle="TTM Basis" icon={<TrendingUp className="h-4 w-4" />} tooltip="How many years of current profit you're paying for one share. Lower can mean cheaper." delay={1} />
+                    <MetricsCard title="ROE" value={stockData.roe && stockData.roe !== "-" ? `${stockData.roe}%` : "N/A"} subtitle="Return on Equity" icon={<Percent className="h-4 w-4" />} tooltip="How much profit the company earns on shareholders' money. Above ~15% is strong." delay={2} />
+                    <MetricsCard title="Book Value" value={stockData.bookValue != null ? `₹${Number(stockData.bookValue).toLocaleString("en-IN")}` : "N/A"} subtitle="Per Share" icon={<PiggyBank className="h-4 w-4" />} tooltip="The company's net worth per share (assets minus debts). Compare it against the share price." delay={3} />
+                    <MetricsCard title="Debt/Equity" value={stockData.debtToEquity || "N/A"} subtitle="Leverage Ratio" icon={<Scale className="h-4 w-4" />} tooltip="How much it has borrowed versus its own money. Lower is safer (not a worry for banks)." delay={4} />
+                    <MetricsCard title="Cash" value={stockData.cashEquivalents || "N/A"} subtitle="Cash & Equivalents" icon={<CircleDollarSign className="h-4 w-4" />} tooltip="Cash and easily-sold assets it holds — a cushion for tough times and future investment." delay={5} />
+                    <MetricsCard title="Dividend Yield" value={stockData.dividendYield && stockData.dividendYield !== "-" ? stockData.dividendYield : "N/A"} subtitle="Trailing 12M" icon={<Coins className="h-4 w-4" />} tooltip="Yearly dividend as a % of the share price — the cash you get back each year just for holding it." delay={6} />
                   </div>
 
-                  {/* Price + shareholding charts side-by-side */}
-                  <div className="grid gap-6 lg:grid-cols-2">
-                    <StockChart data={priceHistory} name={ticker} />
-                    <ShareholdingChart data={shareholding} />
-                  </div>
+                  {/* Charts stacked: price & fundamentals, shareholding, then index comparison */}
+                  <StockChart data={priceHistory} name={ticker} />
+                  <ShareholdingChart data={shareholding} />
+                  <IndexComparisonChart ticker={ticker} />
 
                   <MountOnView minHeight={420}><AnalystFriend ticker={ticker} /></MountOnView>
                 </>
-              )}
-
-              {activeTab === "chart" && (
-                <div className="space-y-6">
-                  <StockChart data={priceHistory} name={ticker} />
-                  <IndexComparisonChart ticker={ticker} />
-                </div>
               )}
 
               {activeTab === "financials" && <FinancialsView ticker={ticker} />}

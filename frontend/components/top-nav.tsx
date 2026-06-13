@@ -98,6 +98,14 @@ export function TopNav() {
           <BrandLogo size="sm" />
         </Link>
 
+        {/* Search — left side, right after the brand */}
+        <div className="hidden lg:block w-64 ml-2">
+          <SymbolSearch
+            placeholder="Search NSE/BSE stock…"
+            onSelect={(sym) => router.push(`/dashboard?ticker=${sym}`)}
+          />
+        </div>
+
         {/* Mobile hamburger */}
         <button
           onClick={() => setMobileOpen((o) => !o)}
@@ -107,8 +115,8 @@ export function TopNav() {
           {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
 
-        {/* Desktop primary nav */}
-        <nav className="hidden lg:flex items-center gap-1 ml-2">
+        {/* Desktop primary nav — pushed to the right */}
+        <nav className="hidden lg:flex items-center gap-1 ml-auto">
           {PRIMARY.map((item) => (
             <Link key={item.name} href={item.href} className={navLinkCls(isActive(item.href))}>
               {item.name}
@@ -153,14 +161,8 @@ export function TopNav() {
           </div>
         </nav>
 
-        {/* Right cluster — desktop */}
-        <div className="hidden lg:flex items-center gap-3 ml-auto">
-          <div className="w-56">
-            <SymbolSearch
-              placeholder="Search NSE/BSE stock…"
-              onSelect={(sym) => router.push(`/dashboard?ticker=${sym}`)}
-            />
-          </div>
+        {/* Right cluster — toggle + profile (nav strip sits just to its left) */}
+        <div className="hidden lg:flex items-center gap-3 pl-3">
           <ViewModeToggle />
 
           {/* Profile menu */}

@@ -185,11 +185,11 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
           <ComposedChart data={chartData} margin={{ top: 5, right: 0, left: 0, bottom: 0 }}>
             <defs>
               <linearGradient id="priceGradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="var(--chart-1)" stopOpacity={0.25} />
+                <stop offset="0%" stopColor="var(--chart-1)" stopOpacity={0.18} />
                 <stop offset="100%" stopColor="var(--chart-1)" stopOpacity={0} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+            <CartesianGrid strokeDasharray="2 6" stroke="var(--border)" strokeOpacity={0.35} vertical={false} />
             <XAxis
               dataKey="date" ticks={ticks} tickFormatter={fmtTick} hide={hasEps}
               axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
@@ -219,19 +219,23 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
             <Tooltip content={<ChartTooltip />} cursor={{ stroke: "var(--border)", strokeWidth: 1 }} />
             <Area
               yAxisId="price"
-              type="monotone"
+              type="natural"
               dataKey="price"
               stroke="var(--chart-1)"
               strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
               fill="url(#priceGradient)"
               isAnimationActive={false}
             />
             <Line
               yAxisId="pe"
-              type="monotone"
+              type="natural"
               dataKey="pe"
               stroke="#8b5cf6"
-              strokeWidth={1.75}
+              strokeWidth={1.5}
+              strokeOpacity={0.85}
+              strokeLinecap="round"
               dot={false}
               connectNulls
               isAnimationActive={false}

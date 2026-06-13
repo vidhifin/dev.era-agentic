@@ -1,7 +1,6 @@
 "use client";
 
 import { cn } from "@/lib/utils";
-import { fmtCrore } from "@/lib/format";
 
 export type Fmt = "cr" | "pct" | "x" | "rs" | "num";
 
@@ -19,9 +18,11 @@ function fmtVal(v: number | null | undefined, fmt: Fmt = "cr"): string {
   const n = Number(v);
   if (fmt === "pct") return `${n.toFixed(1)}%`;
   if (fmt === "x") return `${n.toFixed(2)}×`;
-  if (fmt === "rs") return `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  // Currency rows show the bare number — the unit (₹ crore) is stated once in
+  // the section header, so repeating ₹/Cr on every cell is redundant clutter.
+  if (fmt === "rs") return n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
   if (fmt === "num") return n.toLocaleString("en-IN", { maximumFractionDigits: 0 });
-  return fmtCrore(n);   // cr — shared compact ₹ crore formatter
+  return n.toLocaleString("en-IN", { maximumFractionDigits: 0 });   // cr
 }
 
 /** Screener-style statement: row labels down the left, one column per period. */
