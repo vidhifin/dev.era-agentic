@@ -69,6 +69,129 @@ function prettyHeader(key: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+// Plain-English glossary: what each metric means from a "is this a healthy
+// company?" point of view, for a retail user. Keyed by normalised column key.
+interface MetricInfo { label: string; meaning: string; suffix?: string; prefix?: string; }
+const METRIC_INFO: Record<string, MetricInfo> = {
+  pe:             { label: "P/E",            meaning: "What you pay for ₹1 of yearly profit. Lower can mean cheaper.", suffix: "×" },
+  pe_ratio:       { label: "P/E",            meaning: "What you pay for ₹1 of yearly profit. Lower can mean cheaper.", suffix: "×" },
+  pb:             { label: "P/B",            meaning: "Price versus the company's net asset (book) value. Under 1× can signal cheap.", suffix: "×" },
+  roe:            { label: "Return on Equity", meaning: "Profit earned on shareholders' money. Above ~15% is strong.", suffix: "%" },
+  roce:           { label: "Return on Capital", meaning: "Profit on all capital the business uses. Higher is better.", suffix: "%" },
+  dividend_yield: { label: "Dividend Yield", meaning: "Yearly dividend as a % of the share price — cash back to you.", suffix: "%" },
+  de_ratio:       { label: "Debt / Equity",  meaning: "Borrowed money vs the company's own. Lower is safer (not a worry for banks).", suffix: "×" },
+  debt_to_equity: { label: "Debt / Equity",  meaning: "Borrowed money vs the company's own. Lower is safer (not a worry for banks).", suffix: "×" },
+  price:          { label: "Price",          meaning: "Current market price for one share.", prefix: "₹" },
+  cmp:            { label: "Price",          meaning: "Current market price for one share.", prefix: "₹" },
+  close:          { label: "Price",          meaning: "Current market price for one share.", prefix: "₹" },
+  ltp:            { label: "Price",          meaning: "Current market price for one share.", prefix: "₹" },
+  market_cap:     { label: "Market Cap",     meaning: "The company's total market value.", prefix: "₹", suffix: " Cr" },
+  mcap:           { label: "Market Cap",     meaning: "The company's total market value.", prefix: "₹", suffix: " Cr" },
+  eps:            { label: "EPS",            meaning: "Profit earned per share over the year.", prefix: "₹" },
+  pat_margin:     { label: "Net Margin",     meaning: "Profit kept from every ₹100 of sales.", suffix: "%" },
+  revenue:        { label: "Revenue",        meaning: "Total sales for the year.", prefix: "₹", suffix: " Cr" },
+  sales:          { label: "Revenue",        meaning: "Total sales for the year.", prefix: "₹", suffix: " Cr" },
+};
+
+const _num = (v: unknown): number => {
+  const n = Number(String(v ?? "").replace(/[,₹%×x\s]/g, ""));
+  return isFinite(n) ? n : NaN;
+};
+
+// A plain 1-2 sentence health read of one company from whatever metrics exist.
+function buildPlainSummary(name: string, sector: string, get: (k: string) => number): string {
+  const isBank = /bank|nbfc|financ|insur/i.test(sector || "");
+  const pe = get("pe"), pb = get("pb"), roe = get("roe"), div = get("dividend_yield"), de = get("de_ratio");
+  const parts: string[] = [];
+
+  if (isFinite(pe)) {
+    const cheap = pe < 12 ? "cheaply priced" : pe < 22 ? "fairly priced" : "richly priced";
+    parts.push(`${name} is ${cheap} at ${pe.toFixed(1)}× earnings${isFinite(pb) ? ` and ${pb.toFixed(1)}× book value` : ""}`);
+  } else {
+    parts.push(name);
+  }
+  if (isFinite(roe)) {
+    const q = roe >= 15 ? "a strong" : roe >= 10 ? "a decent" : "a modest";
+    parts[parts.length - 1] += `, and earns ${q} ${roe.toFixed(1)}% return on shareholders' money`;
+  }
+  let s = parts.join("") + ".";
+  if (isFinite(div) && div > 0) s += ` It pays a ${div.toFixed(1)}% dividend yield.`;
+  if (isBank) {
+    s += " As a lender it funds its loans with customer deposits, so judge it on returns and asset quality rather than its debt level.";
+  } else if (isFinite(de)) {
+    const lvl = de < 0.5 ? "low" : de < 1.5 ? "moderate" : "high";
+    s += ` Debt is ${lvl} (₹${de.toFixed(2)} borrowed per ₹1 of own funds).`;
+  }
+  return s;
+}
+
+// Simple-mode results: one explanatory card per company instead of a wide table.
+function SimpleScreenerCards({
+  result, colIdxs, symbolIdx,
+}: { result: ScreenResponse; colIdxs: number[]; symbolIdx: number }) {
+  const keyOf = (i: number) => result.columns[i].toLowerCase();
+  const nameIdx = result.columns.findIndex((c) => /company_name|name|company/i.test(c));
+
+  return (
+    <div className="space-y-3">
+      {result.rows.map((row, ri) => {
+        const symbol = symbolIdx >= 0 ? row[symbolIdx] : "";
+        const name = nameIdx >= 0 ? row[nameIdx] : symbol;
+        const sector = (() => {
+          const si = result.columns.findIndex((c) => /sector/i.test(c));
+          return si >= 0 ? row[si] : "";
+        })();
+        const get = (k: string) => {
+          const i = result.columns.findIndex((c) => c.toLowerCase() === k);
+          return i >= 0 ? _num(row[i]) : NaN;
+        };
+        // Metric chips: the curated columns, minus identity/sector ones.
+        const chipIdxs = colIdxs.filter(
+          (i) => i !== symbolIdx && i !== nameIdx && !/sector/i.test(result.columns[i]) && METRIC_INFO[keyOf(i)],
+        );
+        return (
+          <div key={ri} className="glass-card rounded-2xl p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                {symbol ? (
+                  <Link href={`/dashboard?ticker=${encodeURIComponent(symbol)}`} className="font-bold text-primary hover:underline underline-offset-2">
+                    {symbol}
+                  </Link>
+                ) : null}
+                {name && name !== symbol && <p className="text-sm text-muted-foreground">{name}</p>}
+              </div>
+              <StockActions symbol={symbol} />
+            </div>
+
+            <p className="mt-2 text-sm leading-relaxed">
+              {buildPlainSummary(String(name || symbol), String(sector), get)}
+            </p>
+
+            {chipIdxs.length > 0 && (
+              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {chipIdxs.map((i) => {
+                  const info = METRIC_INFO[keyOf(i)];
+                  const raw = row[i];
+                  const display = raw == null || raw === "" ? "—" : `${info.prefix ?? ""}${raw}${info.suffix ?? ""}`;
+                  return (
+                    <div key={i} className="rounded-lg border border-border/40 bg-secondary/20 px-3 py-2">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-xs font-semibold">{info.label}</span>
+                        <span className="font-mono text-sm">{display}</span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{info.meaning}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // ── Main component ───────────────────────────────────────────────────────────
 
 export function ScreenerView() {
@@ -256,6 +379,8 @@ export function ScreenerView() {
               Try loosening your filters or rephrasing the query.
             </p>
           </div>
+        ) : isSimple ? (
+          <SimpleScreenerCards result={result} colIdxs={colIdxs} symbolIdx={symbolIdx} />
         ) : (
           <div className="glass-card rounded-2xl overflow-hidden shadow-soft">
             <div className="overflow-x-auto">
