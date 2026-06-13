@@ -915,7 +915,7 @@ function SegmentSotp({ d }: { d: any }) {
 }
 
 // ── Simple-mode valuation summary (beginner view) ────────────────────────────
-function SimpleValuation({ result, gapStory, forward, onSeeFull, onWhy }: { result: any; gapStory?: any; forward?: any; onSeeFull: () => void; onWhy: () => void }) {
+function SimpleValuation({ result, gapStory, forward, intelNote, onSeeFull, onWhy }: { result: any; gapStory?: any; forward?: any; intelNote?: string; onSeeFull: () => void; onWhy: () => void }) {
   const cmp = Number(result.current_price) || 0;
   const lo = Number(result.iv_low), hi = Number(result.iv_high), avg = Number(result.iv_avg);
   const up = Number(result.upside);
@@ -938,8 +938,8 @@ function SimpleValuation({ result, gapStory, forward, onSeeFull, onWhy }: { resu
   const models: any[] = Array.isArray(result.models) ? result.models : [];
   const agree = models.filter((m) => (m.verdict || "").toUpperCase() === (result.overall_verdict || "").toUpperCase()).length;
 
-  // Top 1-2 plain-English reasons behind the gap.
-  const reasons: any[] = Array.isArray(result.gap_analysis) ? result.gap_analysis.slice(0, 2) : [];
+  // Top plain-English reasons behind the gap.
+  const reasons: any[] = Array.isArray(result.gap_analysis) ? result.gap_analysis.slice(0, 3) : [];
 
   // Growth from the P&L (oldest→newest series).
   const pl = result.financials?.profit_loss?.rows || {};
@@ -953,38 +953,72 @@ function SimpleValuation({ result, gapStory, forward, onSeeFull, onWhy }: { resu
   const impG = typeof rd.implied_growth === "number" ? rd.implied_growth * 100 : null;
   const histG = typeof rd.historical_rev_cagr === "number" ? rd.historical_rev_cagr * 100 : null;
 
-  // Cheap or pricey vs peers.
+  // Banks/NBFCs run on deposits — D/E and operating cash flow are misleading for them,
+  // so we judge them on returns (ROE) and growth instead.
+  const isBank = /bank|nbfc|financ|insur/i.test(`${result.company_type || ""} ${result.sector || ""}`);
+
+  // Cheap or pricey vs peers (P/E and, for asset-heavy/financials, P/B).
   const myPE = result.pe_ratio, secPE = result.assumptions?.sector_multiples?.pe;
+  const myPB = (result.book_value && cmp) ? cmp / Number(result.book_value) : null;
+  const secPB = result.assumptions?.sector_multiples?.pb;
 
   // The plain-English "story" behind the gap (from the gap-story RAG note).
   const thesis: string | null = (gapStory && typeof gapStory.thesis === "string" && gapStory.thesis.trim()) ? gapStory.thesis.trim() : null;
+  const bottomLine: string | null = (gapStory && typeof gapStory.bottom_line === "string" && gapStory.bottom_line.trim()) ? gapStory.bottom_line.trim() : null;
 
   // What analysts expect (forward / broker consensus).
   const pt = forward && !forward.error ? forward.price_targets : null;
   const ptMean = pt && typeof pt.mean === "number" ? pt.mean : null;
+  const ptLo = pt && typeof pt.low === "number" ? pt.low : null;
+  const ptHi = pt && typeof pt.high === "number" ? pt.high : null;
   const ptN = pt && pt.analysts != null ? pt.analysts
     : forward?.analyst_estimates?.eps?.["0y"]?.analysts ?? null;
   const ptUp = (ptMean != null && cmp > 0) ? ((ptMean - cmp) / cmp) * 100 : null;
   const epsNextG = forward?.analyst_estimates?.eps?.["+1y"]?.growth_pct ?? null;
+  const revNextG = forward?.analyst_estimates?.revenue?.["+1y"]?.growth_pct ?? null;
 
-  // Key insights mined from the financial statements (P&L / B-S / Cash flow).
+  // Key insights mined from the statements — metric choice depends on company type.
   const _rows = (k: string): Record<string, any[]> => (result.financials?.[k]?.rows || {});
   const _find = (rows: Record<string, any[]>, re: RegExp) => { const k = Object.keys(rows).find((x) => re.test(x)); return k ? rows[k] : null; };
   const _last = (arr: any): number | null => { if (!Array.isArray(arr)) return null; for (let i = arr.length - 1; i >= 0; i--) { const n = Number(arr[i]); if (isFinite(n)) return n; } return null; };
   const plR = _rows("profit_loss"), bsR = _rows("balance_sheet"), cfR = _rows("cash_flow");
-  const _sales = _last(_find(plR, /^(sales|revenue|net sales|total revenue|total income)/i));
+  const _sales = _last(_find(plR, /^(sales|revenue|net sales|total revenue|total income|interest earned)/i));
   const _np = _last(_find(plR, /net profit|^pat$|profit after tax|profit for the/i));
   const _margin = (_sales && _np != null && _sales > 0) ? (_np / _sales) * 100 : null;
-  const _debt = _last(_find(bsR, /borrowing|^debt$|total debt/i));
-  const _res = _last(_find(bsR, /reserves/i));
-  const _eqcap = _last(_find(bsR, /equity capital|share capital/i));
-  const _nw = (_res != null || _eqcap != null) ? (Number(_res || 0) + Number(_eqcap || 0)) : null;
-  const _de = (_debt != null && _nw && _nw > 0) ? _debt / _nw : null;
-  const _ocf = _last(_find(cfR, /cash from operating|operating activities|cash from operation/i));
   const insights: string[] = [];
-  if (_margin != null) insights.push(`Keeps about ₹${_margin.toFixed(0)} of profit out of every ₹100 of sales (${_margin.toFixed(1)}% net margin).`);
-  if (_de != null) insights.push(_de < 0.3 ? `Low debt — borrowings are small versus its own funds (D/E ${_de.toFixed(2)}).` : _de > 1 ? `Carries meaningful debt (D/E ${_de.toFixed(2)}) — keep an eye on interest costs.` : `Moderate debt load (D/E ${_de.toFixed(2)}).`);
-  if (_ocf != null) insights.push(_ocf > 0 ? `Generates positive cash from operations (₹${fmt(Math.round(_ocf))} cr last year) — it largely funds itself.` : `Operating cash flow was negative last year — worth watching.`);
+  if (isBank) {
+    if (result.roe != null) insights.push(`Earns about ${fmt(result.roe)}% on shareholders' money (ROE) — for a lender, 15%+ is strong, 12–15% is decent.`);
+    if (patCagr != null) insights.push(`Profit has ${patCagr >= 0 ? "grown" : "shrunk"} about ${Math.abs(patCagr).toFixed(0)}% a year over the last 3 years.`);
+    if (_margin != null) insights.push(`Keeps about ₹${_margin.toFixed(0)} of profit from every ₹100 of income (${_margin.toFixed(1)}% net margin).`);
+    insights.push("It's a bank — lenders fund loans with customer deposits, so the usual debt ratios (D/E) don't apply. Judge it on returns (ROE) and bad-loan trends, not leverage.");
+  } else {
+    const _debt = _last(_find(bsR, /borrowing|^debt$|total debt/i));
+    const _res = _last(_find(bsR, /reserves/i));
+    const _eqcap = _last(_find(bsR, /equity capital|share capital/i));
+    const _nw = (_res != null || _eqcap != null) ? (Number(_res || 0) + Number(_eqcap || 0)) : null;
+    const _de = (_debt != null && _nw && _nw > 0) ? _debt / _nw : null;
+    const _ocf = _last(_find(cfR, /cash from operating|operating activities|cash from operation/i));
+    if (_margin != null) insights.push(`Keeps about ₹${_margin.toFixed(0)} of profit out of every ₹100 of sales (${_margin.toFixed(1)}% net margin).`);
+    if (_de != null) insights.push(_de < 0.3 ? `Low debt — borrowings are small versus its own funds (D/E ${_de.toFixed(2)}).` : _de > 1 ? `Carries meaningful debt (D/E ${_de.toFixed(2)}) — keep an eye on interest costs.` : `Moderate debt load (D/E ${_de.toFixed(2)}).`);
+    if (_ocf != null) insights.push(_ocf > 0 ? `Generates positive cash from operations (₹${fmt(Math.round(_ocf))} cr last year) — it largely funds itself.` : `Operating cash flow was negative last year — worth watching.`);
+  }
+
+  // Intelligence equity note → "what it does" + "what's new".
+  const _note = (intelNote || "").replace(/\r/g, "");
+  const _section = (re: RegExp): string | null => {
+    if (!_note) return null;
+    let want = false; const buf: string[] = [];
+    for (const ln of _note.split("\n")) {
+      const isHead = /^\s*#{1,4}\s+/.test(ln) || /^\s*\*\*[^*]+\*\*\s*:?\s*$/.test(ln);
+      if (isHead) { if (want) break; want = re.test(ln.replace(/[#*:]/g, "").trim()); }
+      else if (want && ln.trim()) buf.push(ln.trim());
+    }
+    const out = buf.join(" ").replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+    return out || null;
+  };
+  const clip = (s: string | null, n: number) => s ? (s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "…" : s) : null;
+  const bizText = clip(_section(/business|company|what.*does|overview/i), 320);
+  const newsText = clip(_section(/news|catalyst|recent/i), 320);
 
   const chatHref = `/ai-research?ticker=${encodeURIComponent(sym)}&q=${encodeURIComponent(`Explain me the valuation and growth potential of ${sym} in simple easy to consume chunks.`)}`;
 
@@ -1021,6 +1055,18 @@ function SimpleValuation({ result, gapStory, forward, onSeeFull, onWhy }: { resu
         <StatCard label="Upside" value={<span className={up >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive"}>{up >= 0 ? "+" : ""}{fmt(up)}%</span>} />
       </div>
 
+      {(bizText || newsText) && (
+        <Card title="The company at a glance">
+          {bizText && <p className="text-sm leading-relaxed text-foreground/90">{bizText}</p>}
+          {newsText && (
+            <div className="mt-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">What&apos;s new</p>
+              <p className="text-sm leading-relaxed text-muted-foreground">{newsText}</p>
+            </div>
+          )}
+        </Card>
+      )}
+
       {(reasons.length > 0 || thesis) && (
         <Card title="Why the gap?">
           {thesis && <p className="mb-3 text-sm leading-relaxed text-foreground/90">{thesis}</p>}
@@ -1034,6 +1080,7 @@ function SimpleValuation({ result, gapStory, forward, onSeeFull, onWhy }: { resu
               ))}
             </ul>
           )}
+          {bottomLine && <p className="mt-3 border-t border-border/40 pt-3 text-sm font-medium text-foreground/90">{bottomLine}</p>}
         </Card>
       )}
 
@@ -1063,8 +1110,10 @@ function SimpleValuation({ result, gapStory, forward, onSeeFull, onWhy }: { resu
           <p className="text-sm leading-relaxed text-foreground/90">
             Brokerages have an average price target of <span className="font-semibold">₹{fmt(ptMean)}</span>
             {ptUp != null ? <> (<span className={ptUp >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive"}>{ptUp >= 0 ? "+" : ""}{ptUp.toFixed(0)}%</span> from today)</> : null}
-            {ptN != null ? `, based on ${ptN} analyst${ptN === 1 ? "" : "s"}` : ""}.
-            {typeof epsNextG === "number" && isFinite(epsNextG) ? ` They expect earnings to ${epsNextG >= 0 ? "grow" : "fall"} about ${Math.abs(epsNextG).toFixed(0)}% next year.` : ""}
+            {ptN != null ? `, based on ${ptN} analyst${ptN === 1 ? "" : "s"}` : ""}
+            {ptLo != null && ptHi != null ? `, ranging ₹${fmt(ptLo)}–₹${fmt(ptHi)}` : ""}.
+            {typeof revNextG === "number" && isFinite(revNextG) ? ` They see revenue ${revNextG >= 0 ? "growing" : "falling"} ~${Math.abs(revNextG).toFixed(0)}%` : ""}
+            {typeof epsNextG === "number" && isFinite(epsNextG) ? `${typeof revNextG === "number" ? " and" : " They expect"} earnings to ${epsNextG >= 0 ? "grow" : "fall"} ~${Math.abs(epsNextG).toFixed(0)}% next year.` : ""}
           </p>
         </Card>
       )}
@@ -1077,11 +1126,18 @@ function SimpleValuation({ result, gapStory, forward, onSeeFull, onWhy }: { resu
         </Card>
       )}
 
-      {typeof myPE === "number" && typeof secPE === "number" && secPE > 0 && (
+      {((typeof myPE === "number" && typeof secPE === "number" && secPE > 0) || (typeof myPB === "number" && typeof secPB === "number" && secPB > 0)) && (
         <Card title="Versus its peers">
-          <p className="text-sm text-foreground/90">
-            It trades at a P/E of <span className="font-semibold">{fmt(myPE)}</span> vs about <span className="font-semibold">{fmt(secPE)}</span> for its sector — {myPE > secPE * 1.1 ? "pricier than peers." : myPE < secPE * 0.9 ? "cheaper than peers." : "in line with peers."}
-          </p>
+          {typeof myPE === "number" && typeof secPE === "number" && secPE > 0 && (
+            <p className="text-sm text-foreground/90">
+              It trades at a P/E of <span className="font-semibold">{fmt(myPE)}</span> vs about <span className="font-semibold">{fmt(secPE)}</span> for its sector — {myPE > secPE * 1.1 ? "pricier than peers." : myPE < secPE * 0.9 ? "cheaper than peers." : "in line with peers."}
+            </p>
+          )}
+          {typeof myPB === "number" && typeof secPB === "number" && secPB > 0 && (
+            <p className="mt-1.5 text-sm text-foreground/90">
+              On price-to-book it&apos;s at <span className="font-semibold">{myPB.toFixed(1)}x</span> vs <span className="font-semibold">{fmt(secPB)}x</span> for peers{isBank ? " — the key valuation yardstick for banks" : ""}.
+            </p>
+          )}
         </Card>
       )}
 
@@ -1146,6 +1202,7 @@ export function ValuationView() {
   const [gap, setGap] = useState<{ loading: boolean; data: any | null }>({ loading: false, data: null });
   const [forward, setForward] = useState<{ loading: boolean; data: any | null }>({ loading: false, data: null });
   const [sotp, setSotp] = useState<{ loading: boolean; data: any | null }>({ loading: false, data: null });
+  const [intel, setIntel] = useState<{ loading: boolean; data: any | null }>({ loading: false, data: null });
 
   const handleRunValuation = async (overrideTicker?: string) => {
     const tk = (overrideTicker || ticker).toUpperCase().trim();
@@ -1158,6 +1215,7 @@ export function ValuationView() {
     setGap({ loading: false, data: null });
     setForward({ loading: false, data: null });
     setSotp({ loading: false, data: null });
+    setIntel({ loading: false, data: null });
     setTab("overview");
     try {
       const res = await fetch(`${API}/api/valuation`, {
@@ -1210,6 +1268,13 @@ export function ValuationView() {
         .then((r) => r.json()).then((d) => setForward({ loading: false, data: d }))
         .catch(() => setForward({ loading: false, data: { error: true } }));
     }
+    // Day-cached equity note (Intelligence) — Simple view summarises its business + news.
+    if (isSimple && !intel.data && !intel.loading) {
+      setIntel({ loading: true, data: null });
+      fetch(`${API}/api/era/intelligence/${encodeURIComponent(sym)}`)
+        .then((r) => r.json()).then((d) => setIntel({ loading: false, data: d }))
+        .catch(() => setIntel({ loading: false, data: { error: true } }));
+    }
     if (tab === "sotp" && !sotp.data && !sotp.loading) {
       setSotp({ loading: true, data: null });
       // Fetch BOTH SOTP methods (like the old site): listed-subsidiary stakes +
@@ -1225,7 +1290,7 @@ export function ValuationView() {
         setSotp({ loading: false, data: { stakes, segments } });
       }).catch(() => setSotp({ loading: false, data: { error: true } }));
     }
-  }, [tab, result, sym, gap, forward, sotp, isSimple]);
+  }, [tab, result, sym, gap, forward, sotp, intel, isSimple]);
 
   const models: any[] = result?.models || [];
   const hasReverse = result?.reverse_dcf && Object.keys(result.reverse_dcf).length;
@@ -1324,6 +1389,7 @@ export function ValuationView() {
               result={result}
               gapStory={gapStory}
               forward={forward.data}
+              intelNote={intel.data && !intel.data.error ? intel.data.note : ""}
               onSeeFull={() => setMode("pro")}
               onWhy={() => { setMode("pro"); setTab("gap"); }}
             />
