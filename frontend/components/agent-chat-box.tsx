@@ -135,7 +135,7 @@ export function AgentChatBox({ ticker = "", initialQuestion = "" }: { ticker?: s
   return (
     <div className={cn(
       "glass-card rounded-xl overflow-hidden animate-fade-in-delay-3 flex flex-col lg:flex-row transition-[height] duration-300",
-      messages.length > 0 ? "h-[80vh] min-h-[560px]" : "h-[600px]",
+      messages.length > 0 ? "h-[72vh] min-h-[520px]" : "h-[440px]",
     )}>
       {/* Chat Section */}
       <div className={cn("flex-1 flex flex-col", sources.length > 0 && "lg:border-r border-border/50")}>
@@ -174,7 +174,7 @@ export function AgentChatBox({ ticker = "", initialQuestion = "" }: { ticker?: s
         <div className="flex-1 overflow-y-auto p-4" ref={scrollRef}>
           <div className="space-y-4">
             {messages.length === 0 && !isLoading && (
-              <div className="flex h-full flex-col items-center justify-center py-16 text-center text-muted-foreground">
+              <div className="flex h-full flex-col items-center justify-center py-10 text-center text-muted-foreground">
                 <Sparkles className="mb-3 h-8 w-8 text-accent/60" />
                 <p className="text-sm font-medium">
                   Ask Intrynsic about {ticker ? ticker : "any stock"}

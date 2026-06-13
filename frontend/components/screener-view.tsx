@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import {
@@ -10,6 +10,19 @@ import { api, ApiError } from "@/lib/api";
 import { InvestmentDiscovery } from "@/components/investment-discovery";
 import { StockActions } from "@/components/stock-actions";
 import { Button } from "@/components/ui/button";
+import { useViewMode } from "@/components/view-mode-provider";
+
+// Retail-friendly core columns kept in Simple mode (identity + headline metrics).
+// Everything else (a dozen+ ratios) is Pro-only to avoid overwhelming new users.
+const CORE_COLS = new Set([
+  "symbol", "ticker", "company_name", "name", "company",
+  "cmp", "price", "close", "ltp",
+  "market_cap", "mcap", "market_cap_cr",
+  "pe", "pe_ratio", "pb", "roe", "roce",
+  "eps", "revenue", "sales", "pat", "net_profit",
+  "de_ratio", "debt_to_equity", "dividend_yield",
+]);
+const SIMPLE_MAX_COLS = 7;
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -63,6 +76,7 @@ export function ScreenerView() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ScreenResponse | null>(_screenCache.result);
+  const { isSimple } = useViewMode();
 
   // Persist the latest query + result so they survive unmount (tab switches).
   useEffect(() => { _screenCache = { query, result }; }, [query, result]);
@@ -92,6 +106,20 @@ export function ScreenerView() {
   const symbolIdx = result
     ? result.columns.findIndex((c) => SYMBOL_KEYS.has(c.toLowerCase()))
     : -1;
+
+  // Columns to display. Pro = everything; Simple = identity + core headline
+  // metrics only, capped, so retail users aren't faced with 15+ ratio columns.
+  const colIdxs = useMemo(() => {
+    if (!result) return [];
+    const all = result.columns.map((_, i) => i);
+    if (!isSimple) return all;
+    let keep = all.filter((i) => CORE_COLS.has(result.columns[i].toLowerCase()));
+    // If the query used niche metrics that aren't in the core set, fall back to
+    // the first few columns (backend orders identity + matched metrics first).
+    if (keep.length < 3) keep = all.slice(0, SIMPLE_MAX_COLS);
+    if (symbolIdx >= 0 && !keep.includes(symbolIdx)) keep = [symbolIdx, ...keep];
+    return keep.slice(0, SIMPLE_MAX_COLS);
+  }, [result, isSimple, symbolIdx]);
 
   // Export the current screen result to a CSV (opens directly in Excel).
   function downloadCsv() {
@@ -206,6 +234,9 @@ export function ScreenerView() {
             {result.total} {result.total === 1 ? "match" : "matches"}
             {typeof result.ms === "number" ? ` · ${result.ms} ms` : ""}
             {result.category_match ? ` · ${result.category_match}` : ""}
+            {isSimple && colIdxs.length < result.columns.length
+              ? ` · showing key columns — switch to Pro for all ${result.columns.length}`
+              : ""}
           </p>
         </div>
       )}
@@ -231,16 +262,16 @@ export function ScreenerView() {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border/50 bg-card/60">
-                    {result.columns.map((col, ci) => (
+                    {colIdxs.map((ci) => (
                       <th
-                        key={col}
+                        key={ci}
                         className={cn(
                           "px-4 py-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap",
                           ci === symbolIdx ? "text-left" : "text-right",
                           ci === 0 && "text-left"
                         )}
                       >
-                        {prettyHeader(col)}
+                        {prettyHeader(result.columns[ci])}
                       </th>
                     ))}
                     {symbolIdx >= 0 && <th className="px-2 py-3 w-10" aria-label="Actions" />}
@@ -257,7 +288,8 @@ export function ScreenerView() {
                           ri % 2 === 0 ? "" : "bg-muted/[0.03]"
                         )}
                       >
-                        {row.map((cell, ci) => {
+                        {colIdxs.map((ci) => {
+                          const cell = row[ci];
                           const isSymbol = ci === symbolIdx && symbol;
                           return (
                             <td

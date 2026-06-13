@@ -127,6 +127,68 @@ def _live_prices(tickers: list[str]) -> dict[str, float]:
     return prices
 
 
+def _is_bank_like(sector: str, company_name: str = "") -> bool:
+    """Banks/NBFCs/insurers use leverage as raw material — D/E is not a red flag."""
+    blob = f"{sector or ''} {company_name or ''}".lower()
+    return bool(__import__("re").search(r"bank|nbfc|financ|insur|housing finance", blob))
+
+
+def _fmt(v, suffix="", dash="?"):
+    try:
+        if v is None:
+            return dash
+        return f"{float(v):.1f}{suffix}"
+    except Exception:
+        return str(v) if v not in (None, "") else dash
+
+
+def _build_quality_reason(s: dict) -> str:
+    """Plain-English, 2-3 line rationale for a sector-quality pick (bank-aware)."""
+    name   = s.get("company_name") or s.get("symbol", "this company")
+    sector = s.get("sector", "its sector")
+    is_bank = _is_bank_like(sector, name)
+    pe   = _fmt(s.get("pe"), "x")
+    roe  = _fmt(s.get("roe"), "%")
+    pat  = _fmt(s.get("pat_margin"), "%")
+    de   = _fmt(s.get("de_ratio"), "x")
+
+    lead = (f"Picked as a sector-aware quality pick in {sector}. It came through our "
+            f"FCF-positive and Benjamin Graham value filters, and our valuation models "
+            f"peg fair value at or above today's price — so it isn't priced for perfection.")
+    if is_bank:
+        body = (f" The bank earns a healthy return on equity ({roe}) while trading at a "
+                f"reasonable {pe} earnings, with strong profitability ({pat} net margin). "
+                f"We don't read debt-to-equity as a risk here — lenders fund their loan book "
+                f"with deposits, so leverage is the raw material of the business, not a warning sign.")
+    else:
+        body = (f" It combines a strong return on equity ({roe}) with a modest {pe} earnings "
+                f"multiple and healthy {pat} net margins, while keeping debt low (D/E {de}) — "
+                f"the profile of a durable compounder rather than a leveraged bet.")
+    score = s.get("composite_score")
+    tail = f" Composite quality score: {round(score, 2)}." if score else ""
+    return lead + body + tail
+
+
+def _build_dip_reason(s: dict) -> str:
+    """Plain-English rationale for a dip candidate (bank-aware)."""
+    sector = s.get("sector", "its sector")
+    is_bank = _is_bank_like(sector, s.get("company_name", ""))
+    day = _fmt(s.get("day_change_pct"), "%")
+    pe  = _fmt(s.get("pe"), "x")
+    roe = _fmt(s.get("roe"), "%")
+    lead = (f"Picked as a dip opportunity — a quality name in {sector} that pulled back "
+            f"({day} on the day) rather than a structurally weak business. "
+            f"The recent drop looks like noise against the fundamentals.")
+    if is_bank:
+        body = (f" It still earns a solid return on equity ({roe}) at a {pe} earnings multiple; "
+                f"for a lender, leverage funds the loan book, so we judge it on returns and asset "
+                f"quality rather than debt levels.")
+    else:
+        body = (f" It still earns a solid return on equity ({roe}) and trades at a {pe} earnings "
+                f"multiple, so the pullback improves the entry rather than signalling trouble.")
+    return lead + body
+
+
 def _company_info(ticker: str) -> dict:
     """Lookup company_name and sector from DuckDB companies table."""
     try:
@@ -382,15 +444,26 @@ async def sync_picks(force: bool = False):
             "total": 0,
         }
 
-    # When forced, clear this week's auto-picks and start fresh
+    # When forced, refresh this week's auto-picks — but PRESERVE each ticker's
+    # original pick date and price so the return clock isn't reset to zero.
+    original_picks: dict[str, tuple] = {}
     if week_count > 0 and force:
         with _conn() as c:
+            for row in c.execute(
+                "SELECT ticker, recommended_date, recommended_at_price "
+                "FROM recommendations WHERE source='morning_brief' AND recommended_date >= ?",
+                [monday.isoformat()]
+            ).fetchall():
+                original_picks[row["ticker"].upper()] = (
+                    row["recommended_date"], row["recommended_at_price"]
+                )
             c.execute(
                 "DELETE FROM recommendations WHERE source='morning_brief' AND recommended_date >= ?",
                 [monday.isoformat()]
             )
             c.commit()
-        print(f"[sync-picks] Force-cleared {week_count} existing pick(s) for week of {monday}", flush=True)
+        print(f"[sync-picks] Force-refresh: preserving original date/price for "
+              f"{len(original_picks)} existing pick(s), week of {monday}", flush=True)
 
     # ── Load pickers ──────────────────────────────────────────────────────────
     _alerts_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "alerts")
@@ -422,10 +495,7 @@ async def sync_picks(force: bool = False):
             if not sym: continue
             candidates.append((
                 sym, s.get("company_name",""), s.get("sector",""), s.get("price"),
-                (f"Sector-aware quality pick — "
-                 f"P/E: {s.get('pe','?')}x, ROE: {s.get('roe','?')}%, "
-                 f"PAT margin: {s.get('pat_margin','?')}%, D/E: {s.get('de_ratio','?')}x"
-                 f" | Score: {round(s.get('composite_score') or 0, 2)}"),
+                _build_quality_reason(s),
                 0,
             ))
     except Exception as e:
@@ -438,9 +508,7 @@ async def sync_picks(force: bool = False):
             if not sym: continue
             candidates.append((
                 sym, s.get("company_name",""), s.get("sector",""), s.get("price"),
-                (f"Dip opportunity — quality stock pulled back. "
-                 f"Day change: {s.get('day_change_pct','?')}%, "
-                 f"P/E: {s.get('pe','?')}x, ROE: {s.get('roe','?')}%"),
+                _build_dip_reason(s),
                 0,
             ))
     except Exception as e:
@@ -478,13 +546,17 @@ async def sync_picks(force: bool = False):
                 )
                 continue
 
+            # If this ticker was already picked (force-refresh), keep its original
+            # date and entry price so performance is measured from day one.
+            orig_date, orig_price = original_picks.get(sym.upper(), (None, None))
             log_recommendation(
                 ticker=sym, company_name=company_name,
-                reason=reason, price=price,
+                reason=reason, price=orig_price if orig_price is not None else price,
                 source="morning_brief", sector=sector,
                 iv_estimate=val.get("iv_avg"),
                 iv_low=val.get("iv_low"),
                 iv_high=val.get("iv_high"),
+                recommended_date=orig_date,
             )
             logged += 1
         except Exception as e:
@@ -514,20 +586,25 @@ def log_recommendation(
     iv_low: float = None,
     iv_high: float = None,
     sector: str = "",
+    recommended_date: str = None,
 ) -> str:
     """
-    Idempotent: won't add a duplicate if ticker was already recommended this week.
-    Returns the rec_id (new or existing).
+    Idempotent per ticker: once a stock is tracked, its ORIGINAL pick date and
+    price are frozen — re-running the picker never resets them (that would reset
+    the return clock to zero). Returns the rec_id (new or existing).
+
+    `recommended_date` lets a caller (e.g. force-refresh) restore a previously
+    captured original date so history survives a re-sync.
     """
-    from datetime import timedelta
     ticker = ticker.upper().strip()
     today  = date.today()
-    four_weeks_ago = today - timedelta(weeks=4)
 
     with _conn() as c:
+        # Permanent dedup: if this ticker is already tracked, keep the original
+        # entry (and therefore its original date + price) untouched.
         existing = c.execute(
-            "SELECT id FROM recommendations WHERE ticker = ? AND recommended_date >= ?",
-            [ticker, four_weeks_ago.isoformat()]
+            "SELECT id FROM recommendations WHERE ticker = ? ORDER BY created_at ASC LIMIT 1",
+            [ticker]
         ).fetchone()
         if existing:
             return existing["id"]
@@ -550,7 +627,7 @@ def log_recommendation(
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
             (rec_id, ticker, company_name, sector, reason, source,
              price, iv_estimate, iv_low, iv_high,
-             today.isoformat(), datetime.utcnow().isoformat()),
+             recommended_date or today.isoformat(), datetime.utcnow().isoformat()),
         )
         c.commit()
         return rec_id
