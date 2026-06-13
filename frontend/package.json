@@ -8,6 +8,10 @@
     "start": "node --require ./polyfill.js ./node_modules/next/dist/bin/next start",
     "lint": "eslint ."
   },
+  "//overrides": "Pin transitive unist-util-visit to v5 — react-markdown@9/remark-gfm@4 need EXIT/SKIP, but the lockfile-less install sometimes resolves an older v2 (only `visit`), breaking the box build. See blog ArticleClient.tsx.",
+  "overrides": {
+    "unist-util-visit": "^5.0.0"
+  },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",
     "@radix-ui/react-accordion": "1.2.12",
