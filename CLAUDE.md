@@ -111,6 +111,29 @@ Price data: Bhavcopy (NSE archives) covers up to ~Jul 2024. Gap from Jul 2024 �
 - P/E is computed client-side: `price / most_recent_annual_EPS` for each date.
 - Three-panel layout: Price (55%) / EPS bars (22%) / P/E line (23%).
 
+## Testing & CI — keep tests in sync with code/DB
+
+CI runs on **`development`** (PRs + direct pushes) and PRs to `main`:
+- `test.yml` — backend pytest + Playwright e2e. Starts the FastAPI backend against
+  `tests/fixtures/seed.duckdb`, **builds + starts the Next frontend** on :3000
+  (its `/api/*` proxies to the backend), seeds a test user + mints a JWT, and runs
+  the gated-dashboard e2e.
+- `frontend-ci.yml` — Next type-check + production build (`npm install`, not `npm ci`,
+  for the per-platform lightningcss native).
+
+**When you change the DB schema or a query** (e.g. add a column the API reads):
+the seed fixture is a frozen snapshot and will go stale — CI fails with
+`Binder Error: column X not found`. Regenerate it:
+- One-click: **Actions → "Refresh test seed DB" → Run workflow** (rebuilds from the
+  live box DB and opens a PR). See `.github/workflows/seed-refresh.yml`.
+- Or locally: `python3 scripts/build_seed_db.py --src <current india_market.duckdb>`
+  then commit `tests/fixtures/seed.duckdb`. (A local `india_market.duckdb` may itself
+  be stale — the box's is authoritative.)
+
+**When you change the dashboard UI**, update `tests/frontend/test_dashboard_e2e.py`
+(it asserts on real selectors — the ticker `<h1>`, price, section nav). The e2e
+module self-skips if the frontend isn't reachable, so local backend-only runs stay green.
+
 ## Future Considerations (Reminders)
 
 - **FinGPT sentiment model** — FinGPT (github.com/AI4Finance-Foundation/FinGPT) is a fine-tuned
