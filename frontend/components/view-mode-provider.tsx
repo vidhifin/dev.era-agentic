@@ -86,7 +86,7 @@ export function ViewModeProvider({
       if (!reducedMotion.current) {
         setScanning(true);
         if (scanTimer.current) window.clearTimeout(scanTimer.current);
-        scanTimer.current = window.setTimeout(() => setScanning(false), 470);
+        scanTimer.current = window.setTimeout(() => setScanning(false), 640);
       }
       return next;
     });
@@ -98,7 +98,7 @@ export function ViewModeProvider({
   return (
     <ViewModeContext.Provider value={{ mode, isSimple: mode === "simple", isPro: mode === "pro", setMode, toggle }}>
       {children}
-      <ViewGlitchOverlay active={scanning} mode={mode} />
+      <ViewScanOverlay active={scanning} mode={mode} />
     </ViewModeContext.Provider>
   );
 }
@@ -109,12 +109,12 @@ export function useViewMode(): ViewModeContextValue {
   return ctx;
 }
 
-// Full-viewport, non-interactive digital-glitch flash shown briefly on switch.
-function ViewGlitchOverlay({ active, mode }: { active: boolean; mode: ViewMode }) {
+// Full-viewport, non-interactive gold light bar that sweeps top→bottom on switch.
+function ViewScanOverlay({ active, mode }: { active: boolean; mode: ViewMode }) {
   if (!active) return null;
   return (
-    <div aria-hidden="true" className="intrynsic-view-glitch" data-to={mode}>
-      <span className="intrynsic-view-glitch__bar" />
+    <div aria-hidden="true" className="intrynsic-view-scan" data-to={mode}>
+      <span className="intrynsic-view-scan__line" />
     </div>
   );
 }
