@@ -6,7 +6,6 @@ import { StockHeader } from "@/components/stock-header";
 import { MetricsCard } from "@/components/metrics-card";
 import { StockChart } from "@/components/stock-chart";
 import { SectorBenchmarks } from "@/components/sector-benchmarks";
-import { EraIntelligence } from "@/components/era-intelligence";
 import { AnalystFriend } from "@/components/analyst-friend";
 import { PeerLens } from "@/components/peer-lens";
 import { ShareholdingChart } from "@/components/shareholding-chart";
@@ -123,7 +122,6 @@ const QUARTER_ROWS: RowDef[] = [
 // and the active item tracks the scroll position (scroll-spy).
 const SECTIONS: { id: string; label: string; pro?: boolean }[] = [
   { id: "overview", label: "Overview" },
-  { id: "chart", label: "Chart" },
   { id: "analysis", label: "Analysis" },
   { id: "peers", label: "Peers" },
   { id: "quarters", label: "Quarters", pro: true },
@@ -131,7 +129,6 @@ const SECTIONS: { id: string; label: string; pro?: boolean }[] = [
   { id: "balance", label: "Balance Sheet", pro: true },
   { id: "cashflow", label: "Cash Flow", pro: true },
   { id: "ratios", label: "Ratios", pro: true },
-  { id: "investors", label: "Investors" },
   { id: "documents", label: "Documents" },
 ];
 
@@ -804,17 +801,10 @@ function DashboardContent() {
                 </div>
               </section>
 
-              <section id="sec-chart" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-6">
-                <SectionHeading>Chart</SectionHeading>
-                <StockChart data={priceHistory} name={ticker} />
-                <IndexComparisonChart ticker={ticker} />
-              </section>
-
               <section id="sec-analysis" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-6">
                 <SectionHeading>Analysis</SectionHeading>
                 <MountOnView minHeight={420}>
                   <div className="space-y-6">
-                    <EraIntelligence ticker={ticker} />
                     <AnalystFriend ticker={ticker} />
                   </div>
                 </MountOnView>
@@ -853,11 +843,6 @@ function DashboardContent() {
               <section id="sec-ratios" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4 pro-only">
                 <SectionHeading>Ratios</SectionHeading>
                 <StatementTable periods={fin.annual} rows={RATIO_ROWS} />
-              </section>
-
-              <section id="sec-investors" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4">
-                <SectionHeading>Investors</SectionHeading>
-                <ShareholdingChart data={shareholding} />
               </section>
 
               <section id="sec-documents" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4">

@@ -128,7 +128,9 @@ export function ShareholdingChart({ data }: { data: ShareholdingRow[] }) {
             tick={{ fontSize: 11 }}
             stroke="hsl(var(--muted-foreground))"
             domain={[0, 100]}
-            unit="%"
+            ticks={[0, 25, 50, 75, 100]}
+            allowDataOverflow
+            tickFormatter={(v) => `${v}%`}
           />
           <Tooltip cursor={{ fill: "hsl(0 0% 50% / 0.08)" }} content={<ShTooltip />} />
           <Legend wrapperStyle={{ fontSize: 12 }} />
