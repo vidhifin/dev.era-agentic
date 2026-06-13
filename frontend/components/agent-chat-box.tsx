@@ -15,7 +15,6 @@ import {
   Plus,
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
-import { ScanLoader } from "@/components/scan-loader";
 
 interface Message {
   role: "user" | "assistant";
@@ -220,11 +219,15 @@ export function AgentChatBox({ ticker = "", initialQuestion = "" }: { ticker?: s
               </div>
             ))}
             {isLoading && (
-              <div className="flex gap-3">
+              <div className="flex gap-3" aria-label="Intrynsic is thinking">
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/20 text-accent">
                   <Bot className="h-4 w-4" />
                 </div>
-                <ScanLoader codename="DOCUMENTS" states={["PARSING QUERY", "RETRIEVING DOCUMENTS", "REASONING", "COMPILING ANSWER"]} />
+                <div className="flex items-center gap-1.5 rounded-xl bg-secondary/40 border border-border/40 px-3.5 py-3">
+                  <span className="h-1.5 w-1.5 rounded-full bg-accent animate-chat-dot" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-accent animate-chat-dot [animation-delay:0.15s]" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-accent animate-chat-dot [animation-delay:0.3s]" />
+                </div>
               </div>
             )}
           </div>
