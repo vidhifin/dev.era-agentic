@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""ERA data-quality layer — validate india_market.duckdb after each refresh and
+flag missing / stale / wrong data.
+
+WHY: the daily price feed is single-source (yfinance, NSE `.NS` + BSE `.BO`) and
+financials are a Screener scrape — both fail silently (a stale feed, a scraper
+regression that nulls a column, a bad tick). Nothing detected that before this.
+
+WHAT IT DOES: runs a battery of read-only checks against india_market.duckdb,
+emits FLAGS with a severity (ERROR / WARN / INFO), writes them to a SEPARATE
+data_quality.duckdb (so it never needs the write lock on the analytics DB and
+can run while the API is up), prints a human report, and sets an exit code:
+  0 = clean, 2 = warnings only, 3 = at least one ERROR.
+
+Null-rate regression is detected by comparing each field's current null-rate to
+the previous run stored in data_quality.duckdb (first run just seeds a baseline).
+
+USAGE:
+  python3 data_quality.py                          # default DB paths, human report
+  python3 data_quality.py --db PATH --dq-db PATH    # explicit
+  python3 data_quality.py --json                    # machine-readable summary
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import duckdb
+
+# Fields whose null-rate we track for scraper-regression detection (latest FY).
+TRACKED_FIN_FIELDS = [
+    "revenue", "net_profit", "eps", "operating_cash_flow",
+    "cash_equivalents", "shares_outstanding", "profit_before_tax",
+]
+NULL_RATE_JUMP_WARN = 5.0    # percentage points
+NULL_RATE_JUMP_ERROR = 15.0
+PRICE_FRESH_WARN_DAYS = 2
+PRICE_FRESH_ERROR_DAYS = 4
+OUTLIER_PCT = 50.0           # |day-over-day %| above this → review (often a split)
+SHAREHOLDING_TOL = 3.0       # |sum of pct − 100| above this → flag
+BS_IDENTITY_TOL = 0.05       # |equity − (equity_capital+reserves)| / equity
+
+
+def _fy_of(d: date) -> int:
+    """Indian fiscal year (ending March) that `d` falls in."""
+    return d.year if d.month >= 4 else d.year - 1
+
+
+class DQ:
+    def __init__(self, con: duckdb.DuckDBPyConnection, today: date):
+        self.con = con
+        self.today = today
+        self.flags: list[dict] = []
+
+    def flag(self, check: str, severity: str, detail: str, scope: str = "db",
+             symbol: str | None = None, value: float | None = None) -> None:
+        self.flags.append({
+            "check": check, "severity": severity, "scope": scope,
+            "symbol": symbol, "detail": detail, "value": value,
+        })
+
+    def _q(self, sql: str, params: list | None = None):
+        return self.con.execute(sql, params or []).fetchall()
+
+    # ── checks ────────────────────────────────────────────────────────────
+    def check_price_freshness(self):
+        latest = self._q("SELECT MAX(date) FROM prices")[0][0]
+        if latest is None:
+            self.flag("price_freshness", "ERROR", "prices table is empty")
+            return
+        days = (self.today - latest).days
+        sev = ("ERROR" if days > PRICE_FRESH_ERROR_DAYS
+               else "WARN" if days > PRICE_FRESH_WARN_DAYS else "INFO")
+        self.flag("price_freshness", sev,
+                  f"latest price date {latest} is {days} day(s) old", value=days)
+
+    def check_recent_price_coverage(self):
+        cutoff = self.today - timedelta(days=7)
+        for ex, in self._q("SELECT DISTINCT exchange FROM companies WHERE exchange IS NOT NULL"):
+            total = self._q("SELECT COUNT(*) FROM companies WHERE exchange=?", [ex])[0][0]
+            covered = self._q(
+                "SELECT COUNT(DISTINCT c.symbol) FROM companies c "
+                "JOIN prices p ON p.symbol=c.symbol AND p.date>=? WHERE c.exchange=?",
+                [cutoff, ex])[0][0]
+            pct = 100.0 * covered / total if total else 0.0
+            sev = "WARN" if pct < 60 else "INFO"
+            self.flag("price_coverage", sev,
+                      f"{ex}: {covered}/{total} companies ({pct:.0f}%) have a price in the last 7d",
+                      scope=ex, value=round(pct, 1))
+
+    def check_nonpositive_prices(self):
+        cutoff = self.today - timedelta(days=7)
+        bad = self._q(
+            "SELECT symbol, date, close FROM prices "
+            "WHERE date>=? AND (close IS NULL OR close<=0) ORDER BY date DESC LIMIT 50", [cutoff])
+        if bad:
+            for sym, d, cl in bad[:10]:
+                self.flag("nonpositive_price", "ERROR",
+                          f"close={cl} on {d}", scope="symbol", symbol=sym)
+            if len(bad) > 10:
+                self.flag("nonpositive_price", "ERROR",
+                          f"...and {len(bad)-10} more recent non-positive closes")
+
+    def check_price_outliers(self):
+        # Day-over-day move on the latest date per symbol; |%|>OUTLIER_PCT → review.
+        # Unadjusted prices → splits/bonuses legitimately produce big drops, so WARN.
+        rows = self._q(
+            """
+            WITH latest AS (SELECT MAX(date) d FROM prices),
+            two AS (
+              SELECT symbol, date, close,
+                     ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY date DESC) rn
+              FROM prices WHERE date <= (SELECT d FROM latest)
+            )
+            SELECT a.symbol, a.close, b.close
+            FROM two a JOIN two b ON a.symbol=b.symbol AND a.rn=1 AND b.rn=2
+            WHERE b.close IS NOT NULL AND b.close>0 AND a.close IS NOT NULL
+              AND abs(a.close/b.close - 1.0)*100 > ?
+            ORDER BY abs(a.close/b.close - 1.0) DESC LIMIT 30
+            """, [OUTLIER_PCT])
+        for sym, cur, prev in rows[:15]:
+            pct = (cur / prev - 1.0) * 100
+            self.flag("price_outlier", "WARN",
+                      f"{prev:.2f} → {cur:.2f} ({pct:+.0f}%) — verify (split/bonus vs bad tick)",
+                      scope="symbol", symbol=sym, value=round(pct, 1))
+
+    def check_financials_null_rates(self, dq):
+        fy = _fy_of(self.today)
+        base = self._q(
+            "SELECT COUNT(*) FROM financials WHERE quarter=0 AND year>=?", [fy - 10])[0][0]
+        if not base:
+            self.flag("null_rate", "INFO", "no recent annual rows to rate")
+            return
+        prev = dq.prev_null_rates()
+        for f in TRACKED_FIN_FIELDS:
+            nulls = self._q(
+                f"SELECT COUNT(*) FROM financials WHERE quarter=0 AND year>=? AND {f} IS NULL",
+                [fy - 10])[0][0]
+            rate = 100.0 * nulls / base
+            dq.record_null_rate(f, rate)
+            p = prev.get(f)
+            if p is None:
+                self.flag("null_rate", "INFO", f"{f}: {rate:.1f}% null (baseline seeded)",
+                          scope="field", value=round(rate, 1))
+            else:
+                jump = rate - p
+                sev = ("ERROR" if jump > NULL_RATE_JUMP_ERROR
+                       else "WARN" if jump > NULL_RATE_JUMP_WARN else "INFO")
+                msg = (f"{f}: {rate:.1f}% null (was {p:.1f}%, "
+                       f"{'+' if jump>=0 else ''}{jump:.1f}pp)")
+                self.flag("null_rate", sev, msg, scope="field", value=round(rate, 1))
+
+    def check_stale_financials(self):
+        fy = _fy_of(self.today)
+        # Companies that have prices (likely active) but whose latest annual year is old.
+        rows = self._q(
+            """
+            SELECT c.symbol, MAX(f.year) my
+            FROM companies c
+            JOIN financials f ON f.symbol=c.symbol AND f.quarter=0
+            WHERE c.symbol IN (SELECT DISTINCT symbol FROM prices WHERE date>=?)
+            GROUP BY c.symbol HAVING MAX(f.year) < ?
+            """, [self.today - timedelta(days=400), fy - 1])
+        if rows:
+            self.flag("stale_financials", "WARN",
+                      f"{len(rows)} actively-priced companies have no annual data for FY{fy-1} "
+                      f"(latest < {fy-1}); e.g. {', '.join(r[0] for r in rows[:8])}",
+                      value=len(rows))
+
+    def check_shareholding_sums(self):
+        rows = self._q(
+            """
+            WITH latest AS (
+              SELECT symbol, MAX(quarter_end) qe FROM shareholding GROUP BY symbol)
+            SELECT s.symbol, s.promoter_pct, s.fii_pct, s.dii_pct, s.public_pct
+            FROM shareholding s JOIN latest l ON s.symbol=l.symbol AND s.quarter_end=l.qe
+            WHERE s.promoter_pct IS NOT NULL AND s.public_pct IS NOT NULL
+            """)
+        bad = []
+        for sym, pr, fii, dii, pub in rows:
+            tot = sum(x or 0 for x in (pr, fii, dii, pub))
+            if abs(tot - 100.0) > SHAREHOLDING_TOL:
+                bad.append((sym, tot))
+        if bad:
+            for sym, tot in bad[:10]:
+                self.flag("shareholding_sum", "WARN",
+                          f"latest-quarter holdings sum to {tot:.1f}% (≠100)",
+                          scope="symbol", symbol=sym, value=round(tot, 1))
+            self.flag("shareholding_sum", "INFO",
+                      f"{len(bad)} companies with shareholding ≠100% (±{SHAREHOLDING_TOL})",
+                      value=len(bad))
+
+    def check_bs_identity(self):
+        # equity ≈ equity_capital + reserves (the Screener BS split).
+        rows = self._q(
+            """
+            WITH latest AS (
+              SELECT symbol, MAX(year) y FROM financials WHERE quarter=0 GROUP BY symbol)
+            SELECT f.symbol, f.equity, f.equity_capital, f.reserves
+            FROM financials f JOIN latest l ON f.symbol=l.symbol AND f.year=l.y AND f.quarter=0
+            WHERE f.equity IS NOT NULL AND f.equity_capital IS NOT NULL
+              AND f.reserves IS NOT NULL AND f.equity<>0
+            """)
+        bad = []
+        for sym, eq, ec, res in rows:
+            if abs(eq - (ec + res)) / abs(eq) > BS_IDENTITY_TOL:
+                bad.append(sym)
+        if bad:
+            self.flag("bs_identity", "WARN",
+                      f"{len(bad)} companies where equity ≠ equity_capital+reserves "
+                      f"(>{int(BS_IDENTITY_TOL*100)}%); e.g. {', '.join(bad[:8])}",
+                      value=len(bad))
+
+    def check_tax_consistency(self):
+        # PAT should not exceed PBT (would imply negative tax) beyond rounding.
+        rows = self._q(
+            """
+            WITH latest AS (
+              SELECT symbol, MAX(year) y FROM financials WHERE quarter=0 GROUP BY symbol)
+            SELECT f.symbol, f.profit_before_tax, f.net_profit
+            FROM financials f JOIN latest l ON f.symbol=l.symbol AND f.year=l.y AND f.quarter=0
+            WHERE f.profit_before_tax IS NOT NULL AND f.net_profit IS NOT NULL
+              AND f.net_profit > f.profit_before_tax * 1.02 AND f.profit_before_tax > 0
+            """)
+        if rows:
+            self.flag("tax_consistency", "WARN",
+                      f"{len(rows)} companies with PAT>PBT (negative implied tax); "
+                      f"e.g. {', '.join(r[0] for r in rows[:8])}", value=len(rows))
+
+    def run_all(self, dq):
+        checks = [
+            self.check_price_freshness, self.check_recent_price_coverage,
+            self.check_nonpositive_prices, self.check_price_outliers,
+            lambda: self.check_financials_null_rates(dq), self.check_stale_financials,
+            self.check_shareholding_sums, self.check_bs_identity, self.check_tax_consistency,
+        ]
+        for chk in checks:
+            name = getattr(chk, "__name__", "lambda")
+            try:
+                chk()
+            except Exception as e:  # noqa: BLE001 — one bad check shouldn't abort the run
+                self.flag(name, "INFO", f"check errored: {e!r}")
+
+
+class DQStore:
+    """Separate DuckDB for flags + null-rate baselines (no lock on analytics DB)."""
+    def __init__(self, path: str, run_ts: datetime):
+        self.con = duckdb.connect(path)
+        self.run_ts = run_ts
+        self.con.execute("""
+            CREATE TABLE IF NOT EXISTS dq_runs(
+              run_ts TIMESTAMP, total INTEGER, errors INTEGER, warns INTEGER)""")
+        self.con.execute("""
+            CREATE TABLE IF NOT EXISTS dq_flags(
+              run_ts TIMESTAMP, check_name VARCHAR, severity VARCHAR,
+              scope VARCHAR, symbol VARCHAR, detail VARCHAR, value DOUBLE)""")
+        self.con.execute("""
+            CREATE TABLE IF NOT EXISTS dq_null_rates(
+              run_ts TIMESTAMP, field VARCHAR, rate DOUBLE)""")
+        self._pending_rates: list[tuple] = []
+
+    def prev_null_rates(self) -> dict:
+        rows = self.con.execute(
+            "SELECT field, rate FROM dq_null_rates WHERE run_ts=("
+            "SELECT MAX(run_ts) FROM dq_null_rates)").fetchall()
+        return {f: r for f, r in rows}
+
+    def record_null_rate(self, field: str, rate: float):
+        self._pending_rates.append((self.run_ts, field, rate))
+
+    def persist(self, flags: list[dict]):
+        errs = sum(1 for f in flags if f["severity"] == "ERROR")
+        warns = sum(1 for f in flags if f["severity"] == "WARN")
+        self.con.execute("INSERT INTO dq_runs VALUES (?,?,?,?)",
+                         [self.run_ts, len(flags), errs, warns])
+        if flags:
+            self.con.executemany(
+                "INSERT INTO dq_flags VALUES (?,?,?,?,?,?,?)",
+                [(self.run_ts, f["check"], f["severity"], f["scope"],
+                  f["symbol"], f["detail"], f["value"]) for f in flags])
+        if self._pending_rates:
+            self.con.executemany("INSERT INTO dq_null_rates VALUES (?,?,?)", self._pending_rates)
+
+    def close(self):
+        self.con.close()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--db", default="india_market.duckdb")
+    ap.add_argument("--dq-db", default="data_quality.duckdb")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--today", default=None, help="override 'today' (YYYY-MM-DD) for tests")
+    args = ap.parse_args()
+
+    if not Path(args.db).exists():
+        print(f"ERROR: analytics DB not found: {args.db}", file=sys.stderr)
+        return 3
+
+    today = (datetime.strptime(args.today, "%Y-%m-%d").date()
+             if args.today else datetime.now().date())
+    run_ts = datetime.now()
+
+    con = duckdb.connect(args.db, read_only=True)
+    dq_store = DQStore(args.dq_db, run_ts)
+    dq = DQ(con, today)
+    dq.run_all(dq_store)
+    dq_store.persist(dq.flags)
+    con.close()
+
+    errs = [f for f in dq.flags if f["severity"] == "ERROR"]
+    warns = [f for f in dq.flags if f["severity"] == "WARN"]
+
+    if args.json:
+        print(json.dumps({"run_ts": run_ts.isoformat(), "errors": len(errs),
+                          "warns": len(warns), "flags": dq.flags}, default=str))
+    else:
+        print(f"\n=== ERA data-quality report — {run_ts:%Y-%m-%d %H:%M} ===")
+        print(f"ERRORS: {len(errs)}   WARNINGS: {len(warns)}   total flags: {len(dq.flags)}\n")
+        for sev in ("ERROR", "WARN", "INFO"):
+            group = [f for f in dq.flags if f["severity"] == sev]
+            if not group:
+                continue
+            print(f"── {sev} ({len(group)}) ──")
+            for f in group:
+                tag = f"[{f['symbol']}] " if f["symbol"] else ""
+                print(f"  {f['check']}: {tag}{f['detail']}")
+            print()
+
+    dq_store.close()
+    return 3 if errs else 2 if warns else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
