@@ -1369,7 +1369,8 @@ def save_financials(symbol: str, data: dict):
     return len(all_records)
 
 
-def build_financials(symbols: list, batch_size: int = 50, force: bool = False):
+def build_financials(symbols: list, batch_size: int = 50, force: bool = False,
+                     delay: float | None = None):
     """
     Scrape Screener.in for every symbol. ~1-2s per company → 2-4 hrs for 2000.
     Checkpoints every 50 companies so you can resume if interrupted.
@@ -1421,10 +1422,96 @@ def build_financials(symbols: list, batch_size: int = 50, force: bool = False):
             pbar.set_postfix(ok=success, fail=fail, sec=sector_filled)
         except Exception:
             fail += 1
-        time.sleep(SCRAPE_DELAY)
+        # Throttle: configurable delay + jitter (chunked refresh passes a larger
+        # value to stay well under Screener's rate limit on bulk runs).
+        _d = SCRAPE_DELAY if delay is None else delay
+        time.sleep(_d + random.random() * 0.5)
 
     print(f"\n   ✅  Financials done — {success:,} companies with data, {fail:,} with none, "
           f"{sector_filled:,} with sector filled.\n", flush=True)
+
+
+# Attempts ledger for the chunked refresh — symbol → last-attempt ISO date.
+# Lets a nightly run pick up where the last left off and avoid re-hammering
+# companies that genuinely can't advance (re-tried only every --max-age-days).
+_REFRESH_LEDGER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "refresh_attempts.json")
+
+
+def refresh_financials_chunked(chunk_size: int = 400, delay: float = 2.5,
+                               cutoff_year: int | None = None,
+                               max_age_days: int = 10,
+                               include_uncapped: bool = False) -> dict:
+    """Throttled, resumable bulk re-scrape — designed to refresh the whole
+    universe to its latest FY over several nights WITHOUT tripping Screener's
+    rate limit / IP block.
+
+    Each run re-scrapes up to `chunk_size` companies whose latest annual year is
+    below `cutoff_year` (default = current Indian FY), **most-behind first**, that
+    haven't been attempted in the last `max_age_days`. A larger `delay` (+jitter)
+    keeps throughput low; `_screener_get`'s backoff handles any transient 429/5xx.
+    Companies that advance to the latest FY drop out of the target naturally;
+    unrecoverable ones are retried at most once per `max_age_days`.
+
+    Run with the API stopped (it needs the DuckDB write lock). Returns a summary.
+    """
+    import json as _json
+    today = datetime.now().date()
+    cur_fy = today.year if today.month >= 4 else today.year - 1
+    cutoff = cur_fy if cutoff_year is None else cutoff_year
+
+    try:
+        with open(_REFRESH_LEDGER) as fh:
+            ledger = _json.load(fh)
+    except Exception:
+        ledger = {}
+    stale_before = (today - timedelta(days=max_age_days)).isoformat()
+
+    cap_clause = "" if include_uncapped else "AND co.cap_category IS NOT NULL"
+    con = get_db()
+    rows = con.execute(f"""
+        SELECT co.symbol, MAX(f.year) AS my
+        FROM companies co
+        JOIN financials f ON f.symbol = co.symbol AND f.quarter = 0
+        WHERE co.symbol IN (
+            SELECT DISTINCT symbol FROM prices
+            WHERE date >= CURRENT_DATE - INTERVAL 400 DAY
+        ) {cap_clause}
+        GROUP BY co.symbol
+        HAVING MAX(f.year) < ?
+        ORDER BY MAX(f.year) ASC, co.symbol
+    """, [cutoff]).fetchall()
+    con.close()
+
+    target = [s for s, _my in rows]
+    eligible = [s for s in target if ledger.get(s, "0000-00-00") < stale_before]
+    chunk = eligible[:chunk_size]
+
+    print(f"🧩  Chunked refresh → FY{cutoff}: {len(target)} below cutoff, "
+          f"{len(eligible)} eligible (idle ≥{max_age_days}d), doing {len(chunk)} "
+          f"this run @ {delay}s/req.", flush=True)
+    if not chunk:
+        print("   nothing to do this run.", flush=True)
+        return {"target": len(target), "eligible": 0, "done": 0, "pending": 0}
+
+    init_db()
+    build_financials(chunk, force=True, delay=delay)
+    populate_sector_benchmarks()
+
+    now_iso = today.isoformat()
+    for s in chunk:
+        ledger[s] = now_iso
+    try:
+        with open(_REFRESH_LEDGER, "w") as fh:
+            _json.dump(ledger, fh)
+    except Exception as e:
+        print(f"   ⚠️  could not write {_REFRESH_LEDGER}: {e}", flush=True)
+
+    pending = len(eligible) - len(chunk)
+    print(f"   ✅  chunk done ({len(chunk)}); ~{pending} eligible still pending "
+          f"(+ {len(target) - len(eligible)} attempted recently).", flush=True)
+    return {"target": len(target), "eligible": len(eligible),
+            "done": len(chunk), "pending": pending}
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -2747,6 +2834,14 @@ def main():
     parser.add_argument("--shareholding",action="store_true", help="Refresh shareholding only")
     parser.add_argument("--actions",     action="store_true", help="Refresh corporate actions only")
     parser.add_argument("--splits",      action="store_true", help="Ingest splits+bonuses: yfinance historical (Layer 1) + NSE/BSE bonus/split labels (Layer 2)")
+    parser.add_argument("--refresh-chunk", action="store_true",
+                        help="Throttled, resumable bulk financials refresh — re-scrape one "
+                             "chunk of companies below the latest FY (most-behind first), "
+                             "IP-safe. Schedule nightly to converge the whole universe.")
+    parser.add_argument("--chunk-size",  type=int,   default=400, help="Companies per --refresh-chunk run (default 400)")
+    parser.add_argument("--chunk-delay", type=float, default=2.5, help="Per-request delay (s) for --refresh-chunk; +jitter (default 2.5)")
+    parser.add_argument("--chunk-cutoff",type=int,   default=None, help="Refresh companies whose latest annual year < this (default: current FY)")
+    parser.add_argument("--chunk-max-age", type=int, default=10, help="Don't re-attempt a company seen within this many days (default 10)")
     parser.add_argument("--mergers",     action="store_true", help="Fetch merger/amalgamation announcements from NSE per-symbol (~47 min)")
     parser.add_argument("--prices",      action="store_true", help="(Re)build price history only")
     parser.add_argument("--reprice",     action="store_true", help="Clear empty fetched_dates and retry missing price dates")
@@ -2822,6 +2917,13 @@ def main():
     if getattr(args, "splits", False):
         # Both layers: yfinance historical splits/bonuses + NSE/BSE bonus/split labels.
         build_corp_splits_bonuses(load_companies())
+        print_stats()
+        return
+
+    if getattr(args, "refresh_chunk", False):
+        refresh_financials_chunked(
+            chunk_size=args.chunk_size, delay=args.chunk_delay,
+            cutoff_year=args.chunk_cutoff, max_age_days=args.chunk_max_age)
         print_stats()
         return
 

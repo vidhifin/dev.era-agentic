@@ -37,6 +37,11 @@ land on prod immediately; only check **code**/panel needs a `development→main`
       `stale_financials` → ~0. Verify `~/era-dev/rescrape_stale.log`.
 - [ ] **Verify tonight's splits back-fill** (`backfill_splits.sh`, 21:00 UTC). Check
       `~/era-dev/backfill_splits.log`; MOBAVENUE 5:1 should auto-resolve; TECHCON stays for review.
+- [x] **Chunked/throttled bulk-refresh mode** (instead of IP rotation, which evades Screener's
+      controls). `india_market.py --refresh-chunk` re-scrapes one IP-safe chunk/run (most-behind
+      first, attempts-ledger, ~2.5s/req +jitter +`_screener_get` backoff). Recurring nightly
+      `refresh_chunk.sh` converges the whole universe to the latest FY over several nights, then
+      no-ops. *To schedule on the box:* `30 22 * * * bash /home/ubuntu/era-dev/refresh_chunk.sh`.
 
 ### MEDIUM
 - [ ] **Triage tax_consistency (14).** Confirm each is a legit one-off (DTA/exceptional) vs a
