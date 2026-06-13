@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { DashboardLayout } from "@/components/dashboard-layout";
 import { AgentChatBox } from "@/components/agent-chat-box";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +14,12 @@ const CAPABILITIES = [
 ];
 
 export default function AIResearchPage() {
+  // Deep-link support: /ai-research?ticker=ITC&q=Explain… pre-fills the chat.
+  const [deep] = useState(() => {
+    if (typeof window === "undefined") return { ticker: "", q: "" };
+    const sp = new URLSearchParams(window.location.search);
+    return { ticker: (sp.get("ticker") || "").toUpperCase(), q: sp.get("q") || "" };
+  });
   return (
     <DashboardLayout
       pageIcon={<Bot className="h-4 w-4" />}
@@ -67,7 +74,7 @@ export default function AIResearchPage() {
         </div>
 
         {/* Chat */}
-        <AgentChatBox />
+        <AgentChatBox ticker={deep.ticker} initialQuestion={deep.q} />
       </div>
     </DashboardLayout>
   );

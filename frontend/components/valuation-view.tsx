@@ -11,7 +11,7 @@ import { ScanLoader } from "@/components/scan-loader";
 import { EraIntelligence } from "@/components/era-intelligence";
 import { useViewMode } from "@/components/view-mode-provider";
 import {
-  Calculator, TrendingUp, AlertTriangle, Download, Loader2, History,
+  Calculator, TrendingUp, AlertTriangle, Download, Loader2, History, Sparkles,
 } from "lucide-react";
 
 // Module-level cache: keeps the last valuation across route changes within the
@@ -933,25 +933,46 @@ function SimpleValuation({ result, onSeeFull, onWhy }: { result: any; onSeeFull:
   const pos = (x: number) => (b > a ? Math.max(0, Math.min(100, ((x - a) / (b - a)) * 100)) : 50);
   const bandL = pos(lo), bandW = Math.max(2, pos(hi) - pos(lo)), cmpP = pos(cmp);
 
+  const sym = result.ticker;
   const models: any[] = Array.isArray(result.models) ? result.models : [];
   const agree = models.filter((m) => (m.verdict || "").toUpperCase() === (result.overall_verdict || "").toUpperCase()).length;
 
+  // Top 1-2 plain-English reasons behind the gap.
+  const reasons: any[] = Array.isArray(result.gap_analysis) ? result.gap_analysis.slice(0, 2) : [];
+
+  // Growth from the P&L (oldest→newest series).
+  const pl = result.financials?.profit_loss?.rows || {};
+  const salesRow = pl["Sales"] || pl["Revenue"] || pl["Total Revenue"] || pl["Net Sales"] || [];
+  const patRow = pl["Net Profit"] || pl["Net profit"] || pl["PAT"] || pl["Profit after tax"] || [];
+  const revCagr = _cagr(salesRow, 3);
+  const patCagr = _cagr(patRow, 3);
+
+  // What the market is implicitly betting on (reverse DCF).
+  const rd = result.reverse_dcf || {};
+  const impG = typeof rd.implied_growth === "number" ? rd.implied_growth * 100 : null;
+  const histG = typeof rd.historical_rev_cagr === "number" ? rd.historical_rev_cagr * 100 : null;
+
+  // Cheap or pricey vs peers.
+  const myPE = result.pe_ratio, secPE = result.assumptions?.sector_multiples?.pe;
+
+  const chatHref = `/ai-research?ticker=${encodeURIComponent(sym)}&q=${encodeURIComponent(`Explain me the valuation and growth potential of ${sym} in simple easy to consume chunks.`)}`;
+
   return (
-    <div className="space-y-6 max-w-2xl mx-auto">
+    <div className="space-y-5 max-w-2xl mx-auto">
       <div className="text-center">
         <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">The verdict</p>
         <h2 className={cn("mt-1 text-3xl font-extrabold", up <= -15 ? "text-destructive" : up >= 15 ? "text-green-600 dark:text-green-500" : "text-primary")}>
           {result.overall_verdict}
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          {up >= 0 ? "+" : ""}{fmt(up)}% vs today's price{models.length ? ` · ${agree} of ${models.length} methods agree` : ""}
+          {name} ({sym}) · {up >= 0 ? "+" : ""}{fmt(up)}% vs today's price{models.length ? ` · ${agree}/${models.length} methods agree` : ""}
         </p>
       </div>
 
       {/* Fair value vs price */}
       <Card>
         <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
-          <span>What the numbers say it's worth</span>
+          <span>What the numbers say it&apos;s worth</span>
           <span>Today: ₹{fmt(cmp)}</span>
         </div>
         <div className="relative h-4 rounded-full bg-secondary/40 border border-border/40">
@@ -965,18 +986,59 @@ function SimpleValuation({ result, onSeeFull, onWhy }: { result: any; onSeeFull:
 
       <div className="grid grid-cols-3 gap-3">
         <StatCard label="Today's price" value={`₹${fmt(cmp)}`} />
-        <StatCard label="Looks worth (avg)" value={`₹${fmt(avg)}`} />
+        <StatCard label="Looks worth" value={`₹${fmt(avg)}`} sub={`₹${fmt(lo)}–₹${fmt(hi)}`} />
         <StatCard label="Upside" value={<span className={up >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive"}>{up >= 0 ? "+" : ""}{fmt(up)}%</span>} />
       </div>
 
+      {reasons.length > 0 && (
+        <Card title="Why?">
+          <ul className="space-y-2">
+            {reasons.map((r, i) => (
+              <li key={i} className="flex gap-2 text-sm">
+                <span className="text-primary">•</span>
+                <span><span className="font-medium">{r.title}</span>{r.detail ? ` — ${r.detail}` : ""}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {(revCagr != null || patCagr != null || result.roe != null || result.dividend_yield != null) && (
+        <Card title="Is it a good business?">
+          <div className="grid sm:grid-cols-2 gap-x-8 gap-y-1.5">
+            {revCagr != null && <Row label="Sales growth (3-yr)" value={<CagrCell v={revCagr} />} />}
+            {patCagr != null && <Row label="Profit growth (3-yr)" value={<CagrCell v={patCagr} />} />}
+            {result.roe != null && <Row label="Return on equity" value={`${fmt(result.roe)}%`} />}
+            {result.dividend_yield != null && <Row label="Dividend yield" value={`${fmt(result.dividend_yield)}%`} />}
+          </div>
+        </Card>
+      )}
+
+      {impG != null && histG != null && (
+        <Card title="What the market is betting on">
+          <p className="text-sm leading-relaxed text-foreground/90">
+            At today&apos;s price, the market is pricing in roughly <span className="font-semibold">{impG.toFixed(0)}%</span> growth a year. {name} has grown about <span className="font-semibold">{histG.toFixed(0)}%</span> a year historically — {impG > histG + 2 ? "so the price assumes it speeds up, which is optimistic." : impG < histG - 2 ? "less than its track record, so expectations look modest." : "roughly in line with its past."}
+          </p>
+        </Card>
+      )}
+
+      {typeof myPE === "number" && typeof secPE === "number" && secPE > 0 && (
+        <Card title="Versus its peers">
+          <p className="text-sm text-foreground/90">
+            It trades at a P/E of <span className="font-semibold">{fmt(myPE)}</span> vs about <span className="font-semibold">{fmt(secPE)}</span> for its sector — {myPE > secPE * 1.1 ? "pricier than peers." : myPE < secPE * 0.9 ? "cheaper than peers." : "in line with peers."}
+          </p>
+        </Card>
+      )}
+
       <Card>
         <p className="text-sm leading-relaxed text-foreground/90">{takeaway}</p>
-        <p className="mt-2 text-xs text-muted-foreground">This is an automated estimate, not investment advice. Models rely on assumptions that may be wrong.</p>
+        <p className="mt-2 text-xs text-muted-foreground">Automated estimate, not investment advice. Models rely on assumptions that may be wrong.</p>
       </Card>
 
       <div className="flex flex-wrap justify-center gap-3">
-        <Button onClick={onWhy} className="gap-2"><Calculator className="h-4 w-4" /> Why is it {(result.overall_verdict || "").toLowerCase()}?</Button>
-        <Button variant="outline" onClick={onSeeFull}>See the full analysis →</Button>
+        <Button asChild className="gap-2"><a href={chatHref}><Sparkles className="h-4 w-4" /> Ask Intrynsic to explain</a></Button>
+        <Button variant="outline" onClick={onWhy} className="gap-2"><Calculator className="h-4 w-4" /> Why is it {(result.overall_verdict || "").toLowerCase()}?</Button>
+        <Button variant="ghost" onClick={onSeeFull}>See the full analysis →</Button>
       </div>
     </div>
   );

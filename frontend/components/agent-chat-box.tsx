@@ -45,10 +45,10 @@ function getAnonId(): string {
   return id;
 }
 
-export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
+export function AgentChatBox({ ticker = "", initialQuestion = "" }: { ticker?: string; initialQuestion?: string }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [sources, setSources] = useState<string[]>([]);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initialQuestion);
   const [isLoading, setIsLoading] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const sessionIdRef = useRef<string>("");
@@ -63,6 +63,10 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
 
   // Reset session when the ticker changes.
   useEffect(() => { startNewChat(); /* eslint-disable-next-line */ }, [ticker]);
+
+  // Pre-fill the composer from a deep link (e.g. an "Ask Intrynsic" button).
+  // Runs after the reset above so the question survives.
+  useEffect(() => { if (initialQuestion) setInput(initialQuestion); }, [initialQuestion, ticker]);
 
   function startNewChat() {
     setMessages([]);
@@ -252,7 +256,7 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
               className="flex-1 bg-secondary/50 border-border/50 focus:border-accent/50 focus:ring-accent/20"
             />
             <Button
-              onClick={handleSend}
+              onClick={() => handleSend()}
               disabled={!input.trim() || isLoading}
               className="bg-accent hover:bg-accent/90 text-accent-foreground glow-ai"
             >
