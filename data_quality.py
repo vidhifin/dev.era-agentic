@@ -117,8 +117,15 @@ NULL_RATE_JUMP_ERROR = 15.0
 PRICE_FRESH_WARN_DAYS = 2
 PRICE_FRESH_ERROR_DAYS = 4
 OUTLIER_PCT = 50.0           # |day-over-day %| above this → review (often a split)
-SHAREHOLDING_TOL = 3.0       # |sum of pct − 100| above this → flag
+SHAREHOLDING_OVER_TOL = 1.0  # flag only if the 4 buckets sum to >100 (impossible)
+PROMOTER_MAX_PCT = 75.0      # SEBI min public shareholding 25% → promoter ≤ 75%
 BS_IDENTITY_TOL = 0.05       # |equity − (equity_capital+reserves)| / equity
+# Effective tax rate = (PBT − PAT) / PBT. Negative tax (credits/DTA) is NORMAL,
+# so we DON'T flag PAT>PBT per se — only an implausible rate (likely a data error
+# or a swapped/mis-scraped line). Wide band to avoid penalising real one-offs.
+TAX_RATE_MIN = -0.60
+TAX_RATE_MAX = 0.65
+TAX_MATERIAL_PBT_CR = 50.0   # ignore tiny-PBT cos (small base → huge % artefacts)
 
 
 def _fy_of(d: date) -> int:
@@ -183,7 +190,9 @@ class DQ:
 
     def check_price_outliers(self):
         # Day-over-day move on the latest date per symbol; |%|>OUTLIER_PCT → review.
-        # Unadjusted prices → splits/bonuses legitimately produce big drops, so WARN.
+        # Only symbols in `companies` (orphan/delisted price-only symbols are
+        # excluded — see check_orphan_symbols). A move that coincides with a known
+        # split/bonus (corporate_actions) is suppressed (expected on unadjusted data).
         rows = self._q(
             """
             WITH latest AS (SELECT MAX(date) d FROM prices),
@@ -192,17 +201,43 @@ class DQ:
                      ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY date DESC) rn
               FROM prices WHERE date <= (SELECT d FROM latest)
             )
-            SELECT a.symbol, a.close, b.close
+            SELECT a.symbol, a.date, a.close, b.close
             FROM two a JOIN two b ON a.symbol=b.symbol AND a.rn=1 AND b.rn=2
+            JOIN companies c ON c.symbol = a.symbol
             WHERE b.close IS NOT NULL AND b.close>0 AND a.close IS NOT NULL
               AND abs(a.close/b.close - 1.0)*100 > ?
-            ORDER BY abs(a.close/b.close - 1.0) DESC LIMIT 30
+            ORDER BY abs(a.close/b.close - 1.0) DESC LIMIT 40
             """, [OUTLIER_PCT])
-        for sym, cur, prev in rows[:15]:
+        shown = 0
+        for sym, dt, cur, prev in rows:
+            if shown >= 15:
+                break
+            # Suppress if a split/bonus is recorded near this date (expected drop).
+            ca = self._q(
+                "SELECT count(*) FROM corporate_actions WHERE symbol=? "
+                "AND action_type IN ('split','bonus') "
+                "AND abs(date_diff('day', date, ?)) <= 7", [sym, dt])
+            if ca and ca[0][0]:
+                continue
             pct = (cur / prev - 1.0) * 100
             self.flag("price_outlier", "WARN",
-                      f"{prev:.2f} → {cur:.2f} ({pct:+.0f}%) — verify (split/bonus vs bad tick)",
+                      f"{prev:.2f} → {cur:.2f} ({pct:+.0f}%) — verify (bad tick? no split/bonus on record)",
                       scope="symbol", symbol=sym, value=round(pct, 1))
+            shown += 1
+
+    def check_orphan_symbols(self):
+        # Symbols with recent prices but no `companies` row (delisted/renamed).
+        # Reported so they're visible for cleanup; excluded from the price checks.
+        cutoff = self.today - timedelta(days=7)
+        rows = self._q(
+            "SELECT DISTINCT p.symbol FROM prices p "
+            "LEFT JOIN companies c ON c.symbol=p.symbol "
+            "WHERE p.date>=? AND c.symbol IS NULL", [cutoff])
+        if rows:
+            self.flag("orphan_symbols", "INFO",
+                      f"{len(rows)} symbols have recent prices but no company record "
+                      f"(delisted/renamed — excluded from price checks); "
+                      f"e.g. {', '.join(r[0] for r in rows[:8])}", value=len(rows))
 
     def check_financials_null_rates(self, dq):
         fy = _fy_of(self.today)
@@ -256,19 +291,29 @@ class DQ:
             FROM shareholding s JOIN latest l ON s.symbol=l.symbol AND s.quarter_end=l.qe
             WHERE s.promoter_pct IS NOT NULL AND s.public_pct IS NOT NULL
             """)
-        bad = []
+        # We only store promoter/FII/DII/public; Government/Others buckets aren't
+        # captured, so sum<100 is EXPECTED (the residual is uncaptured holders) and
+        # NOT flagged. We flag: (a) sum>100 — impossible, a real over-count/error;
+        # (b) promoter>75% — SEBI minimum-public-shareholding (≥25%) check / verify.
+        # (FII/DII caps are sector-specific and not enforced here.)
+        over, mps = [], []
         for sym, pr, fii, dii, pub in rows:
             tot = sum(x or 0 for x in (pr, fii, dii, pub))
-            if abs(tot - 100.0) > SHAREHOLDING_TOL:
-                bad.append((sym, tot))
-        if bad:
-            for sym, tot in bad[:10]:
-                self.flag("shareholding_sum", "WARN",
-                          f"latest-quarter holdings sum to {tot:.1f}% (≠100)",
-                          scope="symbol", symbol=sym, value=round(tot, 1))
-            self.flag("shareholding_sum", "INFO",
-                      f"{len(bad)} companies with shareholding ≠100% (±{SHAREHOLDING_TOL})",
-                      value=len(bad))
+            if tot > 100.0 + SHAREHOLDING_OVER_TOL:
+                over.append((sym, tot))
+            if pr is not None and pr > PROMOTER_MAX_PCT:
+                mps.append((sym, pr))
+        for sym, tot in sorted(over, key=lambda x: -x[1])[:10]:
+            self.flag("shareholding_sum", "WARN",
+                      f"holdings sum to {tot:.1f}% (>100 — over-counted, data error)",
+                      scope="symbol", symbol=sym, value=round(tot, 1))
+        for sym, pr in sorted(mps, key=lambda x: -x[1])[:10]:
+            self.flag("shareholding_mps", "WARN",
+                      f"promoter {pr:.1f}% > {PROMOTER_MAX_PCT:.0f}% (public <25% — MPS/verify)",
+                      scope="symbol", symbol=sym, value=round(pr, 1))
+        if len(mps) > 10:
+            self.flag("shareholding_mps", "INFO",
+                      f"{len(mps)} companies with promoter > {PROMOTER_MAX_PCT:.0f}%", value=len(mps))
 
     def check_bs_identity(self):
         # equity ≈ equity_capital + reserves (the Screener BS split).
@@ -292,7 +337,12 @@ class DQ:
                       value=len(bad))
 
     def check_tax_consistency(self):
-        # PAT should not exceed PBT (would imply negative tax) beyond rounding.
+        # PAT = PBT − tax. Negative tax (credits / deferred-tax assets) is NORMAL,
+        # so PAT>PBT alone is NOT flagged. We flag only an IMPLAUSIBLE effective
+        # tax rate (PBT−PAT)/PBT outside [TAX_RATE_MIN, TAX_RATE_MAX] — the figures
+        # don't reconcile even after allowing negative tax (likely a swapped/
+        # mis-scraped line). A true identity check would need an independently
+        # sourced tax line; until then this band catches the genuine outliers.
         rows = self._q(
             """
             WITH latest AS (
@@ -300,17 +350,27 @@ class DQ:
             SELECT f.symbol, f.profit_before_tax, f.net_profit
             FROM financials f JOIN latest l ON f.symbol=l.symbol AND f.year=l.y AND f.quarter=0
             WHERE f.profit_before_tax IS NOT NULL AND f.net_profit IS NOT NULL
-              AND f.net_profit > f.profit_before_tax * 1.02 AND f.profit_before_tax > 0
+              AND f.profit_before_tax > 0
             """)
-        if rows:
+        bad = []
+        for sym, pbt, pat in rows:
+            if pbt < TAX_MATERIAL_PBT_CR:      # skip small-base % artefacts
+                continue
+            rate = (pbt - pat) / pbt          # effective tax rate; <0 = tax credit
+            if rate < TAX_RATE_MIN or rate > TAX_RATE_MAX:
+                bad.append((sym, rate))
+        for sym, rate in sorted(bad, key=lambda x: x[1])[:10]:
             self.flag("tax_consistency", "WARN",
-                      f"{len(rows)} companies with PAT>PBT (negative implied tax); "
-                      f"e.g. {', '.join(r[0] for r in rows[:8])}", value=len(rows))
+                      f"effective tax rate {rate*100:.0f}% — PBT/PAT don't reconcile (verify)",
+                      scope="symbol", symbol=sym, value=round(rate * 100, 1))
+        if len(bad) > 10:
+            self.flag("tax_consistency", "INFO",
+                      f"{len(bad)} companies with implausible effective tax rate", value=len(bad))
 
     def run_all(self, dq):
         checks = [
             self.check_price_freshness, self.check_recent_price_coverage,
-            self.check_nonpositive_prices, self.check_price_outliers,
+            self.check_nonpositive_prices, self.check_price_outliers, self.check_orphan_symbols,
             lambda: self.check_financials_null_rates(dq), self.check_stale_financials,
             self.check_shareholding_sums, self.check_bs_identity, self.check_tax_consistency,
         ]
