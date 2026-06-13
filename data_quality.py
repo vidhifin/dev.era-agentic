@@ -23,12 +23,70 @@ USAGE:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import duckdb
+
+
+def _issue_key(check: str, scope: str, symbol: str | None) -> str:
+    """Stable key so an issue is tracked across runs (and resolved when gone)."""
+    raw = f"{check}|{scope}|{symbol or ''}"
+    return hashlib.sha1(raw.encode()).hexdigest()[:16]
+
+
+def sync_to_postgres(flags: list[dict], run_ts: datetime, trigger: str) -> dict | None:
+    """Reconcile ERROR/WARN flags into the shared-cache Postgres dq_issues table:
+    present-now → open (refresh), previously-open & gone → resolved (timestamp).
+    Records the run in dq_runs. Graceful no-op if Postgres/era-server isn't
+    reachable (so the script still works standalone / in CI without PG).
+    Returns a summary dict, or None if the sync was skipped.
+    """
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "era-server"))
+        from db.engine import CacheSessionLocal       # type: ignore
+        from db.models import DqIssue, DqRun           # type: ignore
+    except Exception as e:  # noqa: BLE001
+        print(f"[dq] Postgres sync skipped (import): {e}", flush=True)
+        return None
+
+    tracked = [f for f in flags if f["severity"] in ("ERROR", "WARN")]
+    errors = sum(1 for f in flags if f["severity"] == "ERROR")
+    warns = sum(1 for f in flags if f["severity"] == "WARN")
+    try:
+        with CacheSessionLocal() as s:
+            present_keys = set()
+            for f in tracked:
+                key = _issue_key(f["check"], f["scope"], f.get("symbol"))
+                present_keys.add(key)
+                row = s.get(DqIssue, key)
+                if row is None:
+                    s.add(DqIssue(
+                        issue_key=key, check_name=f["check"], severity=f["severity"],
+                        scope=f["scope"], symbol=f.get("symbol"), detail=f["detail"],
+                        value=f.get("value"), status="open",
+                        first_seen=run_ts, last_seen=run_ts, resolved_at=None))
+                else:
+                    row.severity = f["severity"]; row.detail = f["detail"]
+                    row.value = f.get("value"); row.last_seen = run_ts
+                    row.status = "open"; row.resolved_at = None
+            # Resolve issues that were open but no longer appear.
+            resolved = 0
+            for row in s.query(DqIssue).filter(DqIssue.status == "open").all():
+                if row.issue_key not in present_keys:
+                    row.status = "resolved"; row.resolved_at = run_ts
+                    resolved += 1
+            s.add(DqRun(run_ts=run_ts, trigger=trigger, total=len(flags),
+                        errors=errors, warns=warns, resolved=resolved))
+            s.commit()
+        print(f"[dq] Postgres sync OK: {len(tracked)} open, {resolved} resolved", flush=True)
+        return {"open": len(tracked), "resolved": resolved, "errors": errors, "warns": warns}
+    except Exception as e:  # noqa: BLE001
+        print(f"[dq] Postgres sync failed: {e}", flush=True)
+        return None
 
 # Fields whose null-rate we track for scraper-regression detection (latest FY).
 TRACKED_FIN_FIELDS = [
@@ -294,6 +352,9 @@ def main() -> int:
     ap.add_argument("--dq-db", default="data_quality.duckdb")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--today", default=None, help="override 'today' (YYYY-MM-DD) for tests")
+    ap.add_argument("--trigger", default="cron", help="run origin recorded in dq_runs (cron|manual|api)")
+    ap.add_argument("--no-postgres", action="store_true", help="skip the shared-cache Postgres sync")
+    ap.add_argument("--no-alert", action="store_true", help="never send Slack/email even on errors")
     args = ap.parse_args()
 
     if not Path(args.db).exists():
@@ -331,7 +392,48 @@ def main() -> int:
             print()
 
     dq_store.close()
+
+    # Reconcile into the shared-cache Postgres (powers the admin panel).
+    if not args.no_postgres:
+        sync_to_postgres(dq.flags, run_ts, args.trigger)
+
+    # Alert on errors (Slack + email), with counts + a link to the panel.
+    if errs and not args.no_alert:
+        send_alerts(errs, warns, run_ts)
+
     return 3 if errs else 2 if warns else 0
+
+
+def send_alerts(errs: list[dict], warns: list[dict], run_ts: datetime) -> None:
+    import os
+    panel = os.getenv("ERA_PANEL_URL", "https://intrynsic.ai/admin/data-quality")
+    line = (f"⚠️ ERA data-quality: {len(errs)} ERROR, {len(warns)} WARN "
+            f"({run_ts:%Y-%m-%d %H:%M}). Panel: {panel}")
+    hook = os.getenv("ERA_ALERT_WEBHOOK", "").strip()
+    if hook:
+        try:
+            import requests
+            requests.post(hook, json={"text": line}, timeout=10)
+        except Exception as e:  # noqa: BLE001
+            print(f"[dq] slack alert failed: {e}", flush=True)
+    key = os.getenv("RESEND_API_KEY", "").strip()
+    to = os.getenv("ERA_ADMIN_EMAIL", "").strip()
+    if key and to:
+        try:
+            import resend
+            resend.api_key = key
+            items = "".join(
+                f"<li><b>{e['check']}</b> {(e.get('symbol') or '')}: {e['detail']}</li>"
+                for e in errs[:25])
+            html = (f"<h3>ERA data-quality alert</h3>"
+                    f"<p>{len(errs)} ERROR, {len(warns)} WARN at {run_ts:%Y-%m-%d %H:%M}.</p>"
+                    f"<ul>{items}</ul>"
+                    f'<p><a href="{panel}">Open the Data-Quality panel →</a></p>')
+            resend.Emails.send({
+                "from": "Intrynsic <hello@intrynsic.ai>", "to": [to],
+                "subject": f"⚠️ ERA data-quality: {len(errs)} errors", "html": html})
+        except Exception as e:  # noqa: BLE001
+            print(f"[dq] email alert failed: {e}", flush=True)
 
 
 if __name__ == "__main__":
