@@ -3,12 +3,12 @@
 import { AppSidebar } from "@/components/app-sidebar";
 import { MacroTicker } from "@/components/macro-ticker";
 import { ScreenerView } from "@/components/screener-view";
+import { ViewModeToggle } from "@/components/view-mode-toggle";
 import {
   LayoutDashboard, Filter, Bot, User, MoreHorizontal, Menu, TrendingUp, Search,
 } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import Link from "next/link";
 
 // ── Sidebar width hook (mirrors dashboard) ──────────────────────────────────
 function useSidebarWidth(): string {
@@ -86,9 +86,7 @@ export default function ScreenerPage() {
             <span className="text-base font-semibold tracking-tight">Intrynsic<span className="text-primary"> AI</span></span>
           </div>
           <div className="flex-1" />
-          <Link href="/screener" className="flex items-center gap-1.5 rounded-lg bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary">
-            <Filter className="h-3.5 w-3.5" /> Screener
-          </Link>
+          <ViewModeToggle />
         </div>
 
         {/* Desktop sticky bar */}
@@ -97,9 +95,12 @@ export default function ScreenerPage() {
             <Filter className="h-4 w-4 text-primary" />
             <span className="text-sm font-semibold">Stock Screener</span>
           </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Search className="h-3.5 w-3.5" />
-            Filter across 5,200+ NSE &amp; BSE instruments
+          <div className="flex items-center gap-4">
+            <div className="hidden xl:flex items-center gap-2 text-xs text-muted-foreground">
+              <Search className="h-3.5 w-3.5" />
+              Filter across 5,200+ NSE &amp; BSE instruments
+            </div>
+            <ViewModeToggle />
           </div>
         </div>
 

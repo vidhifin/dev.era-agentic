@@ -2,6 +2,7 @@
 
 import { AppSidebar } from "@/components/app-sidebar";
 import { MacroTicker } from "@/components/macro-ticker";
+import { ViewModeToggle } from "@/components/view-mode-toggle";
 import { StockHeader } from "@/components/stock-header";
 import { MetricsCard } from "@/components/metrics-card";
 import { StockChart } from "@/components/stock-chart";
@@ -495,11 +496,13 @@ function DashboardContent() {
             </span>
           </div>
           <TickerSearchBar currentTicker={ticker} isMobile={true} />
+          <ViewModeToggle />
         </div>
 
         {/* ── Desktop sticky search bar — full-width, prominent ── */}
-        <div className="hidden lg:block sticky top-0 z-20 px-6 py-4 border-b border-border/30 bg-background/80 backdrop-blur-md">
-          <TickerSearchBar currentTicker={ticker} isMobile={false} />
+        <div className="hidden lg:flex items-center gap-4 sticky top-0 z-20 px-6 py-4 border-b border-border/30 bg-background/80 backdrop-blur-md">
+          <div className="flex-1"><TickerSearchBar currentTicker={ticker} isMobile={false} /></div>
+          <ViewModeToggle />
         </div>
 
         {/* ── Page content ── */}
