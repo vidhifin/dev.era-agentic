@@ -121,16 +121,16 @@ const QUARTER_ROWS: RowDef[] = [
 // Single-page section navigation (replaces the old tab set). All sections render
 // on one scrollable page; the nav sticks to the top, click scrolls to a section,
 // and the active item tracks the scroll position (scroll-spy).
-const SECTIONS: { id: string; label: string }[] = [
+const SECTIONS: { id: string; label: string; pro?: boolean }[] = [
   { id: "overview", label: "Overview" },
   { id: "chart", label: "Chart" },
   { id: "analysis", label: "Analysis" },
   { id: "peers", label: "Peers" },
-  { id: "quarters", label: "Quarters" },
-  { id: "pnl", label: "Profit & Loss" },
-  { id: "balance", label: "Balance Sheet" },
-  { id: "cashflow", label: "Cash Flow" },
-  { id: "ratios", label: "Ratios" },
+  { id: "quarters", label: "Quarters", pro: true },
+  { id: "pnl", label: "Profit & Loss", pro: true },
+  { id: "balance", label: "Balance Sheet", pro: true },
+  { id: "cashflow", label: "Cash Flow", pro: true },
+  { id: "ratios", label: "Ratios", pro: true },
   { id: "investors", label: "Investors" },
   { id: "documents", label: "Documents" },
 ];
@@ -755,6 +755,7 @@ function DashboardContent() {
                     aria-current={activeSection === s.id ? "true" : undefined}
                     className={cn(
                       "shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors",
+                      s.pro && "pro-only",
                       activeSection === s.id
                         ? "bg-primary/20 text-primary"
                         : "text-muted-foreground hover:text-foreground hover:bg-muted/50",
@@ -774,7 +775,7 @@ function DashboardContent() {
                 <IndexComparisonChart ticker={ticker} />
                 <ShareholdingChart data={shareholding} />
                 {/* Proper financials from /api/financials (same source as Valuation) */}
-                <div className="glass-card rounded-xl p-6 space-y-4">
+                <div className="glass-card rounded-xl p-6 space-y-4 pro-only">
                   <div>
                     <h3 className="text-lg font-semibold">Financial Results</h3>
                     <p className="text-sm text-muted-foreground">Annual profit &amp; loss (₹ crore)</p>
@@ -829,27 +830,27 @@ function DashboardContent() {
                 </MountOnView>
               </section>
 
-              <section id="sec-quarters" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4">
+              <section id="sec-quarters" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4 pro-only">
                 <SectionHeading>Quarters</SectionHeading>
                 <StatementTable periods={fin.quarterly} rows={QUARTER_ROWS} />
               </section>
 
-              <section id="sec-pnl" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4">
+              <section id="sec-pnl" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4 pro-only">
                 <SectionHeading>Profit &amp; Loss</SectionHeading>
                 <StatementTable periods={fin.annual} rows={plRows(stockData.sector)} />
               </section>
 
-              <section id="sec-balance" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4">
+              <section id="sec-balance" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4 pro-only">
                 <SectionHeading>Balance Sheet</SectionHeading>
                 <StatementTable periods={fin.annual} rows={BS_ROWS} />
               </section>
 
-              <section id="sec-cashflow" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4">
+              <section id="sec-cashflow" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4 pro-only">
                 <SectionHeading>Cash Flow</SectionHeading>
                 <StatementTable periods={fin.annual} rows={CF_ROWS} />
               </section>
 
-              <section id="sec-ratios" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4">
+              <section id="sec-ratios" className="scroll-mt-[120px] lg:scroll-mt-24 space-y-4 pro-only">
                 <SectionHeading>Ratios</SectionHeading>
                 <StatementTable periods={fin.annual} rows={RATIO_ROWS} />
               </section>

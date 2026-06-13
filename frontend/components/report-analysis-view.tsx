@@ -295,7 +295,7 @@ export function ReportAnalysisView() {
                 ))}
               </div>
 
-              <div className="space-y-4">
+              <div className="space-y-4 pro-only">
                 <h3 className="text-lg font-semibold flex items-center gap-2">
                   <Target className="h-5 w-5 text-primary" /> Promise Breakdown
                 </h3>

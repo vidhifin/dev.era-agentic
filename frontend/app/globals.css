@@ -386,6 +386,14 @@
   .intrynsic-view-scan { display: none; }
 }
 
+/* ── View-mode visibility helpers ─────────────────────────────────────────────
+   Driven by <html data-view="simple|pro"> (set by ViewModeProvider).
+   .pro-only   → visible in Pro, hidden in Simple (dense tables, advanced cards)
+   .simple-only→ hidden in Pro, visible in Simple (beginner summaries / notes)   */
+[data-view="simple"] .pro-only { display: none !important; }
+.simple-only { display: none; }
+[data-view="simple"] .simple-only { display: revert; }
+
 /* ── AI chat "thinking" bouncing dots ─────────────────────────────────────── */
 .animate-chat-dot {
   animation: chatDot 1.2s infinite ease-in-out;
