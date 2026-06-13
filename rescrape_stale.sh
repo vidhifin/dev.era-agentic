@@ -45,5 +45,29 @@ pm2 restart $PM2_APPS >> "$LOG" 2>&1
 "$PY" data_quality.py --db "$REPO/india_market.duckdb" --dq-db "$REPO/data_quality.duckdb" \
     --trigger manual --no-alert >> "$LOG" 2>&1 || true
 
+# Post a one-line result summary to Slack (#era-data-quality) so the outcome is
+# visible even if no one is watching. Webhook read from .env (cron has a bare env).
+HOOK=$(grep -E '^ERA_ALERT_WEBHOOK=' "$REPO/.env" 2>/dev/null | head -1 | cut -d= -f2-)
+if [ -n "$HOOK" ]; then
+  SUMMARY=$("$PY" - <<'PYS'
+import duckdb
+c = duckdb.connect("/home/ubuntu/india_market.duckdb", read_only=True)
+def yr(s):
+    r = c.execute("SELECT MAX(year) FROM financials WHERE symbol=? AND quarter=0", [s]).fetchone()
+    return f"FY{r[0]}" if r and r[0] else "—"
+stale = c.execute("""SELECT COUNT(*) FROM (
+  SELECT co.symbol FROM companies co JOIN financials f ON f.symbol=co.symbol AND f.quarter=0
+  WHERE co.cap_category IS NOT NULL
+    AND co.symbol IN (SELECT DISTINCT symbol FROM prices WHERE date>=CURRENT_DATE-INTERVAL 400 DAY)
+  GROUP BY co.symbol HAVING MAX(f.year) < 2025)""").fetchone()[0]
+c.close()
+print(f"recoverable stale (FY<2025): {stale}  |  COLPAL {yr('COLPAL')} · AUBANK {yr('AUBANK')} · ALKYLAMINE {yr('ALKYLAMINE')}")
+PYS
+)
+  curl -s -X POST -H 'Content-type: application/json' \
+    --data "{\"text\":\":robot_face: ERA stale re-scrape finished. ${SUMMARY}  ( <https://dev.intrynsic.ai/admin/data-quality|DQ panel> )\"}" \
+    "$HOOK" >> "$LOG" 2>&1
+fi
+
 echo "$(date '+%F %T')  stale re-scrape complete" >> "$LOG"
 crontab -l 2>/dev/null | grep -v 'rescrape_stale.sh' | crontab - 2>/dev/null || true
