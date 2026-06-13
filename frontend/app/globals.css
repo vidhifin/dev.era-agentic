@@ -360,30 +360,67 @@
   50% { opacity: 0.2; }
 }
 
-/* ── Simple/Pro view-mode scan transition ─────────────────────────────────── */
-.intrynsic-view-scan {
+/* ── Simple/Pro view-mode GLITCH transition ───────────────────────────────── */
+.intrynsic-view-glitch {
   position: fixed;
   inset: 0;
   z-index: 9999;
   pointer-events: none;
   overflow: hidden;
+  mix-blend-mode: screen;
+  animation: vmGlitchFlicker 0.45s steps(3, end) forwards;
 }
-.intrynsic-view-scan__line {
+/* Chromatic-aberration tear layers — cyan + gold scan bands jittering opposite ways */
+.intrynsic-view-glitch::before,
+.intrynsic-view-glitch::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.intrynsic-view-glitch::before {
+  background: repeating-linear-gradient(0deg, transparent 0 3px, rgba(11, 240, 200, 0.10) 3px 4px);
+  animation: vmGlitchTearA 0.45s steps(2, end) forwards;
+}
+.intrynsic-view-glitch::after {
+  background: repeating-linear-gradient(0deg, transparent 0 6px, rgba(240, 180, 41, 0.12) 6px 7px);
+  animation: vmGlitchTearB 0.45s steps(2, end) forwards;
+}
+/* Displaced bright slice that jumps down the screen */
+.intrynsic-view-glitch__bar {
   position: absolute;
   left: 0;
   right: 0;
-  height: 2px;
-  background: var(--primary);
-  opacity: 0.85;
-  box-shadow: 0 0 12px 1px var(--primary);
-  animation: intrynsicViewScan 0.6s linear forwards;
+  height: 14%;
+  background: linear-gradient(90deg, transparent, rgba(240, 180, 41, 0.20), transparent);
+  box-shadow: 0 0 18px rgba(240, 180, 41, 0.45);
+  animation: vmGlitchSlice 0.45s steps(4, end) forwards;
 }
-@keyframes intrynsicViewScan {
-  0%   { top: -2%; opacity: 0.9; }
-  100% { top: 102%; opacity: 0.9; }
+@keyframes vmGlitchFlicker {
+  0%   { opacity: 0; }
+  10%  { opacity: 1; }
+  22%  { opacity: 0.35; }
+  38%  { opacity: 1; }
+  58%  { opacity: 0.55; }
+  78%  { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes vmGlitchTearA {
+  0% { transform: translateX(0); } 25% { transform: translateX(-7px); }
+  50% { transform: translateX(5px); } 75% { transform: translateX(-3px); } 100% { transform: translateX(0); }
+}
+@keyframes vmGlitchTearB {
+  0% { transform: translateX(0); } 25% { transform: translateX(6px); }
+  50% { transform: translateX(-5px); } 75% { transform: translateX(4px); } 100% { transform: translateX(0); }
+}
+@keyframes vmGlitchSlice {
+  0%   { top: 8%;  clip-path: inset(0 40% 0 0); }
+  25%  { top: 32%; clip-path: inset(0 0 0 55%); }
+  50%  { top: 58%; clip-path: inset(0 30% 0 10%); }
+  75%  { top: 74%; clip-path: inset(0 60% 0 0); }
+  100% { top: 90%; opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .intrynsic-view-scan { display: none; }
+  .intrynsic-view-glitch { display: none; }
 }
 
 /* ── View-mode visibility helpers ─────────────────────────────────────────────

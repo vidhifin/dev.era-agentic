@@ -40,21 +40,36 @@ export function ViewModeProvider({
   children: ReactNode;
   defaultMode?: ViewMode;
 }) {
+  // Start at defaultMode on both server and client first render (keeps SSR and
+  // hydration identical — no mismatch). The effect below restores the saved mode
+  // right after mount, exactly as before; the pre-paint script in layout.tsx has
+  // already set <html data-view> so the CSS-driven content shows the right mode
+  // with no flash in the meantime.
   const [mode, setModeState] = useState<ViewMode>(defaultMode);
   const [scanning, setScanning] = useState(false);
   const reducedMotion = useRef(false);
   const scanTimer = useRef<number | null>(null);
 
-  // Hydrate from localStorage after mount (avoids SSR/client mismatch) — no
-  // scan flourish on this initial load, only on user-initiated switches.
+  // Belt-and-braces: re-read localStorage after mount (in case the inline script
+  // was unavailable), and keep this tab in sync if the mode changes in another
+  // browser tab/window.
   useEffect(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved === "simple" || saved === "pro") setModeState(saved);
+      if ((saved === "simple" || saved === "pro") && saved !== mode) setModeState(saved);
     } catch { /* ignore */ }
     try {
       reducedMotion.current = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     } catch { /* ignore */ }
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY && (e.newValue === "simple" || e.newValue === "pro")) {
+        setModeState(e.newValue);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Keep <html data-view> in sync so CSS can target [data-view="simple"].
@@ -71,7 +86,7 @@ export function ViewModeProvider({
       if (!reducedMotion.current) {
         setScanning(true);
         if (scanTimer.current) window.clearTimeout(scanTimer.current);
-        scanTimer.current = window.setTimeout(() => setScanning(false), 620);
+        scanTimer.current = window.setTimeout(() => setScanning(false), 470);
       }
       return next;
     });
@@ -83,7 +98,7 @@ export function ViewModeProvider({
   return (
     <ViewModeContext.Provider value={{ mode, isSimple: mode === "simple", isPro: mode === "pro", setMode, toggle }}>
       {children}
-      <ViewScanOverlay active={scanning} mode={mode} />
+      <ViewGlitchOverlay active={scanning} mode={mode} />
     </ViewModeContext.Provider>
   );
 }
@@ -94,12 +109,12 @@ export function useViewMode(): ViewModeContextValue {
   return ctx;
 }
 
-// Full-viewport, non-interactive gold scan line shown briefly on switch.
-function ViewScanOverlay({ active, mode }: { active: boolean; mode: ViewMode }) {
+// Full-viewport, non-interactive digital-glitch flash shown briefly on switch.
+function ViewGlitchOverlay({ active, mode }: { active: boolean; mode: ViewMode }) {
   if (!active) return null;
   return (
-    <div aria-hidden="true" className="intrynsic-view-scan" data-to={mode}>
-      <span className="intrynsic-view-scan__line" />
+    <div aria-hidden="true" className="intrynsic-view-glitch" data-to={mode}>
+      <span className="intrynsic-view-glitch__bar" />
     </div>
   );
 }
