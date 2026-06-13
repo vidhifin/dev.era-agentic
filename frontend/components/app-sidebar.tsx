@@ -23,6 +23,7 @@ import {
   Lightbulb,
   FileText,
   BookOpen,
+  ShieldAlert,
   User,
   LogOut,
   X,
@@ -142,7 +143,7 @@ export function AppSidebar() {
   }, [loadWatchlist]);
 
   // ── Auth ─────────────────────────────────────────────────────────────────
-  const [userProfile, setUserProfile] = useState<{ name?: string; email?: string; phone?: string } | null>(null);
+  const [userProfile, setUserProfile] = useState<{ name?: string; email?: string; phone?: string; is_admin?: boolean } | null>(null);
 
   useEffect(() => {
     const fetchUser = async () => {
@@ -271,6 +272,28 @@ export function AppSidebar() {
             </Link>
           );
         })}
+
+        {/* Admin-only — gated by /api/auth/me is_admin */}
+        {userProfile?.is_admin && (
+          <Link
+            href="/admin/data-quality"
+            className={cn(
+              "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200",
+              pathname === "/admin/data-quality"
+                ? "bg-primary/10 text-primary"
+                : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground",
+              !isMobileDrawer && collapsed && "justify-center px-2"
+            )}
+          >
+            <ShieldAlert className={cn("h-5 w-5 shrink-0", pathname === "/admin/data-quality" && "text-primary")} />
+            {(!collapsed || isMobileDrawer) && (
+              <>
+                <span>Data Quality</span>
+                <Badge variant="secondary" className="ml-auto bg-secondary text-muted-foreground text-[10px] px-1.5">Admin</Badge>
+              </>
+            )}
+          </Link>
+        )}
       </nav>
 
       {/* Watchlist — default list (collapsible + scrollable); indices fallback */}

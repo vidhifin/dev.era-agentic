@@ -1,8 +1,18 @@
 #!/bin/bash
 # ─────────────────────────────────────────────────────────────────
-#  ERA — Daily NSE price update
-#  Runs automatically at 5:00 PM IST via launchd (com.era.daily-update.plist).
-#  Also safe to call manually:  bash update_daily.sh
+#  ⚠️  DEPRECATED — DO NOT USE. Kept only for history.
+#
+#  This was the old macOS/launchd daily job that pulled prices via the NSE
+#  *bhavcopy* path (`india_market.py --update`). The live system no longer uses
+#  bhavcopy for ongoing updates and does not run this script.
+#
+#  The ACTUAL daily pipeline is `server_update.sh`, run from the EC2 crontab
+#  (`30 11 * * 1-5`), which fills prices via yfinance (`--fill-gap`, both NSE
+#  `.NS` and BSE `.BO`), recomputes benchmarks, syncs MotherDuck, backs up to S3.
+#  Bhavcopy now only exists as the frozen historical base already in the DB.
+#  See CLAUDE.md → "Live data pipeline".
+# ─────────────────────────────────────────────────────────────────
+#  ERA — Daily NSE price update  (legacy)
 #
 #  Pipeline:
 #    1. Pull latest NSE prices  →  local india_market.duckdb

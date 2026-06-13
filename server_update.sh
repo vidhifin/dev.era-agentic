@@ -116,6 +116,26 @@ else
     echo "$(date '+%Y-%m-%d %H:%M:%S')  [3/3] aws CLI not found — skipping S3 upload" >> "$LOG_FILE"
 fi
 
+# ── Step 4: Data-quality validation (read-only; flags missing/stale/wrong data) ──
+# Reads india_market.duckdb read-only and writes flags to data_quality.duckdb, so
+# it's safe to run with the API up. Non-fatal: we log the verdict and (if set)
+# alert, but never abort the pipeline on it.
+echo "$(date '+%Y-%m-%d %H:%M:%S')  [4/4] Data-quality validation…" >> "$LOG_FILE"
+"$PYTHON" data_quality.py --db "$DB_PATH" --dq-db "$REPO_DIR/data_quality.duckdb" >> "$LOG_FILE" 2>&1
+DQ_CODE=$?
+case "$DQ_CODE" in
+  0) echo "$(date '+%Y-%m-%d %H:%M:%S')  [4/4] Data quality: clean ✅" >> "$LOG_FILE" ;;
+  2) echo "$(date '+%Y-%m-%d %H:%M:%S')  [4/4] Data quality: WARNINGS ⚠️  (see report above)" >> "$LOG_FILE" ;;
+  3) echo "$(date '+%Y-%m-%d %H:%M:%S')  [4/4] Data quality: ERRORS ❌  (see report above)" >> "$LOG_FILE"
+     # Optional alert: if ERA_ALERT_WEBHOOK is set, post a one-line heads-up.
+     if [ -n "$ERA_ALERT_WEBHOOK" ]; then
+       curl -s -m 10 -X POST -H 'Content-Type: application/json' \
+         -d "{\"text\":\"ERA data-quality ERRORS in daily update — check server_update.log on $(hostname)\"}" \
+         "$ERA_ALERT_WEBHOOK" >/dev/null 2>&1 || true
+     fi ;;
+  *) echo "$(date '+%Y-%m-%d %H:%M:%S')  [4/4] Data quality: run failed (exit $DQ_CODE)" >> "$LOG_FILE" ;;
+esac
+
 echo "$(date '+%Y-%m-%d %H:%M:%S')  ERA server update complete" >> "$LOG_FILE"
 echo "════════════════════════════════════════" >> "$LOG_FILE"
 exit 0
