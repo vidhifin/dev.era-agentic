@@ -2486,6 +2486,11 @@ def build_splits_from_yfinance(symbols: list[str] | None = None, delay: float = 
             sp = yf.Ticker(_yahoo(sym)).splits
         except Exception:
             time.sleep(delay); continue
+        # yfinance returns None (not an empty Series) for some tickers — e.g.
+        # rights-entitlement symbols like SHAH-RE1 ("Period 'max' is invalid").
+        # Guard so one bad ticker can't crash the whole back-fill.
+        if sp is None or len(sp) == 0:
+            time.sleep(delay); continue
         for dt, ratio in sp.items():
             try:
                 r = float(ratio)
