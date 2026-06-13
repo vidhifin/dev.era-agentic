@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { IntrynsicMark } from "@/components/brand-logo";
+import { ViewModeToggle } from "@/components/view-mode-toggle";
 
 // ── Sidebar width ──────────────────────────────────────────────────────────
 function useSidebarWidth(): string {
@@ -134,7 +135,10 @@ export function DashboardLayout({
               — {pageTitle}
             </span>
           )}
-          {headerRight && <div className="ml-auto">{headerRight}</div>}
+          <div className="ml-auto flex items-center gap-2">
+            {headerRight}
+            <ViewModeToggle />
+          </div>
         </div>
 
         {/* Desktop sticky bar */}
@@ -143,7 +147,10 @@ export function DashboardLayout({
             {pageIcon && <span className="text-primary">{pageIcon}</span>}
             {pageTitle && <span className="text-sm font-semibold">{pageTitle}</span>}
           </div>
-          {headerRight && <div>{headerRight}</div>}
+          <div className="flex items-center gap-4">
+            {headerRight && <div>{headerRight}</div>}
+            <ViewModeToggle />
+          </div>
         </div>
 
         {/* Page content */}
