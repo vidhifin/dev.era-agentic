@@ -15,7 +15,6 @@ import {
   Plus,
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
-import { ScanLoader } from "@/components/scan-loader";
 
 interface Message {
   role: "user" | "assistant";
@@ -45,10 +44,10 @@ function getAnonId(): string {
   return id;
 }
 
-export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
+export function AgentChatBox({ ticker = "", initialQuestion = "" }: { ticker?: string; initialQuestion?: string }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [sources, setSources] = useState<string[]>([]);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initialQuestion);
   const [isLoading, setIsLoading] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const sessionIdRef = useRef<string>("");
@@ -63,6 +62,10 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
 
   // Reset session when the ticker changes.
   useEffect(() => { startNewChat(); /* eslint-disable-next-line */ }, [ticker]);
+
+  // Pre-fill the composer from a deep link (e.g. an "Ask Intrynsic" button).
+  // Runs after the reset above so the question survives.
+  useEffect(() => { if (initialQuestion) setInput(initialQuestion); }, [initialQuestion, ticker]);
 
   function startNewChat() {
     setMessages([]);
@@ -132,7 +135,7 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
   return (
     <div className={cn(
       "glass-card rounded-xl overflow-hidden animate-fade-in-delay-3 flex flex-col lg:flex-row transition-[height] duration-300",
-      messages.length > 0 ? "h-[80vh] min-h-[560px]" : "h-[600px]",
+      messages.length > 0 ? "h-[72vh] min-h-[520px]" : "h-[440px]",
     )}>
       {/* Chat Section */}
       <div className={cn("flex-1 flex flex-col", sources.length > 0 && "lg:border-r border-border/50")}>
@@ -160,9 +163,9 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
           </button>
           <Badge
             variant="outline"
-            className="border-accent/30 text-accent text-xs hidden sm:inline-flex"
+            className="border-emerald-500/30 text-emerald-600 dark:text-emerald-500 text-xs hidden sm:inline-flex"
           >
-            <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
+            <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
             Online
           </Badge>
         </div>
@@ -171,7 +174,7 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
         <div className="flex-1 overflow-y-auto p-4" ref={scrollRef}>
           <div className="space-y-4">
             {messages.length === 0 && !isLoading && (
-              <div className="flex h-full flex-col items-center justify-center py-16 text-center text-muted-foreground">
+              <div className="flex h-full flex-col items-center justify-center py-10 text-center text-muted-foreground">
                 <Sparkles className="mb-3 h-8 w-8 text-accent/60" />
                 <p className="text-sm font-medium">
                   Ask Intrynsic about {ticker ? ticker : "any stock"}
@@ -216,11 +219,15 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
               </div>
             ))}
             {isLoading && (
-              <div className="flex gap-3">
+              <div className="flex gap-3" aria-label="Intrynsic is thinking">
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/20 text-accent">
                   <Bot className="h-4 w-4" />
                 </div>
-                <ScanLoader codename="DOCUMENTS" states={["PARSING QUERY", "RETRIEVING DOCUMENTS", "REASONING", "COMPILING ANSWER"]} />
+                <div className="flex items-center gap-1.5 rounded-xl bg-secondary/40 border border-border/40 px-3.5 py-3">
+                  <span className="h-1.5 w-1.5 rounded-full bg-accent animate-chat-dot" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-accent animate-chat-dot [animation-delay:0.15s]" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-accent animate-chat-dot [animation-delay:0.3s]" />
+                </div>
               </div>
             )}
           </div>
@@ -252,7 +259,7 @@ export function AgentChatBox({ ticker = "" }: { ticker?: string }) {
               className="flex-1 bg-secondary/50 border-border/50 focus:border-accent/50 focus:ring-accent/20"
             />
             <Button
-              onClick={handleSend}
+              onClick={() => handleSend()}
               disabled={!input.trim() || isLoading}
               className="bg-accent hover:bg-accent/90 text-accent-foreground glow-ai"
             >

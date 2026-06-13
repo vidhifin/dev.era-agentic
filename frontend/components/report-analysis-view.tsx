@@ -295,7 +295,46 @@ export function ReportAnalysisView() {
                 ))}
               </div>
 
-              <div className="space-y-4">
+              {/* Simple mode: condensed plain-English read of each promise. */}
+              <div className="space-y-3 simple-only">
+                <h3 className="text-lg font-semibold flex items-center gap-2">
+                  <Target className="h-5 w-5 text-primary" /> What they promised — and whether it happened
+                </h3>
+                {scoreResult.breakdown.length === 0 && (
+                  <div className="glass-card rounded-xl p-6 text-sm text-muted-foreground">
+                    No individual promises were extracted for this period.
+                  </div>
+                )}
+                {scoreResult.breakdown.map((p, i) => {
+                  const meta = verdictMeta(p.verdict);
+                  const { Icon } = meta;
+                  return (
+                    <div key={i} className="glass-card rounded-xl p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="text-sm font-medium">
+                          {p.metric || "Promise"}
+                          {p.time_horizon ? <span className="font-normal text-muted-foreground"> · {p.time_horizon}</span> : null}
+                        </p>
+                        <span className={cn("shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border", meta.cls)}>
+                          <Icon className="h-3 w-3" />{meta.label}
+                        </span>
+                      </div>
+                      {(p.target_value || p.promise_text || p.actual_value || p.actual_text) && (
+                        <p className="mt-1.5 text-sm text-muted-foreground">
+                          {(p.target_value || p.promise_text) ? <>Promised <span className="text-foreground/90">{p.target_value || p.promise_text}</span>. </> : null}
+                          {(p.actual_value || p.actual_text) ? <>Actual: <span className="text-foreground/90">{p.actual_value || p.actual_text}</span>.</> : null}
+                        </p>
+                      )}
+                      {p.reasoning && <p className="mt-1 text-sm text-foreground/80">{p.reasoning}</p>}
+                    </div>
+                  );
+                })}
+                <p className="text-xs text-muted-foreground">
+                  Met = delivered on the promise · Missed = fell short · Unmeasured = the company didn&apos;t disclose a comparable number, so it can&apos;t be checked yet.
+                </p>
+              </div>
+
+              <div className="space-y-4 pro-only">
                 <h3 className="text-lg font-semibold flex items-center gap-2">
                   <Target className="h-5 w-5 text-primary" /> Promise Breakdown
                 </h3>

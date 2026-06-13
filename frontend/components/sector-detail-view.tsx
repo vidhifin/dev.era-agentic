@@ -329,9 +329,9 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
         <TabsList className="bg-primary/5 p-1 rounded-xl h-auto w-full flex overflow-x-auto no-scrollbar">
           <TabsTrigger value="overview" className="rounded-lg flex-1 whitespace-nowrap">Overview</TabsTrigger>
           <TabsTrigger value="companies" className="rounded-lg flex-1 whitespace-nowrap">Top Companies</TabsTrigger>
-          <TabsTrigger value="compare" className="rounded-lg flex-1 whitespace-nowrap">Compare</TabsTrigger>
-          <TabsTrigger value="macro" className="rounded-lg flex-1 whitespace-nowrap">Macro Correlations</TabsTrigger>
-          <TabsTrigger value="calendar" className="rounded-lg flex-1 whitespace-nowrap">Calendar</TabsTrigger>
+          <TabsTrigger value="compare" className="rounded-lg flex-1 whitespace-nowrap pro-only">Compare</TabsTrigger>
+          <TabsTrigger value="macro" className="rounded-lg flex-1 whitespace-nowrap pro-only">Macro Correlations</TabsTrigger>
+          <TabsTrigger value="calendar" className="rounded-lg flex-1 whitespace-nowrap pro-only">Calendar</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="space-y-6">
@@ -433,7 +433,7 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
           </div>
         </TabsContent>
 
-        <TabsContent value="macro" className="space-y-6">
+        <TabsContent value="macro" className="space-y-6 pro-only">
           {/* Correlations (when there's enough price history) */}
           {macro?.macro_correlations?.correlations && Object.keys(macro.macro_correlations.correlations).length ? (
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
@@ -478,7 +478,7 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
           {renderMacroOutlook()}
         </TabsContent>
 
-        <TabsContent value="compare" className="space-y-4">
+        <TabsContent value="compare" className="space-y-4 pro-only">
           {/* Custom company picker — choose up to 5 companies in this sector to compare */}
           <div className="glass-card rounded-xl p-4 border-primary/10 space-y-2">
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -569,7 +569,7 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
           })()}
         </TabsContent>
 
-        <TabsContent value="calendar" className="space-y-4">
+        <TabsContent value="calendar" className="space-y-4 pro-only">
           {calendar?.earnings_cycle && (
             <div className="glass-card rounded-xl p-4 border-primary/10 flex items-center gap-2 text-sm flex-wrap">
               <Calendar className="h-4 w-4 text-primary" />

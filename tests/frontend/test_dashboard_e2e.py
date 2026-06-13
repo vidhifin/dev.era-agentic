@@ -1,11 +1,24 @@
-"""Playwright dashboard smoke. Headless chromium.
+"""Playwright e2e against the **Next.js app** (not the legacy stock_analyzer.html,
+which was removed in the rebrand). Headless chromium.
 
-Capped at ~5 tests on purpose — broader E2E becomes high-maintenance fast.
+Requires the Next frontend running and reachable at E2E_WEB_URL (default
+http://localhost:3000), with its /api/* proxied to the backend (next.config.mjs
+rewrites → BACKEND_URL). CI (test.yml) stands both up. If the frontend isn't
+reachable, the whole module skips so the backend-only suite still passes locally.
+
+Auth: the dashboard is gated by middleware.ts (checks the `era_session` cookie).
+CI seeds a test user and mints a matching JWT into E2E_SESSION_JWT; we set it as
+the cookie so the gated pages load and authed API calls (watchlist) don't 401.
+
+Capped at ~5 tests on purpose — broad E2E gets high-maintenance fast.
 """
 from __future__ import annotations
 
 import os
+import re
+
 import pytest
+import requests
 
 pytestmark = pytest.mark.e2e
 
@@ -14,62 +27,93 @@ try:
 except ImportError:
     pytest.skip("playwright not installed", allow_module_level=True)
 
+WEB_URL = os.environ.get("E2E_WEB_URL", "http://localhost:3000").rstrip("/")
+SESSION_JWT = os.environ.get("E2E_SESSION_JWT", "")
+
+# Skip the whole module unless the Next frontend is actually up.
+try:
+    requests.get(WEB_URL, timeout=5)
+except Exception as e:  # noqa: BLE001
+    pytest.skip(f"Next frontend not reachable at {WEB_URL} ({e})", allow_module_level=True)
+
+
+def _session_cookie() -> dict:
+    # httpOnly cookie set server-side via Playwright (JS can't). secure=False so
+    # it rides over http in CI. Domain is derived from WEB_URL via `url`.
+    return {
+        "name": "era_session",
+        "value": SESSION_JWT or "e2e-placeholder",
+        "url": WEB_URL,
+        "httpOnly": True,
+        "sameSite": "Lax",
+        "secure": False,
+    }
+
 
 @pytest.fixture(scope="module")
-def browser_context(base_url):
+def browser():
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        ctx = browser.new_context(base_url=base_url)
-        yield ctx
-        ctx.close()
-        browser.close()
+        b = p.chromium.launch(headless=True)
+        yield b
+        b.close()
 
 
-def test_dashboard_loads_without_console_errors(browser_context, base_url):
-    page = browser_context.new_page()
-    errors = []
-    page.on("pageerror", lambda exc: errors.append(str(exc)))
-    page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
-    page.goto(f"{base_url}/", wait_until="domcontentloaded")
-    page.wait_for_load_state("networkidle", timeout=15000)
-    # Filter known-benign noise (favicon, third-party tracker blocks)
-    real = [e for e in errors if "favicon" not in e.lower() and "net::err_blocked" not in e.lower()]
-    assert not real, f"console errors: {real[:3]}"
+@pytest.fixture
+def anon_page(browser):
+    """A page with no session cookie."""
+    ctx = browser.new_context(base_url=WEB_URL)
+    page = ctx.new_page()
+    yield page
+    ctx.close()
 
 
-def test_ticker_input_present(browser_context, base_url):
-    page = browser_context.new_page()
-    page.goto(f"{base_url}/", wait_until="domcontentloaded")
-    # Either #ticker or #in-page-q must be present (in-page search uses one of them)
-    assert page.locator("#ticker, #in-page-q").count() > 0
+@pytest.fixture
+def authed_page(browser):
+    """A page carrying the seeded era_session cookie."""
+    if not SESSION_JWT:
+        pytest.skip("E2E_SESSION_JWT not set — cannot exercise gated dashboard")
+    ctx = browser.new_context(base_url=WEB_URL)
+    ctx.add_cookies([_session_cookie()])
+    page = ctx.new_page()
+    yield page
+    ctx.close()
 
 
-def test_ticker_query_param_triggers_chart(browser_context, base_url, ticker_pool):
-    sym = ticker_pool[0]
-    page = browser_context.new_page()
-    page.goto(f"{base_url}/?ticker={sym}", wait_until="domcontentloaded")
-    # Wait up to 20s for the Plotly chart to mount inside #chart
-    page.wait_for_selector("#chart", timeout=20000)
-    # Plotly creates an SVG container once the chart renders
-    page.wait_for_function(
-        "() => document.querySelector('#chart') && document.querySelector('#chart').children.length > 0",
-        timeout=20000,
-    )
+# ── Public surface ───────────────────────────────────────────────────────────
+
+def test_landing_loads(anon_page):
+    anon_page.goto(f"{WEB_URL}/", wait_until="domcontentloaded")
+    anon_page.wait_for_load_state("networkidle", timeout=15000)
+    # Landing links to the auth pages — a stable, content-agnostic signal it rendered.
+    assert anon_page.locator("a[href='/login'], a[href='/signup']").count() > 0
 
 
-def test_nav_tabs_switch(browser_context, base_url, ticker_pool):
-    page = browser_context.new_page()
-    page.goto(f"{base_url}/?ticker={ticker_pool[0]}", wait_until="domcontentloaded")
-    page.wait_for_selector("#nav-valuation", timeout=15000)
-    page.click("#nav-valuation")
-    # Page shouldn't crash; #val-results (or its container) becomes visible.
-    page.wait_for_selector("#val-results", state="attached", timeout=10000)
+def test_login_page_renders(anon_page):
+    anon_page.goto(f"{WEB_URL}/login", wait_until="domcontentloaded")
+    anon_page.wait_for_selector("input[type='password']", timeout=15000)
+    assert anon_page.locator("input[type='password']").count() > 0
 
 
-def test_era_chat_tab_input_visible(browser_context, base_url, ticker_pool):
-    page = browser_context.new_page()
-    page.goto(f"{base_url}/?ticker={ticker_pool[0]}", wait_until="domcontentloaded")
-    if page.locator("#btab-era").count() == 0:
-        pytest.skip("ERA chat tab not in this build")
-    page.click("#btab-era")
-    page.wait_for_selector("#era-input", state="attached", timeout=10000)
+def test_dashboard_redirects_without_session(anon_page):
+    anon_page.goto(f"{WEB_URL}/dashboard?ticker=RELIANCE", wait_until="domcontentloaded")
+    # middleware.ts bounces unauthenticated users to /login?next=…
+    anon_page.wait_for_url(re.compile(r"/login(\?|$)"), timeout=15000)
+    assert "/login" in anon_page.url
+
+
+# ── Gated dashboard ──────────────────────────────────────────────────────────
+
+def test_dashboard_renders_for_ticker(authed_page):
+    authed_page.goto(f"{WEB_URL}/dashboard?ticker=RELIANCE", wait_until="domcontentloaded")
+    # StockHeader renders the ticker as an <h1>; seed DB has RELIANCE.
+    authed_page.wait_for_selector("h1:has-text('RELIANCE')", timeout=25000)
+    assert authed_page.locator("h1:has-text('RELIANCE')").first.is_visible()
+    # Price block renders a ₹ figure once /api/stock/RELIANCE resolves.
+    authed_page.wait_for_selector("text=/₹\\s*[0-9]/", timeout=25000)
+
+
+def test_dashboard_section_nav_present(authed_page):
+    authed_page.goto(f"{WEB_URL}/dashboard?ticker=RELIANCE", wait_until="domcontentloaded")
+    authed_page.wait_for_selector("h1:has-text('RELIANCE')", timeout=25000)
+    # Scroll-spy section nav includes an "Overview" entry.
+    assert authed_page.get_by_text("Overview", exact=False).count() > 0

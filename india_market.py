@@ -2313,6 +2313,112 @@ def build_corporate_actions():
     print(f"   ✅  {len(rows):,} corporate action records saved.\n", flush=True)
 
 
+# ── Splits & bonuses (two layers) ────────────────────────────────────────────
+# Layer 1: yfinance .splits — historical, exchange-aware, covers stock SPLITS and
+#   BONUS issues (Yahoo folds a bonus into a split-equivalent ratio). Stored as
+#   action_type='split'. This is the back-fill + the workhorse for the DQ
+#   price-outlier suppression (a big unadjusted drop that coincides with a
+#   recorded split/bonus is expected, not a bad tick).
+# Layer 2: exchange corp-action feeds (NSE + BSE) — proper 'bonus' vs 'split'
+#   LABELS for forthcoming/recent actions (yfinance can't distinguish them, and
+#   misses some). Together: historical coverage (L1) + accurate labels (L2).
+
+def build_splits_from_yfinance(symbols: list[str] | None = None, delay: float = 0.2):
+    import yfinance as yf
+    con = get_db()
+    meta = {s: ((ex or "NSE"), bc) for s, ex, bc in
+            con.execute("SELECT symbol, exchange, bse_code FROM companies").fetchall()}
+    syms = symbols or list(meta)
+
+    def _yahoo(sym):
+        ex, bc = meta.get(sym, ("NSE", None))
+        if ex == "BSE":
+            return f"{bc}.BO" if bc else f"{sym}.BO"
+        return f"{sym}.NS"
+
+    print(f"\n🔀  yfinance splits/bonuses for {len(syms):,} symbols (historical)…", flush=True)
+    total = 0
+    for i, sym in enumerate(syms, 1):
+        try:
+            sp = yf.Ticker(_yahoo(sym)).splits
+        except Exception:
+            time.sleep(delay); continue
+        for dt, ratio in sp.items():
+            try:
+                r = float(ratio)
+            except Exception:
+                continue
+            if not r or abs(r - 1.0) < 1e-9:
+                continue
+            d = dt.date().isoformat() if hasattr(dt, "date") else str(dt)[:10]
+            con.execute(
+                "INSERT OR REPLACE INTO corporate_actions (symbol,date,action_type,value,remarks) "
+                "VALUES (?,?,?,?,?)", [sym, d, "split", r, "yfinance split/bonus ratio"])
+            total += 1
+        time.sleep(delay)
+        if i % 250 == 0:
+            print(f"   [{i}/{len(syms)}] {total} split/bonus rows so far", flush=True)
+    con.close()
+    print(f"   ✅  yfinance: {total} split/bonus rows.", flush=True)
+
+
+def _fetch_bse_bonus_splits() -> list:
+    """Layer 2 (BSE): parse the BSE corp-actions feed for bonus/split, returning
+    (symbol, date, action_type, value, remarks). BSE symbol = scrip_id (matches
+    our companies.symbol for BSE names)."""
+    H = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.bseindia.com/",
+         "Origin": "https://www.bseindia.com"}
+    out = []
+    try:
+        con = get_db()
+        bse_syms = {s for (s,) in con.execute(
+            "SELECT symbol FROM companies WHERE exchange='BSE'").fetchall()}
+        con.close()
+        data = req.get("https://api.bseindia.com/BseIndiaAPI/api/Corpaction/w?scripcode=",
+                       headers=H, timeout=30).json()
+    except Exception as e:
+        print(f"   ⚠️  BSE corp-actions fetch failed: {e}", flush=True)
+        return out
+    for row in data if isinstance(data, list) else []:
+        purpose = (row.get("Purpose") or "")
+        pl = purpose.lower()
+        sec = (row.get("Security") or "").strip().upper()
+        d = _normalise_date(row.get("ExDate") or "")
+        if not d or sec not in bse_syms:
+            continue
+        if "bonus" in pl:
+            at = "bonus"
+        elif "split" in pl or "sub-division" in pl or "subdivision" in pl or "face value" in pl:
+            at = "split"
+        else:
+            continue
+        out.append((sec, d, at, None, f"BSE: {purpose.strip()}"))
+    return out
+
+
+def build_corp_splits_bonuses(symbols: list[str] | None = None):
+    """Both layers: yfinance historical splits/bonuses + exchange feeds (NSE+BSE)
+    for proper bonus/split labels."""
+    build_splits_from_yfinance(symbols)
+    print("\n🏷️   Exchange bonus/split labels (NSE + BSE feeds)…", flush=True)
+    rows = []
+    try:
+        rows += [r for r in _fetch_nse_corporate_actions() if len(r) >= 3 and r[2] in ("split", "bonus")]
+    except Exception as e:
+        print(f"   ⚠️  NSE feed: {e}", flush=True)
+    try:
+        rows += _fetch_bse_bonus_splits()
+    except Exception as e:
+        print(f"   ⚠️  BSE feed: {e}", flush=True)
+    if rows:
+        con = get_db()
+        con.executemany(
+            "INSERT OR REPLACE INTO corporate_actions (symbol,date,action_type,value,remarks) "
+            "VALUES (?,?,?,?,?)", rows)
+        con.close()
+    print(f"   ✅  exchange labels: {len(rows)} bonus/split rows.", flush=True)
+
+
 def _fetch_merger_announcements(symbols: list[str]) -> list:
     """
     Fetch merger/amalgamation announcements from NSE corporate announcements API.
@@ -2580,9 +2686,11 @@ def main():
     parser = argparse.ArgumentParser(description="India Market Database Builder")
     parser.add_argument("--update",      action="store_true", help="Daily update (prices only)")
     parser.add_argument("--status",      action="store_true", help="Print DB stats")
+    parser.add_argument("--companies",   action="store_true", help="Refresh the NSE company list only (load_companies); BSE via load_bse_companies.py")
     parser.add_argument("--financials",  action="store_true", help="Refresh financials only")
     parser.add_argument("--shareholding",action="store_true", help="Refresh shareholding only")
     parser.add_argument("--actions",     action="store_true", help="Refresh corporate actions only")
+    parser.add_argument("--splits",      action="store_true", help="Ingest splits+bonuses: yfinance historical (Layer 1) + NSE/BSE bonus/split labels (Layer 2)")
     parser.add_argument("--mergers",     action="store_true", help="Fetch merger/amalgamation announcements from NSE per-symbol (~47 min)")
     parser.add_argument("--prices",      action="store_true", help="(Re)build price history only")
     parser.add_argument("--reprice",     action="store_true", help="Clear empty fetched_dates and retry missing price dates")
@@ -2619,6 +2727,12 @@ def main():
         print_stats()
         return
 
+    if getattr(args, "companies", False):
+        print("🏢  Refreshing NSE company list…\n")
+        load_companies()
+        print_stats()
+        return
+
     if args.test is not None:
         tickers = args.test if args.test else ["TCS", "RELIANCE", "INFY"]
         for t in tickers:
@@ -2646,6 +2760,12 @@ def main():
 
     if args.benchmarks:
         populate_sector_benchmarks()
+        print_stats()
+        return
+
+    if getattr(args, "splits", False):
+        # Both layers: yfinance historical splits/bonuses + NSE/BSE bonus/split labels.
+        build_corp_splits_bonuses(load_companies())
         print_stats()
         return
 

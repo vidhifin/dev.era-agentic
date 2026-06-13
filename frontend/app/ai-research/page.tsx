@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { DashboardLayout } from "@/components/dashboard-layout";
 import { AgentChatBox } from "@/components/agent-chat-box";
 import { Badge } from "@/components/ui/badge";
@@ -13,13 +14,19 @@ const CAPABILITIES = [
 ];
 
 export default function AIResearchPage() {
+  // Deep-link support: /ai-research?ticker=ITC&q=Explain… pre-fills the chat.
+  const [deep] = useState(() => {
+    if (typeof window === "undefined") return { ticker: "", q: "" };
+    const sp = new URLSearchParams(window.location.search);
+    return { ticker: (sp.get("ticker") || "").toUpperCase(), q: sp.get("q") || "" };
+  });
   return (
     <DashboardLayout
       pageIcon={<Bot className="h-4 w-4" />}
       pageTitle="AI Research Agent"
       showTicker={false}
     >
-      <div className="space-y-6">
+      <div className="space-y-4">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-start gap-4 sm:justify-between">
           <div className="flex items-center gap-4">
@@ -37,10 +44,10 @@ export default function AIResearchPage() {
             </div>
           </div>
           <div className="flex flex-wrap gap-2 shrink-0">
-            <Badge variant="outline" className="border-accent/30 text-accent text-xs gap-1">
+            <Badge variant="outline" className="border-emerald-500/30 text-emerald-600 dark:text-emerald-500 text-xs gap-1">
               <span className="relative flex h-1.5 w-1.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-75" />
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-accent" />
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-75" />
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
               </span>
               Live
             </Badge>
@@ -67,7 +74,7 @@ export default function AIResearchPage() {
         </div>
 
         {/* Chat */}
-        <AgentChatBox />
+        <AgentChatBox ticker={deep.ticker} initialQuestion={deep.q} />
       </div>
     </DashboardLayout>
   );

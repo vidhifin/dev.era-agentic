@@ -1,0 +1,66 @@
+name: Refresh test seed DB
+
+# Manual, one-click regeneration of tests/fixtures/seed.duckdb from the live DB
+# on the r7g box (the box's india_market.duckdb has the current schema; local
+# copies and CI runners do not). Opens a PR with the refreshed fixture so a human
+# reviews the binary change before it lands.
+#
+# Run it from the Actions tab → "Refresh test seed DB" → Run workflow.
+# Use this whenever CI fails with a "Binder Error: column X not found" (the code
+# queries a column the seed predates), or after a schema change to the live DB.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: seed-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write SSH key
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.R7G_SSH_KEY }}" > ~/.ssh/r7g.key
+          chmod 600 ~/.ssh/r7g.key
+          ssh-keyscan -H "${{ secrets.R7G_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: Build seed on the box from the live DB
+        run: |
+          ssh -i ~/.ssh/r7g.key "${{ secrets.R7G_USER }}@${{ secrets.R7G_HOST }}" \
+            'cd ~/era-agentic && ./venv/bin/python scripts/build_seed_db.py \
+               --src /home/ubuntu/india_market.duckdb --dst /tmp/era_seed_refresh.duckdb'
+
+      - name: Pull the rebuilt seed into the workspace
+        run: |
+          scp -i ~/.ssh/r7g.key \
+            "${{ secrets.R7G_USER }}@${{ secrets.R7G_HOST }}:/tmp/era_seed_refresh.duckdb" \
+            tests/fixtures/seed.duckdb
+          rm -f ~/.ssh/r7g.key
+
+      - name: Open PR if the seed changed
+        run: |
+          if git diff --quiet -- tests/fixtures/seed.duckdb; then
+            echo "Seed unchanged — nothing to do."
+            exit 0
+          fi
+          BRANCH="chore/seed-refresh-${{ github.run_id }}"
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add tests/fixtures/seed.duckdb
+          git commit -m "test(fixtures): refresh seed.duckdb from live DB"
+          git push origin "$BRANCH"
+          gh pr create --base development --head "$BRANCH" \
+            --title "Refresh test seed DB" \
+            --body "Automated regeneration of \`tests/fixtures/seed.duckdb\` from the live DB via the Refresh test seed DB workflow. Review and merge to update the CI fixture."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

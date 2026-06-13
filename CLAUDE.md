@@ -79,13 +79,27 @@ sector_benchmarks (sector, metric PK, value, updated_date)
 
 | Table | Source | Coverage |
 |---|---|---|
-| companies | NSE EQUITY_L.csv | 2,364 symbols |
-| prices | NSE Bhavcopy archives + yfinance gap-fill | 1996–present, ~9.5M rows |
-| financials | Screener.in scrape | 2,360 companies, ~24,800 records |
-| shareholding | Screener.in scrape | ~26,400 records |
-| corporate_actions | NSE API (partially working) | ~14 records only |
+| companies | NSE EQUITY_L.csv (`load_companies`) + BSE List-of-Scrips API (`load_bse_companies.py`) | ~5,013 symbols: ~2,393 NSE + ~2,620 BSE-only |
+| prices | yfinance daily (`.NS`/`.BO`) on top of a frozen NSE-bhavcopy history | 1996–present, ~18.5M rows, ~7,000 symbols |
+| financials | Screener.in scrape (NSE slug, or `bse_code` for BSE) | ~4,700 companies (NSE + BSE) |
+| shareholding | Screener.in scrape | quarterly |
+| corporate_actions | NSE API (partially working) | dividends only; splits/bonuses ≈ 0 |
 
-Price data: Bhavcopy (NSE archives) covers up to ~Jul 2024. Gap from Jul 2024 → present is filled via yfinance (`fill_recent_gap()`). Bhavcopy data is **unadjusted** (raw prices — splits and bonus issues appear as sudden drops).
+### Live data pipeline (what actually runs — read this before trusting older notes)
+- **Prices are pulled DAILY via yfinance**, not bhavcopy. The EC2 crontab runs
+  `server_update.sh` (`30 11 * * 1-5`, 5 PM IST): stop API → `india_market.py
+  --fill-gap --gap-from <last_date>` (yfinance, both `.NS` and `.BO`) → recompute
+  benchmarks → restart API → MotherDuck sync → S3 backup. **Bhavcopy is now only
+  the frozen 1996–~2024 historical base** already in the DB; the bhavcopy path
+  (`--update`) and `update_daily.sh`/`install_cron.sh` (macOS launchd) are
+  **DEPRECATED** and not used.
+- **yfinance is also** the cash/capex fallback for financials. **Screener.in has
+  no price role** — it is the source for financials + shareholding only.
+- **Financials**: monthly `cron_refresh_financials.sh` (9th, non-destructive
+  reconciliation). **Cap category**: semi-annual `cap_refresh.sh` (AMFI). **BSE
+  universe**: run `load_bse_companies.py` (idempotent; refresh periodically to
+  pick up new BSE listings — it was historically a manual one-off, now committed).
+- Bhavcopy/yfinance prices are **unadjusted** (splits/bonuses show as sudden drops).
 
 ## Architecture Notes
 
@@ -99,6 +113,9 @@ Price data: Bhavcopy (NSE archives) covers up to ~Jul 2024. Gap from Jul 2024 �
 - `rescrape_nulls.py` — re-scrapes Screener.in for symbols with null EPS/revenue, or `--all` for full refresh. Also adds `cash_from_financing` column migration. Run after fixing scraper bugs.
 - `backfill_eps.py` — Phase 0: fills null annual EPS from quarterly sums (no internet). Phase 1: yfinance (NOTE: does not work for Indian NSE stocks — income_stmt returns empty).
 - `check_db_status.py` — quick completeness report for financials table.
+- `load_bse_companies.py` — (re)load the BSE-only universe from BSE's List-of-Scrips API into `companies` (`exchange='BSE'`, `bse_code`). Idempotent; run after the NSE load and periodically for new listings.
+- **`DATA_QUALITY_TODO.md`** — running checklist of outstanding data-accuracy work (the #1 priority). Keep it updated as items close; the admin panel is the live signal.
+- `data_quality.py` — **post-refresh validation.** Reads `india_market.duckdb` read-only, flags missing/stale/wrong data (price freshness & coverage, non-positive/outlier prices, financials null-rate regression vs. the previous run, stale financials, shareholding ≠100%, equity≠EC+reserves, PAT>PBT), writes flags to `data_quality.duckdb`, prints a report, exits 0/2/3 (clean/warn/error). Wired as the final step of `server_update.sh` (alerts via `ERA_ALERT_WEBHOOK` on errors). Run manually anytime: `python3 data_quality.py`.
 
 ### stock_server.py
 - Single-threaded Flask (`threaded=False`) with one persistent DuckDB read-only connection. DuckDB connections are not thread-safe — multi-threaded mode causes hangs on the second request.
@@ -110,6 +127,29 @@ Price data: Bhavcopy (NSE archives) covers up to ~Jul 2024. Gap from Jul 2024 �
 - Plotly traces use `scattergl` (WebGL) for price and P/E lines to handle 7,000+ daily data points without blocking the main thread.
 - P/E is computed client-side: `price / most_recent_annual_EPS` for each date.
 - Three-panel layout: Price (55%) / EPS bars (22%) / P/E line (23%).
+
+## Testing & CI — keep tests in sync with code/DB
+
+CI runs on **`development`** (PRs + direct pushes) and PRs to `main`:
+- `test.yml` — backend pytest + Playwright e2e. Starts the FastAPI backend against
+  `tests/fixtures/seed.duckdb`, **builds + starts the Next frontend** on :3000
+  (its `/api/*` proxies to the backend), seeds a test user + mints a JWT, and runs
+  the gated-dashboard e2e.
+- `frontend-ci.yml` — Next type-check + production build (`npm install`, not `npm ci`,
+  for the per-platform lightningcss native).
+
+**When you change the DB schema or a query** (e.g. add a column the API reads):
+the seed fixture is a frozen snapshot and will go stale — CI fails with
+`Binder Error: column X not found`. Regenerate it:
+- One-click: **Actions → "Refresh test seed DB" → Run workflow** (rebuilds from the
+  live box DB and opens a PR). See `.github/workflows/seed-refresh.yml`.
+- Or locally: `python3 scripts/build_seed_db.py --src <current india_market.duckdb>`
+  then commit `tests/fixtures/seed.duckdb`. (A local `india_market.duckdb` may itself
+  be stale — the box's is authoritative.)
+
+**When you change the dashboard UI**, update `tests/frontend/test_dashboard_e2e.py`
+(it asserts on real selectors — the ticker `<h1>`, price, section nav). The e2e
+module self-skips if the frontend isn't reachable, so local backend-only runs stay green.
 
 ## Future Considerations (Reminders)
 

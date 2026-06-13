@@ -512,3 +512,35 @@ class GapStory(Base):
     computed_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+# ── Data-quality panel (shared-cache Postgres) ───────────────────────────────
+# Written by data_quality.py after each validation run; read by the admin
+# Data-Quality panel. Lives in the shared cache DB (analytics is shared across
+# dev+prod, so DQ issues are too). See data_quality.py + data_quality_route.py.
+class DqRun(Base):
+    __tablename__ = "dq_runs"
+    run_ts:   Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    trigger:  Mapped[Optional[str]] = mapped_column(String)   # cron | manual | api
+    total:    Mapped[Optional[int]] = mapped_column(Integer)
+    errors:   Mapped[Optional[int]] = mapped_column(Integer)
+    warns:    Mapped[Optional[int]] = mapped_column(Integer)
+    resolved: Mapped[Optional[int]] = mapped_column(Integer)
+
+
+class DqIssue(Base):
+    __tablename__ = "dq_issues"
+    # Stable key = hash(check + scope + symbol) so an issue is tracked across runs
+    # and flipped to resolved (with timestamp) when it stops appearing.
+    issue_key:   Mapped[str] = mapped_column(String, primary_key=True)
+    check_name:  Mapped[Optional[str]] = mapped_column(String)
+    severity:    Mapped[Optional[str]] = mapped_column(String)   # ERROR | WARN | INFO
+    scope:       Mapped[Optional[str]] = mapped_column(String)
+    symbol:      Mapped[Optional[str]] = mapped_column(String)
+    detail:      Mapped[Optional[str]] = mapped_column(Text)
+    value:       Mapped[Optional[float]] = mapped_column(Float)
+    status:      Mapped[str] = mapped_column(String, default="open")  # open | resolved
+    first_seen:  Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), server_default=func.now())
+    last_seen:   Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))

@@ -194,12 +194,12 @@ export function MacroAnalysisView() {
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="explorer" className="gap-1.5"><LineIcon className="h-4 w-4" /> Chart Explorer</TabsTrigger>
-          <TabsTrigger value="scenario" className="gap-1.5"><FlaskConical className="h-4 w-4" /> Scenario</TabsTrigger>
+          <TabsTrigger value="scenario" className="gap-1.5 pro-only"><FlaskConical className="h-4 w-4" /> Scenario</TabsTrigger>
         </TabsList>
 
         <TabsContent value="explorer" className="space-y-4 pt-4">
           <div className="glass-card rounded-xl p-4 space-y-3">
-            <div className="flex flex-wrap gap-x-6 gap-y-2">
+            <div className="flex flex-wrap gap-x-6 gap-y-2 pro-only">
               {METRIC_GROUPS.map((g) => (
                 <div key={g.group} className="space-y-1.5">
                   <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{g.group}</p>
@@ -278,7 +278,7 @@ export function MacroAnalysisView() {
           </div>
         </TabsContent>
 
-        <TabsContent value="scenario" className="space-y-4 pt-4">
+        <TabsContent value="scenario" className="space-y-4 pt-4 pro-only">
           <div className="glass-card rounded-xl p-5 space-y-4">
             <div className="flex flex-wrap items-end gap-4">
               <div className="space-y-1">

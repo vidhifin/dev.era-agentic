@@ -1,6 +1,12 @@
 #!/bin/bash
 # ─────────────────────────────────────────────────────────────────
-#  Install ERA scheduled launchd jobs on macOS.
+#  ⚠️  DEPRECATED — installs the legacy macOS/launchd jobs (update_daily.sh,
+#  which uses the retired bhavcopy path). The live system schedules everything
+#  from the EC2 crontab instead (server_update.sh, cron_refresh_financials.sh,
+#  cap_refresh.sh, load_bse_companies — see CLAUDE.md "Live data pipeline").
+#  Kept for history; do not run.
+# ─────────────────────────────────────────────────────────────────
+#  Install ERA scheduled launchd jobs on macOS.  (legacy)
 #  Run once:  bash install_cron.sh
 #  To remove: bash install_cron.sh --uninstall
 #

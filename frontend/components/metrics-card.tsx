@@ -43,7 +43,7 @@ export function MetricsCard({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className="truncate text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          <span className="text-[10px] font-medium uppercase tracking-wide leading-tight text-muted-foreground">
             {title}
           </span>
           {tooltip && (
@@ -63,7 +63,7 @@ export function MetricsCard({
       </div>
       
       <div className="mt-2 flex items-baseline gap-2">
-        <span className="text-2xl font-bold tracking-tight">{value}</span>
+        <span className="text-lg font-bold tracking-tight leading-tight">{value}</span>
         {trend !== undefined && (
           <div
             className={cn(
