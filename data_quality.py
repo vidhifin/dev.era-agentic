@@ -423,6 +423,24 @@ def main() -> int:
     return 3 if errs else 2 if warns else 0
 
 
+def _admin_emails() -> list[str]:
+    """Recipients = users with role='admin' (the same people who can see the
+    panel). Queried via CacheSessionLocal → era_prod, which is the prod app DB,
+    so this returns the prod admins without needing DB_TARGET. Graceful []."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "era-server"))
+        _load_env()
+        from db.engine import CacheSessionLocal       # type: ignore
+        from db.models import User                    # type: ignore
+        from sqlalchemy import select
+        with CacheSessionLocal() as s:
+            rows = s.execute(select(User.email).where(User.role == "admin")).scalars().all()
+        return [e for e in rows if e and "@" in e]
+    except Exception as e:  # noqa: BLE001
+        print(f"[dq] admin-email lookup failed: {e}", file=sys.stderr, flush=True)
+        return []
+
+
 def send_alerts(errs: list[dict], warns: list[dict], run_ts: datetime) -> None:
     import os
     _load_env()   # make sure RESEND_API_KEY / ERA_ALERT_* are loaded (repo-root .env)
@@ -437,9 +455,14 @@ def send_alerts(errs: list[dict], warns: list[dict], run_ts: datetime) -> None:
         except Exception as e:  # noqa: BLE001
             print(f"[dq] slack alert failed: {e}", file=sys.stderr, flush=True)
     key = os.getenv("RESEND_API_KEY", "").strip()
-    # Recipients: ERA_ALERT_EMAILS (comma-separated) preferred; else ERA_ADMIN_EMAIL.
-    raw = os.getenv("ERA_ALERT_EMAILS", "").strip() or os.getenv("ERA_ADMIN_EMAIL", "").strip()
-    recipients = [e.strip() for e in raw.split(",") if e.strip() and "@" in e]
+    # Recipients: DB admins (primary) ∪ ERA_ALERT_EMAILS (optional extras);
+    # fall back to ERA_ADMIN_EMAIL only if both are empty.
+    env_extra = [e.strip() for e in os.getenv("ERA_ALERT_EMAILS", "").split(",")
+                 if e.strip() and "@" in e]
+    recipients = sorted(set(_admin_emails()) | set(env_extra))
+    if not recipients:
+        fb = os.getenv("ERA_ADMIN_EMAIL", "").strip()
+        recipients = [fb] if "@" in fb else []
     if key and recipients:
         try:
             import resend
