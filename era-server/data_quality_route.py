@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -25,12 +26,34 @@ _SCRIPT = _REPO / "data_quality.py"
 _MARKET_DB = _REPO / "india_market.duckdb"
 _DQ_DB = _REPO / "data_quality.duckdb"
 
+# symbol → exchange (NSE/BSE), cached from the analytics DB. A flagged symbol not
+# in `companies` (delisted/renamed, price-only) maps to None → shown as "—".
+_ex_cache: dict = {}
+_ex_cache_ts: float = 0.0
+_EX_TTL = 600  # seconds
 
-def _issue_dict(r: DqIssue) -> dict:
+
+def _exchange_map() -> dict:
+    global _ex_cache, _ex_cache_ts
+    if _ex_cache and (time.time() - _ex_cache_ts) < _EX_TTL:
+        return _ex_cache
+    try:
+        from db_connection import qry
+        rows = qry("SELECT symbol, exchange FROM companies")
+        _ex_cache = {sym: ex for sym, ex in rows}
+        _ex_cache_ts = time.time()
+    except Exception:  # noqa: BLE001 — enrichment is best-effort
+        pass
+    return _ex_cache
+
+
+def _issue_dict(r: DqIssue, exmap: dict | None = None) -> dict:
+    exmap = exmap if exmap is not None else _exchange_map()
     return {
         "issue_key": r.issue_key, "check": r.check_name, "severity": r.severity,
         "scope": r.scope, "symbol": r.symbol, "detail": r.detail, "value": r.value,
         "status": r.status,
+        "exchange": (exmap.get(r.symbol) if r.symbol else None),
         "first_seen": r.first_seen.isoformat() if r.first_seen else None,
         "last_seen": r.last_seen.isoformat() if r.last_seen else None,
         "resolved_at": r.resolved_at.isoformat() if r.resolved_at else None,
@@ -63,6 +86,7 @@ def dq_issues(
     severity: Optional[str] = Query(None),
     check:    Optional[str] = Query(None),
     symbol:   Optional[str] = Query(None),
+    exchange: Optional[str] = Query(None),   # NSE | BSE | NONE (— / not in companies)
     limit:    int = Query(200, le=1000),
     offset:   int = Query(0),
     _admin:   dict = Depends(require_admin),
@@ -82,7 +106,12 @@ def dq_issues(
         rows = s.execute(
             stmt.order_by(DqIssue.severity.desc(), DqIssue.last_seen.desc())
             .limit(limit).offset(offset)).scalars().all()
-    return {"total": total, "items": [_issue_dict(r) for r in rows]}
+    exmap = _exchange_map()
+    items = [_issue_dict(r, exmap) for r in rows]
+    if exchange:
+        want = exchange.upper()
+        items = [i for i in items if (i["exchange"] or "NONE").upper() == want]
+    return {"total": total, "items": items}
 
 
 @router.post("/recheck")
@@ -106,4 +135,5 @@ def dq_recheck(symbol: Optional[str] = Query(None), _admin: dict = Depends(requi
         else:
             stmt = stmt.where(DqIssue.status == "open")
         rows = s.execute(stmt.order_by(DqIssue.last_seen.desc()).limit(200)).scalars().all()
-    return {"reran": True, "symbol": symbol, "items": [_issue_dict(r) for r in rows]}
+    exmap = _exchange_map()
+    return {"reran": True, "symbol": symbol, "items": [_issue_dict(r, exmap) for r in rows]}

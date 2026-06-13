@@ -11,6 +11,7 @@ interface Issue {
   severity: "ERROR" | "WARN" | "INFO";
   scope: string;
   symbol: string | null;
+  exchange: string | null;
   detail: string;
   status: "open" | "resolved";
   first_seen: string | null;
@@ -47,13 +48,16 @@ export function DataQualityView() {
 
   const [status, setStatus] = useState("open");
   const [severity, setSeverity] = useState("");
+  const [exchange, setExchange] = useState("");
   const [symbol, setSymbol] = useState("");
+  const [rowBusy, setRowBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true); setErr(null);
     try {
       const qs = new URLSearchParams({ status });
       if (severity) qs.set("severity", severity);
+      if (exchange) qs.set("exchange", exchange);
       if (symbol.trim()) qs.set("symbol", symbol.trim());
       const [s, i] = await Promise.all([
         api.get<Summary>("/api/admin/dq/summary"),
@@ -66,7 +70,7 @@ export function DataQualityView() {
     } finally {
       setLoading(false);
     }
-  }, [status, severity, symbol]);
+  }, [status, severity, exchange, symbol]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -80,6 +84,19 @@ export function DataQualityView() {
       setErr(e?.message || "Re-check failed");
     } finally {
       setRechecking(false);
+    }
+  };
+
+  // Re-check a single symbol's data (re-runs validation, then refreshes the list).
+  const recheckRow = async (sym: string, key: string) => {
+    setRowBusy(key); setErr(null);
+    try {
+      await api.post(`/api/admin/dq/recheck?symbol=${encodeURIComponent(sym)}`, {});
+      await load();
+    } catch (e: any) {
+      setErr(e?.message || "Re-check failed");
+    } finally {
+      setRowBusy(null);
     }
   };
 
@@ -132,6 +149,12 @@ export function DataQualityView() {
           <option value="ERROR">Error</option>
           <option value="WARN">Warning</option>
         </select>
+        <select value={exchange} onChange={(e) => setExchange(e.target.value)} className="rounded-lg border border-border bg-background px-3 py-2 text-sm">
+          <option value="">All exchanges</option>
+          <option value="NSE">NSE</option>
+          <option value="BSE">BSE</option>
+          <option value="NONE">Not in universe (—)</option>
+        </select>
         <input
           value={symbol}
           onChange={(e) => setSymbol(e.target.value)}
@@ -150,17 +173,19 @@ export function DataQualityView() {
               <th className="px-3 py-2">Severity</th>
               <th className="px-3 py-2">Check</th>
               <th className="px-3 py-2">Symbol</th>
+              <th className="px-3 py-2">Exchange</th>
               <th className="px-3 py-2">Detail</th>
               <th className="px-3 py-2">Status</th>
               <th className="px-3 py-2">Last seen</th>
               <th className="px-3 py-2">Resolved</th>
+              <th className="px-3 py-2"></th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={7} className="px-3 py-8 text-center text-muted-foreground">Loading…</td></tr>
+              <tr><td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">Loading…</td></tr>
             ) : issues.length === 0 ? (
-              <tr><td colSpan={7} className="px-3 py-8 text-center text-muted-foreground">No issues for this filter 🎉</td></tr>
+              <tr><td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">No issues for this filter 🎉</td></tr>
             ) : (
               issues.map((it) => (
                 <tr key={it.issue_key} className="border-t border-border/50 hover:bg-secondary/20">
@@ -169,6 +194,16 @@ export function DataQualityView() {
                   </td>
                   <td className="px-3 py-2 font-mono text-xs">{it.check}</td>
                   <td className="px-3 py-2 font-medium">{it.symbol || it.scope}</td>
+                  <td className="px-3 py-2">
+                    {it.symbol ? (
+                      <span className={cn("text-[10px] font-bold uppercase px-2 py-0.5 rounded",
+                        it.exchange === "NSE" ? "bg-blue-500/10 text-blue-400"
+                        : it.exchange === "BSE" ? "bg-purple-500/10 text-purple-400"
+                        : "bg-muted text-muted-foreground")}>
+                        {it.exchange || "—"}
+                      </span>
+                    ) : <span className="text-muted-foreground">—</span>}
+                  </td>
                   <td className="px-3 py-2 text-muted-foreground max-w-md">{it.detail}</td>
                   <td className="px-3 py-2">
                     <span className={cn("text-[10px] font-bold uppercase px-2 py-1 rounded-full",
@@ -178,6 +213,19 @@ export function DataQualityView() {
                   </td>
                   <td className="px-3 py-2 text-xs text-muted-foreground">{fmtTs(it.last_seen)}</td>
                   <td className="px-3 py-2 text-xs text-muted-foreground">{fmtTs(it.resolved_at)}</td>
+                  <td className="px-3 py-2">
+                    {it.symbol && it.status === "open" && (
+                      <button
+                        onClick={() => recheckRow(it.symbol!, it.issue_key)}
+                        disabled={rowBusy !== null}
+                        title={`Re-validate ${it.symbol} after a fix`}
+                        className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-secondary/50 disabled:opacity-50"
+                      >
+                        <RefreshCw className={cn("h-3 w-3", rowBusy === it.issue_key && "animate-spin")} />
+                        Re-check
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))
             )}
