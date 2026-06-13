@@ -3,8 +3,10 @@
 import { useState, useMemo } from "react";
 import {
   Area,
+  Bar,
   ComposedChart,
   Line,
+  ReferenceLine,
   ResponsiveContainer,
   XAxis,
   YAxis,
@@ -145,9 +147,18 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
 
   const hasEps = chartData.some((d) => d.eps != null);
   const hasPe = chartData.some((d) => d.pe != null);
+  const lastPrice = chartData.length ? chartData[chartData.length - 1].price : null;
+
+  // Monospace axis ticks for the terminal feel.
+  const axisTick = (color: string, size = 11) => ({ fill: color, fontSize: size, fontFamily: "var(--font-geist-mono)" });
 
   return (
-    <div className="glass-card rounded-xl p-6 animate-fade-in-delay-1">
+    <div className="glass-card rounded-xl p-6 animate-fade-in-delay-1 relative overflow-hidden">
+      {/* POI-style corner targeting brackets */}
+      <span aria-hidden="true" className="pointer-events-none absolute left-2 top-2 h-4 w-4 border-l-2 border-t-2 border-primary/50 rounded-tl" />
+      <span aria-hidden="true" className="pointer-events-none absolute right-2 top-2 h-4 w-4 border-r-2 border-t-2 border-primary/50 rounded-tr" />
+      <span aria-hidden="true" className="pointer-events-none absolute left-2 bottom-2 h-4 w-4 border-l-2 border-b-2 border-primary/50 rounded-bl" />
+      <span aria-hidden="true" className="pointer-events-none absolute right-2 bottom-2 h-4 w-4 border-r-2 border-b-2 border-primary/50 rounded-br" />
       {/* Header */}
       <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -192,7 +203,7 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
             <CartesianGrid strokeDasharray="2 6" stroke="var(--border)" strokeOpacity={0.35} vertical={false} />
             <XAxis
               dataKey="date" ticks={ticks} tickFormatter={fmtTick} hide={hasEps}
-              axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+              axisLine={false} tickLine={false} tick={axisTick("var(--muted-foreground)")}
               interval={0} minTickGap={10}
             />
             <YAxis
@@ -201,7 +212,7 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
               width={48}
               axisLine={false}
               tickLine={false}
-              tick={{ fill: "#8b5cf6", fontSize: 11 }}
+              tick={axisTick("#8b5cf6")}
               tickFormatter={(v) => `${v}x`}
               domain={peDomain}
               allowDecimals={false}
@@ -212,11 +223,17 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
               width={60}
               axisLine={false}
               tickLine={false}
-              tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+              tick={axisTick("var(--muted-foreground)")}
               tickFormatter={(v) => `₹${Number(v).toLocaleString("en-IN")}`}
               domain={priceDomain}
             />
-            <Tooltip content={<ChartTooltip />} cursor={{ stroke: "var(--border)", strokeWidth: 1 }} />
+            {/* Hidden axis that squeezes volume into the bottom ~20% of the panel. */}
+            <YAxis yAxisId="vol" hide domain={[0, (max: number) => (max > 0 ? max * 5 : 1)]} />
+            <Tooltip content={<ChartTooltip />} cursor={{ stroke: "var(--chart-1)", strokeWidth: 1, strokeOpacity: 0.5, strokeDasharray: "3 3" }} />
+            {/* Volume bars — dim gold, behind the price line */}
+            <Bar yAxisId="vol" dataKey="volume" barSize={3} fill="var(--chart-1)" fillOpacity={0.12} isAnimationActive={false} />
+            {/* Soft glow: a wide, faint gold underlay beneath the main line */}
+            <Line yAxisId="price" type="natural" dataKey="price" stroke="var(--chart-1)" strokeWidth={6} strokeOpacity={0.12} dot={false} isAnimationActive={false} legendType="none" />
             <Area
               yAxisId="price"
               type="natural"
@@ -227,7 +244,18 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
               strokeLinejoin="round"
               fill="url(#priceGradient)"
               isAnimationActive={false}
+              activeDot={{ r: 4, fill: "var(--chart-1)", stroke: "var(--background)", strokeWidth: 1.5 }}
             />
+            {lastPrice != null && (
+              <ReferenceLine
+                yAxisId="price"
+                y={lastPrice}
+                stroke="var(--chart-1)"
+                strokeDasharray="2 4"
+                strokeOpacity={0.5}
+                label={{ value: `₹${Number(lastPrice).toLocaleString("en-IN")}`, position: "right", fill: "var(--chart-1)", fontSize: 11, fontWeight: 700, fontFamily: "var(--font-geist-mono)" }}
+              />
+            )}
             <Line
               yAxisId="pe"
               type="natural"
@@ -261,7 +289,7 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
                 width={48}
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "var(--chart-2)", fontSize: 10 }}
+                tick={axisTick("var(--chart-2)", 10)}
                 tickFormatter={(v) => `₹${Math.round(v)}`}
                 domain={[0, "dataMax + 5"]}
                 tickCount={3}
@@ -275,7 +303,7 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
                 tickFormatter={fmtTick}
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                tick={axisTick("var(--muted-foreground)")}
                 interval={0}
                 minTickGap={10}
               />
