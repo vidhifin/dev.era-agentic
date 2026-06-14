@@ -164,7 +164,9 @@ def fetch_beta_moneycontrol(symbol: str) -> Optional[float]:
 
 INDIA_RISK_FREE_RATE   = 0.070   # 10-yr G-Sec yield (update as needed)
 INDIA_MARKET_PREMIUM   = 0.055   # Equity Risk Premium for India (2026 calibrated)
-INDIA_TERMINAL_GROWTH  = 0.050   # Long-term nominal GDP growth
+INDIA_TERMINAL_GROWTH  = 0.060   # Long-run sustainable nominal growth for India (developing
+                                 # economy → above US ~4%; kept below the ~7% risk-free ceiling,
+                                 # NOT the current ~8.9% nominal GDP which won't persist forever)
 INDIA_CORPORATE_TAX    = 0.250   # Effective corporate tax rate
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -1986,6 +1988,91 @@ def _lookup_revenue_guidance(symbol: str) -> Optional[float]:
 # VALUATION MODELS
 # ════════════════════════════════════════════════════════════════════════════
 
+def _company_is_cyclical(margin_pct_series) -> bool:
+    """
+    Data-driven cyclicality — measured on the company's own earnings, NOT a blanket
+    sector label. A company is cyclical if its operating margin shows high volatility,
+    a loss year, or a deep peak-to-trough compression over its available history.
+    """
+    m = [x for x in (margin_pct_series or []) if x is not None]
+    if len(m) < 4:
+        return False
+    if any(x < 0 for x in m):                 # any outright loss year → cyclical
+        return True
+    mean = sum(m) / len(m)
+    if mean:
+        var = sum((x - mean) ** 2 for x in m) / len(m)
+        if (var ** 0.5) / abs(mean) > 0.35:   # coefficient of variation > 0.35
+            return True
+    hi, lo = max(m), min(m)
+    if hi > 0 and lo < 0.5 * hi:              # >50% peak-to-trough margin compression
+        return True
+    return False
+
+
+def _normalized_base_fcf(ext, ctype):
+    """
+    Normalized FCFF base (Damodaran):  EBIT(1−tax) + D&A − total Capex − ΔWC.
+    EBIT is taken on a MID-CYCLE (median) operating margin for cyclical companies and
+    a RECENT 3-yr-average margin otherwise — so peak years don't inflate (IndiGo) and
+    a single weak year doesn't deflate the base.
+
+    Returns (base_fcf, note) or None. Returns None — so the caller falls back to the
+    existing median/latest/mean FCF logic — when any required input is missing OR when
+    the normalized base is non-positive (heavy-capex names where FCFF DCF isn't valid).
+    """
+    try:
+        rev = ext.revenue()
+        opm = [x for x in (ext.last_n('profit_loss', 'OPM %', 6) or []) if x is not None]
+
+        cap_series = ext.get_series('cash_flow', 'Capital Expenditure') or []
+        capex_vals = [abs(v) for v in cap_series if v is not None]
+        if not capex_vals:
+            inv = ext.get_series('cash_flow', 'Cash from Invest') or []
+            capex_vals = [abs(min(v, 0)) for v in inv if v is not None]
+
+        # ── Required inputs — without these we fall back to the legacy method ──
+        if not rev or rev <= 0 or len(opm) < 3 or not capex_vals:
+            return None
+        capex = capex_vals[-1]
+
+        if _company_is_cyclical(opm):
+            s = sorted(opm); n = len(s)
+            mid_opm = s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+            tag = "mid-cycle (median) margin — cyclical"
+        else:
+            recent = opm[-3:]
+            mid_opm = sum(recent) / len(recent)
+            tag = "recent 3-yr-avg margin"
+
+        norm_op = rev * mid_opm / 100.0                  # normalized operating profit (~EBITDA)
+        dep     = ext.latest('profit_loss', 'Depreciation') or 0
+        ebit    = norm_op - dep
+        nopat   = ebit * (1 - INDIA_CORPORATE_TAX)
+
+        # ΔWC (optional) — working-capital days × revenue change; 0 when unavailable.
+        dwc = 0.0
+        try:
+            wcd = ext.last_n('profit_loss', 'Working Capital Days', 2) or []
+            rev_s = ext.last_n('profit_loss', 'Sales', 2) or ext.last_n('profit_loss', 'Revenue', 2) or []
+            if wcd and len(rev_s) >= 2 and rev_s[-2]:
+                dwc = (wcd[-1] / 365.0) * (rev - rev_s[-2])
+        except Exception:
+            dwc = 0.0
+
+        base = nopat + dep - capex - dwc
+        if base <= 0:
+            return None   # non-positive steady-state FCFF → let the legacy logic handle it
+
+        note = (f"Normalized FCFF = EBIT(1−tax)+D&A−Capex−ΔWC · {tag} "
+                f"(OPM {mid_opm:.1f}%, Capex ₹{capex:,.0f} Cr)")
+        print(f"[DCF] {tag}: normalized base FCF ₹{base:,.0f} Cr (OPM {mid_opm:.1f}%)", flush=True)
+        return (base, note)
+    except Exception as e:
+        print(f"[DCF] normalized base FCF failed → fallback: {e}", flush=True)
+        return None
+
+
 class DCFModel:
     """Discounted Cash Flow — for Manufacturing & Infrastructure"""
 
@@ -2005,10 +2092,16 @@ class DCFModel:
 
         fcf_h  = ext.fcf_series(5)
         _base_override = self.o.get('base_fcf')
+        # Normalized FCFF base (mid-cycle margin) — only when all inputs are present and
+        # the base is positive; otherwise _norm_base is None and we fall through to the
+        # legacy median/latest/mean logic exactly as before.
+        _norm_base = None if _base_override is not None else _normalized_base_fcf(ext, self.ctype)
         if _base_override is not None:
             # Explicit user/scenario starting free cash flow (₹ crore).
             base       = float(_base_override)
             fcf_method = "Base FCF from explicit scenario override"
+        elif _norm_base is not None:
+            base, fcf_method = _norm_base
         elif len(fcf_h) >= 3:
             # Base FCF selection (Damodaran):
             #   - Pure median suits cyclical commodity companies (normalises price cycles)

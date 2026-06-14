@@ -1326,7 +1326,7 @@ export function ValuationView() {
   const [ticker, setTicker] = useState("");
   const [rfr, setRfr] = useState("7.0");
   const [erp, setErp] = useState("5.5");
-  const [tg, setTg] = useState("5.0");
+  const [tg, setTg] = useState("6.0");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [errorMsg, setErrorMsg] = useState("");
@@ -1390,7 +1390,7 @@ export function ValuationView() {
           use_local_db: true,
           risk_free_rate: (parseFloat(rfr) || 7) / 100,
           equity_risk_prem: (parseFloat(erp) || 5.5) / 100,
-          terminal_growth: (parseFloat(tg) || 5) / 100,
+          terminal_growth: (parseFloat(tg) || 6) / 100,
         }),
       });
       const data = await res.json();
