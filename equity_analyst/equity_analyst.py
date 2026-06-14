@@ -1372,6 +1372,12 @@ class FinancialDataExtractor:
         return self.latest('profit_loss', 'Sales') or 0
 
     def ebitda(self) -> float:
+        # Use the migrated EBITDA (operating_profit + other income, Yahoo-matched),
+        # the same figure shown on the Financials tab. Fall back to Operating Profit
+        # for any unmigrated row, then to revenue × OPM%.
+        e = self.latest('profit_loss', 'EBITDA (₹ Cr)')
+        if e:
+            return e
         op = self.latest('profit_loss', 'Operating Profit')
         if op:
             return op
