@@ -63,9 +63,21 @@ commit) or hand-edit the cited location back.
 - **Why:** The floor's premise — "excess capex is growth capex already paid for by the
   growth rate" — only holds for growing companies. Mature PSUs (Coal India / IOC / GAIL)
   spend capex on maintenance & replacement, so capping it wrongly inflated their IV.
-- **Expected effect:** un-breaks Coal India / IOC / GAIL (full capex deducted again);
-  keeps Reliance/Jio-type growers floored. **Verify on re-run before closing.**
-- **Status:** Compiled OK; awaiting deploy + verification on the 3 PSUs + Reliance.
+- **Expected effect:** un-break Coal India / IOC / GAIL; keep Reliance floored.
+- **VERIFICATION RESULT (2026-06-14): NO EFFECT — change was based on a wrong premise.**
+  Post-deploy IVs are byte-identical to pre-C3 (Coal India 1233 / IOC 617 / GAIL 357 /
+  Reliance 385), and `capex_floored=False` for ALL FOUR including Reliance. The G2 capex
+  floor was **never binding** for these names (median capex never exceeded 2× D&A), so it
+  was NOT the cause of the PSU over-valuation. The earlier "capex floor over-corrected"
+  attribution in the worse-off table was an unverified inference from the method label and
+  is **incorrect**. Real cause: the normalized base itself (recent-margin × revenue − capex)
+  runs higher than the old median-FCF base for mature fat-margin low-capex cash-cows. For
+  Coal India (2.78×) / GAIL (2.09×) this is arguably a legitimate DCF view (market applies a
+  PSU/ESG discount); IOC (4.37×) is a real outlier driven by volatile oil-marketing margins,
+  not capex.
+- **Status:** REVERTED 2026-06-14 (no measurable effect; kept the engine lean). G2 block
+  restored to its `7863b3c` form. Note for future: G2's floor rarely binds in practice —
+  flag for review, but do NOT remove without re-running the top-250 test.
 
 ### T1 — Top-250 A/B test harness (test-only, not in the valuation path)
 - **Commits:** `7863b3c` (add), `55f17e7` (schema fix), `af3611e` (before/after report)
@@ -109,6 +121,6 @@ Net: large improvement, 42 fixed vs 9 broken. Full per-name before/after in
 | Date | Decision | Approved by |
 |---|---|---|
 | 2026-06-14 | C1 normalized base + C2 guardrails — implement & test | Mukul (chat) |
-| 2026-06-14 | Keep normalized base (test shows 42 fixed / 9 broke) | _pending_ |
-| 2026-06-14 | C3 — gate capex floor on revenue growth (un-break PSUs) — implement | Mukul (chat) |
-| 2026-06-14 | C-future-1 beta/WACC fix | _pending_ |
+| 2026-06-14 | **Normalized base (C1+C2) ACCEPTED** — 42 fixed / 9 broke stands; DCF base work closed | Mukul (chat) |
+| 2026-06-14 | C3 implemented, found to be a no-op, **REVERTED** | Mukul (chat) |
+| 2026-06-14 | C-future-1 beta/WACC fix — to be a separately scoped change w/ its own A/B test | _pending_ |

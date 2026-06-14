@@ -2060,17 +2060,13 @@ def _normalized_base_fcf(ext, ctype):
         norm_op = rev * mid_opm / 100.0                  # normalized operating profit (~EBITDA)
         dep     = ext.latest('profit_loss', 'Depreciation') or 0
 
-        # ── MAINTENANCE-CAPEX FLOOR for GROWTH reinvestors only ──
-        # Smoothed capex far above depreciation is GROWTH capex whose payoff is already
-        # embedded in the growth rate; deducting it in full double-penalizes FCFF and guts
-        # capital-intensive growers (RELIANCE/Jio). BUT the premise only holds when the
-        # company is actually growing — mature low-growth cash-cows (e.g. PSU energy:
-        # Coal India / IOC / GAIL) genuinely spend their capex on maintenance & replacement,
-        # so capping it there wrongly inflated their IV. Gate the floor on revenue growth.
-        _sales_cagr = ext.cagr(ext.last_n('profit_loss', 'Sales', 5)) or 0.0
-        if dep and dep > 0 and capex > 2.0 * dep and _sales_cagr >= 0.12:
+        # ── MAINTENANCE-CAPEX FLOOR for heavy reinvestors ──
+        # Smoothed capex far above depreciation is GROWTH capex, whose payoff is already
+        # embedded in the growth rate. Deducting it in full double-penalizes FCFF and
+        # guts capital-intensive names (RELIANCE/Jio). Cap the deduction at 2× D&A.
+        if dep and dep > 0 and capex > 2.0 * dep:
             capex = 2.0 * dep
-            tag  += " · capex→2× D&A (growth reinvestor)"
+            tag  += " · capex→2× D&A (heavy reinvestor)"
 
         ebit    = norm_op - dep
         nopat   = ebit * (1 - INDIA_CORPORATE_TAX)
