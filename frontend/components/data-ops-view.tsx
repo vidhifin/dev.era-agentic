@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, withStepUp } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { RefreshCw, Database, X, Play, Ban } from "lucide-react";
 
@@ -215,9 +215,28 @@ export function DataOpsView() {
     }
   };
 
+  const reviewFile = useRef<HTMLInputElement | null>(null);
+  const reviewFileRun = useRef<string | null>(null);
+
   const applyReview = async (id: string) => {
-    try { await api.post(`/api/admin/data/runs/${id}/apply`, {}); setDetail(null); setLog(""); await load(false); }
-    catch (e: any) { setErr(e?.message || "Apply failed"); }
+    try {
+      await withStepUp((init) => api.post(`/api/admin/data/runs/${id}/apply`, {}, init));
+      setDetail(null); setLog(""); await load(false);
+    } catch (e: any) { setErr(e?.message || "Apply failed"); }
+  };
+
+  const exportReview = (id: string) => {
+    if (typeof window !== "undefined") window.open(`/api/admin/data/runs/${id}/review.csv`, "_blank");
+  };
+  const pickReviewFile = (id: string) => { reviewFileRun.current = id; reviewFile.current?.click(); };
+  const onReviewFileChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0]; const id = reviewFileRun.current; e.target.value = "";
+    if (!f || !id) return;
+    try {
+      const fd = new FormData(); fd.append("file", f);
+      await withStepUp((init) => api.postForm(`/api/admin/data/runs/${id}/review-apply`, fd, init));
+      setDetail(null); setLog(""); await load(false);
+    } catch (e: any) { setErr(e?.message || "Apply-from-file failed"); }
   };
   const rejectReview = async (id: string) => {
     try { await api.post(`/api/admin/data/runs/${id}/reject`, {}); setDetail(null); setLog(""); await load(false); }
@@ -261,6 +280,7 @@ export function DataOpsView() {
       </div>
 
       {err && <div className="rounded-lg bg-destructive/10 text-destructive px-4 py-3 text-sm">{err}</div>}
+      <input ref={reviewFile} type="file" accept=".csv" className="hidden" onChange={onReviewFileChosen} />
 
       {/* Sections overview — last run per job type */}
       <div>
@@ -519,6 +539,8 @@ export function DataOpsView() {
                         <div className="flex gap-2">
                           <button onClick={() => applyReview(detail.id)} className="rounded-md bg-primary px-3 py-1 text-xs font-bold text-primary-foreground hover:opacity-90">Apply</button>
                           <button onClick={() => rejectReview(detail.id)} className="rounded-md border border-border px-3 py-1 text-xs hover:bg-secondary/50">Reject</button>
+                          <button onClick={() => exportReview(detail.id)} title="Download proposed changes as CSV for offline review" className="rounded-md border border-border px-3 py-1 text-xs hover:bg-secondary/50">Export CSV</button>
+                          <button onClick={() => pickReviewFile(detail.id)} title="Apply an edited review CSV" className="rounded-md border border-border px-3 py-1 text-xs hover:bg-secondary/50">Apply edited…</button>
                         </div>
                       </div>
                       <div className="max-h-64 overflow-y-auto">

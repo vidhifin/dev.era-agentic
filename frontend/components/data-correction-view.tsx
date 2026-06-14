@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, withStepUp } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Pencil, RefreshCw, Undo2, History } from "lucide-react";
 
@@ -85,7 +85,7 @@ export function DataCorrectionView() {
   const revert = async (id: number) => {
     setRowBusy(id); setErr(null);
     try {
-      await api.post("/api/admin/data/changelog/revert", { entry_ids: [id], confirm: true });
+      await withStepUp((init) => api.post("/api/admin/data/changelog/revert", { entry_ids: [id], confirm: true }, init));
       setTimeout(loadChangelog, 4000);
     } catch (e: any) { setErr(e?.message || "Revert failed"); }
     finally { setRowBusy(null); }

@@ -1307,6 +1307,21 @@ _MERGE_MODE = "coalesce"        # overwrite | append | coalesce (financials upse
 _SYMBOLS_FILE_LIST = None       # explicit symbol subset from --symbols-file (or None = all)
 _RESULT: dict = {}              # job stats → written to --result-json at exit
 _RESULT_JSON_PATH = None
+_RUN_ID = None                  # Data-Ops run id (--run-id) for batch change-logging
+_CL_BUFFER: list = []           # accumulated overwrite entries → flushed at exit
+
+try:
+    import changelog as _changelog   # repo-root sibling (S3 + Postgres change-log)
+except Exception:
+    _changelog = None
+
+
+def _flush_changelog():
+    """Write any buffered batch overwrites to the change-log (S3 CSV + Postgres)."""
+    if _RUN_ID and _CL_BUFFER and _changelog is not None:
+        s3 = _changelog.write_changelog_csv(_CL_BUFFER, _RUN_ID)
+        _changelog.mirror_to_postgres(_CL_BUFFER, _RUN_ID, s3)
+        print(f"📝  change-log: {len(_CL_BUFFER)} overwrite(s) recorded ({s3})", flush=True)
 
 # financials data columns (the UPDATE set), in INSERT order after the 4-col PK.
 _FIN_PK = ["symbol", "period", "year", "quarter"]
@@ -1365,6 +1380,25 @@ def save_financials(symbol: str, data: dict, merge_mode: str | None = None):
         con.close()
         return 0
     mode = merge_mode or _MERGE_MODE or "coalesce"
+    # Batch change-log: in overwrite mode, snapshot existing rows first and record
+    # any cell that clobbers good data (so cron/bulk overwrites are revertible too).
+    # coalesce/append never overwrite good data, so there's nothing to log.
+    if _RUN_ID and mode == "overwrite" and _changelog is not None:
+        for r in all_records:
+            ex = con.execute(
+                "SELECT " + ", ".join(_FIN_COLS) + " FROM financials "
+                "WHERE symbol=? AND period=? AND year=? AND quarter=?",
+                [r["symbol"], r["period"], r["year"], r["quarter"]]).fetchone()
+            if not ex:
+                continue
+            for i, col in enumerate(_FIN_COLS):
+                old, new = ex[i], r.get(col)
+                if _changelog.should_log(old, new):
+                    _CL_BUFFER.append({
+                        "table_name": "financials",
+                        "pk_json": _json.dumps({"symbol": r["symbol"], "period": r["period"],
+                                                "year": r["year"], "quarter": r["quarter"]}),
+                        "column_name": col, "old_value": old, "new_value": new})
     rows = [tuple([r["symbol"], r["period"], r["year"], r["quarter"]]
                   + [r.get(c) for c in _FIN_COLS]) for r in all_records]
     con.executemany(_financials_upsert_sql(mode), rows)
@@ -2887,14 +2921,18 @@ def main():
     parser.add_argument("--merge-mode",  choices=["overwrite", "append", "coalesce"], default=None,
                         help="financials upsert mode (default coalesce: never blanks good data)")
     parser.add_argument("--result-json", default=None, help="Write {rows_*} job stats to this path on exit")
+    parser.add_argument("--run-id", default=None, help="Data-Ops run id — links batch change-log entries")
     args = parser.parse_args()
 
     # Wire the conditional-trigger globals before any job runs.
-    global _MERGE_MODE, _SYMBOLS_FILE_LIST, _RESULT_JSON_PATH
+    global _MERGE_MODE, _SYMBOLS_FILE_LIST, _RESULT_JSON_PATH, _RUN_ID
     _MERGE_MODE = getattr(args, "merge_mode", None) or "coalesce"
     _RESULT_JSON_PATH = getattr(args, "result_json", None)
     if _RESULT_JSON_PATH:
         _atexit.register(_write_result)
+    _RUN_ID = getattr(args, "run_id", None)
+    if _RUN_ID:
+        _atexit.register(_flush_changelog)
     _sf = getattr(args, "symbols_file", None)
     if _sf:
         try:

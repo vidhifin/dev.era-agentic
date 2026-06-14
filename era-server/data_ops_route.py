@@ -17,11 +17,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+import csv
+import io
+import json as _json
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, UploadFile, File
 from pydantic import BaseModel
 from sqlalchemy import func, select, update
 
-from user_auth_route import require_data_admin
+from user_auth_route import require_data_admin, require_step_up
 from admin_audit_log import audit_log
 from db.engine import CacheSessionLocal
 from db.models import DataRun, ChangelogEntry
@@ -209,8 +213,9 @@ def cancel_run(run_id: str, request: Request, _admin: dict = Depends(require_dat
 
 
 @router.post("/runs/{run_id}/apply")
-def apply_reviewed(run_id: str, request: Request, _admin: dict = Depends(require_data_admin)):
-    """Approve a needs_review run → enqueue a child run that actually applies it."""
+def apply_reviewed(run_id: str, request: Request, _admin: dict = Depends(require_step_up)):
+    """Approve a needs_review run → enqueue a child run that actually applies it.
+    Destructive → requires a fresh step-up token (X-Step-Up)."""
     with CacheSessionLocal() as s:
         r = s.get(DataRun, run_id)
         if not r:
@@ -220,6 +225,7 @@ def apply_reviewed(run_id: str, request: Request, _admin: dict = Depends(require
         child_id = uuid.uuid4().hex
         params = dict(r.params or {})
         params["review"] = False                     # the real apply
+        params["approved"] = True                    # bypass the force-review guard
         params["parent_id"] = run_id
         s.add(DataRun(id=child_id, job_type=r.job_type, status="queued", trigger="manual",
                       env=r.env, triggered_by=(_admin or {}).get("id"),
@@ -315,9 +321,9 @@ class RevertRequest(BaseModel):
 
 
 @router.post("/changelog/revert")
-def revert_changes(req: RevertRequest, request: Request, _admin: dict = Depends(require_data_admin)):
+def revert_changes(req: RevertRequest, request: Request, _admin: dict = Depends(require_step_up)):
     """Enqueue a revert — re-applies the previous value(s) as a NEW logged change
-    (itself revertible). Destructive on prod → requires confirm."""
+    (itself revertible). Destructive → requires a fresh step-up token (X-Step-Up)."""
     if not req.entry_ids:
         raise HTTPException(422, "no entry_ids")
     if _API_ENV == "prod" and not req.confirm:
@@ -333,6 +339,77 @@ def revert_changes(req: RevertRequest, request: Request, _admin: dict = Depends(
     audit_log(_admin, "data.revert", request=request,
               params={"run_id": run_id, "entry_ids": req.entry_ids})
     return {"id": run_id, "status": "queued"}
+
+
+@router.get("/runs/{run_id}/review.csv")
+def export_review(run_id: str, _admin: dict = Depends(require_data_admin)):
+    """Download a needs_review run's proposed changes as CSV for offline review
+    (edit the new_value column, then re-upload via /review-apply)."""
+    with CacheSessionLocal() as s:
+        r = s.get(DataRun, run_id)
+        if not r:
+            raise HTTPException(404, "run not found")
+        diff = []
+        try:
+            diff = _json.loads(r.log_excerpt or "{}").get("review_diff") or []
+        except Exception:
+            pass
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["table", "pk_json", "column", "old_value", "new_value"])
+    for d in diff:
+        w.writerow([d.get("table"), _json.dumps(d.get("pk")), d.get("column"),
+                    d.get("old_value"), d.get("new_value")])
+    return Response(content=buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="review_{run_id[:8]}.csv"'})
+
+
+@router.post("/runs/{run_id}/review-apply")
+async def review_apply_file(run_id: str, request: Request, file: UploadFile = File(...),
+                            _admin: dict = Depends(require_step_up)):
+    """Re-upload an edited review CSV → apply exactly those rows (change-logged).
+    Destructive → step-up required."""
+    with CacheSessionLocal() as s:
+        r = s.get(DataRun, run_id)
+        if not r:
+            raise HTTPException(404, "run not found")
+        if r.status != "needs_review":
+            raise HTTPException(409, f"run is {r.status}, not needs_review")
+        env = r.env
+    text = (await file.read()).decode("utf-8", "replace")
+    edits = []
+    for row in csv.DictReader(io.StringIO(text)):
+        try:
+            pk = _json.loads(row["pk_json"])
+        except Exception:
+            raise HTTPException(422, "pk_json column is not valid JSON")
+        nv = (row.get("new_value") or "").strip()
+        edits.append({"table": row["table"], "pk": pk, "column": row["column"],
+                      "new_value": (None if nv == "" else (float(nv) if _isnum(nv) else nv))})
+    if not edits:
+        raise HTTPException(422, "no rows in uploaded CSV")
+    child_id = uuid.uuid4().hex
+    with CacheSessionLocal() as s:
+        s.add(DataRun(id=child_id, job_type="manual_edit", status="queued", trigger="manual",
+                      env=env, triggered_by=(_admin or {}).get("id"),
+                      triggered_by_email=(_admin or {}).get("email"),
+                      params={"mode": "edit", "review": False, "approved": True,
+                              "parent_id": run_id, "edits": edits},
+                      queued_at=datetime.now(timezone.utc)))
+        r = s.get(DataRun, run_id)
+        r.status = "applied"
+        s.commit()
+    audit_log(_admin, "data.review.apply_file", request=request,
+              params={"run_id": run_id, "child_id": child_id, "rows": len(edits)})
+    return {"id": run_id, "status": "applied", "child_id": child_id, "rows": len(edits)}
+
+
+def _isnum(s: str) -> bool:
+    try:
+        float(s)
+        return True
+    except ValueError:
+        return False
 
 
 @router.get("/runs/{run_id}/log")

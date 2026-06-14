@@ -99,7 +99,7 @@ def _build_argv(spec, params: dict | None, run_id: str):
     # Conditional flags only exist on india_market.py (other scripts would reject them).
     if script == "india_market.py":
         result_path = f"/tmp/dataops_{run_id}.result.json"
-        argv += ["--result-json", result_path]
+        argv += ["--result-json", result_path, "--run-id", run_id]
         if spec.supports_symbols and params.get("symbols"):
             sym_path = f"/tmp/dataops_{run_id}.symbols"
             with open(sym_path, "w") as fh:
@@ -131,25 +131,49 @@ def _read_result(path: str | None) -> dict | None:
         return None
 
 
+def _dry_run_diff(argv: list, result_path: str | None, log_path: str) -> list:
+    """Run apply_edit --dry-run (read-only) and return the proposed diff."""
+    import subprocess
+    env = os.environ.copy()
+    env["LOCAL_DB_PATH"] = _live_db()
+    env["DB_MODE"] = "local"
+    with open(log_path, "a") as lf:
+        subprocess.run(argv + ["--dry-run"], env=env, stdout=lf, stderr=subprocess.STDOUT)
+    return (_read_result(result_path) or {}).get("diff") or []
+
+
+def _is_destructive(diff: list) -> bool:
+    """True if any change overwrites EXISTING good data (not a null/0 fill)."""
+    for d in diff:
+        old = d.get("old_value")
+        if old not in (None, "", "0", "0.0") and str(old) != str(d.get("new_value")):
+            return True
+    return False
+
+
 def _run_job(run_id: str, job_type: str, params: dict | None) -> dict:
     spec = get_spec(job_type)
     if not spec:
         return {"ok": False, "error": f"unknown job_type {job_type}"}
+    params = params or {}
     argv, env_extra, ok_codes, result_path = _build_argv(spec, params, run_id)
     log_path = str(Path("/home/ubuntu/era-logs") / f"dataops_{run_id}.log") \
         if Path("/home/ubuntu/era-logs").is_dir() else f"/tmp/dataops_{run_id}.log"
+    is_edit = spec.argv[0] == "apply_edit.py"
 
-    # Review-before-apply: a dry-run reads the live DB (no swap) and produces a diff
-    # for the admin to approve; the run parks at needs_review.
-    if (params or {}).get("review") and spec.argv[0] == "apply_edit.py":
-        import subprocess
-        env = os.environ.copy()
-        env["LOCAL_DB_PATH"] = _live_db()
-        env["DB_MODE"] = "local"
-        with open(log_path, "a") as lf:
-            rc = subprocess.run(argv, env=env, stdout=lf, stderr=subprocess.STDOUT).returncode
-        return {"ok": rc == 0, "rc": rc, "needs_review": rc == 0,
-                "log_path": log_path, "result": _read_result(result_path)}
+    # Explicit review-before-apply: dry-run (no swap) → park at needs_review.
+    if params.get("review") and is_edit:
+        diff = _dry_run_diff([a for a in argv if a != "--dry-run"], result_path, log_path)
+        return {"ok": True, "rc": 0, "needs_review": True, "log_path": log_path,
+                "result": {"diff": diff, "rows_affected": len(diff)}}
+
+    # Force-review guard: an edit that OVERWRITES existing good data can't auto-apply
+    # unless it's an approved child of a reviewed run.
+    if is_edit and not params.get("approved"):
+        diff = _dry_run_diff(argv, result_path, log_path)
+        if _is_destructive(diff):
+            return {"ok": True, "rc": 0, "needs_review": True, "log_path": log_path,
+                    "result": {"diff": diff, "rows_affected": len(diff)}}
 
     if not spec.needs_write_lock:
         # read-only job (data_quality) — run in place against the live DB, no swap

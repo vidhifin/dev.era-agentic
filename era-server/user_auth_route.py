@@ -736,6 +736,51 @@ def require_data_admin(request: Request, credentials: HTTPAuthorizationCredentia
     return user
 
 
+# ── Step-up re-authentication for DESTRUCTIVE data ops (apply / revert) ──────
+# A short-lived token proving the admin just re-authenticated. Issued by
+# /api/auth/stepup (password re-entry today; a passkey assertion can mint the
+# same token). require_step_up() gates the destructive endpoints.
+STEP_UP_TTL = 300          # 5 minutes
+STEP_UP_PURPOSE = "stepup"
+
+
+def _issue_step_up(user_id: str) -> str:
+    return jwt.encode({"sub": user_id, "purpose": STEP_UP_PURPOSE,
+                       "exp": time.time() + STEP_UP_TTL}, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+def require_step_up(request: Request, credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
+    """Dependency: requires BOTH data-admin auth AND a fresh X-Step-Up token for
+    the same user (re-auth within the last few minutes)."""
+    user = require_data_admin(request, credentials)
+    tok = request.headers.get("X-Step-Up", "")
+    # 428 Precondition Required (NOT 401 — 401 makes the web client force a logout).
+    if not tok:
+        raise HTTPException(status_code=428, detail="step-up required")
+    try:
+        payload = jwt.decode(tok, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    except Exception:
+        raise HTTPException(status_code=428, detail="invalid/expired step-up")
+    if payload.get("purpose") != STEP_UP_PURPOSE or payload.get("sub") != user["id"]:
+        raise HTTPException(status_code=428, detail="invalid step-up")
+    return user
+
+
+class StepUpRequest(BaseModel):
+    password: str
+
+
+@router.post("/stepup")
+def step_up(req: StepUpRequest, request: Request,
+            credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """Re-authenticate (password) → short-lived step-up token for destructive ops."""
+    user = _require_auth(request, credentials)
+    pwd_hash = user.get("password_hash")
+    if not pwd_hash or not pwd_context.verify(req.password, pwd_hash):
+        raise HTTPException(status_code=403, detail="re-authentication failed")
+    return {"step_up_token": _issue_step_up(user["id"]), "ttl": STEP_UP_TTL}
+
+
 @router.put("/profile")
 def update_profile(req: UpdateProfileRequest, user: dict = Depends(_require_auth)):
     if not req.name and not req.phone:

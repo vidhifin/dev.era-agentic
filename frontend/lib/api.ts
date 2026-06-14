@@ -120,3 +120,20 @@ export const api = {
     return res;
   },
 };
+
+// Wrap a destructive call so a 428 (step-up required) prompts for the password,
+// mints a short-lived step-up token, and retries with the X-Step-Up header.
+export async function withStepUp<T>(call: (init?: RequestInit) => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 428) {
+      const pw = typeof window !== "undefined"
+        ? window.prompt("Re-enter your password to authorize this change:") : null;
+      if (!pw) throw e;
+      const r = await api.post<{ step_up_token: string }>("/api/auth/stepup", { password: pw });
+      return await call({ headers: { "X-Step-Up": r.step_up_token } });
+    }
+    throw e;
+  }
+}
