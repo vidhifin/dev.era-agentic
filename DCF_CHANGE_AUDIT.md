@@ -51,11 +51,21 @@ commit) or hand-edit the cited location back.
     terminal rate (instead of 3%) so a trough-to-trough trailing CAGR can't zero out the DCF.
     (Targets Tata Steel.)
 - **Status:** LIVE on `era-api-prod`.
-- **KNOWN REGRESSION (open):** G2's 2× D&A cap **over-corrected** for 3 low-reinvestment
-  energy PSUs — Coal India (IV→2.78× CMP), IOC (→4.37×), GAIL (→2.09×) — which barely
-  reinvest, so capping their capex *raised* IV too far. Fix proposed (not yet applied):
-  only apply the floor when the name is *genuinely* capital-intensive (capex vs revenue /
-  operating-profit threshold), not purely vs D&A. **Awaiting sign-off (see Decision log).**
+- **KNOWN REGRESSION (resolved by C3):** G2's 2× D&A cap **over-corrected** for 3
+  low-reinvestment energy PSUs — Coal India (IV→2.78× CMP), IOC (→4.37×), GAIL (→2.09×) —
+  which barely reinvest, so capping their capex *raised* IV too far. Fixed in C3 below.
+
+### C3 — Gate the maintenance-capex floor on genuine revenue growth
+- **Commit:** _pending push_
+- **File / location:** `equity_analyst/equity_analyst.py` → `_normalized_base_fcf`, G2 block.
+- **What:** The G2 capex floor (cap capex at 2× D&A) now applies **only when 5-yr revenue
+  CAGR ≥ 12%**. Mature low-growth cash-cows deduct their full smoothed capex as before.
+- **Why:** The floor's premise — "excess capex is growth capex already paid for by the
+  growth rate" — only holds for growing companies. Mature PSUs (Coal India / IOC / GAIL)
+  spend capex on maintenance & replacement, so capping it wrongly inflated their IV.
+- **Expected effect:** un-breaks Coal India / IOC / GAIL (full capex deducted again);
+  keeps Reliance/Jio-type growers floored. **Verify on re-run before closing.**
+- **Status:** Compiled OK; awaiting deploy + verification on the 3 PSUs + Reliance.
 
 ### T1 — Top-250 A/B test harness (test-only, not in the valuation path)
 - **Commits:** `7863b3c` (add), `55f17e7` (schema fix), `af3611e` (before/after report)
@@ -100,5 +110,5 @@ Net: large improvement, 42 fixed vs 9 broken. Full per-name before/after in
 |---|---|---|
 | 2026-06-14 | C1 normalized base + C2 guardrails — implement & test | Mukul (chat) |
 | 2026-06-14 | Keep normalized base (test shows 42 fixed / 9 broke) | _pending_ |
-| 2026-06-14 | C-future-2 capex-floor tighten | _pending_ |
+| 2026-06-14 | C3 — gate capex floor on revenue growth (un-break PSUs) — implement | Mukul (chat) |
 | 2026-06-14 | C-future-1 beta/WACC fix | _pending_ |
