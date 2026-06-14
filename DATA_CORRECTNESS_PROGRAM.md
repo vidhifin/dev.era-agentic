@@ -51,7 +51,10 @@ Companion to `DATA_QUALITY_TODO.md` (running task list) and `DB_ARCHITECTURE.md`
 ## Phasing + status
 - **P0 — per-stock completeness validator + score + report.** Tables: `stock_completeness` (Alembic
   `b9c4f7e21a08`). `check_stock_completeness` in `data_quality.py`; `completeness_route.py` API;
-  `/admin/completeness` report page. **STATUS: in progress** (model + migration done).
+  `/admin/completeness` report page. **STATUS: code-complete** (compute + API + page committed, verified
+  on the seed fixture incl. dead/never/null/missing-FY edge cases). **Pending dev-box deploy**: apply
+  Alembic `b9c4f7e21a08` to era_prod (`CacheSessionLocal`), then run `data_quality.py` once to populate
+  the table. (Recompute also runs every DQ pass + via the report page's "Recompute now" → `/dq/recheck`.)
 - **P1 — internal correctness battery** (pillar 2 derived/identity + pillar 3 anomaly/sync) →
   `data_issues` store + unified report. No external calls.
 - **P2 — remediation workflow**: detected issues → console fix actions (filtered re-scrape / fill /
