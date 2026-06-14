@@ -84,7 +84,7 @@ export function FloatingChat() {
         </div>
         <div className="flex-1 min-h-0 p-3 sm:p-4">
           {/* Only mount the chat when open so it doesn't run while hidden. `fill` makes it span the panel. */}
-          {open && <AgentChatBox ticker={ticker} fill />}
+          {open && <AgentChatBox ticker={ticker} fill withHistory />}
         </div>
       </aside>
     </>
