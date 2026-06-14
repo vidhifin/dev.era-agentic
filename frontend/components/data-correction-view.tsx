@@ -33,6 +33,7 @@ export function DataCorrectionView() {
   const [column, setColumn] = useState("");
   const [newValue, setNewValue] = useState("");
   const [confirm, setConfirm] = useState(false);
+  const [reviewFirst, setReviewFirst] = useState(true);
   const [editBusy, setEditBusy] = useState(false);
   const [editMsg, setEditMsg] = useState<string | null>(null);
 
@@ -71,8 +72,10 @@ export function DataCorrectionView() {
       }
       const nv = newValue.trim() === "" ? null : (isNaN(Number(newValue)) ? newValue : Number(newValue));
       const r = await api.post<{ id: string }>("/api/admin/data/edit",
-        { table, pk: pkObj, column, new_value: nv, confirm });
-      setEditMsg(`Queued edit ${table}.${column} (run ${r.id.slice(0, 8)}). It applies via copy-swap and is revertible.`);
+        { table, pk: pkObj, column, new_value: nv, confirm, review: reviewFirst });
+      setEditMsg(reviewFirst
+        ? `Queued edit ${table}.${column} (run ${r.id.slice(0, 8)}) for REVIEW — open it in Data Ops → Detail to approve/reject.`
+        : `Queued edit ${table}.${column} (run ${r.id.slice(0, 8)}). Applies via copy-swap; revertible.`);
       setConfirm(false);
       setTimeout(loadChangelog, 4000);
     } catch (e: any) { setErr(e?.message || "Edit failed"); }
@@ -129,6 +132,10 @@ export function DataCorrectionView() {
             <input value={newValue} onChange={(e) => setNewValue(e.target.value)} placeholder="blank = NULL"
               className="rounded-lg border border-border bg-background px-3 py-2 text-sm w-32" />
           </div>
+          <label className="flex items-center gap-2 text-xs text-muted-foreground pb-2">
+            <input type="checkbox" checked={reviewFirst} onChange={(e) => setReviewFirst(e.target.checked)} />
+            review first
+          </label>
           <label className="flex items-center gap-2 text-xs text-yellow-500 pb-2">
             <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />
             confirm (prod)

@@ -215,6 +215,15 @@ export function DataOpsView() {
     }
   };
 
+  const applyReview = async (id: string) => {
+    try { await api.post(`/api/admin/data/runs/${id}/apply`, {}); setDetail(null); setLog(""); await load(false); }
+    catch (e: any) { setErr(e?.message || "Apply failed"); }
+  };
+  const rejectReview = async (id: string) => {
+    try { await api.post(`/api/admin/data/runs/${id}/reject`, {}); setDetail(null); setLog(""); await load(false); }
+    catch (e: any) { setErr(e?.message || "Reject failed"); }
+  };
+
   const openRun = async (id: string) => {
     setDetailLoading(true); setLog(""); setDetail(null);
     try {
@@ -500,6 +509,35 @@ export function DataOpsView() {
                 </div>
                 {detail.s3_path && <Field label="S3" value={detail.s3_path} />}
                 {detail.changelog_path && <Field label="Change-log" value={detail.changelog_path} />}
+                {detail.status === "needs_review" && (() => {
+                  let diff: any[] = [];
+                  try { diff = JSON.parse(detail.log_excerpt || "{}").review_diff || []; } catch {}
+                  return (
+                    <div className="rounded-lg border border-yellow-500/40 bg-yellow-500/5 p-3">
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="text-xs uppercase font-bold text-yellow-500">Review — {diff.length} proposed change(s)</div>
+                        <div className="flex gap-2">
+                          <button onClick={() => applyReview(detail.id)} className="rounded-md bg-primary px-3 py-1 text-xs font-bold text-primary-foreground hover:opacity-90">Apply</button>
+                          <button onClick={() => rejectReview(detail.id)} className="rounded-md border border-border px-3 py-1 text-xs hover:bg-secondary/50">Reject</button>
+                        </div>
+                      </div>
+                      <div className="max-h-64 overflow-y-auto">
+                        <table className="w-full text-xs">
+                          <thead className="text-left text-muted-foreground"><tr><th className="py-1">PK</th><th>Column</th><th>Old → New</th></tr></thead>
+                          <tbody>
+                            {diff.map((d, i) => (
+                              <tr key={i} className="border-t border-border/40">
+                                <td className="py-1 font-mono text-[10px] max-w-[14rem] truncate" title={JSON.stringify(d.pk)}>{JSON.stringify(d.pk)}</td>
+                                <td className="font-mono">{d.column}</td>
+                                <td><span className="text-muted-foreground">{d.old_value ?? "∅"}</span> → <span className="font-medium">{d.new_value ?? "∅"}</span></td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  );
+                })()}
                 {detail.error && (
                   <div>
                     <div className="text-xs uppercase text-muted-foreground mb-1">Error</div>

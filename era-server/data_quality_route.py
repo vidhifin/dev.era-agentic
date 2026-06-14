@@ -150,7 +150,8 @@ def dq_recheck(symbol: Optional[str] = Query(None), _admin: dict = Depends(requi
 @router.post("/{issue_key}/upload")
 async def dq_upload(issue_key: str, request: Request,
                     file: UploadFile = File(...), table: str = Form("financials"),
-                    note: str = Form(""), _admin: dict = Depends(require_data_admin)):
+                    note: str = Form(""), review: bool = Form(False),
+                    _admin: dict = Depends(require_data_admin)):
     """Upload a CSV to resolve a flagged issue the scraper can't fetch. Stores the
     file, archives it to S3, and enqueues a `file_ingest` job that ingests the rows
     (via copy-swap + change-log) and marks the issue resolved."""
@@ -187,9 +188,9 @@ async def dq_upload(issue_key: str, request: Request,
         s.add(DataRun(id=run_id, job_type="file_ingest", status="queued", trigger="manual",
                       env=_API_ENV, triggered_by=(_admin or {}).get("id"),
                       triggered_by_email=(_admin or {}).get("email"),
-                      params={"mode": "ingest", "source": str(local_path), "table": table,
-                              "issue_key": issue_key, "resolved_by": (_admin or {}).get("email"),
-                              "archive_s3": archive_s3},
+                      params={"mode": "ingest", "review": review, "source": str(local_path),
+                              "table": table, "issue_key": issue_key,
+                              "resolved_by": (_admin or {}).get("email"), "archive_s3": archive_s3},
                       queued_at=datetime.now(timezone.utc)))
         s.commit()
     audit_log(_admin, "dq.upload", request=request,

@@ -208,12 +208,51 @@ def cancel_run(run_id: str, request: Request, _admin: dict = Depends(require_dat
     return {"id": run_id, "status": status, "cancel_requested": True}
 
 
+@router.post("/runs/{run_id}/apply")
+def apply_reviewed(run_id: str, request: Request, _admin: dict = Depends(require_data_admin)):
+    """Approve a needs_review run → enqueue a child run that actually applies it."""
+    with CacheSessionLocal() as s:
+        r = s.get(DataRun, run_id)
+        if not r:
+            raise HTTPException(404, "run not found")
+        if r.status != "needs_review":
+            raise HTTPException(409, f"run is {r.status}, not needs_review")
+        child_id = uuid.uuid4().hex
+        params = dict(r.params or {})
+        params["review"] = False                     # the real apply
+        params["parent_id"] = run_id
+        s.add(DataRun(id=child_id, job_type=r.job_type, status="queued", trigger="manual",
+                      env=r.env, triggered_by=(_admin or {}).get("id"),
+                      triggered_by_email=(_admin or {}).get("email"), params=params,
+                      queued_at=datetime.now(timezone.utc)))
+        r.status = "applied"
+        s.commit()
+    audit_log(_admin, "data.run.apply", request=request, params={"run_id": run_id, "child_id": child_id})
+    return {"id": run_id, "status": "applied", "child_id": child_id}
+
+
+@router.post("/runs/{run_id}/reject")
+def reject_reviewed(run_id: str, request: Request, _admin: dict = Depends(require_data_admin)):
+    with CacheSessionLocal() as s:
+        r = s.get(DataRun, run_id)
+        if not r:
+            raise HTTPException(404, "run not found")
+        if r.status != "needs_review":
+            raise HTTPException(409, f"run is {r.status}, not needs_review")
+        r.status = "cancelled"
+        r.finished_at = datetime.now(timezone.utc)
+        s.commit()
+    audit_log(_admin, "data.run.reject", request=request, params={"run_id": run_id})
+    return {"id": run_id, "status": "cancelled"}
+
+
 class EditRequest(BaseModel):
     table: str
     pk: dict
     column: str
     new_value: Any = None
     confirm: bool = False        # required when editing prod (overwrite of existing data)
+    review: bool = False         # dry-run first → needs_review → apply/reject
 
 
 @router.post("/edit")
@@ -231,7 +270,7 @@ def edit_value(req: EditRequest, request: Request, _admin: dict = Depends(requir
         raise HTTPException(422, "editing PROD data requires confirm=true")
 
     run_id = uuid.uuid4().hex
-    params = {"mode": "edit", "edits": [
+    params = {"mode": "edit", "review": req.review, "edits": [
         {"table": req.table, "pk": req.pk, "column": req.column, "new_value": req.new_value}]}
     with CacheSessionLocal() as s:
         s.add(DataRun(id=run_id, job_type="manual_edit", status="queued", trigger="manual",

@@ -102,9 +102,10 @@ def _ensure_row(con, table: str, pk: dict):
         [pk[k] for k in keys])
 
 
-def _csv_to_edits(con, path: str, table: str) -> list[dict]:
-    """Parse an uploaded CSV (pk columns + data columns) into edits, ensuring each
-    PK row exists first. Only allowlisted data columns are honored."""
+def _csv_to_edits(con, path: str, table: str, ensure_rows: bool = True) -> list[dict]:
+    """Parse an uploaded CSV (pk columns + data columns) into edits. With
+    ensure_rows, insert any missing PK row first (skipped in dry-run / read-only).
+    Only allowlisted data columns are honored."""
     import csv
     spec = ALLOW[table]
     pk_keys, data_cols = spec["pk"], set(spec["cols"])
@@ -116,11 +117,27 @@ def _csv_to_edits(con, path: str, table: str) -> list[dict]:
             raise ValueError(f"CSV missing PK columns {missing} for {table}; header={reader.fieldnames}")
         for row in reader:
             pk = _coerce_pk(table, {k: (row.get(k) or "").strip() for k in pk_keys})
-            _ensure_row(con, table, pk)
+            if ensure_rows:
+                _ensure_row(con, table, pk)
             for col, val in row.items():
                 if col in data_cols and val not in (None, ""):
                     edits.append({"table": table, "pk": pk, "column": col, "new_value": _coerce(val)})
     return edits
+
+
+def compute_diff(con, edits: list[dict]) -> list[dict]:
+    """Read current values for each edit (no write) — the review preview."""
+    diff = []
+    for e in edits:
+        table, pk, col = e["table"], e["pk"], e["column"]
+        _validate(table, pk, col)
+        wsql, wargs = _where(table, pk)
+        row = con.execute(f"SELECT {col} FROM {table} WHERE {wsql}", wargs).fetchone()
+        old = row[0] if row else None
+        diff.append({"table": table, "pk": pk, "column": col,
+                     "old_value": (None if old is None else str(old)),
+                     "new_value": (None if e.get("new_value") is None else str(e["new_value"]))})
+    return diff
 
 
 def _resolve_issue(issue_key: str, resolved_by: str | None, s3: str | None):
@@ -162,6 +179,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--spec", required=True)
     ap.add_argument("--result-json", default=None)
+    ap.add_argument("--dry-run", action="store_true",
+                    help="compute the diff (read-only) without applying — review preview")
     args = ap.parse_args()
 
     spec = json.load(open(args.spec))
@@ -173,18 +192,29 @@ def main() -> int:
         return 2
 
     import duckdb
-    con = duckdb.connect(db)          # read-write on the copy-swap scratch
+    con = duckdb.connect(db, read_only=args.dry_run)   # read-only for a dry-run preview
     try:
         if mode == "revert":
             edits = _resolve_revert(spec["entry_ids"])
-            logged = apply_edits(con, edits)
         elif mode == "ingest":
-            edits = _csv_to_edits(con, spec["source"], spec.get("table", "financials"))
-            logged = apply_edits(con, edits)
+            edits = _csv_to_edits(con, spec["source"], spec.get("table", "financials"),
+                                  ensure_rows=not args.dry_run)
         else:
-            logged = apply_edits(con, spec["edits"])
+            edits = spec["edits"]
+
+        if args.dry_run:
+            diff = compute_diff(con, edits)
+        else:
+            logged = apply_edits(con, edits)
     finally:
         con.close()
+
+    if args.dry_run:
+        if args.result_json:
+            with open(args.result_json, "w") as fh:
+                json.dump({"diff": diff, "rows_affected": len(diff), "mode": mode}, fh)
+        print(f"🔍 dry-run: {len(diff)} change(s) would apply (mode={mode}); not written", flush=True)
+        return 0
 
     s3 = changelog.write_changelog_csv(logged, run_id)
     changelog.mirror_to_postgres(logged, run_id, s3)

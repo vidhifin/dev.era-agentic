@@ -92,6 +92,8 @@ def _build_argv(spec, params: dict | None, run_id: str):
         with open(spec_path, "w") as fh:
             _json.dump(sp, fh)
         argv += ["--spec", spec_path, "--result-json", result_path]
+        if params.get("review"):
+            argv += ["--dry-run"]          # compute the diff read-only; don't apply
         return argv, {}, (0,), result_path
 
     # Conditional flags only exist on india_market.py (other scripts would reject them).
@@ -136,6 +138,18 @@ def _run_job(run_id: str, job_type: str, params: dict | None) -> dict:
     argv, env_extra, ok_codes, result_path = _build_argv(spec, params, run_id)
     log_path = str(Path("/home/ubuntu/era-logs") / f"dataops_{run_id}.log") \
         if Path("/home/ubuntu/era-logs").is_dir() else f"/tmp/dataops_{run_id}.log"
+
+    # Review-before-apply: a dry-run reads the live DB (no swap) and produces a diff
+    # for the admin to approve; the run parks at needs_review.
+    if (params or {}).get("review") and spec.argv[0] == "apply_edit.py":
+        import subprocess
+        env = os.environ.copy()
+        env["LOCAL_DB_PATH"] = _live_db()
+        env["DB_MODE"] = "local"
+        with open(log_path, "a") as lf:
+            rc = subprocess.run(argv, env=env, stdout=lf, stderr=subprocess.STDOUT).returncode
+        return {"ok": rc == 0, "rc": rc, "needs_review": rc == 0,
+                "log_path": log_path, "result": _read_result(result_path)}
 
     if not spec.needs_write_lock:
         # read-only job (data_quality) — run in place against the live DB, no swap
@@ -210,7 +224,7 @@ def _finish(run_id: str, res: dict):
         r = s.get(DataRun, run_id)
         if not r:
             return
-        r.status = "success" if res.get("ok") else "failed"
+        r.status = "needs_review" if res.get("needs_review") else ("success" if res.get("ok") else "failed")
         r.finished_at = _now()
         r.exit_code = res.get("rc")
         if res.get("error"):
@@ -224,6 +238,11 @@ def _finish(run_id: str, res: dict):
         if lp:
             r.log_path = lp
             r.log_excerpt = _tail(lp)[-8000:] or None
+        # For a review run, stash the diff so the UI can render it for Apply/Reject.
+        if res.get("needs_review") and rj.get("diff") is not None:
+            import json as _j
+            r.changelog_path = None
+            r.log_excerpt = _j.dumps({"review_diff": rj["diff"]})[:8000]
         s.commit()
 
 
