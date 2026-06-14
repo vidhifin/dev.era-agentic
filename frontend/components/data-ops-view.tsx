@@ -41,6 +41,15 @@ interface RunDetail extends Run {
   log_path: string | null;
 }
 
+interface JobSpec {
+  key: string;
+  label: string;
+  needs_write_lock: boolean;
+  supports_symbols: boolean;
+  supports_date_range: boolean;
+  supports_merge_mode: boolean;
+}
+
 const STATUS_STYLE: Record<string, string> = {
   success: "bg-green-500/10 text-green-500",
   failed: "bg-destructive/10 text-destructive",
@@ -98,6 +107,15 @@ export function DataOpsView() {
   const [triggerMsg, setTriggerMsg] = useState<string | null>(null);
   const [rowBusy, setRowBusy] = useState<string | null>(null);
 
+  // Conditional inputs (Phase 3) — driven by each job's supports_* flags
+  const [specs, setSpecs] = useState<Record<string, JobSpec>>({});
+  const [allSymbols, setAllSymbols] = useState<{ symbol: string; name?: string }[]>([]);
+  const [symQuery, setSymQuery] = useState("");
+  const [selectedSyms, setSelectedSyms] = useState<string[]>([]);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [mergeMode, setMergeMode] = useState("coalesce");
+
   const load = useCallback(async (showSpinner = true) => {
     if (showSpinner) setLoading(true);
     setErr(null);
@@ -128,6 +146,36 @@ export function DataOpsView() {
     return () => clearInterval(t);
   }, [load]);
 
+  // Job specs (supports_* flags) — fetched once; drive which inputs to show.
+  useEffect(() => {
+    api.get<{ job_types: JobSpec[] }>("/api/admin/data/job-types")
+      .then((r) => {
+        const m: Record<string, JobSpec> = {};
+        (r.job_types || []).forEach((s) => { m[s.key] = s; });
+        setSpecs(m);
+      }).catch(() => {});
+  }, []);
+
+  const selSpec = specs[triggerJob];
+
+  // Lazy-load the symbol universe the first time a symbol-aware job is picked.
+  useEffect(() => {
+    if (selSpec?.supports_symbols && allSymbols.length === 0) {
+      api.get<any>("/api/symbols").then((r) => {
+        const arr = Array.isArray(r) ? r : (r.symbols || r.items || []);
+        setAllSymbols(arr.map((x: any) =>
+          typeof x === "string" ? { symbol: x } : { symbol: x.symbol, name: x.company_name || x.name }));
+      }).catch(() => {});
+    }
+  }, [selSpec, allSymbols.length]);
+
+  const symMatches = symQuery.trim().length >= 1
+    ? allSymbols.filter((s) =>
+        s.symbol.toLowerCase().includes(symQuery.toLowerCase()) ||
+        (s.name || "").toLowerCase().includes(symQuery.toLowerCase()))
+        .filter((s) => !selectedSyms.includes(s.symbol)).slice(0, 8)
+    : [];
+
   const selectedSection = sections.find((s) => s.key === triggerJob);
   const needsWrite = !!selectedSection?.needs_write_lock;
 
@@ -135,12 +183,18 @@ export function DataOpsView() {
     if (!triggerJob) return;
     setTriggering(true); setTriggerMsg(null); setErr(null);
     try {
+      const body: Record<string, any> = { job_type: triggerJob, confirm_prod_write: confirmProd };
+      if (selSpec?.supports_symbols && selectedSyms.length) body.symbols = selectedSyms;
+      if (selSpec?.supports_date_range) {
+        if (dateFrom) body.date_from = dateFrom;
+        if (dateTo) body.date_to = dateTo;
+      }
+      if (selSpec?.supports_merge_mode) body.merge_mode = mergeMode;
       const r = await api.post<{ id: string; status: string; env: string; queue_depth: number }>(
-        "/api/admin/data/run",
-        { job_type: triggerJob, confirm_prod_write: confirmProd },
-      );
-      setTriggerMsg(`Queued ${selectedSection?.label || triggerJob} on ${r.env} (queue depth ${r.queue_depth}).`);
-      setConfirmProd(false);
+        "/api/admin/data/run", body);
+      setTriggerMsg(`Queued ${selectedSection?.label || triggerJob} on ${r.env} (queue depth ${r.queue_depth})`
+        + (body.symbols ? ` for ${body.symbols.length} symbols` : "") + ".");
+      setConfirmProd(false); setSelectedSyms([]); setSymQuery("");
       await load(false);
     } catch (e: any) {
       setErr(e?.message || "Failed to queue job");
@@ -261,6 +315,69 @@ export function DataOpsView() {
             {triggering ? "Queuing…" : "Run"}
           </button>
         </div>
+        {/* Conditional inputs, driven by the job's supports_* flags */}
+        {(selSpec?.supports_symbols || selSpec?.supports_date_range || selSpec?.supports_merge_mode) && (
+          <div className="mt-3 flex flex-wrap items-start gap-4 border-t border-border/50 pt-3">
+            {selSpec?.supports_symbols && (
+              <div className="min-w-72">
+                <label className="block text-[11px] uppercase text-muted-foreground mb-1">
+                  Companies <span className="normal-case">(blank = whole universe)</span>
+                </label>
+                <input
+                  value={symQuery}
+                  onChange={(e) => setSymQuery(e.target.value)}
+                  placeholder="Search symbol / name…"
+                  className="rounded-lg border border-border bg-background px-3 py-2 text-sm w-full"
+                />
+                {symMatches.length > 0 && (
+                  <div className="mt-1 rounded-lg border border-border bg-popover text-sm max-h-40 overflow-y-auto">
+                    {symMatches.map((m) => (
+                      <button
+                        key={m.symbol}
+                        onClick={() => { setSelectedSyms([...selectedSyms, m.symbol]); setSymQuery(""); }}
+                        className="block w-full text-left px-3 py-1.5 hover:bg-secondary/50"
+                      >
+                        <span className="font-medium">{m.symbol}</span>
+                        {m.name && <span className="text-muted-foreground text-xs"> · {m.name}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {selectedSyms.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {selectedSyms.map((s) => (
+                      <span key={s} className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-xs">
+                        {s}
+                        <button onClick={() => setSelectedSyms(selectedSyms.filter((x) => x !== s))} className="text-muted-foreground hover:text-destructive">×</button>
+                      </span>
+                    ))}
+                    <button onClick={() => setSelectedSyms([])} className="text-[11px] text-muted-foreground hover:underline ml-1">clear</button>
+                  </div>
+                )}
+              </div>
+            )}
+            {selSpec?.supports_date_range && (
+              <div>
+                <label className="block text-[11px] uppercase text-muted-foreground mb-1">Date range</label>
+                <div className="flex items-center gap-1">
+                  <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="rounded-lg border border-border bg-background px-2 py-2 text-sm" />
+                  <span className="text-muted-foreground text-xs">→</span>
+                  <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="rounded-lg border border-border bg-background px-2 py-2 text-sm" />
+                </div>
+              </div>
+            )}
+            {selSpec?.supports_merge_mode && (
+              <div>
+                <label className="block text-[11px] uppercase text-muted-foreground mb-1">Merge mode</label>
+                <select value={mergeMode} onChange={(e) => setMergeMode(e.target.value)} className="rounded-lg border border-border bg-background px-3 py-2 text-sm">
+                  <option value="coalesce">coalesce (fill nulls only)</option>
+                  <option value="overwrite">overwrite (replace all)</option>
+                  <option value="append">append (new rows only)</option>
+                </select>
+              </div>
+            )}
+          </div>
+        )}
         {needsWrite && (
           <p className="text-[11px] text-yellow-600/80 mt-2">
             ⚠ Write jobs run via copy-swap (no downtime) and are revertible. On prod they require the confirm checkbox.

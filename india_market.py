@@ -608,7 +608,7 @@ def clear_empty_fetched_dates():
     return len(empty_dates)
 
 
-def fill_recent_gap(from_date: str = "2024-07-06"):
+def fill_recent_gap(from_date: str = "2024-07-06", to_date: str | None = None):
     """
     Fill the price gap between from_date and today using yfinance batch download.
     NSE archives stop at ~Jul 2024 for the old URL format; this bridges the gap.
@@ -626,6 +626,9 @@ def fill_recent_gap(from_date: str = "2024-07-06"):
 
     con = get_db()
     symbols = [r[0] for r in con.execute("SELECT symbol FROM companies").fetchall()]
+    if _SYMBOLS_FILE_LIST is not None:
+        _want = set(_SYMBOLS_FILE_LIST)
+        symbols = [s for s in symbols if s in _want]
     newest  = con.execute("SELECT MAX(date) FROM prices").fetchone()[0]
     # exchange/bse_code so BSE-only names fetch via .BO (Yahoo keys BSE by its
     # numeric scrip code, e.g. 500325.BO); NSE names stay on .NS.
@@ -646,9 +649,11 @@ def fill_recent_gap(from_date: str = "2024-07-06"):
 
     start = from_date
     # yfinance's `end` is EXCLUSIVE — end=today drops today's row, so prices
-    # perpetually lagged one day. Use today+1 to make the current day's close
-    # inclusive (once Yahoo has it post-close).
-    end   = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
+    # perpetually lagged one day. Use the bound+1 to make it inclusive.
+    if to_date:
+        end = (datetime.strptime(to_date, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+    else:
+        end = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
     print(f"\n📡  yfinance gap-fill: {start} → {end} for {len(symbols):,} symbols…", flush=True)
     print("   (Downloads in batches of 200 — ~20-40 min)\n", flush=True)
 
@@ -713,6 +718,7 @@ def fill_recent_gap(from_date: str = "2024-07-06"):
     con.close()
     print(f"\n   ✅  Gap fill complete — {total_rows:,} new rows. Newest date: {final}\n",
           flush=True)
+    _RESULT.update({"rows_fetched": total_rows, "rows_affected": total_rows, "newest_date": str(final)})
 
 
 def update_prices_today():
@@ -1293,78 +1299,75 @@ def _scrape_financials(symbol: str) -> dict:
     return result
 
 
-def save_financials(symbol: str, data: dict):
+# ── Conditional-trigger plumbing (Data-Ops Phase 3) ──────────────────────────
+import json as _json
+import atexit as _atexit
+
+_MERGE_MODE = "coalesce"        # overwrite | append | coalesce (financials upsert)
+_SYMBOLS_FILE_LIST = None       # explicit symbol subset from --symbols-file (or None = all)
+_RESULT: dict = {}              # job stats → written to --result-json at exit
+_RESULT_JSON_PATH = None
+
+# financials data columns (the UPDATE set), in INSERT order after the 4-col PK.
+_FIN_PK = ["symbol", "period", "year", "quarter"]
+_FIN_COLS = [
+    "revenue", "net_profit", "ebitda", "eps", "assets", "liabilities", "equity", "debt",
+    "operating_cash_flow", "capital_expenditure", "depreciation_amortisation", "shares_outstanding",
+    "cash_equivalents", "profit_before_tax", "tax_expense", "book_value_per_share",
+    "other_income", "interest_expense", "fixed_assets", "investments_bs", "investing_cf",
+    "cash_from_financing", "net_cash_flow", "free_cash_flow", "dividend_payout_pct",
+    "operating_profit", "ebit", "equity_capital", "reserves", "cwip",
+]
+
+
+def _resolve_universe(loader=load_companies):
+    """The explicit --symbols-file subset if given, else the full loader() universe."""
+    if _SYMBOLS_FILE_LIST is not None:
+        return list(_SYMBOLS_FILE_LIST)
+    return loader()
+
+
+def _write_result():
+    if _RESULT_JSON_PATH and _RESULT:
+        try:
+            with open(_RESULT_JSON_PATH, "w") as fh:
+                _json.dump(_RESULT, fh)
+        except Exception:
+            pass
+
+
+def _financials_upsert_sql(mode: str) -> str:
+    cols = ", ".join(_FIN_PK + _FIN_COLS)
+    ph = ", ".join(["?"] * (len(_FIN_PK) + len(_FIN_COLS)))
+    if mode == "append":
+        # keep existing rows untouched; only insert genuinely new (symbol,period,year,quarter)
+        conflict = "ON CONFLICT (symbol, period, year, quarter) DO NOTHING"
+    elif mode == "overwrite":
+        sets = ", ".join(f"{c} = EXCLUDED.{c}" for c in _FIN_COLS)
+        conflict = f"ON CONFLICT (symbol, period, year, quarter) DO UPDATE SET {sets}"
+    else:  # coalesce (default + zero-regression): never blank good data with a null re-scrape
+        sets = ", ".join(f"{c} = COALESCE(EXCLUDED.{c}, financials.{c})" for c in _FIN_COLS)
+        conflict = f"ON CONFLICT (symbol, period, year, quarter) DO UPDATE SET {sets}"
+    return f"INSERT INTO financials ({cols}) VALUES ({ph}) {conflict}"
+
+
+def save_financials(symbol: str, data: dict, merge_mode: str | None = None):
     """
-    Upsert financial records using COALESCE on conflict:
-      - New rows are inserted in full.
-      - Existing rows: each column is updated only if the new value is NOT NULL,
-        otherwise the existing DB value is preserved.
-    This means a re-scrape that returns NULL for a field (e.g. because Screener.in
-    restructured a table) will NEVER blank out good data already in the DB.
+    Upsert financial records. merge_mode (default from --merge-mode, else 'coalesce'):
+      - coalesce  : update a column only if the new value is NOT NULL (never blanks
+                    good data with a null re-scrape). DEFAULT — current behaviour.
+      - overwrite : update every column to the new value (incl. nulls).
+      - append    : insert only brand-new (symbol,period,year,quarter); keep existing.
     """
     con = get_db()
     all_records = data.get("annual", []) + data.get("quarterly", [])
     if not all_records:
         con.close()
         return 0
-    con.executemany("""
-        INSERT INTO financials
-        (symbol, period, year, quarter, revenue, net_profit, ebitda, eps,
-         assets, liabilities, equity, debt,
-         operating_cash_flow, capital_expenditure, depreciation_amortisation,
-         shares_outstanding, cash_equivalents, profit_before_tax, tax_expense,
-         book_value_per_share,
-         other_income, interest_expense, fixed_assets, investments_bs,
-         investing_cf, cash_from_financing,
-         net_cash_flow, free_cash_flow, dividend_payout_pct,
-         operating_profit, ebit, equity_capital, reserves, cwip)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-        ON CONFLICT (symbol, period, year, quarter) DO UPDATE SET
-            revenue      = COALESCE(EXCLUDED.revenue,      financials.revenue),
-            equity_capital = COALESCE(EXCLUDED.equity_capital, financials.equity_capital),
-            reserves     = COALESCE(EXCLUDED.reserves,     financials.reserves),
-            cwip         = COALESCE(EXCLUDED.cwip,         financials.cwip),
-            net_profit   = COALESCE(EXCLUDED.net_profit,   financials.net_profit),
-            ebitda       = COALESCE(EXCLUDED.ebitda,       financials.ebitda),
-            operating_profit = COALESCE(EXCLUDED.operating_profit, financials.operating_profit),
-            ebit         = COALESCE(EXCLUDED.ebit,         financials.ebit),
-            eps          = COALESCE(EXCLUDED.eps,          financials.eps),
-            assets       = COALESCE(EXCLUDED.assets,       financials.assets),
-            liabilities  = COALESCE(EXCLUDED.liabilities,  financials.liabilities),
-            equity       = COALESCE(EXCLUDED.equity,       financials.equity),
-            debt         = COALESCE(EXCLUDED.debt,         financials.debt),
-            operating_cash_flow       = COALESCE(EXCLUDED.operating_cash_flow,       financials.operating_cash_flow),
-            capital_expenditure       = COALESCE(EXCLUDED.capital_expenditure,       financials.capital_expenditure),
-            depreciation_amortisation = COALESCE(EXCLUDED.depreciation_amortisation, financials.depreciation_amortisation),
-            shares_outstanding        = COALESCE(EXCLUDED.shares_outstanding,        financials.shares_outstanding),
-            cash_equivalents          = COALESCE(EXCLUDED.cash_equivalents,          financials.cash_equivalents),
-            profit_before_tax         = COALESCE(EXCLUDED.profit_before_tax,         financials.profit_before_tax),
-            tax_expense               = COALESCE(EXCLUDED.tax_expense,               financials.tax_expense),
-            book_value_per_share      = COALESCE(EXCLUDED.book_value_per_share,      financials.book_value_per_share),
-            other_income        = COALESCE(EXCLUDED.other_income,        financials.other_income),
-            interest_expense    = COALESCE(EXCLUDED.interest_expense,    financials.interest_expense),
-            fixed_assets        = COALESCE(EXCLUDED.fixed_assets,        financials.fixed_assets),
-            investments_bs      = COALESCE(EXCLUDED.investments_bs,      financials.investments_bs),
-            investing_cf        = COALESCE(EXCLUDED.investing_cf,        financials.investing_cf),
-            cash_from_financing = COALESCE(EXCLUDED.cash_from_financing, financials.cash_from_financing),
-            net_cash_flow       = COALESCE(EXCLUDED.net_cash_flow,       financials.net_cash_flow),
-            free_cash_flow      = COALESCE(EXCLUDED.free_cash_flow,      financials.free_cash_flow),
-            dividend_payout_pct = COALESCE(EXCLUDED.dividend_payout_pct, financials.dividend_payout_pct)
-    """, [(r["symbol"], r["period"], r["year"], r["quarter"],
-           r["revenue"], r["net_profit"], r["ebitda"], r["eps"],
-           r["assets"], r["liabilities"], r["equity"], r["debt"],
-           r.get("operating_cash_flow"), r.get("capital_expenditure"),
-           r.get("depreciation_amortisation"), r.get("shares_outstanding"),
-           r.get("cash_equivalents"), r.get("profit_before_tax"),
-           r.get("tax_expense"), r.get("book_value_per_share"),
-           r.get("other_income"), r.get("interest_expense"),
-           r.get("fixed_assets"), r.get("investments_bs"),
-           r.get("investing_cf"), r.get("cash_from_financing"),
-           r.get("net_cash_flow"), r.get("free_cash_flow"),
-           r.get("dividend_payout_pct"),
-           r.get("operating_profit"), r.get("ebit"),
-           r.get("equity_capital"), r.get("reserves"), r.get("cwip"))
-          for r in all_records])
+    mode = merge_mode or _MERGE_MODE or "coalesce"
+    rows = [tuple([r["symbol"], r["period"], r["year"], r["quarter"]]
+                  + [r.get(c) for c in _FIN_COLS]) for r in all_records]
+    con.executemany(_financials_upsert_sql(mode), rows)
     con.close()
     return len(all_records)
 
@@ -1429,6 +1432,8 @@ def build_financials(symbols: list, batch_size: int = 50, force: bool = False,
 
     print(f"\n   ✅  Financials done — {success:,} companies with data, {fail:,} with none, "
           f"{sector_filled:,} with sector filled.\n", flush=True)
+    _RESULT.update({"companies_ok": success, "companies_none": fail,
+                    "rows_affected": success, "merge_mode": _MERGE_MODE})
 
 
 # Attempts ledger for the chunked refresh — symbol → last-attempt ISO date.
@@ -1510,6 +1515,8 @@ def refresh_financials_chunked(chunk_size: int = 400, delay: float = 2.5,
     pending = len(eligible) - len(chunk)
     print(f"   ✅  chunk done ({len(chunk)}); ~{pending} eligible still pending "
           f"(+ {len(target) - len(eligible)} attempted recently).", flush=True)
+    _RESULT.update({"target": len(target), "eligible": len(eligible),
+                    "done": len(chunk), "rows_affected": len(chunk), "pending": pending})
     return {"target": len(target), "eligible": len(eligible),
             "done": len(chunk), "pending": pending}
 
@@ -2871,7 +2878,31 @@ def main():
                              "cash fallback for still-null rows. ~60 min. Safe to re-run.")
     parser.add_argument("--test",        nargs="*",           help="Test specific tickers")
     parser.add_argument("--years",       type=int, default=PRICE_YEARS, help=f"Years of history (default {PRICE_YEARS})")
+    # ── Conditional-trigger flags (Data-Ops console) ──
+    parser.add_argument("--symbols-file", default=None,
+                        help="Operate only on the newline-delimited symbols in this file "
+                             "(instead of the whole universe).")
+    parser.add_argument("--date-from",   default=None, help="Start date (alias for --gap-from on price jobs)")
+    parser.add_argument("--date-to",     default=None, help="End date (upper bound for price gap fill)")
+    parser.add_argument("--merge-mode",  choices=["overwrite", "append", "coalesce"], default=None,
+                        help="financials upsert mode (default coalesce: never blanks good data)")
+    parser.add_argument("--result-json", default=None, help="Write {rows_*} job stats to this path on exit")
     args = parser.parse_args()
+
+    # Wire the conditional-trigger globals before any job runs.
+    global _MERGE_MODE, _SYMBOLS_FILE_LIST, _RESULT_JSON_PATH
+    _MERGE_MODE = getattr(args, "merge_mode", None) or "coalesce"
+    _RESULT_JSON_PATH = getattr(args, "result_json", None)
+    if _RESULT_JSON_PATH:
+        _atexit.register(_write_result)
+    _sf = getattr(args, "symbols_file", None)
+    if _sf:
+        try:
+            with open(_sf) as _fh:
+                _SYMBOLS_FILE_LIST = [ln.strip().upper() for ln in _fh if ln.strip()]
+            print(f"🎯  Restricted to {len(_SYMBOLS_FILE_LIST)} symbols from {_sf}", flush=True)
+        except Exception as _e:
+            print(f"⚠️  could not read --symbols-file {_sf}: {_e}", flush=True)
 
     print("🇮🇳  India Market Database")
     print("=" * 45)
@@ -2910,7 +2941,8 @@ def main():
         return
 
     if getattr(args, "fill_gap", False):
-        fill_recent_gap(from_date=getattr(args, "gap_from", "2024-07-06"))
+        _from = getattr(args, "date_from", None) or getattr(args, "gap_from", "2024-07-06")
+        fill_recent_gap(from_date=_from, to_date=getattr(args, "date_to", None))
         print_stats()
         return
 
@@ -2921,14 +2953,19 @@ def main():
 
     if getattr(args, "splits", False):
         # Both layers: yfinance historical splits/bonuses + NSE/BSE bonus/split labels.
-        build_corp_splits_bonuses(load_companies())
+        build_corp_splits_bonuses(_resolve_universe())
         print_stats()
         return
 
     if getattr(args, "refresh_chunk", False):
-        refresh_financials_chunked(
-            chunk_size=args.chunk_size, delay=args.chunk_delay,
-            cutoff_year=args.chunk_cutoff, max_age_days=args.chunk_max_age)
+        if _SYMBOLS_FILE_LIST is not None:
+            # explicit subset → re-scrape exactly those (chunk self-selection bypassed)
+            build_financials(_resolve_universe(), force=True, delay=args.chunk_delay)
+            populate_sector_benchmarks()
+        else:
+            refresh_financials_chunked(
+                chunk_size=args.chunk_size, delay=args.chunk_delay,
+                cutoff_year=args.chunk_cutoff, max_age_days=args.chunk_max_age)
         print_stats()
         return
 
@@ -2940,7 +2977,7 @@ def main():
         return
 
     if getattr(args, "fix_cash", False):
-        symbols = load_companies()
+        symbols = _resolve_universe()
         build_cash_from_yfinance(symbols)
         populate_sector_benchmarks()   # recompute now that cash is available
         print_stats()
@@ -3012,7 +3049,7 @@ def main():
         return
 
     # Full build or targeted refresh
-    symbols = load_companies()
+    symbols = _resolve_universe()
 
     if args.prices or not (args.financials or args.shareholding or args.actions):
         build_price_history(years=args.years)

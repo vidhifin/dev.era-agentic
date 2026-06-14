@@ -65,24 +65,61 @@ def _now():
     return datetime.now(timezone.utc)
 
 
-def _build_argv(spec, params: dict | None) -> tuple[list[str], dict, tuple]:
-    """Return (argv, env_extra, ok_codes) for a job. Phase-2 = parameterless;
-    Phase-3 threads symbols/date-range/merge from params."""
+def _build_argv(spec, params: dict | None, run_id: str):
+    """Return (argv, env_extra, ok_codes, result_path). Threads the conditional
+    params (symbols subset, date range, merge mode, chunk size) into india_market.py
+    flags per the spec's supports_* gates."""
+    params = params or {}
     script = spec.argv[0]
     argv = [sys.executable, str(_REPO / script), *spec.argv[1:]]
     ok_codes = (0,)
+    result_path = None
+
     if spec.key == "data_quality":
         argv += ["--db", str(_live_db()), "--dq-db", str(_DQ_DB),
                  "--trigger", "manual", "--no-alert"]
-        ok_codes = (0, 2)                         # 2 = warnings verdict, not a failure
-    return argv, {}, ok_codes
+        return argv, {}, (0, 2), None             # 2 = warnings verdict, not a failure
+
+    # Conditional flags only exist on india_market.py (other scripts would reject them).
+    if script == "india_market.py":
+        result_path = f"/tmp/dataops_{run_id}.result.json"
+        argv += ["--result-json", result_path]
+        if spec.supports_symbols and params.get("symbols"):
+            sym_path = f"/tmp/dataops_{run_id}.symbols"
+            with open(sym_path, "w") as fh:
+                fh.write("\n".join(str(s).strip() for s in params["symbols"] if str(s).strip()))
+            argv += ["--symbols-file", sym_path]
+        if spec.supports_date_range:
+            if params.get("date_from"):
+                argv += ["--date-from", str(params["date_from"])]
+            if params.get("date_to"):
+                argv += ["--date-to", str(params["date_to"])]
+        if spec.supports_merge_mode and params.get("merge_mode"):
+            argv += ["--merge-mode", str(params["merge_mode"])]
+        if spec.key == "financials_refresh":
+            if params.get("chunk_size"):
+                argv += ["--chunk-size", str(params["chunk_size"])]
+            if params.get("chunk_delay"):
+                argv += ["--chunk-delay", str(params["chunk_delay"])]
+    return argv, {}, ok_codes, result_path
+
+
+def _read_result(path: str | None) -> dict | None:
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        import json
+        with open(path) as fh:
+            return json.load(fh)
+    except Exception:
+        return None
 
 
 def _run_job(run_id: str, job_type: str, params: dict | None) -> dict:
     spec = get_spec(job_type)
     if not spec:
         return {"ok": False, "error": f"unknown job_type {job_type}"}
-    argv, env_extra, ok_codes = _build_argv(spec, params)
+    argv, env_extra, ok_codes, result_path = _build_argv(spec, params, run_id)
     log_path = str(Path("/home/ubuntu/era-logs") / f"dataops_{run_id}.log") \
         if Path("/home/ubuntu/era-logs").is_dir() else f"/tmp/dataops_{run_id}.log"
 
@@ -94,13 +131,15 @@ def _run_job(run_id: str, job_type: str, params: dict | None) -> dict:
         import subprocess
         with open(log_path, "a") as lf:
             rc = subprocess.run(argv, env=env, stdout=lf, stderr=subprocess.STDOUT).returncode
-        return {"ok": rc in ok_codes, "rc": rc, "swapped": False, "log_path": log_path}
+        return {"ok": rc in ok_codes, "rc": rc, "swapped": False,
+                "log_path": log_path, "result": _read_result(result_path)}
 
     # write job — copy-swap (no API downtime)
     res = swap_writer.copy_swap(
         argv, live_db=_live_db(), env_extra=env_extra, log_path=log_path,
         reopen_urls=_reopen_urls(), token=TOKEN, ok_codes=ok_codes)
     res["log_path"] = log_path
+    res["result"] = _read_result(result_path)
     return res
 
 
@@ -162,6 +201,11 @@ def _finish(run_id: str, res: dict):
         r.exit_code = res.get("rc")
         if res.get("error"):
             r.error = str(res["error"])[:4000]
+        rj = res.get("result") or {}
+        if rj.get("rows_fetched") is not None:
+            r.rows_fetched = rj["rows_fetched"]
+        if rj.get("rows_affected") is not None:
+            r.rows_affected = rj["rows_affected"]
         lp = res.get("log_path")
         if lp:
             r.log_path = lp
