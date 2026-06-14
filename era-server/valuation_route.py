@@ -528,8 +528,14 @@ def _result_to_dict(r) -> dict:
 #  POST /api/valuation
 # ══════════════════════════════════════════════════════════════════════════════
 # ── Shared valuation cache (company-level; same for all users) ────────────────
+# Bump this whenever the valuation ENGINE changes (formulas, EBITDA basis, etc.)
+# so every cached result is invalidated and recomputed on the next request.
+_VAL_CACHE_VERSION = "v2-ebitda-2026-06-14"
+
+
 def _val_assumptions_key(req) -> str:
     return "|".join([
+        _VAL_CACHE_VERSION,
         f"{round(req.risk_free_rate, 3)}",
         f"{round(req.equity_risk_prem, 3)}",
         f"{round(req.terminal_growth, 3)}",
