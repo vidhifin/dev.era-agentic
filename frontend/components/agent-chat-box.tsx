@@ -1,20 +1,15 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Markdown } from "@/components/markdown";
 import {
-  Bot,
-  User,
-  Send,
-  FileText,
-  Sparkles,
-  Plus,
+  Bot, User, Send, FileText, Sparkles, Plus, MessageSquare,
 } from "lucide-react";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 
 interface Message {
   role: "user" | "assistant";
@@ -29,54 +24,119 @@ interface ChatResponse {
   doc_sources: string[];
 }
 
-// Persist a stable anonymous id in localStorage so the backend can track
-// the conversation across reloads. Generated lazily on the client only.
+interface SessionMeta {
+  session_id: string;
+  chat_name?: string;     // LLM-generated conversation title
+  ticker?: string;
+  first_msg?: string;     // first user message (fallback title)
+  last_active?: string;
+}
+
+// Stable anonymous id so the backend can track conversations across reloads.
 function getAnonId(): string {
   if (typeof window === "undefined") return "";
   let id = localStorage.getItem("era_anon_id");
   if (!id) {
-    id =
-      typeof crypto !== "undefined" && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `anon-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    id = typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `anon-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     localStorage.setItem("era_anon_id", id);
   }
   return id;
 }
 
-export function AgentChatBox({ ticker = "", initialQuestion = "", fill = false }: { ticker?: string; initialQuestion?: string; fill?: boolean }) {
+// localStorage key for the active (in-progress) conversation, scoped per ticker
+// so each stock keeps its own thread and the general chat keeps its own.
+const activeKey = (t: string) => `era_chat_active_${t || "GLOBAL"}`;
+
+export function AgentChatBox({
+  ticker = "", initialQuestion = "", fill = false, withHistory = false,
+}: { ticker?: string; initialQuestion?: string; fill?: boolean; withHistory?: boolean }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [sources, setSources] = useState<string[]>([]);
   const [input, setInput] = useState(initialQuestion);
   const [isLoading, setIsLoading] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [history, setHistory] = useState<SessionMeta[]>([]);
   const sessionIdRef = useRef<string>("");
   const newChatRef = useRef<boolean>(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
   }, [messages]);
 
-  // Reset session when the ticker changes.
-  useEffect(() => { startNewChat(); /* eslint-disable-next-line */ }, [ticker]);
+  // Recent-chats list (server-persisted).
+  const loadHistory = useCallback(async () => {
+    if (!withHistory) return;
+    try {
+      const r = await api.get<{ sessions?: SessionMeta[] }>(
+        `/api/era/history?anon_id=${encodeURIComponent(getAnonId())}&limit=30`,
+      );
+      setHistory(Array.isArray(r.sessions) ? r.sessions : []);
+    } catch { /* non-fatal */ }
+  }, [withHistory]);
+
+  // Restore the active conversation for this ticker (survives close / navigation).
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(activeKey(ticker));
+      if (raw) {
+        const s = JSON.parse(raw);
+        setMessages(Array.isArray(s.messages) ? s.messages : []);
+        setSources(Array.isArray(s.sources) ? s.sources : []);
+        sessionIdRef.current = s.sessionId || "";
+        newChatRef.current = !(s.messages && s.messages.length);
+        setSuggestions([]);
+        return;
+      }
+    } catch { /* ignore */ }
+    setMessages([]); setSources([]); setSuggestions([]);
+    sessionIdRef.current = ""; newChatRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ticker]);
+
+  // Persist the active conversation as it changes.
+  useEffect(() => {
+    try {
+      if (messages.length === 0 && !sessionIdRef.current) {
+        localStorage.removeItem(activeKey(ticker));
+      } else {
+        localStorage.setItem(activeKey(ticker), JSON.stringify({ messages, sources, sessionId: sessionIdRef.current }));
+      }
+    } catch { /* ignore */ }
+  }, [messages, sources, ticker]);
+
+  useEffect(() => { loadHistory(); }, [loadHistory]);
 
   // Pre-fill the composer from a deep link (e.g. an "Ask Intrynsic" button).
-  // Runs after the reset above so the question survives.
   useEffect(() => { if (initialQuestion) setInput(initialQuestion); }, [initialQuestion, ticker]);
 
   function startNewChat() {
-    setMessages([]);
-    setSources([]);
-    setInput("");
-    setSuggestions([]);
-    sessionIdRef.current = "";
-    newChatRef.current = true;
+    setMessages([]); setSources([]); setInput(""); setSuggestions([]);
+    sessionIdRef.current = ""; newChatRef.current = true;
+    try { localStorage.removeItem(activeKey(ticker)); } catch { /* ignore */ }
   }
 
-  // AI-generated follow-up questions for the current session.
+  // Load a past conversation from the server into the chat view.
+  const loadSession = async (id: string) => {
+    if (isLoading) return;
+    setIsLoading(true);
+    try {
+      const r = await api.get<{ session_id?: string; messages?: { role: string; content: string }[] }>(
+        `/api/era/session/${encodeURIComponent(id)}?anon_id=${encodeURIComponent(getAnonId())}`,
+      );
+      const msgs: Message[] = (r.messages || []).map((m) => ({
+        role: m.role === "user" ? "user" : "assistant",
+        message: m.content,
+      }));
+      setMessages(msgs);
+      setSources([]); setSuggestions([]);
+      sessionIdRef.current = r.session_id || id;
+      newChatRef.current = false;
+    } catch { /* non-fatal */ } finally { setIsLoading(false); }
+  };
+
   const fetchSuggestions = async () => {
     try {
       const r = await api.get<{ questions?: string[] }>(
@@ -91,10 +151,7 @@ export function AgentChatBox({ ticker = "", initialQuestion = "", fill = false }
     if (!text || isLoading) return;
 
     const userMessage: Message = { role: "user", message: text };
-    // Prior turns (before this new user message) for the backend history.
-    const history = messages
-      .filter((m) => !m.error)
-      .map((m) => ({ role: m.role, content: m.message }));
+    const priorHistory = messages.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.message }));
 
     setMessages((prev) => [...prev, userMessage]);
     setInput("");
@@ -103,30 +160,18 @@ export function AgentChatBox({ ticker = "", initialQuestion = "", fill = false }
 
     try {
       const data = await api.post<ChatResponse>("/api/era/chat", {
-        ticker,
-        message: text,
-        history,
-        anon_id: getAnonId(),
-        session_id: sessionIdRef.current,
-        new_chat: newChatRef.current,
+        ticker, message: text, history: priorHistory,
+        anon_id: getAnonId(), session_id: sessionIdRef.current, new_chat: newChatRef.current,
       });
       newChatRef.current = false;
       if (data.session_id) sessionIdRef.current = data.session_id;
       setSources(data.doc_sources || []);
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", message: data.response },
-      ]);
+      setMessages((prev) => [...prev, { role: "assistant", message: data.response }]);
       fetchSuggestions();
+      loadHistory();   // refresh the recent-chats list (titles/timestamps)
     } catch (err) {
-      // Don't surface raw backend/LLM errors (e.g. provider auth failures) to users.
       console.error("era chat failed:", err);
-      const msg =
-        "I couldn't generate a response just now. Please try again in a moment.";
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", message: msg, error: true },
-      ]);
+      setMessages((prev) => [...prev, { role: "assistant", message: "I couldn't generate a response just now. Please try again in a moment.", error: true }]);
     } finally {
       setIsLoading(false);
     }
@@ -139,36 +184,67 @@ export function AgentChatBox({ ticker = "", initialQuestion = "", fill = false }
         ? "h-full w-full"
         : cn("glass-card rounded-xl animate-fade-in-delay-3 transition-[height] duration-300", messages.length > 0 ? "h-[72vh] min-h-[520px]" : "h-[440px]"),
     )}>
+      {/* Recent-chats rail */}
+      {withHistory && (
+        <aside className="hidden lg:flex w-56 shrink-0 flex-col border-r border-border/50 bg-secondary/20">
+          <div className="p-3">
+            <button
+              onClick={startNewChat}
+              className="w-full flex items-center justify-center gap-2 rounded-lg bg-accent text-accent-foreground py-2 text-sm font-medium hover:bg-accent/90 transition-colors"
+            >
+              <Plus className="h-4 w-4" /> New chat
+            </button>
+          </div>
+          <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Recent chats</p>
+          <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
+            {history.length === 0 && <p className="px-2 text-xs text-muted-foreground">No past chats yet.</p>}
+            {history.map((s) => (
+              <button
+                key={s.session_id}
+                onClick={() => loadSession(s.session_id)}
+                className={cn(
+                  "w-full text-left rounded-lg px-3 py-2 transition-colors hover:bg-secondary/60",
+                  sessionIdRef.current === s.session_id && "bg-secondary/60",
+                )}
+              >
+                <p className="text-xs font-medium truncate flex items-center gap-1.5">
+                  <MessageSquare className="h-3 w-3 shrink-0 text-muted-foreground" />
+                  {s.chat_name || s.first_msg || (s.ticker ? `${s.ticker} chat` : "Chat")}
+                </p>
+                {s.last_active && (
+                  <p className="mt-0.5 pl-4 text-[10px] text-muted-foreground">
+                    {new Date(s.last_active).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+                  </p>
+                )}
+              </button>
+            ))}
+          </div>
+        </aside>
+      )}
+
       {/* Chat Section */}
-      <div className={cn("flex-1 flex flex-col", sources.length > 0 && "lg:border-r border-border/50")}>
+      <div className={cn("flex-1 flex flex-col min-w-0", sources.length > 0 && "lg:border-r border-border/50")}>
         {/* Header */}
         <div className="flex items-center gap-3 border-b border-border/50 p-4">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/20 text-accent">
             <Bot className="h-5 w-5" />
           </div>
           <div>
-            <h3 className="font-semibold flex items-center gap-2">
-              AI Financial Analyst
-              <Sparkles className="h-4 w-4 text-accent" />
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              RAG-powered research assistant
-            </p>
+            <h3 className="font-semibold flex items-center gap-2">AI Financial Analyst<Sparkles className="h-4 w-4 text-accent" /></h3>
+            <p className="text-xs text-muted-foreground">RAG-powered research assistant</p>
           </div>
-          <button
-            onClick={startNewChat}
-            disabled={isLoading || messages.length === 0}
-            className="ml-auto flex items-center gap-1.5 rounded-lg border border-border/60 px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-accent/10 hover:text-accent hover:border-accent/40 transition-colors disabled:opacity-40"
-            title="Start a new conversation"
-          >
-            <Plus className="h-3.5 w-3.5" /> New chat
-          </button>
-          <Badge
-            variant="outline"
-            className="border-emerald-500/30 text-emerald-600 dark:text-emerald-500 text-xs hidden sm:inline-flex"
-          >
-            <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            Online
+          {!withHistory && (
+            <button
+              onClick={startNewChat}
+              disabled={isLoading || messages.length === 0}
+              className="ml-auto flex items-center gap-1.5 rounded-lg border border-border/60 px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-accent/10 hover:text-accent hover:border-accent/40 transition-colors disabled:opacity-40"
+              title="Start a new conversation"
+            >
+              <Plus className="h-3.5 w-3.5" /> New chat
+            </button>
+          )}
+          <Badge variant="outline" className={cn("border-emerald-500/30 text-emerald-600 dark:text-emerald-500 text-xs hidden sm:inline-flex", withHistory && "ml-auto")}>
+            <span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />Online
           </Badge>
         </div>
 
@@ -178,53 +254,35 @@ export function AgentChatBox({ ticker = "", initialQuestion = "", fill = false }
             {messages.length === 0 && !isLoading && (
               <div className="flex h-full flex-col items-center justify-center py-10 text-center text-muted-foreground">
                 <Sparkles className="mb-3 h-8 w-8 text-accent/60" />
-                <p className="text-sm font-medium">
-                  Ask Intrynsic about {ticker ? ticker : "any stock"}
-                </p>
-                <p className="mt-1 text-xs">
-                  Earnings, valuation, financials, or market analysis.
-                </p>
+                <p className="text-sm font-medium">Ask Intrynsic about {ticker ? ticker : "any stock"}</p>
+                <p className="mt-1 text-xs">Earnings, valuation, financials, or market analysis.</p>
               </div>
             )}
             {messages.map((msg, index) => (
-              <div
-                key={index}
-                className={cn(
-                  "flex gap-3",
-                  msg.role === "user" ? "justify-end" : "justify-start"
-                )}
-              >
+              <div key={index} className={cn("flex gap-3", msg.role === "user" ? "justify-end" : "justify-start")}>
                 {msg.role === "assistant" && (
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/20 text-accent">
-                    <Bot className="h-4 w-4" />
-                  </div>
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/20 text-accent"><Bot className="h-4 w-4" /></div>
                 )}
-                <div
-                  className={cn(
-                    "max-w-[80%] rounded-2xl px-4 py-3 text-sm",
-                    msg.role === "user"
-                      ? "bg-primary text-primary-foreground rounded-br-md"
-                      : msg.error
-                        ? "bg-destructive/10 border border-destructive/30 text-destructive rounded-bl-md"
-                        : "bg-secondary/50 border border-border/50 rounded-bl-md"
-                  )}
-                >
+                <div className={cn(
+                  "max-w-[80%] rounded-2xl px-4 py-3 text-sm",
+                  msg.role === "user"
+                    ? "bg-primary text-primary-foreground rounded-br-md"
+                    : msg.error
+                      ? "bg-destructive/10 border border-destructive/30 text-destructive rounded-bl-md"
+                      : "bg-secondary/50 border border-border/50 rounded-bl-md",
+                )}>
                   {msg.role === "assistant" && !msg.error
                     ? <Markdown>{msg.message}</Markdown>
                     : <div className="whitespace-pre-wrap leading-relaxed">{msg.message}</div>}
                 </div>
                 {msg.role === "user" && (
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/20 text-primary">
-                    <User className="h-4 w-4" />
-                  </div>
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/20 text-primary"><User className="h-4 w-4" /></div>
                 )}
               </div>
             ))}
             {isLoading && (
               <div className="flex gap-3" aria-label="Intrynsic is thinking">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/20 text-accent">
-                  <Bot className="h-4 w-4" />
-                </div>
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/20 text-accent"><Bot className="h-4 w-4" /></div>
                 <div className="flex items-center gap-1.5 rounded-xl bg-secondary/40 border border-border/40 px-3.5 py-3">
                   <span className="h-1.5 w-1.5 rounded-full bg-accent animate-chat-dot" />
                   <span className="h-1.5 w-1.5 rounded-full bg-accent animate-chat-dot [animation-delay:0.15s]" />
@@ -239,16 +297,18 @@ export function AgentChatBox({ ticker = "", initialQuestion = "", fill = false }
         {suggestions.length > 0 && !isLoading && (
           <div className="px-4 pt-3 flex flex-wrap gap-2">
             {suggestions.map((q, i) => (
-              <button
-                key={i}
-                onClick={() => handleSend(q)}
-                className="rounded-full border border-accent/30 bg-accent/5 px-3 py-1.5 text-xs text-left text-accent hover:bg-accent/15 transition-colors"
-              >
+              <button key={i} onClick={() => handleSend(q)}
+                className="rounded-full border border-accent/30 bg-accent/5 px-3 py-1.5 text-xs text-left text-accent hover:bg-accent/15 transition-colors">
                 {q}
               </button>
             ))}
           </div>
         )}
+
+        {/* SEBI disclaimer */}
+        <div className="border-t border-border/50 bg-destructive/5 px-4 py-2 text-center text-[11px] text-muted-foreground">
+          ⚠ Intrynsic provides data-based analysis only. Always consult a SEBI-registered investment advisor before making investment decisions.
+        </div>
 
         {/* Input */}
         <div className="border-t border-border/50 p-4">
@@ -260,40 +320,27 @@ export function AgentChatBox({ ticker = "", initialQuestion = "", fill = false }
               onKeyDown={(e) => e.key === "Enter" && handleSend()}
               className="flex-1 bg-secondary/50 border-border/50 focus:border-accent/50 focus:ring-accent/20"
             />
-            <Button
-              onClick={() => handleSend()}
-              disabled={!input.trim() || isLoading}
-              className="bg-accent hover:bg-accent/90 text-accent-foreground glow-ai"
-            >
+            <Button onClick={() => handleSend()} disabled={!input.trim() || isLoading} className="bg-accent hover:bg-accent/90 text-accent-foreground glow-ai">
               <Send className="h-4 w-4" />
             </Button>
           </div>
           <p className="mt-2 text-[10px] text-muted-foreground">
-            AI analysis based on Annual Reports, Concall Transcripts & Corporate Filings
+            AI analysis based on Annual Reports, Concall Transcripts &amp; Corporate Filings
           </p>
         </div>
       </div>
 
-      {/* Sources Panel — only shown when there are referenced documents */}
+      {/* Sources Panel */}
       {sources.length > 0 && (
         <div className="w-full lg:w-72 border-t lg:border-t-0 border-border/50 bg-secondary/20">
           <div className="p-4 border-b border-border/50">
-            <h4 className="font-semibold text-sm flex items-center gap-2">
-              <FileText className="h-4 w-4 text-accent" />
-              Referenced Sources
-            </h4>
+            <h4 className="font-semibold text-sm flex items-center gap-2"><FileText className="h-4 w-4 text-accent" />Referenced Sources</h4>
             <p className="text-xs text-muted-foreground mt-1">Documents used for analysis</p>
           </div>
           <div className="h-[calc(100%-80px)] overflow-y-auto p-4">
             <div className="flex flex-wrap gap-2">
               {sources.map((source, index) => (
-                <Badge
-                  key={index}
-                  variant="outline"
-                  className="border-border/50 bg-secondary/40 text-[11px] font-normal"
-                >
-                  {source}
-                </Badge>
+                <Badge key={index} variant="outline" className="border-border/50 bg-secondary/40 text-[11px] font-normal">{source}</Badge>
               ))}
             </div>
           </div>

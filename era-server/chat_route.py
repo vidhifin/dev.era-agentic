@@ -277,6 +277,53 @@ _BANK_KEYWORDS = ('bank', 'nbfc', 'financial services', 'insurance',
                   'housing finance', 'microfinance')
 
 
+def _broker_estimates_block(sym: str) -> str:
+    """
+    Real analyst/broker consensus from the same source the valuation page uses
+    (price_targets + analyst_estimates, ≤30 days old). Returns "" when none —
+    so the model knows to say "I don't have it" rather than invent a feed.
+    """
+    try:
+        from guidance_route import _get_gcon
+        g = _get_gcon()
+        if g is None:
+            return ""
+        out: list[str] = []
+
+        pt = g.execute(
+            "SELECT mean_target, low_target, high_target, num_analysts "
+            "FROM price_targets WHERE symbol = ?", [sym]
+        ).fetchone()
+        if pt and pt[0]:
+            rng = f" (range ₹{pt[1]:,.0f}–₹{pt[2]:,.0f})" if pt[1] and pt[2] else ""
+            out.append(f"Average broker price target: ₹{pt[0]:,.0f}{rng} across {pt[3] or '?'} analysts.")
+
+        rows = g.execute(
+            "SELECT metric, period, period_label, avg_estimate, num_analysts, growth_pct "
+            "FROM analyst_estimates WHERE symbol = ? AND fetched_at >= NOW() - INTERVAL 30 DAY "
+            "ORDER BY metric, period", [sym]
+        ).fetchall()
+        for metric, period, label, avg, n, growth in (rows or []):
+            m = str(metric).lower()
+            if m in ("revenue", "eps") and str(period) in ("0y", "+1y") and growth is not None:
+                when = label or period
+                nm = "Revenue" if m == "revenue" else "EPS"
+                out.append(f"Analyst {nm} estimate for {when}: ~{growth:.0f}% growth"
+                           f"{f' (consensus {avg:,.1f})' if avg else ''}, {n or '?'} analysts.")
+
+        if not out:
+            return ""
+        return ("\n\nBROKER / ANALYST CONSENSUS (real figures from our analyst-estimates DB — "
+                "use ONLY these when the user asks what analysts expect; if a specific number "
+                "is not listed here, say you don't have it rather than estimating or inventing one. "
+                "Note: the analyst growth % is the brokers' headline estimate and is a different "
+                "metric from any growth you compute by dividing one forecast year by another):\n"
+                + "\n".join("  • " + x for x in out))
+    except Exception as e:
+        print(f"[ERA Chat] broker estimates block failed for {sym}: {e}", flush=True)
+        return ""
+
+
 def _era_build_context(sym: str) -> str:
     """
     Build a comprehensive context string for the ERA system prompt.
@@ -511,6 +558,11 @@ def _era_build_context(sym: str) -> str:
             if 'fcf_to_pat_median' in bench: bparts.append(f"Median FCF/PAT={sf(bench['fcf_to_pat_median']*100,1)}%")
             if bparts:
                 lines.append(f"\nSector Benchmarks ({sector}): " + " | ".join(bparts))
+
+    # ── 9. Broker / analyst consensus (same source as the valuation page) ───────
+    _bk = _broker_estimates_block(sym)
+    if _bk:
+        lines.append(_bk)
 
     result = "\n".join(lines)
     cache_set(f"__era_ctx_{sym}__", result, ttl=1800)
@@ -1863,6 +1915,9 @@ def _web_search_era(ticker: str, query: str, n: int = 5) -> str:
 #  ERA SYSTEM PROMPT
 # ══════════════════════════════════════════════════════════════════════════════
 _ERA_SYSTEM = """You are Intrynsic, a hyper-personalised Indian stock market research assistant and investment mentor. You have real data on 2,364 NSE-listed companies — 30 years of prices, full financials, shareholding, and valuation metrics including intrinsic value estimates from DCF, P/E multiple, and EV/EBITDA models.
+
+━━━ NO HALLUCINATION (critical) ━━━
+Use ONLY the figures present in the provided context (financials, valuation, broker/analyst consensus, etc.). Never invent or estimate numbers, analyst counts, price targets, growth rates, dates, or "consensus" figures that are not in the context. If the user asks for something you don't have, say plainly that you don't have that specific data — do not guess. When analyst/broker figures ARE provided in the context, cite those exact numbers rather than disclaiming.
 
 ━━━ PERSONALITY & TONE ━━━
 You combine the rigour of an institutional equity analyst with the candour of a trusted portfolio mentor. Use precise financial terminology. Be concise but authoritative. Frame analysis as evidence-based investment theses. Indian context always: ₹, crores, NSE, Nifty, SEBI.
