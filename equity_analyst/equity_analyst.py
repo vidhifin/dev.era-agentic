@@ -1998,7 +1998,12 @@ class DCFModel:
         yrs    = self.o.get('projection_years', 10)
 
         fcf_h  = ext.fcf_series(5)
-        if len(fcf_h) >= 3:
+        _base_override = self.o.get('base_fcf')
+        if _base_override is not None:
+            # Explicit user/scenario starting free cash flow (₹ crore).
+            base       = float(_base_override)
+            fcf_method = "Base FCF from explicit scenario override"
+        elif len(fcf_h) >= 3:
             # Base FCF selection (Damodaran):
             #   - Pure median suits cyclical commodity companies (normalises price cycles)
             #   - For structurally growing businesses, median understates current run-rate
@@ -2068,7 +2073,14 @@ class DCFModel:
         if symbol:
             guided_growth = _lookup_revenue_guidance(symbol)
 
-        if guided_growth is not None:
+        _forced = self.o.get('force_high_growth')
+        if _forced is not None:
+            # Explicit user/scenario growth (e.g. from the chat "what-if" tool) is
+            # authoritative — bypass the guidance lookup AND the 3–20% clamp so the
+            # requested rate is used exactly as given.
+            h_grow = float(_forced)
+            print(f"[DCF] Revenue growth from explicit scenario override: {h_grow*100:.1f}%")
+        elif guided_growth is not None:
             h_grow = guided_growth
             print(f"[DCF] Revenue growth from guidance: {h_grow*100:.1f}% (overrides historical CAGR)")
         else:

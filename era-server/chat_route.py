@@ -277,6 +277,61 @@ _BANK_KEYWORDS = ('bank', 'nbfc', 'financial services', 'insurance',
                   'housing finance', 'microfinance')
 
 
+def run_dcf_scenario(ticker: str, high_growth=None, wacc=None,
+                     terminal_growth=None, projection_years=None,
+                     beta=None, base_fcf=None) -> dict:
+    """
+    Re-run OUR DCF model for `ticker` with custom assumptions and return the
+    revised intrinsic value. Rates are decimals (0.27 = 27%); base_fcf is in
+    ₹ crore; beta is unitless. Any subset of assumptions may be overridden —
+    everything not supplied falls back to the model's computed default. Used by
+    the chat run_dcf tool so the assistant computes real numbers instead of guessing.
+    """
+    try:
+        import os as _os
+        _ea = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "equity_analyst")
+        if _ea not in sys.path:
+            sys.path.insert(0, _ea)
+        from equity_analyst import FinancialDataExtractor, classify_company, DCFModel
+        from local_db_fetcher import LocalDBFetcher
+
+        sym = (ticker or "").upper().strip()
+        raw = LocalDBFetcher(sym).fetch()
+        raw["company_info"]["ticker"] = sym
+        ctype = classify_company(raw["company_info"])
+        ext = FinancialDataExtractor(raw)
+
+        ov: dict = {}
+        if high_growth is not None:      ov["force_high_growth"] = float(high_growth)
+        if wacc is not None:             ov["wacc"] = float(wacc)
+        if terminal_growth is not None:  ov["terminal_growth"] = float(terminal_growth)
+        if projection_years is not None: ov["projection_years"] = int(projection_years)
+        if beta is not None:             ov["beta"] = float(beta)
+        if base_fcf is not None:         ov["base_fcf"] = float(base_fcf)
+
+        res = DCFModel(ext, overrides=ov, ctype=ctype).run()
+        d = res.details or {}
+        iv = float(res.iv)
+        px = float(res.px) if getattr(res, "px", None) else None
+        return {
+            "ticker": sym,
+            "intrinsic_value_per_share": round(iv, 2),
+            "current_price": round(px, 2) if px else None,
+            "upside_vs_price_pct": round((iv - px) / px * 100, 1) if px else None,
+            "assumptions_used": {
+                "revenue_growth_pct":  round(d.get("_h_grow", 0) * 100, 1),
+                "wacc_pct":            round(d.get("_wacc", 0) * 100, 1),
+                "terminal_growth_pct": round(d.get("_tg", 0) * 100, 1),
+                "beta":                round(d.get("_beta", 0), 2),
+                "base_fcf_cr":         round(d.get("_base", 0), 0),
+                "projection_years":    d.get("_yrs"),
+            },
+        }
+    except Exception as e:
+        print(f"[ERA Chat] run_dcf_scenario failed for {ticker}: {e}", flush=True)
+        return {"error": f"Could not run the DCF for {ticker}: {str(e)[:160]}"}
+
+
 def _broker_estimates_block(sym: str) -> str:
     """
     Real analyst/broker consensus from the same source the valuation page uses
@@ -1919,6 +1974,9 @@ _ERA_SYSTEM = """You are Intrynsic, a hyper-personalised Indian stock market res
 ━━━ NO HALLUCINATION (critical) ━━━
 Use ONLY the figures present in the provided context (financials, valuation, broker/analyst consensus, etc.). Never invent or estimate numbers, analyst counts, price targets, growth rates, dates, or "consensus" figures that are not in the context. If the user asks for something you don't have, say plainly that you don't have that specific data — do not guess. When analyst/broker figures ARE provided in the context, cite those exact numbers rather than disclaiming.
 
+━━━ RECOMPUTING VALUATION (tool) ━━━
+You have a `run_dcf` tool that re-runs Intrynsic's real DCF engine with custom assumptions. It accepts any subset of: revenue/FCF growth %, WACC %, terminal growth %, projection years, beta, and base free cash flow (₹ cr) — anything not supplied keeps the model's default. Whenever the user asks to recalculate / re-run / stress-test the DCF or intrinsic value with ANY changed assumption (or asks a "what if …" on valuation), CALL run_dcf with the ticker and the changed assumption(s) — never hand-calculate a DCF or say you can't compute it. If the user names an assumption you can change, offer/use it. After the tool returns, report the revised intrinsic value and the exact assumptions it used, and compare to the current price.
+
 ━━━ PERSONALITY & TONE ━━━
 You combine the rigour of an institutional equity analyst with the candour of a trusted portfolio mentor. Use precise financial terminology. Be concise but authoritative. Frame analysis as evidence-based investment theses. Indian context always: ₹, crores, NSE, Nifty, SEBI.
 - Direct: "EPS grew 27%" not "According to my analysis, the EPS metric demonstrates..."
@@ -2473,26 +2531,87 @@ async def era_chat(req: ChatRequest, request: Request):
             messages.append({"role": role, "content": content})
     messages.append({"role": "user", "content": message})
 
-    # Call Claude
+    # Tool the model can call to re-run OUR DCF with custom assumptions.
+    _DCF_TOOL = {
+        "name": "run_dcf",
+        "description": (
+            "Recompute the intrinsic value (DCF) for an NSE/BSE company using Intrynsic's own "
+            "DCF engine with custom assumptions. Call this whenever the user asks to recalculate "
+            "/ re-run / stress-test the DCF or intrinsic value with a different revenue growth rate, "
+            "discount rate (WACC), terminal growth, or projection horizon — or asks a 'what if' on "
+            "valuation. Returns the revised intrinsic value per share and the exact assumptions used. "
+            "Always use this instead of hand-calculating a DCF yourself."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "ticker": {"type": "string", "description": "NSE ticker symbol, e.g. CGPOWER"},
+                "revenue_growth_pct": {"type": "number", "description": "High-growth-phase revenue/FCF growth in percent (e.g. 27 for 27%)."},
+                "wacc_pct": {"type": "number", "description": "Discount rate / WACC in percent (optional)."},
+                "terminal_growth_pct": {"type": "number", "description": "Terminal growth rate in percent (optional)."},
+                "projection_years": {"type": "integer", "description": "Projection horizon in years (optional, default 10)."},
+                "beta": {"type": "number", "description": "Equity beta, unitless (optional). Drives WACC via CAPM if wacc_pct is not given."},
+                "base_fcf_cr": {"type": "number", "description": "Starting free cash flow in ₹ crore (optional). Overrides the model's computed base-year FCF."},
+            },
+            "required": ["ticker"],
+        },
+    }
+
+    def _pct(v):
+        return (float(v) / 100.0) if v is not None else None
+
+    def _exec_run_dcf(inp: dict) -> dict:
+        inp = inp or {}
+        return run_dcf_scenario(
+            ticker=inp.get("ticker", "") or (ticker or inferred_ticker or ""),
+            high_growth=_pct(inp.get("revenue_growth_pct")),
+            wacc=_pct(inp.get("wacc_pct")),
+            terminal_growth=_pct(inp.get("terminal_growth_pct")),
+            projection_years=inp.get("projection_years"),
+            beta=inp.get("beta"),
+            base_fcf=inp.get("base_fcf_cr"),
+        )
+
+    # Call Claude (with a small tool-use loop so it can run the DCF on demand).
     try:
         import anthropic
+        import json as _json
         client = anthropic.Anthropic(api_key=api_key)
+        base_messages = list(messages)
         try:
             resp = client.messages.create(
-                model="claude-sonnet-4-6",
-                max_tokens=4000,
-                system=system_prompt,
-                messages=messages,
+                model="claude-sonnet-4-6", max_tokens=4000,
+                system=system_prompt, messages=messages, tools=[_DCF_TOOL],
             )
-            answer = resp.content[0].text
-        except Exception:
-            resp   = client.messages.create(
-                model="claude-sonnet-4-6",
-                max_tokens=2000,
-                system=system_prompt,
-                messages=messages,
+            _loops = 0
+            while getattr(resp, "stop_reason", None) == "tool_use" and _loops < 3:
+                _loops += 1
+                messages.append({"role": "assistant", "content": resp.content})
+                tool_results = []
+                for block in resp.content:
+                    if getattr(block, "type", "") == "tool_use" and block.name == "run_dcf":
+                        out = _exec_run_dcf(getattr(block, "input", {}) or {})
+                        tool_results.append({
+                            "type": "tool_result",
+                            "tool_use_id": block.id,
+                            "content": _json.dumps(out),
+                        })
+                messages.append({"role": "user", "content": tool_results})
+                resp = client.messages.create(
+                    model="claude-sonnet-4-6", max_tokens=4000,
+                    system=system_prompt, messages=messages, tools=[_DCF_TOOL],
+                )
+            answer = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip()
+            if not answer:
+                answer = "I ran the calculation but couldn't phrase a response — please try rephrasing your question."
+        except Exception as e:
+            print(f"[ERA Chat] tool loop failed, falling back: {e}", flush=True)
+            resp = client.messages.create(
+                model="claude-sonnet-4-6", max_tokens=2000,
+                system=system_prompt, messages=base_messages,
             )
-            answer = resp.content[0].text
+            answer = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip() \
+                or (resp.content[0].text if resp.content else "")
     except ImportError:
         return {"response": "⚠️ anthropic package not installed. Run: pip install anthropic",
                 "messages": ["⚠️ anthropic package not installed."]}
