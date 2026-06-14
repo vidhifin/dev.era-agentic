@@ -50,24 +50,23 @@ export function FloatingChat() {
         {open ? <X className="h-6 w-6" /> : <Bot className="h-6 w-6" />}
       </button>
 
-      {/* Backdrop */}
+      {/* Dimmed + blurred backdrop */}
       <div
         onClick={() => setOpen(false)}
         aria-hidden="true"
         className={cn(
-          "fixed inset-0 z-40 bg-background/60 backdrop-blur-sm transition-opacity duration-300",
+          "fixed inset-0 z-40 bg-background/70 backdrop-blur-md transition-opacity duration-300",
           open ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none",
         )}
       />
 
-      {/* Drawer */}
+      {/* Near-fullscreen panel */}
       <aside
         aria-hidden={!open}
         aria-label="AI research chat"
         className={cn(
-          "fixed right-0 top-0 z-50 flex h-screen w-full flex-col border-l border-border/50 bg-background shadow-float transition-transform duration-300 ease-in-out",
-          "sm:w-[480px] lg:w-[560px]",
-          open ? "translate-x-0" : "translate-x-full",
+          "fixed inset-3 sm:inset-6 lg:inset-10 z-50 flex flex-col overflow-hidden rounded-2xl border border-border/50 bg-background shadow-float transition-all duration-300 ease-out",
+          open ? "opacity-100 scale-100 pointer-events-auto" : "opacity-0 scale-[0.98] pointer-events-none",
         )}
       >
         <div className="flex items-center gap-2 border-b border-border/50 px-4 py-3 shrink-0">
@@ -83,9 +82,9 @@ export function FloatingChat() {
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto p-3">
-          {/* Only mount the chat when open so it doesn't run while hidden. */}
-          {open && <AgentChatBox ticker={ticker} />}
+        <div className="flex-1 min-h-0 p-3 sm:p-4">
+          {/* Only mount the chat when open so it doesn't run while hidden. `fill` makes it span the panel. */}
+          {open && <AgentChatBox ticker={ticker} fill />}
         </div>
       </aside>
     </>
