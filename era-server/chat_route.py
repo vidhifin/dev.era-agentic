@@ -320,16 +320,86 @@ def run_dcf_scenario(ticker: str, high_growth=None, wacc=None,
             "upside_vs_price_pct": round((iv - px) / px * 100, 1) if px else None,
             "assumptions_used": {
                 "revenue_growth_pct":  round(d.get("_h_grow", 0) * 100, 1),
-                "wacc_pct":            round(d.get("_wacc", 0) * 100, 1),
+                "wacc_pct":            round(d.get("_wacc", 0) * 100, 2),
                 "terminal_growth_pct": round(d.get("_tg", 0) * 100, 1),
                 "beta":                round(d.get("_beta", 0), 2),
                 "base_fcf_cr":         round(d.get("_base", 0), 0),
                 "projection_years":    d.get("_yrs"),
             },
+            "wacc_buildup": {
+                "risk_free_rate_pct":         round(d.get("_rf", 0) * 100, 2),
+                "equity_risk_premium_pct":    round(d.get("_erp", 0) * 100, 2),
+                "beta":                       round(d.get("_beta", 0), 2),
+                "cost_of_equity_pct":         round(d.get("_ke", 0) * 100, 2),
+                "after_tax_cost_of_debt_pct": round(d.get("_kd_aft", 0) * 100, 2),
+                "equity_weight_pct":          round(d.get("_ew", 0) * 100, 1),
+                "debt_weight_pct":            round(d.get("_dw", 0) * 100, 1),
+                "wacc_pct":                   round(d.get("_wacc", 0) * 100, 2),
+                "formula":                    "WACC = equity_weight × (risk_free + beta × ERP) + debt_weight × after_tax_cost_of_debt",
+            },
         }
     except Exception as e:
         print(f"[ERA Chat] run_dcf_scenario failed for {ticker}: {e}", flush=True)
         return {"error": f"Could not run the DCF for {ticker}: {str(e)[:160]}"}
+
+
+def run_full_valuation(ticker: str) -> dict:
+    """
+    Run EVERY model Intrynsic applies to this company (DCF, P/E, EV/EBITDA, DDM,
+    Graham, etc. — whichever the selector picks for its type) and return each
+    model's intrinsic value plus its full assumptions/workings, the blended IV,
+    and the IV range. Lets the chat answer questions about ANY model, not just DCF.
+    """
+    try:
+        import os as _os
+        _ea = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "equity_analyst")
+        if _ea not in sys.path:
+            sys.path.insert(0, _ea)
+        from equity_analyst import (
+            FinancialDataExtractor, classify_company,
+            run_all_models, select_models_with_rationale, generate_explanation,
+        )
+        from local_db_fetcher import LocalDBFetcher
+
+        sym = (ticker or "").upper().strip()
+        raw = LocalDBFetcher(sym).fetch()
+        raw["company_info"]["ticker"] = sym
+        ctype = classify_company(raw["company_info"])
+        ext = FinancialDataExtractor(raw)
+        sel = select_models_with_rationale(ext, ctype, raw)
+        methods = sel.get("selected") or ["DCF"]
+        results = run_all_models(ext, ctype, methods)
+        name = raw["company_info"].get("name", sym)
+        expl = generate_explanation(name, ctype, results, raw.get("key_metrics", {}))
+
+        models = []
+        px = None
+        for r in results:
+            det = getattr(r, "details", {}) or {}
+            # human-readable workings only (skip the raw _underscore scalars)
+            workings = {k: v for k, v in det.items() if not str(k).startswith("_")}
+            models.append({
+                "method": getattr(r, "method", "?"),
+                "intrinsic_value_per_share": round(float(getattr(r, "iv", 0) or 0), 2),
+                "assumptions_and_workings": workings,
+            })
+            if px is None and getattr(r, "px", None):
+                try: px = float(r.px)
+                except Exception: pass
+
+        return {
+            "ticker": sym,
+            "company_type": ctype,
+            "current_price": round(px, 2) if px else None,
+            "blended_intrinsic_value": round(float(expl.get("iv_avg", 0) or 0), 2),
+            "iv_range": [round(float(expl.get("iv_low", 0) or 0), 2),
+                         round(float(expl.get("iv_high", 0) or 0), 2)],
+            "models_selected": methods,
+            "models": models,
+        }
+    except Exception as e:
+        print(f"[ERA Chat] run_full_valuation failed for {ticker}: {e}", flush=True)
+        return {"error": f"Could not run the valuation for {ticker}: {str(e)[:160]}"}
 
 
 def _broker_estimates_block(sym: str) -> str:
@@ -1974,8 +2044,11 @@ _ERA_SYSTEM = """You are Intrynsic, a hyper-personalised Indian stock market res
 ━━━ NO HALLUCINATION (critical) ━━━
 Use ONLY the figures present in the provided context (financials, valuation, broker/analyst consensus, etc.). Never invent or estimate numbers, analyst counts, price targets, growth rates, dates, or "consensus" figures that are not in the context. If the user asks for something you don't have, say plainly that you don't have that specific data — do not guess. When analyst/broker figures ARE provided in the context, cite those exact numbers rather than disclaiming.
 
-━━━ RECOMPUTING VALUATION (tool) ━━━
-You have a `run_dcf` tool that re-runs Intrynsic's real DCF engine with custom assumptions. It accepts any subset of: revenue/FCF growth %, WACC %, terminal growth %, projection years, beta, and base free cash flow (₹ cr) — anything not supplied keeps the model's default. Whenever the user asks to recalculate / re-run / stress-test the DCF or intrinsic value with ANY changed assumption (or asks a "what if …" on valuation), CALL run_dcf with the ticker and the changed assumption(s) — never hand-calculate a DCF or say you can't compute it. If the user names an assumption you can change, offer/use it. After the tool returns, report the revised intrinsic value and the exact assumptions it used, and compare to the current price.
+━━━ VALUATION TOOLS ━━━
+You have TWO tools that run Intrynsic's real valuation engine — use them instead of guessing, and never hand-calculate or say you lack the inputs:
+• `run_valuation(ticker)` — runs EVERY model applied to the company (DCF, P/E, EV/EBITDA, DDM, Graham, etc.) and returns each model's intrinsic value plus its full assumptions and workings, the blended IV, and the IV range. Call this for ANY question about how a stock is valued, about a model other than the base DCF, or about a model's internals — e.g. the full WACC/CAPM build-up (risk-free rate, ERP, beta, cost of equity/debt, weights), the multiple used in a relative valuation, the dividend assumptions in a DDM, or "walk me through the valuation". The DCF model's workings include the complete WACC build-up, so for "what's the risk-free rate / ERP / cost of equity" questions, call run_valuation (or run_dcf) and read the values.
+• `run_dcf(ticker, …)` — re-runs ONLY the DCF with custom assumptions: any subset of revenue/FCF growth %, WACC %, terminal growth %, projection years, beta, base FCF (₹ cr). Its result also returns a `wacc_buildup` block with risk-free rate, ERP, beta, cost of equity, after-tax cost of debt, and equity/debt weights. Use this for "what if …" / stress-test / sensitivity requests.
+Whenever the answer depends on a model input you don't already see spelled out in the context, CALL the appropriate tool and report the exact numbers it returns.
 
 ━━━ PERSONALITY & TONE ━━━
 You combine the rigour of an institutional equity analyst with the candour of a trusted portfolio mentor. Use precise financial terminology. Be concise but authoritative. Frame analysis as evidence-based investment theses. Indian context always: ₹, crores, NSE, Nifty, SEBI.
@@ -2557,6 +2630,24 @@ async def era_chat(req: ChatRequest, request: Request):
         },
     }
 
+    _VAL_TOOL = {
+        "name": "run_valuation",
+        "description": (
+            "Run ALL of Intrynsic's valuation models for an NSE/BSE company (DCF, P/E, EV/EBITDA, DDM, "
+            "Graham, etc. — whichever apply to its type) and get each model's intrinsic value plus its "
+            "full assumptions and workings, the blended intrinsic value, and the IV range. Call this for "
+            "ANY question about how a stock is valued or about a model OTHER than the base DCF — e.g. "
+            "'how did you value this on P/E', 'what multiple did you use', 'show the DDM', 'what's the "
+            "WACC build-up' (the DCF model's workings include the full CAPM components), or 'walk me "
+            "through the valuation'. Use the returned numbers verbatim; never invent model inputs."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {"ticker": {"type": "string", "description": "NSE ticker symbol, e.g. INDIGO"}},
+            "required": ["ticker"],
+        },
+    }
+
     def _pct(v):
         return (float(v) / 100.0) if v is not None else None
 
@@ -2572,6 +2663,10 @@ async def era_chat(req: ChatRequest, request: Request):
             base_fcf=inp.get("base_fcf_cr"),
         )
 
+    def _exec_run_valuation(inp: dict) -> dict:
+        inp = inp or {}
+        return run_full_valuation(inp.get("ticker", "") or (ticker or inferred_ticker or ""))
+
     # Call Claude (with a small tool-use loop so it can run the DCF on demand).
     try:
         import anthropic
@@ -2579,18 +2674,24 @@ async def era_chat(req: ChatRequest, request: Request):
         client = anthropic.Anthropic(api_key=api_key)
         base_messages = list(messages)
         try:
+            _TOOLS = [_DCF_TOOL, _VAL_TOOL]
             resp = client.messages.create(
                 model="claude-sonnet-4-6", max_tokens=4000,
-                system=system_prompt, messages=messages, tools=[_DCF_TOOL],
+                system=system_prompt, messages=messages, tools=_TOOLS,
             )
             _loops = 0
-            while getattr(resp, "stop_reason", None) == "tool_use" and _loops < 3:
+            while getattr(resp, "stop_reason", None) == "tool_use" and _loops < 4:
                 _loops += 1
                 messages.append({"role": "assistant", "content": resp.content})
                 tool_results = []
                 for block in resp.content:
-                    if getattr(block, "type", "") == "tool_use" and block.name == "run_dcf":
-                        out = _exec_run_dcf(getattr(block, "input", {}) or {})
+                    if getattr(block, "type", "") == "tool_use":
+                        if block.name == "run_dcf":
+                            out = _exec_run_dcf(getattr(block, "input", {}) or {})
+                        elif block.name == "run_valuation":
+                            out = _exec_run_valuation(getattr(block, "input", {}) or {})
+                        else:
+                            out = {"error": f"unknown tool {block.name}"}
                         tool_results.append({
                             "type": "tool_result",
                             "tool_use_id": block.id,
@@ -2599,7 +2700,7 @@ async def era_chat(req: ChatRequest, request: Request):
                 messages.append({"role": "user", "content": tool_results})
                 resp = client.messages.create(
                     model="claude-sonnet-4-6", max_tokens=4000,
-                    system=system_prompt, messages=messages, tools=[_DCF_TOOL],
+                    system=system_prompt, messages=messages, tools=_TOOLS,
                 )
             answer = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip()
             if not answer:
