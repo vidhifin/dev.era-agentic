@@ -21,6 +21,14 @@ const PY      = path.join(ROOT, "venv/bin/python");
 const API_CWD = path.join(ROOT, "era-server");
 const WEB_CWD = path.join(ROOT, "frontend");
 
+// Per-env analytics DB. era-server/.env is a SHARED symlink (dev↔prod) and pins
+// LOCAL_DB_PATH to the prod file, so we set the per-env path here in the process
+// env (which wins over load_dotenv(override=False)). Dev gets its OWN copy so
+// triggered writes/edits never touch prod. Override with ERA_LIVE_DB if needed.
+const LIVE_DB = process.env.ERA_LIVE_DB
+  || (role === "dev" ? "/home/ubuntu/india_market_dev.duckdb"
+                     : "/home/ubuntu/india_market.duckdb");
+
 // Data-Ops job worker — ONE per env (instances:1). Drains the data_runs queue
 // for its env and runs write jobs via copy-swap (no API downtime). Reads the
 // queue from the shared-cache Postgres; reopens its own API after a swap.
@@ -33,6 +41,7 @@ const worker = (port) => ({
   env: {
     ERA_ROLE: role,
     DB_TARGET: role,
+    LOCAL_DB_PATH: LIVE_DB,
     ERA_REOPEN_URLS: `http://127.0.0.1:${port}/internal/db/reopen`,
   },
   autorestart: true,
@@ -46,7 +55,7 @@ const apps = role === "dev"
         script: "main.py",
         interpreter: PY,
         cwd: API_CWD,
-        env: { PORT: "5051", DB_TARGET: "dev" },
+        env: { PORT: "5051", DB_TARGET: "dev", LOCAL_DB_PATH: LIVE_DB },
         autorestart: true,
         max_restarts: 10,
       },
@@ -66,7 +75,7 @@ const apps = role === "dev"
         script: "main.py",
         interpreter: PY,
         cwd: API_CWD,
-        env: { PORT: "5050", DB_TARGET: "prod" },
+        env: { PORT: "5050", DB_TARGET: "prod", LOCAL_DB_PATH: LIVE_DB },
         autorestart: true,
         max_restarts: 10,
       },
