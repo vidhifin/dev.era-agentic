@@ -1,41 +1,34 @@
 #!/bin/bash
-# Monthly financials refresh. Stops the API procs to release the DuckDB write
-# lock, runs the refresh, restarts them. DB_PATH is a symlink on the new server
-# (era-agentic/india_market.duckdb -> /home/ubuntu/india_market.duckdb).
-REPO_DIR="/home/ubuntu/era-agentic"
+# Monthly financials refresh — via COPY-SWAP (no API downtime). Writes a scratch
+# copy of the analytics DB, runs the non-destructive reconcile against it, then
+# atomically swaps it in and reopens the API. Env-aware (resolves from script dir).
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DB_PATH="$REPO_DIR/india_market.duckdb"
+REAL_DB="$(readlink -f "$DB_PATH")"
 PYTHON="$REPO_DIR/venv/bin/python3"
 LOG_FILE="/home/ubuntu/era-logs/financials_refresh.log"
-PM2_APPS="era-api-dev era-api-prod"
+if [[ "$REPO_DIR" == *era-dev* ]]; then PORT=5051; else PORT=5050; fi
+export ERA_REOPEN_URLS="http://127.0.0.1:$PORT/internal/db/reopen"
+export ERA_INTERNAL_TOKEN="$(grep -E '^ERA_INTERNAL_TOKEN=' "$REPO_DIR/.env" 2>/dev/null | head -1 | cut -d= -f2-)"
+export PY="$PYTHON" REPO="$REPO_DIR"
 
 echo "" >> "$LOG_FILE"
-echo "$(date '+%Y-%m-%d %H:%M:%S UTC')  financials refresh starting" >> "$LOG_FILE"
+echo "$(date '+%Y-%m-%d %H:%M:%S UTC')  financials refresh starting (copy-swap; live=$REAL_DB)" >> "$LOG_FILE"
 [ -x "$PYTHON" ]  || { echo "ERROR: python missing at $PYTHON" >> "$LOG_FILE"; exit 1; }
-[ -f "$DB_PATH" ] || { echo "ERROR: db missing at $DB_PATH" >> "$LOG_FILE"; exit 1; }
-
+[ -f "$REAL_DB" ] || { echo "ERROR: db missing at $REAL_DB" >> "$LOG_FILE"; exit 1; }
 cd "$REPO_DIR" || exit 1
-echo "$(date '+%H:%M:%S')  stopping API ($PM2_APPS)…" >> "$LOG_FILE"
-pm2 stop $PM2_APPS >> "$LOG_FILE" 2>&1
-# wait for the DuckDB write lock to actually release
-if command -v fuser >/dev/null 2>&1; then
-    for _i in $(seq 1 15); do fuser "$DB_PATH" >/dev/null 2>&1 || break; sleep 2; done
-else
-    sleep 10
-fi
 
-"$PYTHON" cron_refresh_financials.py >> "$LOG_FILE" 2>&1
+"$PYTHON" "$REPO_DIR/swap_writer.py" --live "$REAL_DB" --log "$LOG_FILE" --ok-codes 0 -- \
+    bash -c '"$PY" "$REPO/cron_refresh_financials.py"'
 RC=$?
-
-echo "$(date '+%H:%M:%S')  restarting API (rc=$RC)…" >> "$LOG_FILE"
-pm2 restart $PM2_APPS >> "$LOG_FILE" 2>&1
 echo "$(date '+%Y-%m-%d %H:%M:%S UTC')  financials refresh done (rc=$RC)" >> "$LOG_FILE"
 
 # ── Slack summary (always) ──
-CURFY=$("$PYTHON" - <<'PYEOF'
-import duckdb, datetime
+CURFY=$(REAL_DB="$REAL_DB" "$PYTHON" - <<'PYEOF'
+import duckdb, datetime, os
 try:
     t = datetime.date.today(); fy = t.year if t.month >= 4 else t.year - 1
-    c = duckdb.connect("/home/ubuntu/era-agentic/india_market.duckdb", read_only=True)
+    c = duckdb.connect(os.environ["REAL_DB"], read_only=True)
     cur = c.execute("SELECT COUNT(DISTINCT symbol) FROM financials WHERE quarter=0 AND year>=?", [fy]).fetchone()[0]
     c.close(); print(f"{cur}|FY{fy}")
 except Exception:
@@ -43,4 +36,4 @@ except Exception:
 PYEOF
 )
 ICON="✅"; [ "$RC" = "0" ] || ICON="⚠️"
-bash "$REPO_DIR/notify_slack.sh" "$ICON ERA monthly financials refresh done (rc=$RC). ${CURFY%%|*} companies now at ${CURFY##*|}+."
+bash "$REPO_DIR/notify_slack.sh" "$ICON ERA monthly financials refresh done (rc=$RC, copy-swap). ${CURFY%%|*} companies now at ${CURFY##*|}+."

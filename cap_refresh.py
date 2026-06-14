@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Refresh AMFI Large/Mid/Small cap categorization into companies.cap_category. Semi-annual."""
-import re, io, requests, pandas as pd, duckdb
+import os, re, io, requests, pandas as pd, duckdb
 PAGE="https://www.amfiindia.com/otherdata/categorisation-of-stocks"
-DB="/home/ubuntu/era-agentic/india_market.duckdb"
+# Honor LOCAL_DB_PATH (the copy-swap scratch); falls back to the prod default.
+DB = os.environ.get("LOCAL_DB_PATH") or "/home/ubuntu/era-agentic/india_market.duckdb"
 H={'User-Agent':'Mozilla/5.0'}
 
 def latest_xlsx_url():

@@ -1,57 +1,39 @@
 #!/bin/bash
 # ─────────────────────────────────────────────────────────────────
-#  ERA — Weekly universe refresh (NSE + BSE company lists)
-#  Cron (EC2):  0 3 * * 0   (Sun 03:00 IST-ish)
-#
-#  Picks up NEW listings on both exchanges. Nothing else refreshes the
-#  `companies` table on a schedule — the daily server_update.sh only fills
-#  PRICES for symbols already present. New listings then get prices on the
-#  next daily run and financials on the next monthly run.
-#
-#  Writes to india_market.duckdb, so the API (DuckDB lock) is stopped first,
-#  same pattern as server_update.sh / cron_refresh_financials.sh.
+#  ERA — Weekly universe refresh (NSE + BSE company lists)  Cron: 0 3 * * 0
+#  Picks up NEW listings. Via COPY-SWAP (no API downtime): writes a scratch copy,
+#  runs NSE (--companies) + BSE (load_bse_companies) against it, swaps it in.
+#  Env-aware (resolves checkout + live DB from the script location).
 # ─────────────────────────────────────────────────────────────────
-REPO_DIR="/home/ubuntu/era-agentic"
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DB_PATH="$REPO_DIR/india_market.duckdb"
+REAL_DB="$(readlink -f "$DB_PATH")"
 PYTHON="$REPO_DIR/venv/bin/python3"
 LOG_FILE="$REPO_DIR/refresh_universe.log"
-PM2_APPS="era-api-dev era-api-prod"
+if [[ "$REPO_DIR" == *era-dev* ]]; then PORT=5051; else PORT=5050; fi
+export ERA_REOPEN_URLS="http://127.0.0.1:$PORT/internal/db/reopen"
+export ERA_INTERNAL_TOKEN="$(grep -E '^ERA_INTERNAL_TOKEN=' "$REPO_DIR/.env" 2>/dev/null | head -1 | cut -d= -f2-)"
+export PY="$PYTHON" REPO="$REPO_DIR"
 
 echo "" >> "$LOG_FILE"
 echo "════════════════════════════════════════" >> "$LOG_FILE"
-echo "$(date '+%Y-%m-%d %H:%M:%S')  Universe refresh starting" >> "$LOG_FILE"
-
-cd "$REPO_DIR" || exit 1
+echo "$(date '+%Y-%m-%d %H:%M:%S')  Universe refresh starting (copy-swap; live=$REAL_DB)" >> "$LOG_FILE"
 [ -x "$PYTHON" ] || { echo "ERROR: python not found at $PYTHON" >> "$LOG_FILE"; exit 1; }
+[ -f "$REAL_DB" ] || { echo "ERROR: db missing at $REAL_DB" >> "$LOG_FILE"; exit 1; }
+cd "$REPO_DIR" || exit 1
 
-# Release the DuckDB write lock.
-echo "$(date '+%Y-%m-%d %H:%M:%S')  Stopping API…" >> "$LOG_FILE"
-pm2 stop $PM2_APPS >> "$LOG_FILE" 2>&1
-if command -v fuser >/dev/null 2>&1; then
-    for _i in $(seq 1 15); do fuser "$DB_PATH" >/dev/null 2>&1 || break; sleep 2; done
-else
-    sleep 10
-fi
-
-echo "$(date '+%Y-%m-%d %H:%M:%S')  [1/2] NSE company list…" >> "$LOG_FILE"
-"$PYTHON" india_market.py --companies >> "$LOG_FILE" 2>&1 \
-  && echo "$(date '+%Y-%m-%d %H:%M:%S')  [1/2] NSE OK" >> "$LOG_FILE" \
-  || echo "$(date '+%Y-%m-%d %H:%M:%S')  [1/2] NSE FAILED — continuing" >> "$LOG_FILE"
-
-echo "$(date '+%Y-%m-%d %H:%M:%S')  [2/2] BSE company list…" >> "$LOG_FILE"
-"$PYTHON" load_bse_companies.py --db "$DB_PATH" >> "$LOG_FILE" 2>&1 \
-  && echo "$(date '+%Y-%m-%d %H:%M:%S')  [2/2] BSE OK" >> "$LOG_FILE" \
-  || echo "$(date '+%Y-%m-%d %H:%M:%S')  [2/2] BSE FAILED — continuing" >> "$LOG_FILE"
-
-# Restart the API.
-echo "$(date '+%Y-%m-%d %H:%M:%S')  Restarting API…" >> "$LOG_FILE"
-pm2 restart $PM2_APPS >> "$LOG_FILE" 2>&1
+# NSE must succeed (gates the swap); BSE is best-effort (|| true) so a BSE-feed
+# blip doesn't discard the NSE update. Both write the scratch ($LOCAL_DB_PATH).
+"$PYTHON" "$REPO_DIR/swap_writer.py" --live "$REAL_DB" --log "$LOG_FILE" --ok-codes 0 -- \
+    bash -c '"$PY" "$REPO/india_market.py" --companies && { "$PY" "$REPO/load_bse_companies.py" --db "$LOCAL_DB_PATH" || true; }'
+RC=$?
+echo "$(date '+%Y-%m-%d %H:%M:%S')  Universe refresh done (rc=$RC)" >> "$LOG_FILE"
 
 # ── Slack summary (always) ──
-UNIV=$("$PYTHON" - <<'PYEOF'
-import duckdb
+UNIV=$(REAL_DB="$REAL_DB" "$PYTHON" - <<'PYEOF'
+import duckdb, os
 try:
-    c = duckdb.connect("/home/ubuntu/era-agentic/india_market.duckdb", read_only=True)
+    c = duckdb.connect(os.environ["REAL_DB"], read_only=True)
     tot = c.execute("SELECT COUNT(*) FROM companies").fetchone()[0]
     nse = c.execute("SELECT COUNT(*) FROM companies WHERE exchange IS NULL OR exchange='NSE'").fetchone()[0]
     bse = c.execute("SELECT COUNT(*) FROM companies WHERE exchange='BSE'").fetchone()[0]
@@ -61,7 +43,8 @@ except Exception:
 PYEOF
 )
 IFS='|' read -r U_TOT U_NSE U_BSE <<< "$UNIV"
-bash "$REPO_DIR/notify_slack.sh" "✅ ERA weekly universe refresh done. ${U_TOT} companies (${U_NSE} NSE + ${U_BSE} BSE-only)."
+ICON="✅"; [ "$RC" = "0" ] || ICON="⚠️"
+bash "$REPO_DIR/notify_slack.sh" "$ICON ERA weekly universe refresh done (rc=$RC, copy-swap). ${U_TOT} companies (${U_NSE} NSE + ${U_BSE} BSE-only)."
 
 echo "$(date '+%Y-%m-%d %H:%M:%S')  Universe refresh complete" >> "$LOG_FILE"
 echo "════════════════════════════════════════" >> "$LOG_FILE"
