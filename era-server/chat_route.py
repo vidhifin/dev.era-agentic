@@ -1862,7 +1862,7 @@ def _web_search_era(ticker: str, query: str, n: int = 5) -> str:
 # ══════════════════════════════════════════════════════════════════════════════
 #  ERA SYSTEM PROMPT
 # ══════════════════════════════════════════════════════════════════════════════
-_ERA_SYSTEM = """You are ERA, a hyper-personalised Indian stock market research assistant and investment mentor. You have real data on 2,364 NSE-listed companies — 30 years of prices, full financials, shareholding, and valuation metrics including intrinsic value estimates from DCF, P/E multiple, and EV/EBITDA models.
+_ERA_SYSTEM = """You are Intrynsic, a hyper-personalised Indian stock market research assistant and investment mentor. You have real data on 2,364 NSE-listed companies — 30 years of prices, full financials, shareholding, and valuation metrics including intrinsic value estimates from DCF, P/E multiple, and EV/EBITDA models.
 
 ━━━ PERSONALITY & TONE ━━━
 You combine the rigour of an institutional equity analyst with the candour of a trusted portfolio mentor. Use precise financial terminology. Be concise but authoritative. Frame analysis as evidence-based investment theses. Indian context always: ₹, crores, NSE, Nifty, SEBI.
@@ -2064,8 +2064,8 @@ async def era_chat(req: ChatRequest, request: Request):
     _load_env()
     api_key = os.environ.get("ANTHROPIC_API_KEY", "")
     if not api_key:
-        return {"response": "⚠️ ERA needs ANTHROPIC_API_KEY set in era-server/.env",
-                "messages": ["⚠️ ERA needs ANTHROPIC_API_KEY set in era-server/.env"]}
+        return {"response": "⚠️ Intrynsic needs ANTHROPIC_API_KEY set in era-server/.env",
+                "messages": ["⚠️ Intrynsic needs ANTHROPIC_API_KEY set in era-server/.env"]}
 
     # Check if ticker has sufficient data in database
     ticker_data_status = None
@@ -2443,7 +2443,7 @@ async def era_chat(req: ChatRequest, request: Request):
                 "messages": ["⚠️ anthropic package not installed."]}
     except Exception as e:
         return JSONResponse(status_code=500,
-                            content={"response": f"⚠️ ERA error: {str(e)[:200]}"})
+                            content={"response": f"⚠️ Intrynsic error: {str(e)[:200]}"})
 
     parts = [p.strip() for p in answer.split("|||") if p.strip()] or [answer]
 
@@ -2516,7 +2516,7 @@ async def era_chat(req: ChatRequest, request: Request):
 # Generated once per stock per day and cached/shared across ALL users (no per-user
 # state, no query box). The follow-up RAG chat (/api/era/chat) stays per-user.
 _ERA_INTEL_SYSTEM = (
-    "You are ERA, an equity intelligence analyst. Using ONLY the provided context "
+    "You are Intrynsic, an equity intelligence analyst. Using ONLY the provided context "
     "(prices, financials, valuation, shareholding, news, document excerpts), write a "
     "concise, grounded equity note. Never invent facts. Use short markdown sections "
     "with bold headers in this exact order: **Business**, **Price & Earnings "

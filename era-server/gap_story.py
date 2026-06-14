@@ -439,6 +439,24 @@ def _synthesize(company: str, evidence: str, model: str):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
+#  Brand sanitiser — the platform was renamed ERA → Intrynsic. Older cached
+#  stories (and the occasional model slip) still say "ERA"; rewrite any standalone
+#  all-caps "ERA"/"ERA's" to the current brand. Lowercase "era" (the common noun)
+#  is left untouched.
+# ══════════════════════════════════════════════════════════════════════════════
+def _debrand(obj):
+    if isinstance(obj, str):
+        s = re.sub(r"\bERA['’]s\b", "Intrynsic's", obj)
+        s = re.sub(r"\bERA\b", "Intrynsic", s)
+        return s
+    if isinstance(obj, list):
+        return [_debrand(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: _debrand(v) for k, v in obj.items()}
+    return obj
+
+
+# ══════════════════════════════════════════════════════════════════════════════
 #  Public entry
 # ══════════════════════════════════════════════════════════════════════════════
 def build_gap_story(ticker: str, company_name: str, sector: str,
@@ -455,6 +473,7 @@ def build_gap_story(ticker: str, company_name: str, sector: str,
     if not force:
         cached = _get_cached(symbol, nh)
         if cached:
+            cached = _debrand(cached)
             cached["cached"] = True
             return cached
 
@@ -467,6 +486,7 @@ def build_gap_story(ticker: str, company_name: str, sector: str,
     story = _synthesize(company_name or symbol, evidence, model)
     if not story:
         return None
+    story = _debrand(story)
 
     _div_hits = [c for c in chunks if _DIVERSIFY_RX.search(c.get("text") or "")]
     story["cached"] = False
