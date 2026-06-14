@@ -43,9 +43,14 @@ _DQ_DB = _REPO / "data_quality.duckdb"
 
 
 def _live_db() -> str:
-    explicit = os.getenv("ERA_LIVE_DB", "").strip()
-    p = explicit or str(_MARKET_DB)
-    return os.path.realpath(p)                    # resolve the symlink to the real file
+    # Prefer ERA_LIVE_DB, then LOCAL_DB_PATH (what the API itself uses — set
+    # per-env in .env, so dev points at its OWN copy), then the checkout symlink.
+    # Using LOCAL_DB_PATH keeps the worker and the API on the SAME file even if a
+    # deploy rewrites the symlink.
+    p = (os.getenv("ERA_LIVE_DB", "").strip()
+         or os.getenv("LOCAL_DB_PATH", "").strip()
+         or str(_MARKET_DB))
+    return os.path.realpath(p)
 
 
 def _reopen_urls() -> list[str]:
