@@ -25,6 +25,7 @@ import {
   FileText,
   BookOpen,
   ShieldAlert,
+  ClipboardCheck,
   Database,
   User,
   LogOut,
@@ -292,6 +293,28 @@ export function AppSidebar() {
             {(!collapsed || isMobileDrawer) && (
               <>
                 <span>Data Quality</span>
+                <Badge variant="secondary" className="ml-auto bg-secondary text-muted-foreground text-[10px] px-1.5">Admin</Badge>
+              </>
+            )}
+          </Link>
+        )}
+
+        {/* Completeness report — gated by /api/auth/me is_admin */}
+        {userProfile?.is_admin && (
+          <Link
+            href="/admin/completeness"
+            className={cn(
+              "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200",
+              pathname === "/admin/completeness"
+                ? "bg-primary/10 text-primary"
+                : "text-muted-foreground hover:bg-secondary/50 hover:text-foreground",
+              !isMobileDrawer && collapsed && "justify-center px-2"
+            )}
+          >
+            <ClipboardCheck className={cn("h-5 w-5 shrink-0", pathname === "/admin/completeness" && "text-primary")} />
+            {(!collapsed || isMobileDrawer) && (
+              <>
+                <span>Completeness</span>
                 <Badge variant="secondary" className="ml-auto bg-secondary text-muted-foreground text-[10px] px-1.5">Admin</Badge>
               </>
             )}
