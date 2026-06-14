@@ -80,6 +80,21 @@ def _build_argv(spec, params: dict | None, run_id: str):
                  "--trigger", "manual", "--no-alert"]
         return argv, {}, (0, 2), None             # 2 = warnings verdict, not a failure
 
+    if script == "apply_edit.py":
+        # manual_edit / revert — write a spec file from params for apply_edit.py
+        import json as _json
+        result_path = f"/tmp/dataops_{run_id}.result.json"
+        sp = {"mode": params.get("mode", "edit"), "run_id": run_id}
+        if params.get("edits"):
+            sp["edits"] = params["edits"]
+        if params.get("entry_ids"):
+            sp["entry_ids"] = params["entry_ids"]
+        spec_path = f"/tmp/dataops_{run_id}.spec.json"
+        with open(spec_path, "w") as fh:
+            _json.dump(sp, fh)
+        argv += ["--spec", spec_path, "--result-json", result_path]
+        return argv, {}, (0,), result_path
+
     # Conditional flags only exist on india_market.py (other scripts would reject them).
     if script == "india_market.py":
         result_path = f"/tmp/dataops_{run_id}.result.json"

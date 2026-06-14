@@ -11,20 +11,28 @@ Triggering, editing, revert and uploads land in later phases.
 from __future__ import annotations
 
 import os
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from user_auth_route import require_data_admin
 from admin_audit_log import audit_log
 from db.engine import CacheSessionLocal
-from db.models import DataRun
+from db.models import DataRun, ChangelogEntry
 from db.job_types import all_specs, JOB_TYPES, get_spec
+
+# Editable table/column allowlist lives with the applier (repo root).
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+try:
+    from apply_edit import ALLOW as _EDIT_ALLOW       # type: ignore
+except Exception:  # noqa: BLE001 — keep the router importable even if optional dep missing
+    _EDIT_ALLOW = {}
 
 router = APIRouter(prefix="/api/admin/data", tags=["Data Operations (admin)"])
 
@@ -198,6 +206,94 @@ def cancel_run(run_id: str, request: Request, _admin: dict = Depends(require_dat
         status = r.status
     audit_log(_admin, "data.run.cancel", request=request, params={"run_id": run_id})
     return {"id": run_id, "status": status, "cancel_requested": True}
+
+
+class EditRequest(BaseModel):
+    table: str
+    pk: dict
+    column: str
+    new_value: Any = None
+    confirm: bool = False        # required when editing prod (overwrite of existing data)
+
+
+@router.post("/edit")
+def edit_value(req: EditRequest, request: Request, _admin: dict = Depends(require_data_admin)):
+    """Enqueue a single-cell edit. The worker applies it via copy-swap with a
+    before/after change-log entry (so it's reviewable + revertible)."""
+    spec = _EDIT_ALLOW.get(req.table)
+    if not spec:
+        raise HTTPException(422, f"table not editable: {req.table}")
+    if req.column not in spec["cols"]:
+        raise HTTPException(422, f"column not editable: {req.table}.{req.column}")
+    if set(req.pk.keys()) != set(spec["pk"]):
+        raise HTTPException(422, f"pk for {req.table} must be {spec['pk']}")
+    if _API_ENV == "prod" and not req.confirm:
+        raise HTTPException(422, "editing PROD data requires confirm=true")
+
+    run_id = uuid.uuid4().hex
+    params = {"mode": "edit", "edits": [
+        {"table": req.table, "pk": req.pk, "column": req.column, "new_value": req.new_value}]}
+    with CacheSessionLocal() as s:
+        s.add(DataRun(id=run_id, job_type="manual_edit", status="queued", trigger="manual",
+                      env=_API_ENV, triggered_by=(_admin or {}).get("id"),
+                      triggered_by_email=(_admin or {}).get("email"), params=params,
+                      queued_at=datetime.now(timezone.utc)))
+        s.commit()
+    audit_log(_admin, "data.edit", request=request,
+              params={"run_id": run_id, "table": req.table, "pk": req.pk, "column": req.column})
+    return {"id": run_id, "status": "queued"}
+
+
+@router.get("/changelog")
+def list_changelog(
+    run_id: Optional[str] = Query(None),
+    table:  Optional[str] = Query(None),
+    symbol: Optional[str] = Query(None),
+    limit:  int = Query(100, le=500),
+    offset: int = Query(0),
+    _admin: dict = Depends(require_data_admin),
+):
+    with CacheSessionLocal() as s:
+        stmt = select(ChangelogEntry)
+        if run_id:
+            stmt = stmt.where(ChangelogEntry.run_id == run_id)
+        if table:
+            stmt = stmt.where(ChangelogEntry.table_name == table)
+        if symbol:
+            stmt = stmt.where(ChangelogEntry.pk_json.ilike(f'%"{symbol.upper()}"%'))
+        total = s.execute(select(func.count()).select_from(stmt.subquery())).scalar()
+        rows = s.execute(stmt.order_by(ChangelogEntry.ts.desc()).limit(limit).offset(offset)).scalars().all()
+        items = [{"id": r.id, "run_id": r.run_id, "table": r.table_name, "pk": r.pk_json,
+                  "column": r.column_name, "old_value": r.old_value, "new_value": r.new_value,
+                  "s3_path": r.s3_path, "reverted": r.reverted, "reverted_run_id": r.reverted_run_id,
+                  "ts": r.ts.isoformat() if r.ts else None} for r in rows]
+    return {"total": total, "items": items}
+
+
+class RevertRequest(BaseModel):
+    entry_ids: list[int]
+    confirm: bool = False
+
+
+@router.post("/changelog/revert")
+def revert_changes(req: RevertRequest, request: Request, _admin: dict = Depends(require_data_admin)):
+    """Enqueue a revert — re-applies the previous value(s) as a NEW logged change
+    (itself revertible). Destructive on prod → requires confirm."""
+    if not req.entry_ids:
+        raise HTTPException(422, "no entry_ids")
+    if _API_ENV == "prod" and not req.confirm:
+        raise HTTPException(422, "reverting PROD data requires confirm=true")
+    run_id = uuid.uuid4().hex
+    params = {"mode": "revert", "entry_ids": req.entry_ids}
+    with CacheSessionLocal() as s:
+        s.add(DataRun(id=run_id, job_type="revert", status="queued", trigger="manual",
+                      env=_API_ENV, triggered_by=(_admin or {}).get("id"),
+                      triggered_by_email=(_admin or {}).get("email"), params=params,
+                      queued_at=datetime.now(timezone.utc)))
+        s.commit()
+    audit_log(_admin, "data.revert", request=request,
+              params={"run_id": run_id, "entry_ids": req.entry_ids})
+    return {"id": run_id, "status": "queued"}
 
 
 @router.get("/runs/{run_id}/log")

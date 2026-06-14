@@ -544,6 +544,31 @@ class DqIssue(Base):
         DateTime(timezone=True), server_default=func.now())
     last_seen:   Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    # Admin upload-to-resolve (an annual-report / CSV the scraper can't fetch)
+    assigned_file_s3:  Mapped[Optional[str]] = mapped_column(String)
+    resolution_note:   Mapped[Optional[str]] = mapped_column(Text)
+    resolution_status: Mapped[Optional[str]] = mapped_column(String)  # file_uploaded|ingesting|resolved|failed
+    resolved_by:       Mapped[Optional[str]] = mapped_column(String)
+
+
+# ── Data change-log (before/after of every console edit to the analytics DB) ──
+# Browsable index of overwrites of EXISTING data (null/0 fills are skipped); the
+# durable archive is a CSV in S3 (s3_path). A revert re-applies old_value as a new
+# logged change under a fresh run. Lives in the shared-cache Postgres (era_prod).
+class ChangelogEntry(Base):
+    __tablename__ = "changelog_entries"
+    id:             Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    run_id:         Mapped[Optional[str]] = mapped_column(String, index=True)
+    table_name:     Mapped[Optional[str]] = mapped_column(String)
+    pk_json:        Mapped[Optional[str]] = mapped_column(Text)   # JSON of the composite PK
+    column_name:    Mapped[Optional[str]] = mapped_column(String)
+    old_value:      Mapped[Optional[str]] = mapped_column(Text)
+    new_value:      Mapped[Optional[str]] = mapped_column(Text)
+    s3_path:        Mapped[Optional[str]] = mapped_column(String)
+    reverted:       Mapped[Optional[bool]] = mapped_column(Boolean, default=False)
+    reverted_run_id: Mapped[Optional[str]] = mapped_column(String)
+    ts:             Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True)
 
 
 # ── Data Operations Console (shared-cache Postgres) ──────────────────────────

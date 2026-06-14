@@ -100,6 +100,18 @@ _SPECS: tuple[JobSpec, ...] = (
             ("data_quality.py",),
             needs_write_lock=False, supports_symbols=False, supports_date_range=False,
             supports_merge_mode=False, est_minutes=3, schedule="daily, post price fill"),
+    # Internal jobs (not user-triggered from the job dropdown; driven by the edit /
+    # change-log endpoints). They write the analytics DB via copy-swap too.
+    JobSpec("manual_edit", "Manual edit",
+            "Edit analytics cells in-portal — snapshotted + revertible.",
+            ("apply_edit.py",),
+            needs_write_lock=True, supports_symbols=False, supports_date_range=False,
+            supports_merge_mode=False, est_minutes=1),
+    JobSpec("revert", "Revert change(s)",
+            "Re-apply previous value(s) from the change-log as a new logged change.",
+            ("apply_edit.py",),
+            needs_write_lock=True, supports_symbols=False, supports_date_range=False,
+            supports_merge_mode=False, est_minutes=1),
 )
 
 JOB_TYPES: dict[str, JobSpec] = {s.key: s for s in _SPECS}

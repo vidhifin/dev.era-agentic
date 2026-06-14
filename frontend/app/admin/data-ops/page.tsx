@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { AppSidebar } from "@/components/app-sidebar";
 import { MacroTicker } from "@/components/macro-ticker";
 import { DataOpsView } from "@/components/data-ops-view";
+import { DataCorrectionView } from "@/components/data-correction-view";
 
 export default function DataOpsPage() {
   const router = useRouter();
@@ -35,6 +36,7 @@ export default function DataOpsPage() {
         <MacroTicker />
         <div className="p-4 lg:p-6">
           <DataOpsView />
+          <DataCorrectionView />
         </div>
       </main>
     </div>
