@@ -92,6 +92,9 @@ def main() -> int:
     ap.add_argument("--job-type", required=True)
     ap.add_argument("--log", default=None, help="job's own logfile to tail for the excerpt")
     ap.add_argument("--trigger", default="cron")
+    ap.add_argument("--ok-codes", default="0",
+                    help="comma-separated exit codes treated as success (e.g. data_quality "
+                         "exits 2 for a 'warnings' verdict — use --ok-codes 0,2)")
     ap.add_argument("cmd", nargs=argparse.REMAINDER,
                     help="the command to run, after a literal --")
     args = ap.parse_args()
@@ -135,6 +138,8 @@ def main() -> int:
         rc = 1
         sys.stderr.write(f"cron_run_logger: failed to launch job: {e}\n")
 
+    ok_codes = {int(x) for x in str(args.ok_codes).split(",") if x.strip().lstrip("-").isdigit()}
+
     # 3) record finish (best-effort)
     if CacheSessionLocal:
         try:
@@ -143,7 +148,7 @@ def main() -> int:
             with CacheSessionLocal() as s:
                 r = s.get(DataRun, run_id)
                 if r:
-                    r.status = "success" if rc == 0 else "failed"
+                    r.status = "success" if rc in ok_codes else "failed"
                     r.finished_at = _now()
                     r.exit_code = rc
                     r.log_excerpt = tail[-8000:] if tail else None
