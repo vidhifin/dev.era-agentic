@@ -360,6 +360,18 @@
   50% { opacity: 0.2; }
 }
 
+/* ── Google sign-up button: continuous breathing gold glow ────────────────── */
+.google-glow {
+  animation: googleBreathingGlow 2.2s ease-in-out infinite;
+}
+@keyframes googleBreathingGlow {
+  0%, 100% { box-shadow: 0 0 6px oklch(0.80 0.155 82 / 0.22);  border-color: oklch(0.80 0.155 82 / 0.45); }
+  50%      { box-shadow: 0 0 22px oklch(0.80 0.155 82 / 0.60); border-color: oklch(0.80 0.155 82 / 0.95); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .google-glow { animation: none; border-color: oklch(0.80 0.155 82 / 0.5); }
+}
+
 /* ── Simple/Pro view-mode SCAN-SWEEP transition ───────────────────────────── */
 .intrynsic-view-scan {
   position: fixed;
