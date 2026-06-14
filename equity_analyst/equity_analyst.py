@@ -2034,19 +2034,40 @@ def _normalized_base_fcf(ext, ctype):
         # ── Required inputs — without these we fall back to the legacy method ──
         if not rev or rev <= 0 or len(opm) < 3 or not capex_vals:
             return None
-        capex = capex_vals[-1]
+        capex = _stats.median(capex_vals)   # smooth investment spikes across the cycle
 
-        if _company_is_cyclical(opm):
+        # ── Margin basis: recent vs mid-cycle, with a TURNAROUND GUARD ──
+        # A volatile-margin company whose margins are structurally RISING (turnaround /
+        # scaling) must not be dragged down by its own low early-year margins — use the
+        # recent average, not the median. Only true down-cyclicals get the median.
+        recent3  = opm[-3:]
+        recent_m = sum(recent3) / len(recent3)
+        older    = opm[:-3] if len(opm) > 3 else []
+        older_m  = (sum(older) / len(older)) if older else recent_m
+        trending_up = recent_m > older_m * 1.15          # margins structurally improving
+
+        if _company_is_cyclical(opm) and not trending_up:
             s = sorted(opm); n = len(s)
             mid_opm = s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
             tag = "mid-cycle (median) margin — cyclical"
+        elif _company_is_cyclical(opm):
+            mid_opm = recent_m
+            tag = "recent 3-yr-avg margin — turnaround (rising margins)"
         else:
-            recent = opm[-3:]
-            mid_opm = sum(recent) / len(recent)
+            mid_opm = recent_m
             tag = "recent 3-yr-avg margin"
 
         norm_op = rev * mid_opm / 100.0                  # normalized operating profit (~EBITDA)
         dep     = ext.latest('profit_loss', 'Depreciation') or 0
+
+        # ── MAINTENANCE-CAPEX FLOOR for heavy reinvestors ──
+        # Smoothed capex far above depreciation is GROWTH capex, whose payoff is already
+        # embedded in the growth rate. Deducting it in full double-penalizes FCFF and
+        # guts capital-intensive names (RELIANCE/Jio). Cap the deduction at 2× D&A.
+        if dep and dep > 0 and capex > 2.0 * dep:
+            capex = 2.0 * dep
+            tag  += " · capex→2× D&A (heavy reinvestor)"
+
         ebit    = norm_op - dep
         nopat   = ebit * (1 - INDIA_CORPORATE_TAX)
 
@@ -2185,9 +2206,15 @@ class DCFModel:
         else:
             hist_cagr = ext.cagr(rev_h) or 0.10
             h_grow    = self.o.get('high_growth', hist_cagr * 0.80)
-            h_grow    = max(min(h_grow, 0.20), 0.03)   # cap 20%, floor 3%
+            # GROWTH FLOOR: cyclicals caught at a trough show a depressed (even negative)
+            # trailing CAGR — a deep cyclical mean-reverts UP, so it should not be modeled
+            # growing slower than the long-run economy. Floor cyclicals at the terminal
+            # rate; structural growers keep the standard 3% floor.
+            _cyc_opm = [x for x in (ext.last_n('profit_loss', 'OPM %', 6) or []) if x is not None]
+            _floor   = tg if _company_is_cyclical(_cyc_opm) else 0.03
+            h_grow    = max(min(h_grow, 0.20), _floor)   # cap 20%, floor 3% (tg if cyclical)
             print(f"[DCF] Revenue growth from historical CAGR: {h_grow*100:.1f}%"
-                  f" (no guidance found for {symbol or 'unknown'})")
+                  f" (no guidance found for {symbol or 'unknown'}, floor {_floor*100:.0f}%)")
 
         # Growth schedule
         gr = []
