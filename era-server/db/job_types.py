@@ -112,6 +112,11 @@ _SPECS: tuple[JobSpec, ...] = (
             ("apply_edit.py",),
             needs_write_lock=True, supports_symbols=False, supports_date_range=False,
             supports_merge_mode=False, est_minutes=1),
+    JobSpec("file_ingest", "Ingest uploaded file",
+            "Ingest an admin-uploaded CSV to resolve a flagged issue the scraper can't fetch.",
+            ("apply_edit.py",),
+            needs_write_lock=True, supports_symbols=False, supports_date_range=False,
+            supports_merge_mode=False, est_minutes=2),
 )
 
 JOB_TYPES: dict[str, JobSpec] = {s.key: s for s in _SPECS}

@@ -6,18 +6,22 @@ All endpoints are admin-gated.
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import time
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile, File, Form
 from sqlalchemy import func, select
 
-from user_auth_route import require_admin
+from user_auth_route import require_admin, require_data_admin
+from admin_audit_log import audit_log
 from db.engine import CacheSessionLocal
-from db.models import DqIssue, DqRun
+from db.models import DqIssue, DqRun, DataRun
 
 router = APIRouter(prefix="/api/admin/dq", tags=["Data Quality (admin)"])
 
@@ -25,6 +29,10 @@ _REPO = Path(__file__).resolve().parent.parent
 _SCRIPT = _REPO / "data_quality.py"
 _MARKET_DB = _REPO / "india_market.duckdb"
 _DQ_DB = _REPO / "data_quality.duckdb"
+_API_ENV = (os.getenv("ERA_ROLE") or os.getenv("DB_TARGET") or "prod").strip().lower()
+_UPLOAD_DIR = Path(os.getenv("ERA_UPLOAD_DIR") or (Path.home() / "era-logs" / "uploads"))
+_S3_BUCKET = os.getenv("ERA_S3_BUCKET", "s3://era-market-db").rstrip("/")
+_ALLOWED_UPLOAD_EXT = {".csv"}
 
 # symbol → exchange (NSE/BSE), cached from the analytics DB. A flagged symbol not
 # in `companies` (delisted/renamed, price-only) maps to None → shown as "—".
@@ -137,3 +145,53 @@ def dq_recheck(symbol: Optional[str] = Query(None), _admin: dict = Depends(requi
         rows = s.execute(stmt.order_by(DqIssue.last_seen.desc()).limit(200)).scalars().all()
     exmap = _exchange_map()
     return {"reran": True, "symbol": symbol, "items": [_issue_dict(r, exmap) for r in rows]}
+
+
+@router.post("/{issue_key}/upload")
+async def dq_upload(issue_key: str, request: Request,
+                    file: UploadFile = File(...), table: str = Form("financials"),
+                    note: str = Form(""), _admin: dict = Depends(require_data_admin)):
+    """Upload a CSV to resolve a flagged issue the scraper can't fetch. Stores the
+    file, archives it to S3, and enqueues a `file_ingest` job that ingests the rows
+    (via copy-swap + change-log) and marks the issue resolved."""
+    if table not in ("financials", "prices", "shareholding"):
+        raise HTTPException(422, "table must be financials|prices|shareholding")
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in _ALLOWED_UPLOAD_EXT:
+        raise HTTPException(422, f"only {sorted(_ALLOWED_UPLOAD_EXT)} supported for ingest")
+    with CacheSessionLocal() as s:
+        if not s.get(DqIssue, issue_key):
+            raise HTTPException(404, "issue not found")
+
+    safe = "".join(c for c in (file.filename or "upload.csv") if c.isalnum() or c in "._-")
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    dest_dir = _UPLOAD_DIR / issue_key
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    local_path = dest_dir / f"{ts}__{safe}"
+    local_path.write_bytes(await file.read())
+
+    archive_s3 = f"{_S3_BUCKET}/uploads/{issue_key}/{ts}__{safe}"
+    try:
+        subprocess.run(["aws", "s3", "cp", str(local_path), archive_s3],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:  # noqa: BLE001 — archive is best-effort; local copy drives the ingest
+        archive_s3 = None
+
+    run_id = uuid.uuid4().hex
+    with CacheSessionLocal() as s:
+        it = s.get(DqIssue, issue_key)
+        it.assigned_file_s3 = archive_s3 or str(local_path)
+        it.resolution_status = "file_uploaded"
+        if note:
+            it.resolution_note = note
+        s.add(DataRun(id=run_id, job_type="file_ingest", status="queued", trigger="manual",
+                      env=_API_ENV, triggered_by=(_admin or {}).get("id"),
+                      triggered_by_email=(_admin or {}).get("email"),
+                      params={"mode": "ingest", "source": str(local_path), "table": table,
+                              "issue_key": issue_key, "resolved_by": (_admin or {}).get("email"),
+                              "archive_s3": archive_s3},
+                      queued_at=datetime.now(timezone.utc)))
+        s.commit()
+    audit_log(_admin, "dq.upload", request=request,
+              params={"issue_key": issue_key, "table": table, "file": safe, "run_id": run_id})
+    return {"ok": True, "run_id": run_id, "stored": archive_s3 or str(local_path), "status": "queued"}

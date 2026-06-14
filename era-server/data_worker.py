@@ -81,14 +81,13 @@ def _build_argv(spec, params: dict | None, run_id: str):
         return argv, {}, (0, 2), None             # 2 = warnings verdict, not a failure
 
     if script == "apply_edit.py":
-        # manual_edit / revert — write a spec file from params for apply_edit.py
+        # manual_edit / revert / file_ingest — write a spec file from params
         import json as _json
         result_path = f"/tmp/dataops_{run_id}.result.json"
         sp = {"mode": params.get("mode", "edit"), "run_id": run_id}
-        if params.get("edits"):
-            sp["edits"] = params["edits"]
-        if params.get("entry_ids"):
-            sp["entry_ids"] = params["entry_ids"]
+        for k in ("edits", "entry_ids", "source", "table", "issue_key", "resolved_by", "archive_s3"):
+            if params.get(k) is not None:
+                sp[k] = params[k]
         spec_path = f"/tmp/dataops_{run_id}.spec.json"
         with open(spec_path, "w") as fh:
             _json.dump(sp, fh)

@@ -82,6 +82,67 @@ def apply_edits(con, edits: list[dict]) -> list[dict]:
     return logged
 
 
+def _coerce_pk(table: str, pk: dict) -> dict:
+    out = {}
+    for k, v in pk.items():
+        if k in ("year", "quarter") and v not in (None, ""):
+            out[k] = int(v)
+        else:
+            out[k] = v
+    return out
+
+
+def _ensure_row(con, table: str, pk: dict):
+    """Insert a bare PK row if it doesn't exist, so a gap-fill can populate cols."""
+    keys = ALLOW[table]["pk"]
+    cols = ", ".join(keys)
+    ph = ", ".join(["?"] * len(keys))
+    con.execute(
+        f"INSERT INTO {table} ({cols}) VALUES ({ph}) ON CONFLICT ({cols}) DO NOTHING",
+        [pk[k] for k in keys])
+
+
+def _csv_to_edits(con, path: str, table: str) -> list[dict]:
+    """Parse an uploaded CSV (pk columns + data columns) into edits, ensuring each
+    PK row exists first. Only allowlisted data columns are honored."""
+    import csv
+    spec = ALLOW[table]
+    pk_keys, data_cols = spec["pk"], set(spec["cols"])
+    edits = []
+    with open(path, newline="") as fh:
+        reader = csv.DictReader(fh)
+        missing = [k for k in pk_keys if k not in (reader.fieldnames or [])]
+        if missing:
+            raise ValueError(f"CSV missing PK columns {missing} for {table}; header={reader.fieldnames}")
+        for row in reader:
+            pk = _coerce_pk(table, {k: (row.get(k) or "").strip() for k in pk_keys})
+            _ensure_row(con, table, pk)
+            for col, val in row.items():
+                if col in data_cols and val not in (None, ""):
+                    edits.append({"table": table, "pk": pk, "column": col, "new_value": _coerce(val)})
+    return edits
+
+
+def _resolve_issue(issue_key: str, resolved_by: str | None, s3: str | None):
+    """Mark the DqIssue resolved after an upload-to-resolve ingest (best-effort)."""
+    try:
+        sys.path.insert(0, str(_HERE / "era-server"))
+        from db.engine import CacheSessionLocal       # type: ignore
+        from db.models import DqIssue                   # type: ignore
+        from datetime import datetime, timezone
+        with CacheSessionLocal() as s:
+            it = s.get(DqIssue, issue_key)
+            if it:
+                it.resolution_status = "resolved"
+                it.resolved_by = resolved_by
+                it.resolved_at = datetime.now(timezone.utc)
+                if s3:
+                    it.assigned_file_s3 = s3
+                s.commit()
+    except Exception as ex:  # noqa: BLE001
+        print(f"[apply_edit] resolve_issue skipped: {ex}", file=sys.stderr, flush=True)
+
+
 def _resolve_revert(entry_ids: list[int]):
     """Build edits that restore old_value, from the named changelog entries."""
     sys.path.insert(0, str(_HERE / "era-server"))
@@ -111,15 +172,17 @@ def main() -> int:
         print("apply_edit: LOCAL_DB_PATH not set", file=sys.stderr)
         return 2
 
-    if mode == "revert":
-        edits = _resolve_revert(spec["entry_ids"])
-    else:
-        edits = spec["edits"]
-
     import duckdb
     con = duckdb.connect(db)          # read-write on the copy-swap scratch
     try:
-        logged = apply_edits(con, edits)
+        if mode == "revert":
+            edits = _resolve_revert(spec["entry_ids"])
+            logged = apply_edits(con, edits)
+        elif mode == "ingest":
+            edits = _csv_to_edits(con, spec["source"], spec.get("table", "financials"))
+            logged = apply_edits(con, edits)
+        else:
+            logged = apply_edits(con, spec["edits"])
     finally:
         con.close()
 
@@ -127,6 +190,8 @@ def main() -> int:
     changelog.mirror_to_postgres(logged, run_id, s3)
     if mode == "revert":
         changelog.mark_reverted(spec["entry_ids"], run_id)
+    elif mode == "ingest" and spec.get("issue_key"):
+        _resolve_issue(spec["issue_key"], spec.get("resolved_by"), spec.get("archive_s3"))
 
     if args.result_json:
         try:

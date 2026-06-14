@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { RefreshCw, ShieldAlert } from "lucide-react";
+import { RefreshCw, ShieldAlert, Upload } from "lucide-react";
 
 interface Issue {
   issue_key: string;
@@ -52,6 +52,12 @@ export function DataQualityView() {
   const [symbol, setSymbol] = useState("");
   const [rowBusy, setRowBusy] = useState<string | null>(null);
 
+  // Upload-to-resolve
+  const fileInput = useRef<HTMLInputElement | null>(null);
+  const pendingUpload = useRef<string | null>(null);
+  const [uploadBusy, setUploadBusy] = useState<string | null>(null);
+  const [uploadMsg, setUploadMsg] = useState<string | null>(null);
+
   const load = useCallback(async () => {
     setLoading(true); setErr(null);
     try {
@@ -97,6 +103,32 @@ export function DataQualityView() {
       setErr(e?.message || "Re-check failed");
     } finally {
       setRowBusy(null);
+    }
+  };
+
+  const pickUploadFile = (issueKey: string) => {
+    pendingUpload.current = issueKey;
+    setUploadMsg(null);
+    fileInput.current?.click();
+  };
+
+  const onFileChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    const key = pendingUpload.current;
+    e.target.value = "";  // allow re-selecting the same file later
+    if (!f || !key) return;
+    setUploadBusy(key); setErr(null); setUploadMsg(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", f);
+      fd.append("table", "financials");  // CSV pk+cols target; server validates
+      const r = await api.postForm<{ run_id: string }>(`/api/admin/dq/${encodeURIComponent(key)}/upload`, fd);
+      setUploadMsg(`Uploaded ${f.name} for ${key.slice(0, 10)} — ingest queued (run ${r.run_id.slice(0, 8)}). It applies via copy-swap + change-log.`);
+      setTimeout(load, 5000);
+    } catch (e: any) {
+      setErr(e?.message || "Upload failed");
+    } finally {
+      setUploadBusy(null);
     }
   };
 
@@ -164,6 +196,8 @@ export function DataQualityView() {
       </div>
 
       {err && <div className="rounded-lg bg-destructive/10 text-destructive px-4 py-3 text-sm">{err}</div>}
+      {uploadMsg && <div className="rounded-lg bg-green-500/10 text-green-500 px-4 py-3 text-sm">{uploadMsg}</div>}
+      <input ref={fileInput} type="file" accept=".csv" className="hidden" onChange={onFileChosen} />
 
       {/* Issues table */}
       <div className="overflow-x-auto rounded-xl border border-border">
@@ -214,16 +248,29 @@ export function DataQualityView() {
                   <td className="px-3 py-2 text-xs text-muted-foreground">{fmtTs(it.last_seen)}</td>
                   <td className="px-3 py-2 text-xs text-muted-foreground">{fmtTs(it.resolved_at)}</td>
                   <td className="px-3 py-2">
-                    {it.symbol && it.status === "open" && (
-                      <button
-                        onClick={() => recheckRow(it.symbol!, it.issue_key)}
-                        disabled={rowBusy !== null}
-                        title={`Re-validate ${it.symbol} after a fix`}
-                        className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-secondary/50 disabled:opacity-50"
-                      >
-                        <RefreshCw className={cn("h-3 w-3", rowBusy === it.issue_key && "animate-spin")} />
-                        Re-check
-                      </button>
+                    {it.status === "open" && (
+                      <div className="flex items-center gap-1">
+                        {it.symbol && (
+                          <button
+                            onClick={() => recheckRow(it.symbol!, it.issue_key)}
+                            disabled={rowBusy !== null}
+                            title={`Re-validate ${it.symbol} after a fix`}
+                            className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-secondary/50 disabled:opacity-50"
+                          >
+                            <RefreshCw className={cn("h-3 w-3", rowBusy === it.issue_key && "animate-spin")} />
+                            Re-check
+                          </button>
+                        )}
+                        <button
+                          onClick={() => pickUploadFile(it.issue_key)}
+                          disabled={uploadBusy !== null}
+                          title="Upload a CSV to fill this gap (financials pk + columns)"
+                          className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-secondary/50 disabled:opacity-50"
+                        >
+                          <Upload className={cn("h-3 w-3", uploadBusy === it.issue_key && "animate-spin")} />
+                          Upload
+                        </button>
+                      </div>
                     )}
                   </td>
                 </tr>
