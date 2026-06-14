@@ -68,12 +68,30 @@ else:
 # ── Thread-local connections ──────────────────────────────────────────────────
 _tls = threading.local()
 
+# Generation counter for the copy-swap write engine. The Data-Ops worker writes
+# a fresh DuckDB file and atomically renames it over DB_PATH (no API downtime),
+# then calls reopen_db() (via the internal endpoint). Bumping this generation
+# makes every worker thread lazily close its now-stale read-only handle (it still
+# points at the OLD inode) and reopen the new file on its next get_db() call.
+_db_generation = 0
+_gen_lock = threading.Lock()
+
 
 def get_db():
-    """Return a thread-local DuckDB connection (MotherDuck or local)."""
+    """Return a thread-local DuckDB connection (MotherDuck or local).
+
+    Reconnects when the process-wide generation has advanced (after a copy-swap),
+    so the swapped-in file is served without a process restart.
+    """
     if not DB_PATH:
         raise RuntimeError("No DuckDB database found. Set MOTHERDUCK_TOKEN or LOCAL_DB_PATH.")
     conn = getattr(_tls, "conn", None)
+    if conn is not None and getattr(_tls, "gen", -1) != _db_generation:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        conn = None
     if conn is None:
         import duckdb
         if _IS_REMOTE:
@@ -85,7 +103,20 @@ def get_db():
             # jobs do the writing). read-only also lets multiple processes share
             # the same DuckDB file — required when dev + prod run on one host.
             _tls.conn = duckdb.connect(DB_PATH, read_only=True)
+        _tls.gen = _db_generation
     return _tls.conn
+
+
+def reopen_db() -> int:
+    """Signal all threads to reopen their read-only DuckDB handle (after a
+    copy-swap renamed a new file over DB_PATH). Returns the new generation.
+    Cheap + non-blocking: threads reconnect lazily on their next get_db()."""
+    global _db_generation
+    with _gen_lock:
+        _db_generation += 1
+        gen = _db_generation
+    print(f"[DB] reopen requested — generation now {gen} (threads reconnect lazily)", flush=True)
+    return gen
 
 
 def qry(sql: str, params=None):

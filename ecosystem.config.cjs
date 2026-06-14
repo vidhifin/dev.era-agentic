@@ -21,6 +21,24 @@ const PY      = path.join(ROOT, "venv/bin/python");
 const API_CWD = path.join(ROOT, "era-server");
 const WEB_CWD = path.join(ROOT, "frontend");
 
+// Data-Ops job worker — ONE per env (instances:1). Drains the data_runs queue
+// for its env and runs write jobs via copy-swap (no API downtime). Reads the
+// queue from the shared-cache Postgres; reopens its own API after a swap.
+const worker = (port) => ({
+  name: `era-data-worker-${role}`,
+  script: "data_worker.py",
+  interpreter: PY,
+  cwd: API_CWD,
+  instances: 1,
+  env: {
+    ERA_ROLE: role,
+    DB_TARGET: role,
+    ERA_REOPEN_URLS: `http://127.0.0.1:${port}/internal/db/reopen`,
+  },
+  autorestart: true,
+  max_restarts: 10,
+});
+
 const apps = role === "dev"
   ? [
       {
@@ -40,6 +58,7 @@ const apps = role === "dev"
         env: { NODE_ENV: "production" },
         autorestart: true,
       },
+      worker("5051"),
     ]
   : [
       {
@@ -59,6 +78,7 @@ const apps = role === "dev"
         env: { NODE_ENV: "production" },
         autorestart: true,
       },
+      worker("5050"),
     ];
 
 module.exports = { apps };

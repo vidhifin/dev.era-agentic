@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { RefreshCw, Database, X } from "lucide-react";
+import { RefreshCw, Database, X, Play, Ban } from "lucide-react";
 
 interface Run {
   id: string;
@@ -91,6 +91,13 @@ export function DataOpsView() {
   const [log, setLog] = useState<string>("");
   const [detailLoading, setDetailLoading] = useState(false);
 
+  // Trigger panel
+  const [triggerJob, setTriggerJob] = useState("");
+  const [confirmProd, setConfirmProd] = useState(false);
+  const [triggering, setTriggering] = useState(false);
+  const [triggerMsg, setTriggerMsg] = useState<string | null>(null);
+  const [rowBusy, setRowBusy] = useState<string | null>(null);
+
   const load = useCallback(async (showSpinner = true) => {
     if (showSpinner) setLoading(true);
     setErr(null);
@@ -120,6 +127,39 @@ export function DataOpsView() {
     const t = setInterval(() => load(false), 10_000);
     return () => clearInterval(t);
   }, [load]);
+
+  const selectedSection = sections.find((s) => s.key === triggerJob);
+  const needsWrite = !!selectedSection?.needs_write_lock;
+
+  const runJob = async () => {
+    if (!triggerJob) return;
+    setTriggering(true); setTriggerMsg(null); setErr(null);
+    try {
+      const r = await api.post<{ id: string; status: string; env: string; queue_depth: number }>(
+        "/api/admin/data/run",
+        { job_type: triggerJob, confirm_prod_write: confirmProd },
+      );
+      setTriggerMsg(`Queued ${selectedSection?.label || triggerJob} on ${r.env} (queue depth ${r.queue_depth}).`);
+      setConfirmProd(false);
+      await load(false);
+    } catch (e: any) {
+      setErr(e?.message || "Failed to queue job");
+    } finally {
+      setTriggering(false);
+    }
+  };
+
+  const cancelRun = async (id: string) => {
+    setRowBusy(id); setErr(null);
+    try {
+      await api.post(`/api/admin/data/runs/${id}/cancel`, {});
+      await load(false);
+    } catch (e: any) {
+      setErr(e?.message || "Cancel failed");
+    } finally {
+      setRowBusy(null);
+    }
+  };
 
   const openRun = async (id: string) => {
     setDetailLoading(true); setLog(""); setDetail(null);
@@ -189,6 +229,46 @@ export function DataOpsView() {
         </div>
       </div>
 
+      {/* Trigger a job */}
+      <div className="rounded-xl border border-border bg-card p-4">
+        <h2 className="text-sm font-bold uppercase text-muted-foreground mb-3">Trigger a fetch</h2>
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label className="block text-[11px] uppercase text-muted-foreground mb-1">Job</label>
+            <select
+              value={triggerJob}
+              onChange={(e) => { setTriggerJob(e.target.value); setConfirmProd(false); setTriggerMsg(null); }}
+              className="rounded-lg border border-border bg-background px-3 py-2 text-sm min-w-56"
+            >
+              <option value="">Select a job…</option>
+              {sections.map((s) => (
+                <option key={s.key} value={s.key}>{s.label}{s.needs_write_lock ? " (writes DB)" : ""}</option>
+              ))}
+            </select>
+          </div>
+          {needsWrite && (
+            <label className="flex items-center gap-2 text-xs text-yellow-500 pb-2">
+              <input type="checkbox" checked={confirmProd} onChange={(e) => setConfirmProd(e.target.checked)} />
+              I understand this writes the market DB (prod confirms required)
+            </label>
+          )}
+          <button
+            onClick={runJob}
+            disabled={!triggerJob || triggering}
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+          >
+            <Play className={cn("h-4 w-4", triggering && "animate-pulse")} />
+            {triggering ? "Queuing…" : "Run"}
+          </button>
+        </div>
+        {needsWrite && (
+          <p className="text-[11px] text-yellow-600/80 mt-2">
+            ⚠ Write jobs run via copy-swap (no downtime) and are revertible. On prod they require the confirm checkbox.
+          </p>
+        )}
+        {triggerMsg && <p className="text-xs text-green-500 mt-2">{triggerMsg}</p>}
+      </div>
+
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2">
         <select value={jobType} onChange={(e) => setJobType(e.target.value)} className="rounded-lg border border-border bg-background px-3 py-2 text-sm">
@@ -251,12 +331,24 @@ export function DataOpsView() {
                   <td className="px-3 py-2 text-xs text-muted-foreground">{fmtTs(r.started_at)}</td>
                   <td className="px-3 py-2 text-xs text-muted-foreground">{fmtTs(r.finished_at)}</td>
                   <td className="px-3 py-2">
-                    <button
-                      onClick={() => openRun(r.id)}
-                      className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-secondary/50"
-                    >
-                      Detail
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => openRun(r.id)}
+                        className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-secondary/50"
+                      >
+                        Detail
+                      </button>
+                      {(r.status === "queued" || r.status === "running") && (
+                        <button
+                          onClick={() => cancelRun(r.id)}
+                          disabled={rowBusy === r.id}
+                          title="Cancel this run"
+                          className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                        >
+                          <Ban className="h-3 w-3" /> Cancel
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))

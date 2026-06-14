@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Copy-write-swap engine for the Data-Ops worker.
+
+Writes the analytics DuckDB WITHOUT taking the API down:
+
+  1. copy the live DB → scratch (`<db>.new`)
+  2. run the job against the scratch (LOCAL_DB_PATH override) — the API keeps
+     serving the OLD file uninterrupted
+  3. on success: checkpoint the scratch (fold any WAL), keep the current file as
+     `<db>.prev` (hardlink → instant rollback), then `os.replace(scratch, live)`
+     (atomic rename)
+  4. POST the API's internal /db/reopen so it serves the new file (no restart)
+
+On any failure the scratch is discarded and the live file is untouched. The
+single-writer Data-Ops queue guarantees only one copy-swap runs at a time, so
+two swaps can't clobber each other.
+
+Usage (CLI, for testing):
+  swap_writer.py --live /home/ubuntu/india_market.duckdb --log /tmp/job.log \
+      --ok-codes 0 -- venv/bin/python3 india_market.py --benchmarks
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from contextlib import nullcontext
+from pathlib import Path
+
+try:
+    import requests as _req
+except Exception:  # noqa: BLE001
+    _req = None
+
+
+def _checkpoint(db_path: Path) -> None:
+    """Fold any WAL into the file so the swapped-in DB is self-contained."""
+    try:
+        import duckdb
+        c = duckdb.connect(str(db_path))
+        c.execute("CHECKPOINT")
+        c.close()
+    except Exception as e:  # noqa: BLE001
+        print(f"[swap] checkpoint warning: {e}", file=sys.stderr, flush=True)
+    # drop a stale WAL sidecar if the engine left one
+    wal = Path(str(db_path) + ".wal")
+    if wal.exists():
+        try:
+            wal.unlink()
+        except OSError:
+            pass
+
+
+def _reopen_api(urls: list[str], token: str | None) -> None:
+    """Best-effort: tell each API process to reopen its read-only handle."""
+    if not urls or _req is None:
+        return
+    headers = {"X-Internal-Token": token} if token else {}
+    for url in urls:
+        try:
+            _req.post(url, headers=headers, timeout=10)
+            print(f"[swap] reopened API at {url}", flush=True)
+        except Exception as e:  # noqa: BLE001
+            print(f"[swap] reopen failed for {url}: {e}", file=sys.stderr, flush=True)
+
+
+def copy_swap(job_argv: list[str], *, live_db: str, env_extra: dict | None = None,
+              log_path: str | None = None, reopen_urls: list[str] | None = None,
+              token: str | None = None, ok_codes=(0,)) -> dict:
+    """Run job_argv against a scratch copy of live_db, then atomically swap it in.
+    Returns {ok, rc, swapped, scratch, prev}."""
+    live = Path(live_db)
+    if not live.is_file():
+        return {"ok": False, "rc": None, "swapped": False, "error": f"live DB not found: {live}"}
+    scratch = Path(str(live) + ".new")
+    prev = Path(str(live) + ".prev")
+
+    # 1) fresh scratch copy
+    for stale in (scratch, Path(str(scratch) + ".wal")):
+        if stale.exists():
+            stale.unlink()
+    print(f"[swap] copying {live} → {scratch} ({live.stat().st_size/1e6:.0f} MB)…", flush=True)
+    shutil.copy2(live, scratch)
+
+    # 2) run the job against the scratch (API keeps serving the live file)
+    env = os.environ.copy()
+    env["LOCAL_DB_PATH"] = str(scratch)
+    env["DB_MODE"] = "local"                      # never accidentally hit MotherDuck
+    if env_extra:
+        env.update(env_extra)
+    print(f"[swap] running: {' '.join(job_argv)}", flush=True)
+    with (open(log_path, "a") if log_path else nullcontext()) as lf:
+        rc = subprocess.run(
+            job_argv, env=env,
+            stdout=(lf or None), stderr=(subprocess.STDOUT if lf else None),
+        ).returncode
+
+    if rc not in ok_codes:
+        scratch.unlink(missing_ok=True)
+        print(f"[swap] job rc={rc} not in {ok_codes} — discarded scratch, live untouched", flush=True)
+        return {"ok": False, "rc": rc, "swapped": False}
+
+    # 3) checkpoint + atomic swap (keep prev as a rollback)
+    _checkpoint(scratch)
+    prev.unlink(missing_ok=True)
+    try:
+        os.link(live, prev)                       # prev → current inode (rollback)
+    except OSError as e:                          # cross-device etc. — skip rollback copy
+        print(f"[swap] could not hardlink prev ({e}); proceeding without rollback copy", flush=True)
+    os.replace(scratch, live)                     # ATOMIC: new file is now live
+    print(f"[swap] swapped in new {live} (prev kept at {prev})", flush=True)
+
+    # 4) reopen the API (no restart)
+    _reopen_api(reopen_urls or [], token)
+    return {"ok": True, "rc": rc, "swapped": True, "scratch": str(scratch), "prev": str(prev)}
+
+
+def rollback(live_db: str, reopen_urls: list[str] | None = None, token: str | None = None) -> dict:
+    """Swap `<db>.prev` back over the live file (instant revert of the last swap)."""
+    live = Path(live_db)
+    prev = Path(str(live) + ".prev")
+    if not prev.is_file():
+        return {"ok": False, "error": f"no rollback file at {prev}"}
+    # keep the current (bad) one aside so rollback is itself reversible
+    bad = Path(str(live) + ".rolledback")
+    bad.unlink(missing_ok=True)
+    try:
+        os.link(live, bad)
+    except OSError:
+        pass
+    os.replace(prev, live)
+    _reopen_api(reopen_urls or [], token)
+    return {"ok": True, "restored_from": str(prev)}
+
+
+def _env_reopen_urls() -> list[str]:
+    raw = os.getenv("ERA_REOPEN_URLS", "").strip()
+    return [u.strip() for u in raw.split(",") if u.strip()]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--live", required=True, help="path to the live india_market.duckdb")
+    ap.add_argument("--log", default=None)
+    ap.add_argument("--ok-codes", default="0")
+    ap.add_argument("--rollback", action="store_true", help="swap <db>.prev back over live")
+    ap.add_argument("cmd", nargs=argparse.REMAINDER)
+    args = ap.parse_args()
+
+    urls = _env_reopen_urls()
+    token = os.getenv("ERA_INTERNAL_TOKEN", "").strip() or None
+
+    if args.rollback:
+        print(rollback(args.live, urls, token))
+        return 0
+
+    cmd = args.cmd
+    if cmd and cmd[0] == "--":
+        cmd = cmd[1:]
+    if not cmd:
+        print("swap_writer: no command after --", file=sys.stderr)
+        return 2
+    ok = {int(x) for x in str(args.ok_codes).split(",") if x.strip().lstrip("-").isdigit()}
+    res = copy_swap(cmd, live_db=args.live, log_path=args.log,
+                    reopen_urls=urls, token=token, ok_codes=tuple(ok) or (0,))
+    print(res)
+    return 0 if res.get("ok") else (res.get("rc") or 1)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

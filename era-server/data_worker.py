@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Data-Ops job worker (one pm2 process per env: era-data-worker).
+
+Drains the `data_runs` queue (shared-cache Postgres) for THIS env, running each
+write job through the copy-swap engine so the API never goes down. Exactly one
+worker per env + `FOR UPDATE SKIP LOCKED` claiming = a single DuckDB writer.
+
+Env:
+  ERA_ROLE / DB_TARGET   dev|prod — which env's queued rows this worker claims
+  ERA_LIVE_DB            path to the live india_market.duckdb (default: realpath
+                         of <repo>/india_market.duckdb)
+  ERA_REOPEN_URLS        comma list of API /internal/db/reopen URLs (default by role)
+  ERA_INTERNAL_TOKEN     shared token for the reopen endpoint
+  ERA_WORKER_POLL        poll seconds (default 5)
+"""
+from __future__ import annotations
+
+import os
+import socket
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+_HERE = Path(__file__).resolve().parent          # era-server
+_REPO = _HERE.parent
+sys.path.insert(0, str(_HERE))
+
+from db.engine import CacheSessionLocal           # type: ignore
+from db.models import DataRun                     # type: ignore
+from db.job_types import get_spec                 # type: ignore
+from sqlalchemy import select
+
+sys.path.insert(0, str(_REPO))
+import swap_writer                                # type: ignore
+
+ROLE = (os.getenv("ERA_ROLE") or os.getenv("DB_TARGET") or "prod").strip().lower()
+HOST = socket.gethostname()
+POLL = float(os.getenv("ERA_WORKER_POLL", "5"))
+TOKEN = os.getenv("ERA_INTERNAL_TOKEN", "").strip() or None
+_MARKET_DB = _REPO / "india_market.duckdb"
+_DQ_DB = _REPO / "data_quality.duckdb"
+
+
+def _live_db() -> str:
+    explicit = os.getenv("ERA_LIVE_DB", "").strip()
+    p = explicit or str(_MARKET_DB)
+    return os.path.realpath(p)                    # resolve the symlink to the real file
+
+
+def _reopen_urls() -> list[str]:
+    raw = os.getenv("ERA_REOPEN_URLS", "").strip()
+    if raw:
+        return [u.strip() for u in raw.split(",") if u.strip()]
+    port = "5051" if ROLE == "dev" else "5050"
+    return [f"http://127.0.0.1:{port}/internal/db/reopen"]
+
+
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def _build_argv(spec, params: dict | None) -> tuple[list[str], dict, tuple]:
+    """Return (argv, env_extra, ok_codes) for a job. Phase-2 = parameterless;
+    Phase-3 threads symbols/date-range/merge from params."""
+    script = spec.argv[0]
+    argv = [sys.executable, str(_REPO / script), *spec.argv[1:]]
+    ok_codes = (0,)
+    if spec.key == "data_quality":
+        argv += ["--db", str(_live_db()), "--dq-db", str(_DQ_DB),
+                 "--trigger", "manual", "--no-alert"]
+        ok_codes = (0, 2)                         # 2 = warnings verdict, not a failure
+    return argv, {}, ok_codes
+
+
+def _run_job(run_id: str, job_type: str, params: dict | None) -> dict:
+    spec = get_spec(job_type)
+    if not spec:
+        return {"ok": False, "error": f"unknown job_type {job_type}"}
+    argv, env_extra, ok_codes = _build_argv(spec, params)
+    log_path = str(Path("/home/ubuntu/era-logs") / f"dataops_{run_id}.log") \
+        if Path("/home/ubuntu/era-logs").is_dir() else f"/tmp/dataops_{run_id}.log"
+
+    if not spec.needs_write_lock:
+        # read-only job (data_quality) — run in place against the live DB, no swap
+        env = os.environ.copy()
+        env["LOCAL_DB_PATH"] = _live_db()
+        env["DB_MODE"] = "local"
+        import subprocess
+        with open(log_path, "a") as lf:
+            rc = subprocess.run(argv, env=env, stdout=lf, stderr=subprocess.STDOUT).returncode
+        return {"ok": rc in ok_codes, "rc": rc, "swapped": False, "log_path": log_path}
+
+    # write job — copy-swap (no API downtime)
+    res = swap_writer.copy_swap(
+        argv, live_db=_live_db(), env_extra=env_extra, log_path=log_path,
+        reopen_urls=_reopen_urls(), token=TOKEN, ok_codes=ok_codes)
+    res["log_path"] = log_path
+    return res
+
+
+def _tail(path: str, n: int = 8000) -> str:
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, 2); size = fh.tell(); fh.seek(max(0, size - n))
+            return fh.read().decode("utf-8", "replace")
+    except Exception:
+        return ""
+
+
+def _reclaim_stale():
+    """On startup, fail any 'running' row for this env — it was orphaned by a
+    worker crash (single worker per env, so none should be legitimately running)."""
+    try:
+        with CacheSessionLocal() as s:
+            rows = s.execute(select(DataRun).where(
+                DataRun.status == "running", DataRun.env == ROLE)).scalars().all()
+            for r in rows:
+                r.status = "failed"
+                r.error = "reclaimed: worker restarted while running"
+                r.finished_at = _now()
+            if rows:
+                s.commit()
+                print(f"[worker:{ROLE}] reclaimed {len(rows)} orphaned running rows", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"[worker:{ROLE}] reclaim skipped: {e}", flush=True)
+
+
+def _claim_one():
+    """Atomically claim the oldest queued row for this env. Returns (id, job_type, params) or None."""
+    with CacheSessionLocal() as s:
+        r = s.execute(
+            select(DataRun)
+            .where(DataRun.status == "queued", DataRun.env == ROLE)
+            .order_by(DataRun.queued_at)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        ).scalars().first()
+        if not r:
+            return None
+        if r.cancel_requested:
+            r.status = "cancelled"; r.finished_at = _now()
+            s.commit()
+            return None
+        r.status = "running"; r.started_at = _now(); r.host = HOST; r.worker_pid = os.getpid()
+        s.commit()
+        return r.id, r.job_type, r.params
+
+
+def _finish(run_id: str, res: dict):
+    with CacheSessionLocal() as s:
+        r = s.get(DataRun, run_id)
+        if not r:
+            return
+        r.status = "success" if res.get("ok") else "failed"
+        r.finished_at = _now()
+        r.exit_code = res.get("rc")
+        if res.get("error"):
+            r.error = str(res["error"])[:4000]
+        lp = res.get("log_path")
+        if lp:
+            r.log_path = lp
+            r.log_excerpt = _tail(lp)[-8000:] or None
+        s.commit()
+
+
+def main() -> int:
+    print(f"[worker:{ROLE}] starting on {HOST}; live_db={_live_db()}; "
+          f"reopen={_reopen_urls()}", flush=True)
+    _reclaim_stale()
+    while True:
+        claim = None
+        try:
+            claim = _claim_one()
+        except Exception as e:  # noqa: BLE001 — keep the worker alive on transient PG errors
+            print(f"[worker:{ROLE}] claim error: {e}", flush=True)
+            time.sleep(POLL)
+            continue
+        if not claim:
+            time.sleep(POLL)
+            continue
+        run_id, job_type, params = claim
+        print(f"[worker:{ROLE}] running {job_type} ({run_id})", flush=True)
+        try:
+            res = _run_job(run_id, job_type, params)
+        except Exception as e:  # noqa: BLE001
+            res = {"ok": False, "error": repr(e)}
+        _finish(run_id, res)
+        print(f"[worker:{ROLE}] {job_type} ({run_id}) → {res.get('ok')}", flush=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

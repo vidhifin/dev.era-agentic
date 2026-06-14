@@ -10,21 +10,28 @@ Triggering, editing, revert and uploads land in later phases.
 """
 from __future__ import annotations
 
+import os
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from user_auth_route import require_data_admin
 from admin_audit_log import audit_log
 from db.engine import CacheSessionLocal
 from db.models import DataRun
-from db.job_types import all_specs, JOB_TYPES
+from db.job_types import all_specs, JOB_TYPES, get_spec
 
 router = APIRouter(prefix="/api/admin/data", tags=["Data Operations (admin)"])
 
 _LOG_TAIL_BYTES = 16_384   # how much of a run's log file to return
+# This API's environment — recorded on enqueued runs so the matching per-env
+# worker (era-data-worker) claims them and writes that env's DB.
+_API_ENV = (os.getenv("ERA_ROLE") or os.getenv("DB_TARGET") or "prod").strip().lower()
 
 
 def _run_dict(r: DataRun) -> dict:
@@ -123,6 +130,74 @@ def get_run(run_id: str, _admin: dict = Depends(require_data_admin)):
         d["log_excerpt"] = r.log_excerpt
         d["log_path"] = r.log_path
     return d
+
+
+class RunRequest(BaseModel):
+    job_type: str
+    confirm_prod_write: bool = False
+    # Phase-3 conditional inputs (accepted + stored now; honored by the worker later)
+    symbols: Optional[list[str]] = None
+    saved_filter_id: Optional[str] = None
+    date_from: Optional[str] = None
+    date_to: Optional[str] = None
+    merge_mode: Optional[str] = None          # overwrite | append | coalesce
+    review: bool = False
+    chunk_size: Optional[int] = None
+    chunk_delay: Optional[float] = None
+
+
+@router.post("/run")
+def trigger_run(req: RunRequest, request: Request, _admin: dict = Depends(require_data_admin)):
+    """Enqueue a data-fetch run for this env's worker. Never blocks — the worker
+    executes it (via copy-swap for write jobs). Write jobs targeting PROD require
+    an explicit confirm_prod_write."""
+    spec = get_spec(req.job_type)
+    if not spec:
+        raise HTTPException(422, f"unknown job_type: {req.job_type}")
+    if spec.needs_write_lock and _API_ENV == "prod" and not req.confirm_prod_write:
+        raise HTTPException(422, "this writes the PRODUCTION market DB — set confirm_prod_write=true")
+    if req.merge_mode and req.merge_mode not in ("overwrite", "append", "coalesce"):
+        raise HTTPException(422, "merge_mode must be overwrite | append | coalesce")
+
+    run_id = uuid.uuid4().hex
+    params = req.model_dump(exclude_none=True)
+    params.pop("confirm_prod_write", None)
+    with CacheSessionLocal() as s:
+        s.add(DataRun(
+            id=run_id, job_type=req.job_type, status="queued", trigger="manual",
+            env=_API_ENV, triggered_by=(_admin or {}).get("id"),
+            triggered_by_email=(_admin or {}).get("email"),
+            params=params or None,
+            symbols_count=(len(req.symbols) if req.symbols else None),
+            queued_at=datetime.now(timezone.utc),
+        ))
+        s.commit()
+        ahead = s.execute(
+            select(func.count()).select_from(DataRun)
+            .where(DataRun.status == "queued", DataRun.env == _API_ENV)).scalar()
+    audit_log(_admin, "data.run.enqueue", request=request,
+              params={"run_id": run_id, "job_type": req.job_type, "env": _API_ENV,
+                      "merge_mode": req.merge_mode, "symbols_count": params.get("symbols") and len(params["symbols"])})
+    return {"id": run_id, "status": "queued", "env": _API_ENV, "queue_depth": ahead}
+
+
+@router.post("/runs/{run_id}/cancel")
+def cancel_run(run_id: str, request: Request, _admin: dict = Depends(require_data_admin)):
+    """Request cancellation. Queued → cancelled immediately; running → flagged
+    (the worker stops at the next safe point)."""
+    with CacheSessionLocal() as s:
+        r = s.get(DataRun, run_id)
+        if not r:
+            raise HTTPException(404, "run not found")
+        if r.status == "queued":
+            r.status = "cancelled"
+            r.finished_at = datetime.now(timezone.utc)
+        elif r.status == "running":
+            r.cancel_requested = True
+        s.commit()
+        status = r.status
+    audit_log(_admin, "data.run.cancel", request=request, params={"run_id": run_id})
+    return {"id": run_id, "status": status, "cancel_requested": True}
 
 
 @router.get("/runs/{run_id}/log")
