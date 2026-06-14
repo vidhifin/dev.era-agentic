@@ -29,7 +29,8 @@ def bucket(iv, cmp):
 
 BUCKETS = ["good", "low", "high", "broken_low", "broken_high", "na"]
 
-rows = dbc.qry("SELECT symbol, COALESCE(cap_category,'?') FROM companies ORDER BY symbol")
+rows = dbc.qry("SELECT symbol, COALESCE(cap_category,'?') FROM companies "
+               "WHERE exchange = 'NSE' ORDER BY symbol")
 betas = {r[0]: r[1] for r in dbc.qry(
     "SELECT symbol, blended_beta FROM company_betas WHERE blended_beta IS NOT NULL")}
 

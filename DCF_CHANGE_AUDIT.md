@@ -106,13 +106,58 @@ Net: large improvement, 42 fixed vs 9 broken. Full per-name before/after in
 
 ---
 
-## Deferred / not yet started (no code written)
+## C5 — NSE-only coverage gate (BSE valuations blocked)
 
-- **C-future-1 (Beta/WACC, a.k.a. "Change #1"):** cap relevered beta, reliability-weight the
-  50/50 regression-vs-Damodaran blend, remove the leverage double-count. Rationale: fallback
-  `infer_beta` relevered IndiGo to β=9.7 (WACC 44%); and ~49% broken-low suggests WACC is the
-  main remaining downward bias. **Approved in principle earlier; NOT started.**
-- **C-future-2 (G2 tighten):** gate the capex floor on genuine capital-intensity. **Proposed.**
+- **Approved:** Mukul (chat), 2026-06-14. **Status: implemented, compiles, awaiting deploy.**
+- **Why:** We only have the financial depth to value NSE-listed names. BSE-only listings
+  must not run valuation until coverage lands.
+- **How NSE vs BSE is identified:** `companies.exchange` — verified values are exactly
+  `'NSE'` (2398 rows) or `'BSE'` (2645). NSE rows have NULL `bse_code`. Gate condition:
+  block when `exchange = 'BSE'`.
+- **Files / locations:** `era-server/valuation_route.py`
+  - new `_is_bse_only(ticker)` helper — returns True ONLY when `exchange='BSE'`; unknown or
+    NSE tickers return False; **fails open on any error** so NSE is never blocked.
+  - new `_BSE_BLOCK_MSG` polite message.
+  - wired into 4 entry points: `POST /api/valuation`, `GET /api/valuation/stream`
+    (SSE `error` event), `GET /api/valuation/{ticker}/excel`, `GET /api/sotp/{symbol}` —
+    each returns HTTP 403 `{"error": _BSE_BLOCK_MSG, "blocked": true}` (the stream yields an
+    error event). Frontend already surfaces `data.error` (valuation-view L1397/1407), so the
+    message shows with no frontend change.
+  - `era-server/_dcf_universe_classify.py` — classifier query gated to `WHERE exchange='NSE'`.
+- **NOT covered (flagged):** the chat `run_valuation` tool in `chat_route.py` calls the engine
+  directly, not this route — so chat-initiated valuation of a BSE name is NOT yet blocked.
+  Decide whether to extend the guard there.
+- **Verify after deploy:** an NSE name (e.g. RELIANCE) values normally; a BSE-only symbol
+  returns the polite block on the page, the stream, the Excel link, and SOTP.
+
+## C4 — Beta / WACC correctness (in progress)
+
+- **Approved:** Mukul (chat), 2026-06-14. **Status: VERIFYING PREMISE before any code.**
+- **Scope (3 parts, decreasing certainty):**
+  - **(a) Beta ceiling** — cap the beta the DCF consumes (covers both the blended override and
+    the `infer_beta` fallback) at a sane ceiling (~2.0). Surgical, one chokepoint in
+    `DCFModel.run()` / `wacc()`. Fixes pathological relevered betas (IndiGo fallback β=9.7,
+    WACC 44%). Low risk.
+  - **(b) Reliability-weighted blend** — weight the regression vs Damodaran beta by regression
+    quality (R² / n_obs) instead of a flat 50/50. **Builder-side** — lives in the server
+    script that populates `company_betas`; requires repopulating the table. Larger.
+  - **(c) De-double-count leverage** — the Damodaran component is relevered by D/E while the
+    regression already reflects actual leverage; blending double-counts for high-D/E names.
+    Also **builder-side**.
+- **PREMISE CHECK RESULT (2026-06-14) — BETA IS NOT THE LEVER. Confirmed, no code written.**
+  Beta-by-bucket on the top-250: broken_low (n=90) median beta **1.08** vs good (n=67) median
+  **1.18** — broken-low names have *lower* betas, not higher. Only ~10 broken-low names have
+  beta >1.5 (LT, JSWSTEEL, TATASTEEL, GRASIM, ADANIGREEN/ENSOL, BHEL, FACT, TATACOMM), and ALL
+  are < 2.0 — so a 2.0 cap touches **zero** production names (only guards the `infer_beta`
+  fallback). Conclusion: (a) cap = cheap safety-rail, ~0 effect on the 250; (b/c) blend fixes
+  help only the ~10 high-D/E names; the real broad lever for the 49% broken-low is the **WACC
+  level (ERP ~5.5% vs Damodaran India ~5%) and/or the ROIC terminal value**, NOT beta.
+- **DECISION PENDING:** (1) cheap beta safety-rail only, (2) attack ERP/terminal + A/B test,
+  or (3) stop — accept normalized base, let the blend handle DCF conservatism.
+- **Test plan:** re-run the top-250 A/B harness (beta-old vs beta-new), reporting explicitly
+  how the 42 fixed names move and whether any tip from "good" into "high".
+- **Risk:** lower beta → lower WACC → higher IV for all; names already high (ONGC 2.15,
+  BPCL 2.93, Coal India 2.78, IOC 4.37) get worse. Measure, don't assume.
 
 ---
 
