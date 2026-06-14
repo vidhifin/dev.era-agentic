@@ -671,6 +671,7 @@ def get_current_user(request: Request, credentials: HTTPAuthorizationCredentials
     has_passkey = len(get_webauthn_credentials_by_user(user_id)) > 0
     return {"id": user["id"], "name": user["name"], "email": user["email"], "phone": user["phone"],
             "role": user.get("role", "customer"), "is_admin": user.get("role") == "admin",
+            "is_data_admin": user.get("role") in ("admin", "data_admin"),
             "has_passkey": has_passkey, "created_at": None}
 
 
@@ -715,6 +716,69 @@ def require_admin(request: Request, credentials: HTTPAuthorizationCredentials = 
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     return user
+
+
+# Roles allowed into the Data-Operations console. 'admin' is the superset;
+# 'data_admin' is the dedicated privileged-data-ops role.
+DATA_OPS_ROLES = ("admin", "data_admin")
+
+
+def require_data_admin(request: Request, credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
+    """FastAPI dependency for the Data-Operations console: 401 if unauthenticated,
+    403 unless the user's role (read fresh from the DB) is admin or data_admin.
+
+    The role is verified SERVER-SIDE on every request from the signed JWT — a
+    user editing a frontend `is_admin`/`is_data_admin` flag gains nothing.
+    """
+    user = _require_auth(request, credentials)
+    if user.get("role") not in DATA_OPS_ROLES:
+        raise HTTPException(status_code=403, detail="Data-admin access required")
+    return user
+
+
+# ── Step-up re-authentication for DESTRUCTIVE data ops (apply / revert) ──────
+# A short-lived token proving the admin just re-authenticated. Issued by
+# /api/auth/stepup (password re-entry today; a passkey assertion can mint the
+# same token). require_step_up() gates the destructive endpoints.
+STEP_UP_TTL = 300          # 5 minutes
+STEP_UP_PURPOSE = "stepup"
+
+
+def _issue_step_up(user_id: str) -> str:
+    return jwt.encode({"sub": user_id, "purpose": STEP_UP_PURPOSE,
+                       "exp": time.time() + STEP_UP_TTL}, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+def require_step_up(request: Request, credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
+    """Dependency: requires BOTH data-admin auth AND a fresh X-Step-Up token for
+    the same user (re-auth within the last few minutes)."""
+    user = require_data_admin(request, credentials)
+    tok = request.headers.get("X-Step-Up", "")
+    # 428 Precondition Required (NOT 401 — 401 makes the web client force a logout).
+    if not tok:
+        raise HTTPException(status_code=428, detail="step-up required")
+    try:
+        payload = jwt.decode(tok, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    except Exception:
+        raise HTTPException(status_code=428, detail="invalid/expired step-up")
+    if payload.get("purpose") != STEP_UP_PURPOSE or payload.get("sub") != user["id"]:
+        raise HTTPException(status_code=428, detail="invalid step-up")
+    return user
+
+
+class StepUpRequest(BaseModel):
+    password: str
+
+
+@router.post("/stepup")
+def step_up(req: StepUpRequest, request: Request,
+            credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """Re-authenticate (password) → short-lived step-up token for destructive ops."""
+    user = _require_auth(request, credentials)
+    pwd_hash = user.get("password_hash")
+    if not pwd_hash or not pwd_context.verify(req.password, pwd_hash):
+        raise HTTPException(status_code=403, detail="re-authentication failed")
+    return {"step_up_token": _issue_step_up(user["id"]), "ttl": STEP_UP_TTL}
 
 
 @router.put("/profile")

@@ -48,7 +48,7 @@ def _ensure_schema():
                 title           TEXT NOT NULL,
                 excerpt         TEXT,
                 content         TEXT NOT NULL,
-                author          TEXT DEFAULT 'ERA Research Team',
+                author          TEXT DEFAULT 'Intrynsic Research Team',
                 author_role     TEXT DEFAULT 'Quantitative Analyst',
                 author_initials TEXT DEFAULT 'ER',
                 cover_image     TEXT DEFAULT '',
@@ -84,7 +84,7 @@ class BlogCreate(BaseModel):
     title: str
     content: str
     excerpt: str = ""
-    author: str = "ERA Research Team"
+    author: str = "Intrynsic Research Team"
     author_role: str = "Quantitative Analyst"
     author_initials: str = "ER"
     cover_image: str = ""

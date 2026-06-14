@@ -1010,15 +1010,27 @@ function SimpleValuation({ result, gapStory, forward, intelNote, onSeeFull, onWh
     let want = false; const buf: string[] = [];
     for (const ln of _note.split("\n")) {
       const isHead = /^\s*#{1,4}\s+/.test(ln) || /^\s*\*\*[^*]+\*\*\s*:?\s*$/.test(ln);
+      const isHr = /^\s*([-*_=])\1{2,}\s*$/.test(ln);   // markdown horizontal rule
+      if (isHr) { if (want) break; continue; }          // ends the section; never include it
       if (isHead) { if (want) break; want = re.test(ln.replace(/[#*:]/g, "").trim()); }
       else if (want && ln.trim()) buf.push(ln.trim());
     }
     const out = buf.join(" ").replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
     return out || null;
   };
-  const clip = (s: string | null, n: number) => s ? (s.length > n ? s.slice(0, n).replace(/\s+\S*$/, "") + "…" : s) : null;
-  const bizText = clip(_section(/business|company|what.*does|overview/i), 320);
-  const newsText = clip(_section(/news|catalyst|recent/i), 320);
+  // Trim to a length but ALWAYS end on a complete sentence (never mid-sentence "…").
+  const clip = (s: string | null, n: number): string | null => {
+    if (!s) return null;
+    s = s.replace(/[-*_]{3,}/g, " ").replace(/\s+/g, " ").trim();   // strip stray rules
+    if (!s) return null;
+    if (s.length <= n) return s;
+    const slice = s.slice(0, n);
+    const end = Math.max(slice.lastIndexOf(". "), slice.lastIndexOf("! "), slice.lastIndexOf("? "));
+    if (end > n * 0.5) return slice.slice(0, end + 1).trim();        // cut at the last full sentence
+    return slice.replace(/\s+\S*$/, "").trim() + "…";                // fallback: word boundary
+  };
+  const bizText = clip(_section(/business|company|what.*does|overview/i), 480);
+  const newsText = clip(_section(/news|catalyst|recent/i), 480);
 
   const chatHref = `/ai-research?ticker=${encodeURIComponent(sym)}&q=${encodeURIComponent(`Explain me the valuation and growth potential of ${sym} in simple easy to consume chunks.`)}`;
 

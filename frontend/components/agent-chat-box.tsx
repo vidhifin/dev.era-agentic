@@ -44,7 +44,7 @@ function getAnonId(): string {
   return id;
 }
 
-export function AgentChatBox({ ticker = "", initialQuestion = "" }: { ticker?: string; initialQuestion?: string }) {
+export function AgentChatBox({ ticker = "", initialQuestion = "", fill = false }: { ticker?: string; initialQuestion?: string; fill?: boolean }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [sources, setSources] = useState<string[]>([]);
   const [input, setInput] = useState(initialQuestion);
@@ -134,8 +134,10 @@ export function AgentChatBox({ ticker = "", initialQuestion = "" }: { ticker?: s
 
   return (
     <div className={cn(
-      "glass-card rounded-xl overflow-hidden animate-fade-in-delay-3 flex flex-col lg:flex-row transition-[height] duration-300",
-      messages.length > 0 ? "h-[72vh] min-h-[520px]" : "h-[440px]",
+      "overflow-hidden flex flex-col lg:flex-row",
+      fill
+        ? "h-full w-full"
+        : cn("glass-card rounded-xl animate-fade-in-delay-3 transition-[height] duration-300", messages.length > 0 ? "h-[72vh] min-h-[520px]" : "h-[440px]"),
     )}>
       {/* Chat Section */}
       <div className={cn("flex-1 flex flex-col", sources.length > 0 && "lg:border-r border-border/50")}>
