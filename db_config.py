@@ -116,7 +116,54 @@ def db_target() -> str:
     return LOCAL_DB_PATH
 
 
+def current_role(explicit: str | None = None) -> str:
+    """The env role this process acts as: 'dev' or 'prod'.
+    explicit arg > ERA_ROLE > DB_TARGET > 'prod' (fail-safe to prod's own file,
+    never a cross-env guess)."""
+    role = (explicit or os.environ.get("ERA_ROLE") or os.environ.get("DB_TARGET")
+            or "prod").strip().lower()
+    return "dev" if role == "dev" else "prod"
+
+
+def resolve_live_db(role: str | None = None) -> str:
+    """THE single way to resolve the live analytics DuckDB path for an env role.
+
+    Every writer (the Data-Ops worker, the swap_writer CLI, any maintenance
+    entrypoint) must call this — no hardcoded `/home/.../india_market.duckdb` and
+    no reading of the deploy checkout symlink (a deploy can repoint that symlink
+    at the prod file, which is exactly how a dev run once clobbered prod).
+
+    Resolution order (first hit wins), then realpath():
+      1. ERA_LIVE_DB      — explicit operator override for any env.
+      2. LOCAL_DB_PATH    — the file the API process itself opens (set per-env in
+                            that env's pm2/.env), so the writer lands on the SAME
+                            file the API serves. Honoured only if it points at a
+                            real (>1 MB) DB.
+      3. role-derived     — dev → <base>/india_market_dev.duckdb,
+                            prod → <base>/india_market.duckdb, where <base> is the
+                            directory of the auto-detected canonical DB. This makes
+                            prod ALWAYS resolve to the prod file and dev to the dev
+                            replica, with no symlink in the path.
+    """
+    r = current_role(role)
+    override = os.environ.get("ERA_LIVE_DB", "").strip()
+    if override:
+        return os.path.realpath(override)
+
+    raw = os.environ.get("LOCAL_DB_PATH", "").strip()
+    if raw:
+        p = raw if os.path.isabs(raw) else os.path.abspath(os.path.join(_THIS_DIR, raw))
+        if os.path.exists(p) and os.path.getsize(p) > 1_000_000:
+            return os.path.realpath(p)
+
+    base_dir = os.path.dirname(_autodetect_local_db())
+    fname = "india_market_dev.duckdb" if r == "dev" else "india_market.duckdb"
+    return os.path.realpath(os.path.join(base_dir, fname))
+
+
 if __name__ == "__main__":
     print(f"DB_MODE          = {DB_MODE}")
     print(f"connection_string= {connection_string()!r}")
     print(f"db_target        = {db_target()}")
+    print(f"current_role     = {current_role()}")
+    print(f"resolve_live_db  = {resolve_live_db()}")

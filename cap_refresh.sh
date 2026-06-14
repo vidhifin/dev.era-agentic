@@ -1,26 +1,17 @@
 #!/bin/bash
-# Semi-annual AMFI Large/Mid/Small cap refresh — via COPY-SWAP (no API downtime),
-# then S3 upload of the swapped-in file. Env-aware (resolves from script dir).
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PY="$REPO/venv/bin/python3"
-LOG=/home/ubuntu/era-logs/cap_refresh.log
-# Per-env live DB + API port by role (NOT the deploy-reset checkout symlink).
-if [[ "$REPO" == *era-dev* ]]; then
-    REAL_DB="${ERA_LIVE_DB:-/home/ubuntu/india_market_dev.duckdb}"; PORT=5051
-else
-    REAL_DB="${ERA_LIVE_DB:-/home/ubuntu/india_market.duckdb}"; PORT=5050
-fi
-export ERA_REOPEN_URLS="http://127.0.0.1:$PORT/internal/db/reopen"
-export ERA_INTERNAL_TOKEN="$(grep -E '^ERA_INTERNAL_TOKEN=' "$REPO/.env" 2>/dev/null | head -1 | cut -d= -f2-)"
-export PY REPO
+# Semi-annual AMFI Large/Mid/Small cap refresh.
+# Enqueues the `cap_refresh` job onto this env's worker (copy-swap, no API
+# downtime, role-correct DB, audited in data_runs), then uploads the swapped-in
+# file to S3 and posts a Slack summary.
+source "$(dirname "$0")/cron_lib.sh"
 
-cd "$REPO" || exit 1
-echo "$(date -u '+%F %T')  cap refresh START (copy-swap; live=$REAL_DB)" >> "$LOG"
-"$PY" "$REPO/swap_writer.py" --live "$REAL_DB" --log "$LOG" --ok-codes 0 -- \
-    bash -c '"$PY" "$REPO/cap_refresh.py"'
+echo "$(date -u '+%F %T')  cap refresh enqueue (role=$ERA_ROLE)"
+run_job cap_refresh
 RC=$?
-[ $RC -eq 0 ] && command -v aws >/dev/null 2>&1 && aws s3 cp "$REAL_DB" s3://era-market-db/india_market.duckdb >> "$LOG" 2>&1
-echo "$(date -u '+%F %T')  cap refresh DONE rc=$RC" >> "$LOG"
+
+REAL_DB="$(live_db)"
+[ $RC -eq 0 ] && command -v aws >/dev/null 2>&1 && \
+    aws s3 cp "$REAL_DB" s3://era-market-db/india_market.duckdb 2>&1
 
 # ── Slack summary (always) ──
 CAPS=$(REAL_DB="$REAL_DB" "$PY" - <<'PYEOF'
@@ -34,4 +25,4 @@ except Exception:
 PYEOF
 )
 ICON="✅"; [ "$RC" = "0" ] || ICON="⚠️"
-bash "$REPO/notify_slack.sh" "$ICON ERA semi-annual cap refresh done (rc=$RC, copy-swap). Cap categories — $CAPS."
+notify "$ICON ERA semi-annual cap refresh done (rc=$RC, env=$ERA_ROLE, via worker). Cap categories — $CAPS."
