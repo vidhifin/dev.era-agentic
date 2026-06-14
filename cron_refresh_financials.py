@@ -29,7 +29,9 @@ import os, sys, shutil, datetime, csv
 import duckdb
 import india_market as im
 
-DB = "india_market.duckdb"
+# Honor LOCAL_DB_PATH (the copy-swap scratch) so this cron writes the scratch, not
+# the live file in place; falls back to the local default.
+DB = os.environ.get("LOCAL_DB_PATH") or "india_market.duckdb"
 PROTECT = [  # financial value columns we must never silently overwrite
     "revenue","net_profit","ebitda","eps","assets","liabilities","equity","debt",
     "operating_cash_flow","capital_expenditure","depreciation_amortisation",
