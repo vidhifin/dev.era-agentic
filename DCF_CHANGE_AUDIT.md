@@ -152,8 +152,18 @@ Net: large improvement, 42 fixed vs 9 broken. Full per-name before/after in
   fallback). Conclusion: (a) cap = cheap safety-rail, ~0 effect on the 250; (b/c) blend fixes
   help only the ~10 high-D/E names; the real broad lever for the 49% broken-low is the **WACC
   level (ERP ~5.5% vs Damodaran India ~5%) and/or the ROIC terminal value**, NOT beta.
-- **DECISION PENDING:** (1) cheap beta safety-rail only, (2) attack ERP/terminal + A/B test,
-  or (3) stop — accept normalized base, let the blend handle DCF conservatism.
+- **DECISION (2026-06-14): C4 CLOSED — keep the blended beta, no change.** Approved by Mukul.
+- **Final evidence (beta A/B, blended vs Blume-only, 1,654 NSE names — `_dcf_beta_ab.py`):**
+  - good 44.5% → 46.6%; broken_low 32.1% → 29.0%; broken_high **9.5% → 10.8% (worse)**;
+    problem 55.5% → 53.4%. Fixed 174 / broke 122 (only 1.4:1, vs 8:1 for the base-FCF work).
+  - Beta down on 1,050 / up on 594 (avg −0.11). Of 531 broken-low names, only **86 improved,
+    445 stayed broken-low** — removing Damodaran does NOT fix the target cohort.
+  - Verdict: marginal cosmetic shift (whole distribution slides up via lower beta, like an ERP
+    cut), trades safe under-valuation for dangerous over-valuation, and weakens the beta
+    methodology (drops the fundamental anchor that stabilises noisy small-cap regression betas).
+  - Confirms — for the THIRD time (bucket-median betas, premise-check, now full A/B) — that
+    broken-low is not a beta problem. Real levers remain: reliability-weighted blend +
+    base-sanity gate. Neither is a beta change.
 - **Test plan:** re-run the top-250 A/B harness (beta-old vs beta-new), reporting explicitly
   how the 42 fixed names move and whether any tip from "good" into "high".
 - **Risk:** lower beta → lower WACC → higher IV for all; names already high (ONGC 2.15,
