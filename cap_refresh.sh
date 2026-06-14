@@ -3,9 +3,13 @@
 # then S3 upload of the swapped-in file. Env-aware (resolves from script dir).
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PY="$REPO/venv/bin/python3"
-REAL_DB="$(readlink -f "$REPO/india_market.duckdb")"
 LOG=/home/ubuntu/era-logs/cap_refresh.log
-if [[ "$REPO" == *era-dev* ]]; then PORT=5051; else PORT=5050; fi
+# Per-env live DB + API port by role (NOT the deploy-reset checkout symlink).
+if [[ "$REPO" == *era-dev* ]]; then
+    REAL_DB="${ERA_LIVE_DB:-/home/ubuntu/india_market_dev.duckdb}"; PORT=5051
+else
+    REAL_DB="${ERA_LIVE_DB:-/home/ubuntu/india_market.duckdb}"; PORT=5050
+fi
 export ERA_REOPEN_URLS="http://127.0.0.1:$PORT/internal/db/reopen"
 export ERA_INTERNAL_TOKEN="$(grep -E '^ERA_INTERNAL_TOKEN=' "$REPO/.env" 2>/dev/null | head -1 | cut -d= -f2-)"
 export PY REPO

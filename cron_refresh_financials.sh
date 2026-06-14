@@ -3,11 +3,14 @@
 # copy of the analytics DB, runs the non-destructive reconcile against it, then
 # atomically swaps it in and reopens the API. Env-aware (resolves from script dir).
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DB_PATH="$REPO_DIR/india_market.duckdb"
-REAL_DB="$(readlink -f "$DB_PATH")"
 PYTHON="$REPO_DIR/venv/bin/python3"
 LOG_FILE="/home/ubuntu/era-logs/financials_refresh.log"
-if [[ "$REPO_DIR" == *era-dev* ]]; then PORT=5051; else PORT=5050; fi
+# Per-env live DB + API port by role (NOT the deploy-reset checkout symlink).
+if [[ "$REPO_DIR" == *era-dev* ]]; then
+    REAL_DB="${ERA_LIVE_DB:-/home/ubuntu/india_market_dev.duckdb}"; PORT=5051
+else
+    REAL_DB="${ERA_LIVE_DB:-/home/ubuntu/india_market.duckdb}"; PORT=5050
+fi
 export ERA_REOPEN_URLS="http://127.0.0.1:$PORT/internal/db/reopen"
 export ERA_INTERNAL_TOKEN="$(grep -E '^ERA_INTERNAL_TOKEN=' "$REPO_DIR/.env" 2>/dev/null | head -1 | cut -d= -f2-)"
 export PY="$PYTHON" REPO="$REPO_DIR"

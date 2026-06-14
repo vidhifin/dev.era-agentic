@@ -12,14 +12,18 @@
 # ─────────────────────────────────────────────────────────────────
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DB_PATH="$REPO_DIR/india_market.duckdb"
-REAL_DB="$(readlink -f "$DB_PATH")"            # the actual file the symlink points at
 PYTHON="$REPO_DIR/venv/bin/python3"
 LOG_FILE="$REPO_DIR/server_update.log"
 S3_BUCKET="s3://era-market-db"
 
-# Copy-swap reopen target: this checkout's API port + the shared token.
-if [[ "$REPO_DIR" == *era-dev* ]]; then PORT=5051; else PORT=5050; fi
+# Per-env live DB + API port BY ROLE (mirrors ecosystem LOCAL_DB_PATH). NOT the
+# checkout symlink — deploys reset it to the prod file, which would make a dev run
+# target prod. Override with ERA_LIVE_DB if needed.
+if [[ "$REPO_DIR" == *era-dev* ]]; then
+    REAL_DB="${ERA_LIVE_DB:-/home/ubuntu/india_market_dev.duckdb}"; PORT=5051
+else
+    REAL_DB="${ERA_LIVE_DB:-/home/ubuntu/india_market.duckdb}"; PORT=5050
+fi
 export ERA_REOPEN_URLS="http://127.0.0.1:$PORT/internal/db/reopen"
 export ERA_INTERNAL_TOKEN="$(grep -E '^ERA_INTERNAL_TOKEN=' "$REPO_DIR/.env" 2>/dev/null | head -1 | cut -d= -f2-)"
 
