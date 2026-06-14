@@ -46,13 +46,10 @@ def bucket(iv, cmp):
 
 # ── Top 250 by market cap ──
 rows = dbc.qry("""
-    SELECT c.symbol, COALESCE(c.cap_category,'?'),
-           ROUND(pl.current_price * fl.shares_outstanding / 1e7, 0) AS mcap
-    FROM companies c
-    JOIN fin_latest fl     ON c.symbol = fl.symbol
-    JOIN prices_latest pl  ON c.symbol = pl.symbol
-    WHERE pl.current_price > 0 AND fl.shares_outstanding > 0
-    ORDER BY mcap DESC
+    SELECT symbol, COALESCE(cap_category,'?'), avg_mcap_cr
+    FROM companies
+    WHERE avg_mcap_cr IS NOT NULL AND avg_mcap_cr > 0
+    ORDER BY avg_mcap_cr DESC
     LIMIT 250
 """)
 betas = {r[0]: r[1] for r in dbc.qry(
