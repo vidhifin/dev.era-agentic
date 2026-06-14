@@ -23,7 +23,7 @@ Run time estimates:
   Shareholding:         ~2-4 hrs (same as financials)
 """
 
-import io, os, re, sys, time, zipfile, warnings, argparse, traceback, queue, threading
+import io, os, random, re, sys, time, zipfile, warnings, argparse, traceback, queue, threading
 warnings.filterwarnings("ignore")
 
 # ── Dependency bootstrap ──────────────────────────────────────────────────────
