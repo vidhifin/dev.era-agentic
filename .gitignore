@@ -81,6 +81,8 @@ era-server/.env.prod
 # ── Temporary / diagnostic scripts ───────────────────────────────
 diagnose_*.py
 seen_results.json
+refresh_attempts.json
+changelogs/
 
 # ── Nested git repos (each is its own project / repo) ────────────
 Newsanalyser/

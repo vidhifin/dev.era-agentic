@@ -23,7 +23,7 @@ Run time estimates:
   Shareholding:         ~2-4 hrs (same as financials)
 """
 
-import io, os, re, sys, time, zipfile, warnings, argparse, traceback, queue, threading
+import io, os, random, re, sys, time, zipfile, warnings, argparse, traceback, queue, threading
 warnings.filterwarnings("ignore")
 
 # ── Dependency bootstrap ──────────────────────────────────────────────────────
@@ -85,6 +85,42 @@ _SCR_HDR = {
     ),
     "Accept-Language": "en-US,en;q=0.9",
 }
+
+# Keep-alive session reused across Screener requests.
+_SCR_SESSION = req.Session()
+
+
+def _screener_get(url, headers=None, tries=5, base_delay=2.0, timeout=25):
+    """GET a Screener URL with **exponential backoff + jitter**.
+
+    Retries on 429 (rate-limit) and 5xx, and on connection errors (incl. the
+    IP-block 'connection refused / network unreachable' that a request burst
+    triggers). Honors a numeric Retry-After header. Backoff doubles per attempt
+    (2s → 4 → 8 → 16 → 32, capped 90s). Returns the 200 Response, else None.
+
+    Without this, a single 429/blip made the scraper skip a URL and fall back to
+    the stale consolidated page (see COLPAL freeze) — or drop the company entirely.
+    """
+    headers = headers or _SCR_HDR
+    delay = base_delay
+    for attempt in range(tries):
+        try:
+            r = _SCR_SESSION.get(url, headers=headers, timeout=timeout)
+            if r.status_code == 200:
+                return r
+            if r.status_code in (429, 500, 502, 503, 504):
+                ra = r.headers.get("Retry-After", "")
+                wait = float(ra) if ra.isdigit() else delay
+                time.sleep(min(wait, 90) + random.random())
+                delay = min(delay * 2, 90)
+                continue
+            return None                      # other 4xx → don't retry
+        except Exception:                    # conn refused / unreachable / timeout
+            if attempt == tries - 1:
+                return None
+            time.sleep(min(delay, 90) + random.random())
+            delay = min(delay * 2, 90)
+    return None
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -572,7 +608,7 @@ def clear_empty_fetched_dates():
     return len(empty_dates)
 
 
-def fill_recent_gap(from_date: str = "2024-07-06"):
+def fill_recent_gap(from_date: str = "2024-07-06", to_date: str | None = None):
     """
     Fill the price gap between from_date and today using yfinance batch download.
     NSE archives stop at ~Jul 2024 for the old URL format; this bridges the gap.
@@ -590,6 +626,9 @@ def fill_recent_gap(from_date: str = "2024-07-06"):
 
     con = get_db()
     symbols = [r[0] for r in con.execute("SELECT symbol FROM companies").fetchall()]
+    if _SYMBOLS_FILE_LIST is not None:
+        _want = set(_SYMBOLS_FILE_LIST)
+        symbols = [s for s in symbols if s in _want]
     newest  = con.execute("SELECT MAX(date) FROM prices").fetchone()[0]
     # exchange/bse_code so BSE-only names fetch via .BO (Yahoo keys BSE by its
     # numeric scrip code, e.g. 500325.BO); NSE names stay on .NS.
@@ -610,9 +649,11 @@ def fill_recent_gap(from_date: str = "2024-07-06"):
 
     start = from_date
     # yfinance's `end` is EXCLUSIVE — end=today drops today's row, so prices
-    # perpetually lagged one day. Use today+1 to make the current day's close
-    # inclusive (once Yahoo has it post-close).
-    end   = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
+    # perpetually lagged one day. Use the bound+1 to make it inclusive.
+    if to_date:
+        end = (datetime.strptime(to_date, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+    else:
+        end = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
     print(f"\n📡  yfinance gap-fill: {start} → {end} for {len(symbols):,} symbols…", flush=True)
     print("   (Downloads in batches of 200 — ~20-40 min)\n", flush=True)
 
@@ -677,6 +718,7 @@ def fill_recent_gap(from_date: str = "2024-07-06"):
     con.close()
     print(f"\n   ✅  Gap fill complete — {total_rows:,} new rows. Newest date: {final}\n",
           flush=True)
+    _RESULT.update({"rows_fetched": total_rows, "rows_affected": total_rows, "newest_date": str(final)})
 
 
 def update_prices_today():
@@ -933,6 +975,12 @@ def _scrape_financials(symbol: str) -> dict:
     """
     result = {"annual": [], "quarterly": [], "sector": None, "industry": None}
     slugs  = [symbol, symbol.replace("&", "AND")]
+    # Pick the source (consolidated vs standalone) with the MOST RECENT data, not
+    # just the first that parses. A company that stopped reporting CONSOLIDATED
+    # leaves a stale consolidated page (e.g. COLPAL froze at Mar 2010) while its
+    # standalone page is current — the old "return on first data" captured the
+    # stale one. Tie → consolidated (tried first) wins.
+    best_annual, best_quarterly, best_year, best_set = [], [], -1, False
 
     for slug in slugs:
         for url in (
@@ -940,11 +988,14 @@ def _scrape_financials(symbol: str) -> dict:
             f"https://www.screener.in/company/{slug}/",
         ):
             try:
-                r = req.get(url, headers=_SCR_HDR, timeout=20)
-                if not r.ok:
+                r = _screener_get(url)          # exponential backoff on 429/5xx/conn errors
+                if r is None:
                     continue
                 soup = BeautifulSoup(r.text, "lxml")
                 annual_by_year = {}
+                # Per-URL candidate (don't accumulate across consolidated/standalone).
+                result["annual"] = []
+                result["quarterly"] = []
 
                 # Extract sector/industry from page links
                 sec, ind = _extract_sector_from_soup(soup)
@@ -1228,92 +1279,135 @@ def _scrape_financials(symbol: str) -> dict:
                         if eq is not None and sh is not None and sh > 0:
                             rec["book_value_per_share"] = _sf(eq * 1e7 / sh)
 
-                if result["annual"] or result["quarterly"]:
-                    return result
+                # Keep this source if it's the most recent seen so far (by latest
+                # annual/quarterly year). Don't return early — a later URL may be
+                # fresher (stale-consolidated vs current-standalone).
+                _yrs = [a["year"] for a in result["annual"] if a.get("year")] \
+                     + [q["year"] for q in result["quarterly"] if q.get("year")]
+                _myr = max(_yrs) if _yrs else -1
+                if (result["annual"] or result["quarterly"]) and (not best_set or _myr > best_year):
+                    best_set, best_year = True, _myr
+                    best_annual = list(result["annual"])
+                    best_quarterly = list(result["quarterly"])
 
             except Exception:
                 continue
 
+    if best_set:
+        result["annual"] = best_annual
+        result["quarterly"] = best_quarterly
     return result
 
 
-def save_financials(symbol: str, data: dict):
+# ── Conditional-trigger plumbing (Data-Ops Phase 3) ──────────────────────────
+import json as _json
+import atexit as _atexit
+
+_MERGE_MODE = "coalesce"        # overwrite | append | coalesce (financials upsert)
+_SYMBOLS_FILE_LIST = None       # explicit symbol subset from --symbols-file (or None = all)
+_RESULT: dict = {}              # job stats → written to --result-json at exit
+_RESULT_JSON_PATH = None
+_RUN_ID = None                  # Data-Ops run id (--run-id) for batch change-logging
+_CL_BUFFER: list = []           # accumulated overwrite entries → flushed at exit
+
+try:
+    import changelog as _changelog   # repo-root sibling (S3 + Postgres change-log)
+except Exception:
+    _changelog = None
+
+
+def _flush_changelog():
+    """Write any buffered batch overwrites to the change-log (S3 CSV + Postgres)."""
+    if _RUN_ID and _CL_BUFFER and _changelog is not None:
+        s3 = _changelog.write_changelog_csv(_CL_BUFFER, _RUN_ID)
+        _changelog.mirror_to_postgres(_CL_BUFFER, _RUN_ID, s3)
+        print(f"📝  change-log: {len(_CL_BUFFER)} overwrite(s) recorded ({s3})", flush=True)
+
+# financials data columns (the UPDATE set), in INSERT order after the 4-col PK.
+_FIN_PK = ["symbol", "period", "year", "quarter"]
+_FIN_COLS = [
+    "revenue", "net_profit", "ebitda", "eps", "assets", "liabilities", "equity", "debt",
+    "operating_cash_flow", "capital_expenditure", "depreciation_amortisation", "shares_outstanding",
+    "cash_equivalents", "profit_before_tax", "tax_expense", "book_value_per_share",
+    "other_income", "interest_expense", "fixed_assets", "investments_bs", "investing_cf",
+    "cash_from_financing", "net_cash_flow", "free_cash_flow", "dividend_payout_pct",
+    "operating_profit", "ebit", "equity_capital", "reserves", "cwip",
+]
+
+
+def _resolve_universe(loader=load_companies):
+    """The explicit --symbols-file subset if given, else the full loader() universe."""
+    if _SYMBOLS_FILE_LIST is not None:
+        return list(_SYMBOLS_FILE_LIST)
+    return loader()
+
+
+def _write_result():
+    if _RESULT_JSON_PATH and _RESULT:
+        try:
+            with open(_RESULT_JSON_PATH, "w") as fh:
+                _json.dump(_RESULT, fh)
+        except Exception:
+            pass
+
+
+def _financials_upsert_sql(mode: str) -> str:
+    cols = ", ".join(_FIN_PK + _FIN_COLS)
+    ph = ", ".join(["?"] * (len(_FIN_PK) + len(_FIN_COLS)))
+    if mode == "append":
+        # keep existing rows untouched; only insert genuinely new (symbol,period,year,quarter)
+        conflict = "ON CONFLICT (symbol, period, year, quarter) DO NOTHING"
+    elif mode == "overwrite":
+        sets = ", ".join(f"{c} = EXCLUDED.{c}" for c in _FIN_COLS)
+        conflict = f"ON CONFLICT (symbol, period, year, quarter) DO UPDATE SET {sets}"
+    else:  # coalesce (default + zero-regression): never blank good data with a null re-scrape
+        sets = ", ".join(f"{c} = COALESCE(EXCLUDED.{c}, financials.{c})" for c in _FIN_COLS)
+        conflict = f"ON CONFLICT (symbol, period, year, quarter) DO UPDATE SET {sets}"
+    return f"INSERT INTO financials ({cols}) VALUES ({ph}) {conflict}"
+
+
+def save_financials(symbol: str, data: dict, merge_mode: str | None = None):
     """
-    Upsert financial records using COALESCE on conflict:
-      - New rows are inserted in full.
-      - Existing rows: each column is updated only if the new value is NOT NULL,
-        otherwise the existing DB value is preserved.
-    This means a re-scrape that returns NULL for a field (e.g. because Screener.in
-    restructured a table) will NEVER blank out good data already in the DB.
+    Upsert financial records. merge_mode (default from --merge-mode, else 'coalesce'):
+      - coalesce  : update a column only if the new value is NOT NULL (never blanks
+                    good data with a null re-scrape). DEFAULT — current behaviour.
+      - overwrite : update every column to the new value (incl. nulls).
+      - append    : insert only brand-new (symbol,period,year,quarter); keep existing.
     """
     con = get_db()
     all_records = data.get("annual", []) + data.get("quarterly", [])
     if not all_records:
         con.close()
         return 0
-    con.executemany("""
-        INSERT INTO financials
-        (symbol, period, year, quarter, revenue, net_profit, ebitda, eps,
-         assets, liabilities, equity, debt,
-         operating_cash_flow, capital_expenditure, depreciation_amortisation,
-         shares_outstanding, cash_equivalents, profit_before_tax, tax_expense,
-         book_value_per_share,
-         other_income, interest_expense, fixed_assets, investments_bs,
-         investing_cf, cash_from_financing,
-         net_cash_flow, free_cash_flow, dividend_payout_pct,
-         operating_profit, ebit, equity_capital, reserves, cwip)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-        ON CONFLICT (symbol, period, year, quarter) DO UPDATE SET
-            revenue      = COALESCE(EXCLUDED.revenue,      financials.revenue),
-            equity_capital = COALESCE(EXCLUDED.equity_capital, financials.equity_capital),
-            reserves     = COALESCE(EXCLUDED.reserves,     financials.reserves),
-            cwip         = COALESCE(EXCLUDED.cwip,         financials.cwip),
-            net_profit   = COALESCE(EXCLUDED.net_profit,   financials.net_profit),
-            ebitda       = COALESCE(EXCLUDED.ebitda,       financials.ebitda),
-            operating_profit = COALESCE(EXCLUDED.operating_profit, financials.operating_profit),
-            ebit         = COALESCE(EXCLUDED.ebit,         financials.ebit),
-            eps          = COALESCE(EXCLUDED.eps,          financials.eps),
-            assets       = COALESCE(EXCLUDED.assets,       financials.assets),
-            liabilities  = COALESCE(EXCLUDED.liabilities,  financials.liabilities),
-            equity       = COALESCE(EXCLUDED.equity,       financials.equity),
-            debt         = COALESCE(EXCLUDED.debt,         financials.debt),
-            operating_cash_flow       = COALESCE(EXCLUDED.operating_cash_flow,       financials.operating_cash_flow),
-            capital_expenditure       = COALESCE(EXCLUDED.capital_expenditure,       financials.capital_expenditure),
-            depreciation_amortisation = COALESCE(EXCLUDED.depreciation_amortisation, financials.depreciation_amortisation),
-            shares_outstanding        = COALESCE(EXCLUDED.shares_outstanding,        financials.shares_outstanding),
-            cash_equivalents          = COALESCE(EXCLUDED.cash_equivalents,          financials.cash_equivalents),
-            profit_before_tax         = COALESCE(EXCLUDED.profit_before_tax,         financials.profit_before_tax),
-            tax_expense               = COALESCE(EXCLUDED.tax_expense,               financials.tax_expense),
-            book_value_per_share      = COALESCE(EXCLUDED.book_value_per_share,      financials.book_value_per_share),
-            other_income        = COALESCE(EXCLUDED.other_income,        financials.other_income),
-            interest_expense    = COALESCE(EXCLUDED.interest_expense,    financials.interest_expense),
-            fixed_assets        = COALESCE(EXCLUDED.fixed_assets,        financials.fixed_assets),
-            investments_bs      = COALESCE(EXCLUDED.investments_bs,      financials.investments_bs),
-            investing_cf        = COALESCE(EXCLUDED.investing_cf,        financials.investing_cf),
-            cash_from_financing = COALESCE(EXCLUDED.cash_from_financing, financials.cash_from_financing),
-            net_cash_flow       = COALESCE(EXCLUDED.net_cash_flow,       financials.net_cash_flow),
-            free_cash_flow      = COALESCE(EXCLUDED.free_cash_flow,      financials.free_cash_flow),
-            dividend_payout_pct = COALESCE(EXCLUDED.dividend_payout_pct, financials.dividend_payout_pct)
-    """, [(r["symbol"], r["period"], r["year"], r["quarter"],
-           r["revenue"], r["net_profit"], r["ebitda"], r["eps"],
-           r["assets"], r["liabilities"], r["equity"], r["debt"],
-           r.get("operating_cash_flow"), r.get("capital_expenditure"),
-           r.get("depreciation_amortisation"), r.get("shares_outstanding"),
-           r.get("cash_equivalents"), r.get("profit_before_tax"),
-           r.get("tax_expense"), r.get("book_value_per_share"),
-           r.get("other_income"), r.get("interest_expense"),
-           r.get("fixed_assets"), r.get("investments_bs"),
-           r.get("investing_cf"), r.get("cash_from_financing"),
-           r.get("net_cash_flow"), r.get("free_cash_flow"),
-           r.get("dividend_payout_pct"),
-           r.get("operating_profit"), r.get("ebit"),
-           r.get("equity_capital"), r.get("reserves"), r.get("cwip"))
-          for r in all_records])
+    mode = merge_mode or _MERGE_MODE or "coalesce"
+    # Batch change-log: in overwrite mode, snapshot existing rows first and record
+    # any cell that clobbers good data (so cron/bulk overwrites are revertible too).
+    # coalesce/append never overwrite good data, so there's nothing to log.
+    if _RUN_ID and mode == "overwrite" and _changelog is not None:
+        for r in all_records:
+            ex = con.execute(
+                "SELECT " + ", ".join(_FIN_COLS) + " FROM financials "
+                "WHERE symbol=? AND period=? AND year=? AND quarter=?",
+                [r["symbol"], r["period"], r["year"], r["quarter"]]).fetchone()
+            if not ex:
+                continue
+            for i, col in enumerate(_FIN_COLS):
+                old, new = ex[i], r.get(col)
+                if _changelog.should_log(old, new):
+                    _CL_BUFFER.append({
+                        "table_name": "financials",
+                        "pk_json": _json.dumps({"symbol": r["symbol"], "period": r["period"],
+                                                "year": r["year"], "quarter": r["quarter"]}),
+                        "column_name": col, "old_value": old, "new_value": new})
+    rows = [tuple([r["symbol"], r["period"], r["year"], r["quarter"]]
+                  + [r.get(c) for c in _FIN_COLS]) for r in all_records]
+    con.executemany(_financials_upsert_sql(mode), rows)
     con.close()
     return len(all_records)
 
 
-def build_financials(symbols: list, batch_size: int = 50, force: bool = False):
+def build_financials(symbols: list, batch_size: int = 50, force: bool = False,
+                     delay: float | None = None):
     """
     Scrape Screener.in for every symbol. ~1-2s per company → 2-4 hrs for 2000.
     Checkpoints every 50 companies so you can resume if interrupted.
@@ -1365,10 +1459,100 @@ def build_financials(symbols: list, batch_size: int = 50, force: bool = False):
             pbar.set_postfix(ok=success, fail=fail, sec=sector_filled)
         except Exception:
             fail += 1
-        time.sleep(SCRAPE_DELAY)
+        # Throttle: configurable delay + jitter (chunked refresh passes a larger
+        # value to stay well under Screener's rate limit on bulk runs).
+        _d = SCRAPE_DELAY if delay is None else delay
+        time.sleep(_d + random.random() * 0.5)
 
     print(f"\n   ✅  Financials done — {success:,} companies with data, {fail:,} with none, "
           f"{sector_filled:,} with sector filled.\n", flush=True)
+    _RESULT.update({"companies_ok": success, "companies_none": fail,
+                    "rows_affected": success, "merge_mode": _MERGE_MODE})
+
+
+# Attempts ledger for the chunked refresh — symbol → last-attempt ISO date.
+# Lets a nightly run pick up where the last left off and avoid re-hammering
+# companies that genuinely can't advance (re-tried only every --max-age-days).
+_REFRESH_LEDGER = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "refresh_attempts.json")
+
+
+def refresh_financials_chunked(chunk_size: int = 400, delay: float = 2.5,
+                               cutoff_year: int | None = None,
+                               max_age_days: int = 10,
+                               include_uncapped: bool = False) -> dict:
+    """Throttled, resumable bulk re-scrape — designed to refresh the whole
+    universe to its latest FY over several nights WITHOUT tripping Screener's
+    rate limit / IP block.
+
+    Each run re-scrapes up to `chunk_size` companies whose latest annual year is
+    below `cutoff_year` (default = current Indian FY), **most-behind first**, that
+    haven't been attempted in the last `max_age_days`. A larger `delay` (+jitter)
+    keeps throughput low; `_screener_get`'s backoff handles any transient 429/5xx.
+    Companies that advance to the latest FY drop out of the target naturally;
+    unrecoverable ones are retried at most once per `max_age_days`.
+
+    Run with the API stopped (it needs the DuckDB write lock). Returns a summary.
+    """
+    import json as _json
+    today = datetime.now().date()
+    cur_fy = today.year if today.month >= 4 else today.year - 1
+    cutoff = cur_fy if cutoff_year is None else cutoff_year
+
+    try:
+        with open(_REFRESH_LEDGER) as fh:
+            ledger = _json.load(fh)
+    except Exception:
+        ledger = {}
+    stale_before = (today - timedelta(days=max_age_days)).isoformat()
+
+    cap_clause = "" if include_uncapped else "AND co.cap_category IS NOT NULL"
+    con = get_db()
+    rows = con.execute(f"""
+        SELECT co.symbol, MAX(f.year) AS my
+        FROM companies co
+        JOIN financials f ON f.symbol = co.symbol AND f.quarter = 0
+        WHERE co.symbol IN (
+            SELECT DISTINCT symbol FROM prices
+            WHERE date >= CURRENT_DATE - INTERVAL 400 DAY
+        ) {cap_clause}
+        GROUP BY co.symbol
+        HAVING MAX(f.year) < ?
+        ORDER BY MAX(f.year) ASC, co.symbol
+    """, [cutoff]).fetchall()
+    con.close()
+
+    target = [s for s, _my in rows]
+    eligible = [s for s in target if ledger.get(s, "0000-00-00") < stale_before]
+    chunk = eligible[:chunk_size]
+
+    print(f"🧩  Chunked refresh → FY{cutoff}: {len(target)} below cutoff, "
+          f"{len(eligible)} eligible (idle ≥{max_age_days}d), doing {len(chunk)} "
+          f"this run @ {delay}s/req.", flush=True)
+    if not chunk:
+        print("   nothing to do this run.", flush=True)
+        return {"target": len(target), "eligible": 0, "done": 0, "pending": 0}
+
+    init_db()
+    build_financials(chunk, force=True, delay=delay)
+    populate_sector_benchmarks()
+
+    now_iso = today.isoformat()
+    for s in chunk:
+        ledger[s] = now_iso
+    try:
+        with open(_REFRESH_LEDGER, "w") as fh:
+            _json.dump(ledger, fh)
+    except Exception as e:
+        print(f"   ⚠️  could not write {_REFRESH_LEDGER}: {e}", flush=True)
+
+    pending = len(eligible) - len(chunk)
+    print(f"   ✅  chunk done ({len(chunk)}); ~{pending} eligible still pending "
+          f"(+ {len(target) - len(eligible)} attempted recently).", flush=True)
+    _RESULT.update({"target": len(target), "eligible": len(eligible),
+                    "done": len(chunk), "rows_affected": len(chunk), "pending": pending})
+    return {"target": len(target), "eligible": len(eligible),
+            "done": len(chunk), "pending": pending}
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -2343,6 +2527,11 @@ def build_splits_from_yfinance(symbols: list[str] | None = None, delay: float = 
             sp = yf.Ticker(_yahoo(sym)).splits
         except Exception:
             time.sleep(delay); continue
+        # yfinance returns None (not an empty Series) for some tickers — e.g.
+        # rights-entitlement symbols like SHAH-RE1 ("Period 'max' is invalid").
+        # Guard so one bad ticker can't crash the whole back-fill.
+        if sp is None or len(sp) == 0:
+            time.sleep(delay); continue
         for dt, ratio in sp.items():
             try:
                 r = float(ratio)
@@ -2691,6 +2880,14 @@ def main():
     parser.add_argument("--shareholding",action="store_true", help="Refresh shareholding only")
     parser.add_argument("--actions",     action="store_true", help="Refresh corporate actions only")
     parser.add_argument("--splits",      action="store_true", help="Ingest splits+bonuses: yfinance historical (Layer 1) + NSE/BSE bonus/split labels (Layer 2)")
+    parser.add_argument("--refresh-chunk", action="store_true",
+                        help="Throttled, resumable bulk financials refresh — re-scrape one "
+                             "chunk of companies below the latest FY (most-behind first), "
+                             "IP-safe. Schedule nightly to converge the whole universe.")
+    parser.add_argument("--chunk-size",  type=int,   default=400, help="Companies per --refresh-chunk run (default 400)")
+    parser.add_argument("--chunk-delay", type=float, default=2.5, help="Per-request delay (s) for --refresh-chunk; +jitter (default 2.5)")
+    parser.add_argument("--chunk-cutoff",type=int,   default=None, help="Refresh companies whose latest annual year < this (default: current FY)")
+    parser.add_argument("--chunk-max-age", type=int, default=10, help="Don't re-attempt a company seen within this many days (default 10)")
     parser.add_argument("--mergers",     action="store_true", help="Fetch merger/amalgamation announcements from NSE per-symbol (~47 min)")
     parser.add_argument("--prices",      action="store_true", help="(Re)build price history only")
     parser.add_argument("--reprice",     action="store_true", help="Clear empty fetched_dates and retry missing price dates")
@@ -2715,7 +2912,35 @@ def main():
                              "cash fallback for still-null rows. ~60 min. Safe to re-run.")
     parser.add_argument("--test",        nargs="*",           help="Test specific tickers")
     parser.add_argument("--years",       type=int, default=PRICE_YEARS, help=f"Years of history (default {PRICE_YEARS})")
+    # ── Conditional-trigger flags (Data-Ops console) ──
+    parser.add_argument("--symbols-file", default=None,
+                        help="Operate only on the newline-delimited symbols in this file "
+                             "(instead of the whole universe).")
+    parser.add_argument("--date-from",   default=None, help="Start date (alias for --gap-from on price jobs)")
+    parser.add_argument("--date-to",     default=None, help="End date (upper bound for price gap fill)")
+    parser.add_argument("--merge-mode",  choices=["overwrite", "append", "coalesce"], default=None,
+                        help="financials upsert mode (default coalesce: never blanks good data)")
+    parser.add_argument("--result-json", default=None, help="Write {rows_*} job stats to this path on exit")
+    parser.add_argument("--run-id", default=None, help="Data-Ops run id — links batch change-log entries")
     args = parser.parse_args()
+
+    # Wire the conditional-trigger globals before any job runs.
+    global _MERGE_MODE, _SYMBOLS_FILE_LIST, _RESULT_JSON_PATH, _RUN_ID
+    _MERGE_MODE = getattr(args, "merge_mode", None) or "coalesce"
+    _RESULT_JSON_PATH = getattr(args, "result_json", None)
+    if _RESULT_JSON_PATH:
+        _atexit.register(_write_result)
+    _RUN_ID = getattr(args, "run_id", None)
+    if _RUN_ID:
+        _atexit.register(_flush_changelog)
+    _sf = getattr(args, "symbols_file", None)
+    if _sf:
+        try:
+            with open(_sf) as _fh:
+                _SYMBOLS_FILE_LIST = [ln.strip().upper() for ln in _fh if ln.strip()]
+            print(f"🎯  Restricted to {len(_SYMBOLS_FILE_LIST)} symbols from {_sf}", flush=True)
+        except Exception as _e:
+            print(f"⚠️  could not read --symbols-file {_sf}: {_e}", flush=True)
 
     print("🇮🇳  India Market Database")
     print("=" * 45)
@@ -2754,7 +2979,8 @@ def main():
         return
 
     if getattr(args, "fill_gap", False):
-        fill_recent_gap(from_date=getattr(args, "gap_from", "2024-07-06"))
+        _from = getattr(args, "date_from", None) or getattr(args, "gap_from", "2024-07-06")
+        fill_recent_gap(from_date=_from, to_date=getattr(args, "date_to", None))
         print_stats()
         return
 
@@ -2765,7 +2991,19 @@ def main():
 
     if getattr(args, "splits", False):
         # Both layers: yfinance historical splits/bonuses + NSE/BSE bonus/split labels.
-        build_corp_splits_bonuses(load_companies())
+        build_corp_splits_bonuses(_resolve_universe())
+        print_stats()
+        return
+
+    if getattr(args, "refresh_chunk", False):
+        if _SYMBOLS_FILE_LIST is not None:
+            # explicit subset → re-scrape exactly those (chunk self-selection bypassed)
+            build_financials(_resolve_universe(), force=True, delay=args.chunk_delay)
+            populate_sector_benchmarks()
+        else:
+            refresh_financials_chunked(
+                chunk_size=args.chunk_size, delay=args.chunk_delay,
+                cutoff_year=args.chunk_cutoff, max_age_days=args.chunk_max_age)
         print_stats()
         return
 
@@ -2777,7 +3015,7 @@ def main():
         return
 
     if getattr(args, "fix_cash", False):
-        symbols = load_companies()
+        symbols = _resolve_universe()
         build_cash_from_yfinance(symbols)
         populate_sector_benchmarks()   # recompute now that cash is available
         print_stats()
@@ -2849,7 +3087,7 @@ def main():
         return
 
     # Full build or targeted refresh
-    symbols = load_companies()
+    symbols = _resolve_universe()
 
     if args.prices or not (args.financials or args.shareholding or args.actions):
         build_price_history(years=args.years)

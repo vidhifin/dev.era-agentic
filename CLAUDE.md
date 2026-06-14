@@ -114,6 +114,7 @@ sector_benchmarks (sector, metric PK, value, updated_date)
 - `backfill_eps.py` — Phase 0: fills null annual EPS from quarterly sums (no internet). Phase 1: yfinance (NOTE: does not work for Indian NSE stocks — income_stmt returns empty).
 - `check_db_status.py` — quick completeness report for financials table.
 - `load_bse_companies.py` — (re)load the BSE-only universe from BSE's List-of-Scrips API into `companies` (`exchange='BSE'`, `bse_code`). Idempotent; run after the NSE load and periodically for new listings.
+- **`DATA_QUALITY_TODO.md`** — running checklist of outstanding data-accuracy work (the #1 priority). Keep it updated as items close; the admin panel is the live signal.
 - `data_quality.py` — **post-refresh validation.** Reads `india_market.duckdb` read-only, flags missing/stale/wrong data (price freshness & coverage, non-positive/outlier prices, financials null-rate regression vs. the previous run, stale financials, shareholding ≠100%, equity≠EC+reserves, PAT>PBT), writes flags to `data_quality.duckdb`, prints a report, exits 0/2/3 (clean/warn/error). Wired as the final step of `server_update.sh` (alerts via `ERA_ALERT_WEBHOOK` on errors). Run manually anytime: `python3 data_quality.py`.
 
 ### stock_server.py

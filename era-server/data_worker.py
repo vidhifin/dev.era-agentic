@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Data-Ops job worker (one pm2 process per env: era-data-worker).
+
+Drains the `data_runs` queue (shared-cache Postgres) for THIS env, running each
+write job through the copy-swap engine so the API never goes down. Exactly one
+worker per env + `FOR UPDATE SKIP LOCKED` claiming = a single DuckDB writer.
+
+Env:
+  ERA_ROLE / DB_TARGET   dev|prod — which env's queued rows this worker claims
+  ERA_LIVE_DB            path to the live india_market.duckdb (default: realpath
+                         of <repo>/india_market.duckdb)
+  ERA_REOPEN_URLS        comma list of API /internal/db/reopen URLs (default by role)
+  ERA_INTERNAL_TOKEN     shared token for the reopen endpoint
+  ERA_WORKER_POLL        poll seconds (default 5)
+"""
+from __future__ import annotations
+
+import os
+import socket
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+_HERE = Path(__file__).resolve().parent          # era-server
+_REPO = _HERE.parent
+sys.path.insert(0, str(_HERE))
+
+from db.engine import CacheSessionLocal           # type: ignore
+from db.models import DataRun                     # type: ignore
+from db.job_types import get_spec                 # type: ignore
+from sqlalchemy import select
+
+sys.path.insert(0, str(_REPO))
+import swap_writer                                # type: ignore
+
+ROLE = (os.getenv("ERA_ROLE") or os.getenv("DB_TARGET") or "prod").strip().lower()
+HOST = socket.gethostname()
+POLL = float(os.getenv("ERA_WORKER_POLL", "5"))
+TOKEN = os.getenv("ERA_INTERNAL_TOKEN", "").strip() or None
+_MARKET_DB = _REPO / "india_market.duckdb"
+_DQ_DB = _REPO / "data_quality.duckdb"
+
+
+def _live_db() -> str:
+    # Prefer ERA_LIVE_DB, then LOCAL_DB_PATH (what the API itself uses — set
+    # per-env in .env, so dev points at its OWN copy), then the checkout symlink.
+    # Using LOCAL_DB_PATH keeps the worker and the API on the SAME file even if a
+    # deploy rewrites the symlink.
+    p = (os.getenv("ERA_LIVE_DB", "").strip()
+         or os.getenv("LOCAL_DB_PATH", "").strip()
+         or str(_MARKET_DB))
+    return os.path.realpath(p)
+
+
+def _reopen_urls() -> list[str]:
+    raw = os.getenv("ERA_REOPEN_URLS", "").strip()
+    if raw:
+        return [u.strip() for u in raw.split(",") if u.strip()]
+    port = "5051" if ROLE == "dev" else "5050"
+    return [f"http://127.0.0.1:{port}/internal/db/reopen"]
+
+
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def _build_argv(spec, params: dict | None, run_id: str):
+    """Return (argv, env_extra, ok_codes, result_path). Threads the conditional
+    params (symbols subset, date range, merge mode, chunk size) into india_market.py
+    flags per the spec's supports_* gates."""
+    params = params or {}
+    script = spec.argv[0]
+    argv = [sys.executable, str(_REPO / script), *spec.argv[1:]]
+    ok_codes = (0,)
+    result_path = None
+
+    if spec.key == "data_quality":
+        argv += ["--db", str(_live_db()), "--dq-db", str(_DQ_DB),
+                 "--trigger", "manual", "--no-alert"]
+        return argv, {}, (0, 2), None             # 2 = warnings verdict, not a failure
+
+    if script == "apply_edit.py":
+        # manual_edit / revert / file_ingest — write a spec file from params
+        import json as _json
+        result_path = f"/tmp/dataops_{run_id}.result.json"
+        sp = {"mode": params.get("mode", "edit"), "run_id": run_id}
+        for k in ("edits", "entry_ids", "source", "table", "issue_key", "resolved_by", "archive_s3"):
+            if params.get(k) is not None:
+                sp[k] = params[k]
+        spec_path = f"/tmp/dataops_{run_id}.spec.json"
+        with open(spec_path, "w") as fh:
+            _json.dump(sp, fh)
+        argv += ["--spec", spec_path, "--result-json", result_path]
+        if params.get("review"):
+            argv += ["--dry-run"]          # compute the diff read-only; don't apply
+        return argv, {}, (0,), result_path
+
+    # Conditional flags only exist on india_market.py (other scripts would reject them).
+    if script == "india_market.py":
+        result_path = f"/tmp/dataops_{run_id}.result.json"
+        argv += ["--result-json", result_path, "--run-id", run_id]
+        if spec.supports_symbols and params.get("symbols"):
+            sym_path = f"/tmp/dataops_{run_id}.symbols"
+            with open(sym_path, "w") as fh:
+                fh.write("\n".join(str(s).strip() for s in params["symbols"] if str(s).strip()))
+            argv += ["--symbols-file", sym_path]
+        if spec.supports_date_range:
+            if params.get("date_from"):
+                argv += ["--date-from", str(params["date_from"])]
+            if params.get("date_to"):
+                argv += ["--date-to", str(params["date_to"])]
+        if spec.supports_merge_mode and params.get("merge_mode"):
+            argv += ["--merge-mode", str(params["merge_mode"])]
+        if spec.key == "financials_refresh":
+            if params.get("chunk_size"):
+                argv += ["--chunk-size", str(params["chunk_size"])]
+            if params.get("chunk_delay"):
+                argv += ["--chunk-delay", str(params["chunk_delay"])]
+    return argv, {}, ok_codes, result_path
+
+
+def _read_result(path: str | None) -> dict | None:
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        import json
+        with open(path) as fh:
+            return json.load(fh)
+    except Exception:
+        return None
+
+
+def _dry_run_diff(argv: list, result_path: str | None, log_path: str) -> list:
+    """Run apply_edit --dry-run (read-only) and return the proposed diff."""
+    import subprocess
+    env = os.environ.copy()
+    env["LOCAL_DB_PATH"] = _live_db()
+    env["DB_MODE"] = "local"
+    with open(log_path, "a") as lf:
+        subprocess.run(argv + ["--dry-run"], env=env, stdout=lf, stderr=subprocess.STDOUT)
+    return (_read_result(result_path) or {}).get("diff") or []
+
+
+def _is_destructive(diff: list) -> bool:
+    """True if any change overwrites EXISTING good data (not a null/0 fill)."""
+    for d in diff:
+        old = d.get("old_value")
+        if old not in (None, "", "0", "0.0") and str(old) != str(d.get("new_value")):
+            return True
+    return False
+
+
+def _run_job(run_id: str, job_type: str, params: dict | None) -> dict:
+    spec = get_spec(job_type)
+    if not spec:
+        return {"ok": False, "error": f"unknown job_type {job_type}"}
+    params = params or {}
+    argv, env_extra, ok_codes, result_path = _build_argv(spec, params, run_id)
+    log_path = str(Path("/home/ubuntu/era-logs") / f"dataops_{run_id}.log") \
+        if Path("/home/ubuntu/era-logs").is_dir() else f"/tmp/dataops_{run_id}.log"
+    is_edit = spec.argv[0] == "apply_edit.py"
+
+    # Explicit review-before-apply: dry-run (no swap) → park at needs_review.
+    if params.get("review") and is_edit:
+        diff = _dry_run_diff([a for a in argv if a != "--dry-run"], result_path, log_path)
+        return {"ok": True, "rc": 0, "needs_review": True, "log_path": log_path,
+                "result": {"diff": diff, "rows_affected": len(diff)}}
+
+    # Force-review guard: an edit that OVERWRITES existing good data can't auto-apply
+    # unless it's an approved child of a reviewed run.
+    if is_edit and not params.get("approved"):
+        diff = _dry_run_diff(argv, result_path, log_path)
+        if _is_destructive(diff):
+            return {"ok": True, "rc": 0, "needs_review": True, "log_path": log_path,
+                    "result": {"diff": diff, "rows_affected": len(diff)}}
+
+    if not spec.needs_write_lock:
+        # read-only job (data_quality) — run in place against the live DB, no swap
+        env = os.environ.copy()
+        env["LOCAL_DB_PATH"] = _live_db()
+        env["DB_MODE"] = "local"
+        import subprocess
+        with open(log_path, "a") as lf:
+            rc = subprocess.run(argv, env=env, stdout=lf, stderr=subprocess.STDOUT).returncode
+        return {"ok": rc in ok_codes, "rc": rc, "swapped": False,
+                "log_path": log_path, "result": _read_result(result_path)}
+
+    # write job — copy-swap (no API downtime)
+    res = swap_writer.copy_swap(
+        argv, live_db=_live_db(), env_extra=env_extra, log_path=log_path,
+        reopen_urls=_reopen_urls(), token=TOKEN, ok_codes=ok_codes)
+    res["log_path"] = log_path
+    res["result"] = _read_result(result_path)
+    return res
+
+
+def _tail(path: str, n: int = 8000) -> str:
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, 2); size = fh.tell(); fh.seek(max(0, size - n))
+            return fh.read().decode("utf-8", "replace")
+    except Exception:
+        return ""
+
+
+def _reclaim_stale():
+    """On startup, fail any 'running' row for this env — it was orphaned by a
+    worker crash (single worker per env, so none should be legitimately running)."""
+    try:
+        with CacheSessionLocal() as s:
+            rows = s.execute(select(DataRun).where(
+                DataRun.status == "running", DataRun.env == ROLE)).scalars().all()
+            for r in rows:
+                r.status = "failed"
+                r.error = "reclaimed: worker restarted while running"
+                r.finished_at = _now()
+            if rows:
+                s.commit()
+                print(f"[worker:{ROLE}] reclaimed {len(rows)} orphaned running rows", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"[worker:{ROLE}] reclaim skipped: {e}", flush=True)
+
+
+def _claim_one():
+    """Atomically claim the oldest queued row for this env. Returns (id, job_type, params) or None."""
+    with CacheSessionLocal() as s:
+        r = s.execute(
+            select(DataRun)
+            .where(DataRun.status == "queued", DataRun.env == ROLE)
+            .order_by(DataRun.queued_at)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        ).scalars().first()
+        if not r:
+            return None
+        if r.cancel_requested:
+            r.status = "cancelled"; r.finished_at = _now()
+            s.commit()
+            return None
+        r.status = "running"; r.started_at = _now(); r.host = HOST; r.worker_pid = os.getpid()
+        s.commit()
+        return r.id, r.job_type, r.params
+
+
+def _finish(run_id: str, res: dict):
+    with CacheSessionLocal() as s:
+        r = s.get(DataRun, run_id)
+        if not r:
+            return
+        r.status = "needs_review" if res.get("needs_review") else ("success" if res.get("ok") else "failed")
+        r.finished_at = _now()
+        r.exit_code = res.get("rc")
+        if res.get("error"):
+            r.error = str(res["error"])[:4000]
+        rj = res.get("result") or {}
+        if rj.get("rows_fetched") is not None:
+            r.rows_fetched = rj["rows_fetched"]
+        if rj.get("rows_affected") is not None:
+            r.rows_affected = rj["rows_affected"]
+        lp = res.get("log_path")
+        if lp:
+            r.log_path = lp
+            r.log_excerpt = _tail(lp)[-8000:] or None
+        # For a review run, stash the diff so the UI can render it for Apply/Reject.
+        if res.get("needs_review") and rj.get("diff") is not None:
+            import json as _j
+            r.changelog_path = None
+            r.log_excerpt = _j.dumps({"review_diff": rj["diff"]})[:8000]
+        s.commit()
+
+
+def main() -> int:
+    print(f"[worker:{ROLE}] starting on {HOST}; live_db={_live_db()}; "
+          f"reopen={_reopen_urls()}", flush=True)
+    _reclaim_stale()
+    while True:
+        claim = None
+        try:
+            claim = _claim_one()
+        except Exception as e:  # noqa: BLE001 — keep the worker alive on transient PG errors
+            print(f"[worker:{ROLE}] claim error: {e}", flush=True)
+            time.sleep(POLL)
+            continue
+        if not claim:
+            time.sleep(POLL)
+            continue
+        run_id, job_type, params = claim
+        print(f"[worker:{ROLE}] running {job_type} ({run_id})", flush=True)
+        try:
+            res = _run_job(run_id, job_type, params)
+        except Exception as e:  # noqa: BLE001
+            res = {"ok": False, "error": repr(e)}
+        _finish(run_id, res)
+        print(f"[worker:{ROLE}] {job_type} ({run_id}) → {res.get('ok')}", flush=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
