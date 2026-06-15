@@ -1075,9 +1075,9 @@ function SimpleValuation({ result, gapStory, forward, intelNote, onSeeFull, onWh
 
   // Plain-English takeaway from the upside.
   const takeaway =
-    up >= 15 ? `The numbers suggest ${name} is worth meaningfully more than today's price — it looks undervalued. There may be upside if it performs as expected.`
-    : up <= -15 ? `The numbers suggest ${name} is priced well above what its fundamentals currently support — it looks expensive today.`
-    : `${name} is trading close to what the numbers say it's worth — roughly fair value, with no big mispricing either way.`;
+    up >= 15 ? `In plain terms: ${name} looks cheap. The numbers say it's worth more than today's price, so there may be upside if it delivers.`
+    : up <= -15 ? `In plain terms: ${name} looks expensive. It trades well above what its fundamentals support today — you're paying mostly for future growth.`
+    : `In plain terms: ${name} looks about right — trading close to what the numbers say it's worth, with no big mispricing either way.`;
 
   // Fair-value bar domain (pad around the range + current price).
   const dLo = Math.min(lo, cmp), dHi = Math.max(hi, cmp);
@@ -1272,12 +1272,10 @@ function SimpleValuation({ result, gapStory, forward, intelNote, onSeeFull, onWh
       {ptMean != null && (
         <Card title="What analysts expect">
           <p className="text-sm leading-relaxed text-foreground/90">
-            Brokerages have an average price target of <span className="font-semibold">₹{fmt(ptMean)}</span>
-            {ptUp != null ? <> (<span className={ptUp >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive"}>{ptUp >= 0 ? "+" : ""}{ptUp.toFixed(0)}%</span> from today)</> : null}
-            {ptN != null ? `, based on ${ptN} analyst${ptN === 1 ? "" : "s"}` : ""}
-            {ptLo != null && ptHi != null ? `, ranging ₹${fmt(ptLo)}–₹${fmt(ptHi)}` : ""}.
-            {typeof revNextG === "number" && isFinite(revNextG) ? ` They see revenue ${revNextG >= 0 ? "growing" : "falling"} ~${Math.abs(revNextG).toFixed(0)}%` : ""}
-            {typeof epsNextG === "number" && isFinite(epsNextG) ? `${typeof revNextG === "number" ? " and" : " They expect"} earnings to ${epsNextG >= 0 ? "grow" : "fall"} ~${Math.abs(epsNextG).toFixed(0)}% next year.` : ""}
+            <span className="font-semibold">{ptN != null ? `${ptN} analysts` : "Analysts"} expect about ₹{fmt(ptMean)} within a year</span>
+            {ptUp != null ? <> — <span className={ptUp >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive"}>{ptUp >= 0 ? "+" : ""}{ptUp.toFixed(0)}%</span> from today</> : null}.
+            {typeof revNextG === "number" && isFinite(revNextG) ? ` They see sales about ${Math.abs(revNextG).toFixed(0)}% ${revNextG >= 0 ? "higher" : "lower"}` : ""}
+            {typeof epsNextG === "number" && isFinite(epsNextG) ? `${typeof revNextG === "number" ? " and" : " They expect"} profit about ${Math.abs(epsNextG).toFixed(0)}% ${epsNextG >= 0 ? "higher" : "lower"} next year.` : (typeof revNextG === "number" ? " next year." : "")}
           </p>
         </Card>
       )}
@@ -1285,7 +1283,7 @@ function SimpleValuation({ result, gapStory, forward, intelNote, onSeeFull, onWh
       {impG != null && histG != null && (
         <Card title="What the market is betting on">
           <p className="text-sm leading-relaxed text-foreground/90">
-            At today&apos;s price, the market is pricing in roughly <span className="font-semibold">{impG.toFixed(0)}%</span> growth a year. {name} has grown about <span className="font-semibold">{histG.toFixed(0)}%</span> a year historically — {impG > histG + 2 ? "so the price assumes it speeds up, which is optimistic." : impG < histG - 2 ? "less than its track record, so expectations look modest." : "roughly in line with its past."}
+            <span className="font-semibold">Today&apos;s price only makes sense if it grows about {impG.toFixed(0)}% a year.</span> {name} has actually grown ~{histG.toFixed(0)}% a year so far — {impG > histG + 2 ? "so the price is betting it speeds up, which is ambitious." : impG < histG - 2 ? "so that bar looks modest versus its track record." : "roughly in line with its past."}
           </p>
         </Card>
       )}
@@ -1294,12 +1292,12 @@ function SimpleValuation({ result, gapStory, forward, intelNote, onSeeFull, onWh
         <Card title="Versus its peers">
           {typeof myPE === "number" && typeof secPE === "number" && secPE > 0 && (
             <p className="text-sm text-foreground/90">
-              It trades at a P/E of <span className="font-semibold">{fmt(myPE)}</span> vs about <span className="font-semibold">{fmt(secPE)}</span> for its sector — {myPE > secPE * 1.1 ? "pricier than peers." : myPE < secPE * 0.9 ? "cheaper than peers." : "in line with peers."}
+              <span className="font-semibold">{myPE > secPE * 1.1 ? "Pricier than its peers." : myPE < secPE * 0.9 ? "Cheaper than its peers." : "Priced in line with peers."}</span> You pay ₹{fmt(myPE)} for every ₹1 of yearly profit; similar companies cost about ₹{fmt(secPE)}.
             </p>
           )}
           {typeof myPB === "number" && typeof secPB === "number" && secPB > 0 && (
             <p className="mt-1.5 text-sm text-foreground/90">
-              On price-to-book it&apos;s at <span className="font-semibold">{myPB.toFixed(1)}x</span> vs <span className="font-semibold">{fmt(secPB)}x</span> for peers{isBank ? " — the key valuation yardstick for banks" : ""}.
+              It&apos;s also at <span className="font-semibold">{myPB.toFixed(1)}×</span> its book value vs about <span className="font-semibold">{fmt(secPB)}×</span> for peers{isBank ? " — the key yardstick for banks" : ""}.
             </p>
           )}
         </Card>

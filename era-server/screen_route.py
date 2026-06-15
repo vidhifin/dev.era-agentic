@@ -545,13 +545,78 @@ async def nl_screen(body: ScreenRequest):
     except Exception as e:
         return JSONResponse({"error": f"SQL error: {e}", "generated_sql": sql}, status_code=400)
 
+    out_rows = [[str(v) if v is not None else "" for v in r] for r in rows]
+
+    # ── 4. Thematic basket (optional, best-effort) ────────────────────────────
+    # If the query carries a qualitative THEME (e.g. "AI", "solar", "defence"),
+    # the visible result set is REPLACED by an evidence-driven, tiered, capped list:
+    # only companies whose ingested filings ACTUALLY discuss the theme survive, with
+    # tier=="project" (builds/sells/has projects) ranked above tier=="adoption"
+    # (uses it internally). Each surviving symbol keeps its original financial row.
+    # Pure numeric/sector screens are unchanged. Never let this break the screen.
+    theme = None
+    theme_outlook = None
+    theme_context: dict = {}
+    try:
+        from screen_theme_context import screen_theme_basket
+        sym_i = result_cols.index("symbol") if "symbol" in result_cols else -1
+        sec_i = result_cols.index("sector") if "sector" in result_cols else -1
+        if sym_i >= 0:
+            syms = [r[sym_i] for r in out_rows if r[sym_i]]
+            primary_sector = None
+            if sec_i >= 0:
+                from collections import Counter
+                secs = [r[sec_i] for r in out_rows if r[sec_i] and r[sec_i] != "N/A"]
+                if secs:
+                    primary_sector = Counter(secs).most_common(1)[0][0]
+
+            # Always bound the semantic pool to the screen's own returned symbols —
+            # never scan the entire chunk corpus. The whole-universe path computed a
+            # double cosine + window-sort over every ingested chunk and could blow past
+            # the request timeout → "Screen failed". Restricting to the candidate rows
+            # keeps the cosine query fast and the screen robust.
+            cand_syms = syms or None
+
+            basket = screen_theme_basket(query, cat_label, cand_syms, primary_sector)
+            if basket is not None:
+                theme         = basket.get("theme")
+                theme_outlook = basket.get("theme_outlook")
+                evidenced     = basket.get("results") or []
+
+                if evidenced:
+                    # Reorder/replace rows: keep only evidenced symbols, in tier
+                    # order, reusing each one's original financial row by symbol.
+                    row_by_sym = {r[sym_i]: r for r in out_rows if r[sym_i]}
+                    new_rows = []
+                    for ev in evidenced:
+                        sym = ev.get("symbol")
+                        orig = row_by_sym.get(sym)
+                        if orig is None:
+                            # Symbol surfaced from cross-symbol search but isn't in
+                            # the structured rows — synthesize an identity-only row.
+                            orig = ["" for _ in result_cols]
+                            orig[sym_i] = sym
+                        new_rows.append(orig)
+                        theme_context[str(sym).upper()] = {
+                            "symbol": sym,
+                            "line":   ev.get("line"),
+                            "source": ev.get("source"),
+                            "tier":   ev.get("tier"),
+                        }
+                    out_rows = new_rows
+    except Exception as e:
+        print(f"[screen] theme basket skipped: {e}", flush=True)
+
     return {
         "columns":        result_cols,
-        "rows":           [[str(v) if v is not None else "" for v in r] for r in rows],
-        "total":          len(rows),
+        "rows":           out_rows,
+        "total":          len(out_rows),
         "ms":             ms,
         "explanation":    expl,
         "generated_sql":  sql,
         "where_clause":   where,
         "category_match": cat_label,
+        "theme":          theme,
+        "theme_outlook":  theme_outlook,
+        "theme_context":  theme_context,
     }

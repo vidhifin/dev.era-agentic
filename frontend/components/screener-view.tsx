@@ -26,6 +26,16 @@ const SIMPLE_MAX_COLS = 7;
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
+interface ThemeContext {
+  symbol: string;
+  line: string;
+  source: string | null;
+  tier?: "project" | "adoption" | string | null;
+}
+
+// How many Simple-mode result cards to show per page.
+const CARDS_PER_PAGE = 5;
+
 interface ScreenResponse {
   columns: string[];
   rows: string[][];
@@ -35,6 +45,9 @@ interface ScreenResponse {
   generated_sql?: string;
   where_clause?: string;
   category_match?: string | null;
+  theme?: string | null;
+  theme_outlook?: string | null;
+  theme_context?: Record<string, ThemeContext>;
 }
 
 // Example natural-language queries to seed the box.
@@ -125,16 +138,44 @@ function buildPlainSummary(name: string, sector: string, get: (k: string) => num
   return s;
 }
 
+// Small tier badge for thematic baskets: "project" vs "adoption".
+function TierBadge({ tier }: { tier?: string | null }) {
+  if (tier !== "project" && tier !== "adoption") return null;
+  const isProject = tier === "project";
+  return (
+    <span
+      className={cn(
+        "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+        isProject
+          ? "bg-primary/15 text-primary"
+          : "bg-secondary/40 text-muted-foreground"
+      )}
+    >
+      {isProject ? "AI project" : "Uses AI"}
+    </span>
+  );
+}
+
 // Simple-mode results: one explanatory card per company instead of a wide table.
+// Client-side paginated at CARDS_PER_PAGE; thematic baskets keep their tier order.
 function SimpleScreenerCards({
   result, colIdxs, symbolIdx,
 }: { result: ScreenResponse; colIdxs: number[]; symbolIdx: number }) {
   const keyOf = (i: number) => result.columns[i].toLowerCase();
   const nameIdx = result.columns.findIndex((c) => /company_name|name|company/i.test(c));
 
+  const [page, setPage] = useState(0);
+  const pageCount = Math.max(1, Math.ceil(result.rows.length / CARDS_PER_PAGE));
+  // Reset to the first page whenever the underlying result set changes.
+  useEffect(() => { setPage(0); }, [result]);
+  const safePage = Math.min(page, pageCount - 1);
+  const start = safePage * CARDS_PER_PAGE;
+  const pageRows = result.rows.slice(start, start + CARDS_PER_PAGE);
+
   return (
     <div className="space-y-3">
-      {result.rows.map((row, ri) => {
+      {pageRows.map((row, pi) => {
+        const ri = start + pi;
         const symbol = symbolIdx >= 0 ? row[symbolIdx] : "";
         const name = nameIdx >= 0 ? row[nameIdx] : symbol;
         const sector = (() => {
@@ -149,15 +190,19 @@ function SimpleScreenerCards({
         const chipIdxs = colIdxs.filter(
           (i) => i !== symbolIdx && i !== nameIdx && !/sector/i.test(result.columns[i]) && METRIC_INFO[keyOf(i)],
         );
+        const tc = result.theme_context?.[String(symbol).toUpperCase()];
         return (
           <div key={ri} className="glass-card rounded-2xl p-4 sm:p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
-                {symbol ? (
-                  <Link href={`/dashboard?ticker=${encodeURIComponent(symbol)}`} className="font-bold text-primary hover:underline underline-offset-2">
-                    {symbol}
-                  </Link>
-                ) : null}
+                <div className="flex items-center gap-2">
+                  {symbol ? (
+                    <Link href={`/dashboard?ticker=${encodeURIComponent(symbol)}`} className="font-bold text-primary hover:underline underline-offset-2">
+                      {symbol}
+                    </Link>
+                  ) : null}
+                  <TierBadge tier={tc?.tier} />
+                </div>
                 {name && name !== symbol && <p className="text-sm text-muted-foreground">{name}</p>}
               </div>
               <StockActions symbol={symbol} />
@@ -166,6 +211,18 @@ function SimpleScreenerCards({
             <p className="mt-2 text-sm leading-relaxed">
               {buildPlainSummary(String(name || symbol), String(sector), get)}
             </p>
+
+            {(() => {
+              if (!tc?.line) return null;
+              return (
+                <div className="mt-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2">
+                  <p className="text-xs leading-relaxed text-foreground/90">{tc.line}</p>
+                  {tc.source && (
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">Source: {tc.source}</p>
+                  )}
+                </div>
+              );
+            })()}
 
             {chipIdxs.length > 0 && (
               <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -188,6 +245,43 @@ function SimpleScreenerCards({
           </div>
         );
       })}
+
+      {/* Client-side pagination: 5 cards per page, Prev / numbers / Next. */}
+      {pageCount > 1 && (
+        <div className="flex items-center justify-center gap-1.5 pt-1">
+          <button
+            type="button"
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+            disabled={safePage === 0}
+            className="rounded-lg border border-border/60 bg-card/40 px-3 py-1.5 text-xs font-medium text-muted-foreground transition-all hover:border-primary/30 hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Prev
+          </button>
+          {Array.from({ length: pageCount }, (_, i) => i).map((i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => setPage(i)}
+              className={cn(
+                "min-w-8 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all",
+                i === safePage
+                  ? "bg-primary text-primary-foreground"
+                  : "border border-border/60 bg-card/40 text-muted-foreground hover:border-primary/30 hover:text-foreground"
+              )}
+            >
+              {i + 1}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+            disabled={safePage === pageCount - 1}
+            className="rounded-lg border border-border/60 bg-card/40 px-3 py-1.5 text-xs font-medium text-muted-foreground transition-all hover:border-primary/30 hover:text-foreground disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Next
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -347,6 +441,23 @@ export function ScreenerView() {
         </div>
       )}
 
+      {/* ── Theme / sector outlook (thematic screens only) ── */}
+      {result && !error && result.theme_outlook && (
+        <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
+          <div className="flex items-start gap-2.5">
+            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <div>
+              {result.theme && (
+                <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                  {result.theme} outlook
+                </p>
+              )}
+              <p className="mt-0.5 text-sm leading-relaxed text-foreground/90">{result.theme_outlook}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ── Explanation + result count ── */}
       {result && !error && (
         <div className="flex flex-col gap-1">
@@ -354,7 +465,9 @@ export function ScreenerView() {
             <p className="text-sm text-muted-foreground">{result.explanation}</p>
           )}
           <p className="text-xs text-muted-foreground">
-            {result.total} {result.total === 1 ? "match" : "matches"}
+            {result.theme
+              ? `${result.total} ${result.total === 1 ? "company" : "companies"} with ${result.theme} evidence`
+              : `${result.total} ${result.total === 1 ? "match" : "matches"}`}
             {typeof result.ms === "number" ? ` · ${result.ms} ms` : ""}
             {result.category_match ? ` · ${result.category_match}` : ""}
             {isSimple && colIdxs.length < result.columns.length
