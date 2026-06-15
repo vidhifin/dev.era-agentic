@@ -62,6 +62,13 @@ sector_benchmarks (sector, metric PK, value, updated_date)
 
 **Critical**: `quarter = 0` for annual records, `1–4` for quarterly. DuckDB PRIMARY KEY enforces NOT NULL — using `None` will silently fail all inserts.
 
+> **`companies` also has** `exchange`, `bse_code`, `cap_category`, `avg_mcap_cr`;
+> **`financials` has 34 columns** (4 PK + 30 data — see `_FIN_COLS`). **App data
+> (users, watchlists, caches, and the DQ + Data-Ops console tables) lives in
+> Postgres**, not DuckDB. The full picture — analytics DuckDB schema, the Postgres
+> app DB, the shared dev/prod topology, dev-DB isolation, and the copy-swap write
+> model — is in **`DB_ARCHITECTURE.md`** (keep it in sync with schema changes).
+
 ### Valuation fields (populated by `--enrich` or `rescrape_nulls.py`)
 | Column | Source | Unit | Notes |
 |---|---|---|---|
@@ -127,6 +134,38 @@ sector_benchmarks (sector, metric PK, value, updated_date)
 - Plotly traces use `scattergl` (WebGL) for price and P/E lines to handle 7,000+ daily data points without blocking the main thread.
 - P/E is computed client-side: `price / most_recent_annual_EPS` for each date.
 - Three-panel layout: Price (55%) / EPS bars (22%) / P/E line (23%).
+
+### Data-Operations console & copy-swap write model
+The FastAPI API opens `india_market.duckdb` **read-only**, so it never writes the
+analytics DB directly. All writes — the daily/cron jobs **and** admin-triggered
+console actions — go through **copy-swap** (`swap_writer.py`): copy live → scratch,
+write the scratch (`LOCAL_DB_PATH` override), `CHECKPOINT`, atomic `rename` (keep
+`<db>.prev`), then POST the API `/internal/db/reopen` (token-gated; reconnects via a
+generation counter — no restart, no downtime). Revert = `swap_writer.py --rollback`.
+
+- **Worker** `era-server/data_worker.py` (pm2 `era-data-worker-{dev,prod}`, one per
+  env) drains a Postgres `data_runs` queue via `FOR UPDATE SKIP LOCKED` (single
+  writer); read-only jobs (`data_quality`) run in place.
+- **Admin console** `/admin/data-ops` (role `data_admin`, `require_data_admin`):
+  monitor every run, trigger jobs (whole-universe or filtered by company / date-range /
+  `--merge-mode`), in-portal edit, change-log + **revert**, upload-CSV-to-resolve a
+  flagged issue, and **review-before-apply** (`needs_review` → Apply/Reject). Destructive
+  ops (overwrite-edit / revert / apply) require a **step-up** token (`/api/auth/stepup`).
+- **Change-log**: overwrites of existing good data are snapshotted to S3
+  (`changelogs/<date>/<run>.csv`) + indexed in Postgres `changelog_entries` — browsable + revertible.
+- **dev-DB isolation**: dev uses its own `india_market_dev.duckdb` copy; prod uses the
+  canonical file. The live DB is resolved in exactly one place — **`db_config.resolve_live_db(role)`**
+  (`ERA_LIVE_DB` → `LOCAL_DB_PATH` → role-derived prod/dev file, realpath'd), NOT the
+  deploy-reset checkout symlink and NOT a hardcoded path. `data_worker._live_db()` calls it.
+- **One write path**: every analytics write — console **and** cron — enqueues a `data_runs`
+  job that the single per-env worker runs via `swap_writer.copy_swap` (the worker is the only
+  caller of the engine; no script writes in place or stops the API). Crons are thin wrappers:
+  they `source cron_lib.sh` (one role decision + `run_job`) and call **`trigger_job.py`** (CLI
+  twin of `POST /api/admin/data/run`; `--wait`s, refuses a prod write without
+  `--confirm-prod-write`). Converted: `server_update`, `cron_refresh_financials`,
+  `refresh_universe`, `cap_refresh`, `refresh_chunk`, `backfill_splits`, `rescrape_stale`.
+  Who/when/output is audited in `data_runs` for both cron and console runs. See
+  **`DB_ARCHITECTURE.md`** ("One write path") for details + migrations.
 
 ## Testing & CI — keep tests in sync with code/DB
 

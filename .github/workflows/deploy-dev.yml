@@ -75,6 +75,23 @@ jobs:
             ( cd frontend && rm -rf node_modules package-lock.json && npm cache clean --force && npm install && npm run build )
 
             # ecosystem.config.cjs infers role=dev from the ~/era-dev path.
-            pm2 startOrReload ecosystem.config.cjs --update-env
+            # API + web reload every deploy. The data-worker is reloaded ONLY when
+            # idle (no 'running' data_runs row for dev) so a deploy never kills an
+            # in-flight copy-swap; if it must be reloaded it re-queues its job on
+            # shutdown (data_worker._on_signal). New worker code applies on the next
+            # idle deploy.
+            pm2 startOrReload ecosystem.config.cjs --update-env --only era-api-dev,era-web-dev
+            if ! pm2 describe era-data-worker-dev >/dev/null 2>&1; then
+              echo "worker not running — starting it"
+              pm2 startOrReload ecosystem.config.cjs --update-env --only era-data-worker-dev || echo "worker start failed (non-fatal)"
+            else
+              RUNNING=$(ERA_ROLE=dev ./venv/bin/python3 worker_busy_count.py 2>/dev/null || echo 999)
+              if [ "$RUNNING" = "0" ]; then
+                echo "worker idle — reloading for new code"
+                pm2 startOrReload ecosystem.config.cjs --update-env --only era-data-worker-dev || echo "worker reload failed (non-fatal)"
+              else
+                echo "worker busy (running=$RUNNING) — skipping reload; new code applies on the next idle deploy"
+              fi
+            fi
             pm2 save
             echo "Dev deploy complete."

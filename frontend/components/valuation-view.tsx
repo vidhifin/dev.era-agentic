@@ -705,6 +705,154 @@ function DcfSteps({ t, projections, verdict }: { t: any; projections: any[]; ver
   );
 }
 
+// EV/EBITDA stepwise walkthrough (mirrors the old site: STEP 1→5 + sensitivity).
+function EvEbitdaSteps({ t, iv, px, verdict }: { t: any; iv: number; px: number; verdict: string }) {
+  const rs = (v: any) => `₹${fmt(v)}`;
+  const Row = ({ l, v, bold, accent }: { l: string; v: React.ReactNode; bold?: boolean; accent?: boolean }) => (
+    <div className="flex items-center justify-between gap-3 py-1.5 text-sm border-b border-border/15 last:border-0">
+      <span className={cn(bold ? "font-semibold text-foreground" : "text-muted-foreground")}>{l}</span>
+      <span className={cn("font-mono", bold && "font-bold", accent && "text-primary font-bold text-base")}>{v}</span>
+    </div>
+  );
+  const mos = px ? ((iv - px) / px) * 100 : 0;
+  const SENS = [6, 8, 10, 12, 15, 18, 20, 25];
+  const ivAt = (mult: number) => (t.sh ? (t.ebitda * mult - t.debt + t.cash) / t.sh : 0);
+  const nearest = SENS.reduce((a, b) => (Math.abs(b - t.mult) < Math.abs(a - t.mult) ? b : a), SENS[0]);
+  return (
+    <div className="space-y-3">
+      <StepBlock n={1} title="EBITDA (operating profit + other income)">
+        <Row l="EBITDA (₹ Cr)" v={`${rs(t.ebitda)} Cr`} bold />
+        {t.other_inc_note ? <p className="mt-1 text-xs text-amber-500/90">{t.other_inc_note}</p> : null}
+      </StepBlock>
+      <StepBlock n={2} title="Current Enterprise Value">
+        <Row l="Market Capitalisation" v={`${rs(t.mkt)} Cr`} />
+        <Row l="Add: Total Debt" v={`+ ${rs(t.debt)} Cr`} />
+        <Row l="Less: Cash & Equivalents" v={`− ${rs(t.cash)} Cr`} />
+        <Row l="★ Current EV = Mkt Cap + Debt − Cash" v={`${rs(t.cur_ev)} Cr`} bold />
+        <Row l="Current EV / EBITDA" v={`${fmt(t.cur_mult)}x`} />
+      </StepBlock>
+      <StepBlock n={3} title="Target EV (Sector Multiple)">
+        <Row l="EBITDA" v={`${rs(t.ebitda)} Cr`} />
+        <Row l="Sector Benchmark EV/EBITDA" v={`${fmt(t.mult)}x`} />
+        <Row l="★ Target EV = EBITDA × Sector Multiple" v={`${rs(t.tgt_ev)} Cr`} bold />
+      </StepBlock>
+      <StepBlock n={4} title="Equity Bridge & IV/Share">
+        <Row l="Target EV" v={`${rs(t.tgt_ev)} Cr`} />
+        <Row l="Less: Total Debt" v={`− ${rs(t.debt)} Cr`} />
+        <Row l="Add: Cash & Equivalents" v={`+ ${rs(t.cash)} Cr`} />
+        <Row l="Equity Value = EV − Debt + Cash" v={`${rs(t.eq_cr)} Cr`} bold />
+        <Row l="Shares Outstanding (Cr)" v={fmt(t.sh)} />
+        <Row l="★★ IV / Share = Equity Value ÷ Shares" v={rs(t.iv)} accent />
+      </StepBlock>
+      <StepBlock n={5} title="Verdict">
+        <Row l="Current Market Price (CMP)" v={rs(px)} />
+        <Row l="Intrinsic Value / Share" v={rs(iv)} />
+        <Row l="Margin of Safety" v={`${mos >= 0 ? "+" : ""}${fmt(mos)}%`} />
+        <div className="pt-2">
+          <span className={cn("px-2.5 py-1 rounded-full text-xs font-semibold border", getVerdictColor(verdict))}>{verdict}</span>
+        </div>
+      </StepBlock>
+      <div className="rounded-lg border border-border/50 overflow-hidden">
+        <div className="px-4 py-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/40">Sensitivity — IV at different EV/EBITDA multiples</div>
+        <p className="px-4 py-1.5 text-[11px] text-muted-foreground">EBITDA: {rs(t.ebitda)} Cr · Debt: {rs(t.debt)} Cr · Cash: {rs(t.cash)} Cr</p>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-xs text-muted-foreground border-b border-border/30">
+                <th className="px-3 py-2 text-left">EV/EBITDA</th>
+                {SENS.map((m) => <th key={m} className="px-3 py-2 text-right">{m}x</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="px-3 py-2 text-left text-muted-foreground">IV/Share</td>
+                {SENS.map((m) => {
+                  const v = ivAt(m); const pc = px ? ((v - px) / px) * 100 : 0;
+                  return (
+                    <td key={m} className={cn("px-3 py-2 text-right font-mono", m === nearest && "bg-primary/10 font-bold")}>
+                      <div>{rs(Math.round(v))}</div>
+                      <div className={cn("text-[10px]", pc >= 0 ? "text-green-500" : "text-destructive")}>{pc >= 0 ? "+" : ""}{Math.round(pc)}%</div>
+                    </td>
+                  );
+                })}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// P/E Multiple stepwise walkthrough (mirrors the old site: STEP 1→4 + sensitivity).
+function PeSteps({ t, details, iv, px, verdict }: { t: any; details: any; iv: number; px: number; verdict: string }) {
+  const Row = ({ l, v, bold, accent }: { l: string; v: React.ReactNode; bold?: boolean; accent?: boolean }) => (
+    <div className="flex items-center justify-between gap-3 py-1.5 text-sm border-b border-border/15 last:border-0">
+      <span className={cn(bold ? "font-semibold text-foreground" : "text-muted-foreground")}>{l}</span>
+      <span className={cn("font-mono", bold && "font-bold", accent && "text-primary font-bold text-base")}>{v}</span>
+    </div>
+  );
+  const screenerEps = details?.["Screener EPS (TTM)"] ?? "—";
+  const curPe = t.cur_pe > 0 ? `${fmt(t.cur_pe)}x` : "—";
+  const mos = px ? ((iv - px) / px) * 100 : 0;
+  const SENS = [10, 15, 20, 25, 30, 35, 40, 50];
+  const nearest = SENS.reduce((a, b) => (Math.abs(b - t.target_pe) < Math.abs(a - t.target_pe) ? b : a), SENS[0]);
+  return (
+    <div className="space-y-3">
+      <StepBlock n={1} title="Earnings Base">
+        <Row l="Latest Screener EPS (TTM)" v={screenerEps} />
+        <Row l="★ Normalized EPS (3-yr avg, excl one-offs)" v={`₹${fmt(t.eps)}`} bold />
+        <Row l="Current Market P/E" v={curPe} />
+      </StepBlock>
+      <StepBlock n={2} title="Target P/E Multiple">
+        <Row l="Sector Benchmark P/E" v={`${fmt(t.target_pe)}x`} />
+        <Row l="Current Market P/E" v={curPe} />
+        <Row l="Premium / Discount to Sector" v="—" />
+        <Row l="★ Target P/E (sector benchmark)" v={`${fmt(t.target_pe)}x`} bold />
+      </StepBlock>
+      <StepBlock n={3} title="Intrinsic Value">
+        <Row l="Normalized EPS" v={`₹${fmt(t.eps)}`} />
+        <Row l="Target P/E" v={`${fmt(t.target_pe)}x`} />
+        <Row l="★★ IV / Share = EPS × Target P/E" v={`₹${fmt(t.iv)}`} accent />
+      </StepBlock>
+      <StepBlock n={4} title="Verdict">
+        <Row l="Current Market Price (CMP)" v={`₹${fmt(px)}`} />
+        <Row l="Intrinsic Value / Share" v={`₹${fmt(iv)}`} />
+        <Row l="Margin of Safety" v={`${mos >= 0 ? "+" : ""}${fmt(mos)}%`} />
+        <div className="pt-2"><span className={cn("px-2.5 py-1 rounded-full text-xs font-semibold border", getVerdictColor(verdict))}>{verdict}</span></div>
+      </StepBlock>
+      <div className="rounded-lg border border-border/50 overflow-hidden">
+        <div className="px-4 py-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/40">Sensitivity — IV at different P/E multiples</div>
+        <p className="px-4 py-1.5 text-[11px] text-muted-foreground">Base EPS: ₹{fmt(t.eps)} · CMP: ₹{fmt(px)} · target highlighted</p>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-xs text-muted-foreground border-b border-border/30">
+                <th className="px-3 py-2 text-left">P/E Multiple</th>
+                {SENS.map((m) => <th key={m} className="px-3 py-2 text-right">{m}x</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="px-3 py-2 text-left text-muted-foreground">Intrinsic Value</td>
+                {SENS.map((m) => {
+                  const v = t.eps * m; const pc = px ? ((v - px) / px) * 100 : 0;
+                  return (
+                    <td key={m} className={cn("px-3 py-2 text-right font-mono", m === nearest && "bg-primary/10 font-bold")}>
+                      <div>₹{fmt(Math.round(v))}</div>
+                      <div className={cn("text-[10px]", pc >= 0 ? "text-green-500" : "text-destructive")}>{pc >= 0 ? "+" : ""}{Math.round(pc)}%</div>
+                    </td>
+                  );
+                })}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Per-model deep-dive (DCF gets the full stepwise walkthrough; others render their working)
 function ModelCard({ m }: { m: any }) {
   return (
@@ -722,6 +870,10 @@ function ModelCard({ m }: { m: any }) {
 
       {m.dcf_trace ? (
         <DcfSteps t={m.dcf_trace} projections={m.projections || []} verdict={m.verdict} />
+      ) : m.method === "EV/EBITDA" && m.model_trace ? (
+        <EvEbitdaSteps t={m.model_trace} iv={m.iv} px={m.px} verdict={m.verdict} />
+      ) : m.method === "P/E Multiple" && m.model_trace ? (
+        <PeSteps t={m.model_trace} details={m.details} iv={m.iv} px={m.px} verdict={m.verdict} />
       ) : (
         m.details && <KeyVals obj={m.details} />
       )}
@@ -1174,7 +1326,7 @@ export function ValuationView() {
   const [ticker, setTicker] = useState("");
   const [rfr, setRfr] = useState("7.0");
   const [erp, setErp] = useState("5.5");
-  const [tg, setTg] = useState("5.0");
+  const [tg, setTg] = useState("6.0");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [errorMsg, setErrorMsg] = useState("");
@@ -1238,7 +1390,7 @@ export function ValuationView() {
           use_local_db: true,
           risk_free_rate: (parseFloat(rfr) || 7) / 100,
           equity_risk_prem: (parseFloat(erp) || 5.5) / 100,
-          terminal_growth: (parseFloat(tg) || 5) / 100,
+          terminal_growth: (parseFloat(tg) || 6) / 100,
         }),
       });
       const data = await res.json();

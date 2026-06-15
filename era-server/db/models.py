@@ -571,6 +571,28 @@ class ChangelogEntry(Base):
         DateTime(timezone=True), server_default=func.now(), index=True)
 
 
+# ── Data-Correctness: per-stock completeness (shared-cache Postgres) ─────────
+# One row per stock — its completeness score (0–100%) across all active years of
+# financials + price/shareholding presence, dead-date-aware. Full-replaced each
+# DQ run by check_stock_completeness in data_quality.py; read by the admin
+# Completeness report (/admin/completeness). score=NULL means never-loaded.
+class StockCompleteness(Base):
+    __tablename__ = "stock_completeness"
+    symbol:         Mapped[str] = mapped_column(String, primary_key=True)
+    score:          Mapped[Optional[float]] = mapped_column(Float, index=True)   # 0–100, NULL=never-loaded
+    expected:       Mapped[Optional[int]] = mapped_column(Integer)
+    present:        Mapped[Optional[int]] = mapped_column(Integer)
+    missing_count:  Mapped[Optional[int]] = mapped_column(Integer, index=True)
+    missing_json:   Mapped[Optional[list]] = mapped_column(JSONB)   # capped list of missing-item strings
+    first_fy:       Mapped[Optional[int]] = mapped_column(Integer)
+    last_active_fy: Mapped[Optional[int]] = mapped_column(Integer)
+    is_dead:        Mapped[Optional[bool]] = mapped_column(Boolean, index=True)
+    exchange:       Mapped[Optional[str]] = mapped_column(String, index=True)
+    cap_category:   Mapped[Optional[str]] = mapped_column(String, index=True)
+    computed_at:    Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), server_default=func.now())
+
+
 # ── Data Operations Console (shared-cache Postgres) ──────────────────────────
 # One row per data-fetch run — cron or manual, dev or prod — so the admin
 # Data-Ops console shows when each section last ran, how it was triggered, how

@@ -285,6 +285,33 @@ def _get_blended_beta(ticker: str, ctype: str = None) -> tuple:
     return None, "damodaran_only"
 
 
+# ── BSE-listing guard ─────────────────────────────────────────────────────────
+# We currently only have the financial depth to value NSE-listed companies. BSE-only
+# listings are blocked at every valuation entry point with a polite message until the
+# data coverage lands. NSE names are never affected.
+_BSE_BLOCK_MSG = (
+    "We're not running valuations for BSE-listed companies just yet. These names need a "
+    "level of financial depth we're still gathering, and we'd rather hold off than hand you "
+    "a number we don't fully trust. It's actively in the works — do check back in a little "
+    "while. (If this company is also listed on the NSE, try its NSE symbol instead.)"
+)
+
+def _is_bse_only(ticker: str) -> bool:
+    """True ONLY when the ticker is positively identified as a BSE listing (exchange='BSE').
+    Unknown or NSE tickers always return False, so NSE valuations are never blocked."""
+    try:
+        con = _db_config.connect(read_only=True)
+        row = con.execute(
+            "SELECT exchange FROM companies WHERE upper(symbol)=? LIMIT 1",
+            [ticker.upper().strip()]
+        ).fetchone()
+        con.close()
+        return bool(row) and str(row[0]).strip().upper() == "BSE"
+    except Exception:
+        # On any lookup error, do NOT block — fail open so NSE is never affected.
+        return False
+
+
 def _build_assumptions(ticker: str, ctype: str, ext, req) -> dict:
     """Build the assumptions dict using blended beta where available."""
     blended, source = _get_blended_beta(ticker, ctype) if _EA_AVAILABLE else (None, "unavailable")
@@ -528,8 +555,14 @@ def _result_to_dict(r) -> dict:
 #  POST /api/valuation
 # ══════════════════════════════════════════════════════════════════════════════
 # ── Shared valuation cache (company-level; same for all users) ────────────────
+# Bump this whenever the valuation ENGINE changes (formulas, EBITDA basis, etc.)
+# so every cached result is invalidated and recomputed on the next request.
+_VAL_CACHE_VERSION = "v5-c8-cyclical-2026-06-14"
+
+
 def _val_assumptions_key(req) -> str:
     return "|".join([
+        _VAL_CACHE_VERSION,
         f"{round(req.risk_free_rate, 3)}",
         f"{round(req.equity_risk_prem, 3)}",
         f"{round(req.terminal_growth, 3)}",
@@ -631,6 +664,10 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(get_role)):
     ticker = req.ticker.upper().strip().replace(".NS", "").replace(".BO", "")
     if not ticker:
         return JSONResponse(status_code=400, content={"error": "ticker is required"})
+
+    if _is_bse_only(ticker):
+        return JSONResponse(status_code=403,
+                            content={"error": _BSE_BLOCK_MSG, "exchange": "BSE", "blocked": True})
 
     # Shared cache: a company's valuation is identical for all users (only the AI
     # chat is per-user). Serve instantly unless inputs changed or force-refresh.
@@ -851,6 +888,10 @@ async def download_excel(
 
     ticker = ticker.upper().strip().replace(".NS", "").replace(".BO", "")
 
+    if _is_bse_only(ticker):
+        return JSONResponse(status_code=403,
+                            content={"error": _BSE_BLOCK_MSG, "exchange": "BSE", "blocked": True})
+
     raw = None
     if use_local_db:
         try:
@@ -1048,6 +1089,11 @@ async def valuation_stream(
     if terminal_growth  is not None: ea.INDIA_TERMINAL_GROWTH = terminal_growth
 
     ticker = ticker.upper().strip().replace(".NS", "").replace(".BO", "")
+
+    if _is_bse_only(ticker):
+        async def _blocked():
+            yield f"data: {_json.dumps({'type':'error','msg':_BSE_BLOCK_MSG,'blocked':True})}\n\n"
+        return StreamingResponse(_blocked(), media_type="text/event-stream")
 
     def _evt(data: dict) -> str:
         return f"data: {_json.dumps(data)}\n\n"
@@ -1419,6 +1465,10 @@ async def sotp_valuation(symbol: str, _role: str = Depends(get_role)):
         _sys.path.insert(0, str(_PROJECT_DIR))
 
     symbol = symbol.upper().strip()
+
+    if _is_bse_only(symbol):
+        return JSONResponse(status_code=403,
+                            content={"error": _BSE_BLOCK_MSG, "exchange": "BSE", "blocked": True})
 
     try:
         from db_connection import get_db
