@@ -61,6 +61,15 @@ MIN_SIM       = 0.24    # drop weak semantic matches (slightly stricter than gap
 LINE_TTL_SEC  = 7 * 24 * 3600   # 7-day in-memory cache TTL
 MAX_WORDS     = 30
 
+# ── Evidence-driven thematic basket tunables ──────────────────────────────────
+# Cross-symbol candidate-pool search over doc_chunks: per-symbol score = mean of
+# its top-N chunk cosine similarities to the theme embedding. A symbol survives
+# only if that score clears POOL_MIN_SIM.
+POOL_TOP_CHUNKS = 3      # chunks averaged per symbol for the candidate score
+POOL_MIN_SIM    = 0.30   # cosine threshold for "this filing actually discusses the theme"
+POOL_LIMIT      = 200    # max candidate symbols to pull from the cross-symbol scan
+BASKET_MAX      = 15     # default cap on the final evidenced basket
+
 # Category label (from screen_route._CATEGORY_MAP) → a clean theme term for the
 # embedding query and the "No specific <theme> disclosure" fallback. Only genuinely
 # QUALITATIVE / cross-sector themes are listed; coarse index/bank baskets are omitted
@@ -338,6 +347,244 @@ def build_theme_outlook(theme: str, sector: str | None) -> str | None:
         line = None
     _cache_put(f"__outlook__{sector or ''}", theme, {"line": line})
     return line
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  Evidence-driven thematic basket
+#  --------------------------------
+#  1. _theme_symbols — ONE cross-symbol cosine scan over doc_chunks to find every
+#     company whose ingested filings actually discuss the theme (candidate pool).
+#  2. _classify_symbol — ONE grounded Haiku call per surviving symbol returning a
+#     line + a tier (project / adoption / none).
+#  3. screen_theme_basket — public entry: builds the pool, classifies, drops
+#     `none`, ranks (projects first, then adoption, each by score), caps the list.
+# ══════════════════════════════════════════════════════════════════════════════
+def _theme_symbols(
+    theme: str,
+    candidate_symbols: list[str] | None = None,
+    limit: int = POOL_LIMIT,
+) -> list[dict]:
+    """Cross-symbol candidate pool: embed the theme ONCE, score every symbol by the
+    mean of its top-N chunk cosine similarities, keep those above POOL_MIN_SIM.
+
+    Returns [{symbol, score}] sorted by score desc. If `candidate_symbols` is given
+    (e.g. the structured screen already narrowed to a sector), restrict to those.
+    Best-effort: any failure returns []."""
+    if not _RAG_OK or _DOCS_DB is None:
+        return []
+    try:
+        emb, _ = _embed_question(
+            f"the company's involvement, projects, capacity, partnerships, products "
+            f"or investments in {theme}"
+        )
+    except Exception as e:
+        print(f"[theme_ctx] pool embed error: {e}", flush=True)
+        return []
+
+    cand = None
+    if candidate_symbols:
+        cand = sorted({(s or "").upper() for s in candidate_symbols if s})
+        if not cand:
+            return []
+
+    try:
+        con = duckdb.connect(str(_DOCS_DB), read_only=True)
+    except Exception as e:
+        print(f"[theme_ctx] pool db connect error: {e}", flush=True)
+        return []
+    try:
+        # Per-chunk cosine, then per-symbol mean of its top-N chunks. We rank
+        # chunks within each symbol via a window function and average the best N.
+        where_sym = ""
+        params: list = [emb]
+        if cand is not None:
+            placeholders = ",".join("?" for _ in cand)
+            where_sym = f"AND dc.symbol IN ({placeholders})"
+            params += cand
+        params += [POOL_TOP_CHUNKS, POOL_MIN_SIM, limit]
+
+        rows = con.execute(f"""
+            WITH scored AS (
+                SELECT
+                    dc.symbol AS symbol,
+                    array_cosine_similarity(
+                        dc.embedding::FLOAT[512], ?::FLOAT[512]
+                    ) AS score,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY dc.symbol
+                        ORDER BY array_cosine_similarity(
+                            dc.embedding::FLOAT[512], ?::FLOAT[512]
+                        ) DESC
+                    ) AS rk
+                FROM doc_chunks dc
+                JOIN doc_registry dr ON dc.doc_id = dr.doc_id
+                WHERE dr.status = 'ingested'
+                  {where_sym}
+            )
+            SELECT symbol, AVG(score) AS sym_score
+            FROM scored
+            WHERE rk <= ?
+            GROUP BY symbol
+            HAVING AVG(score) >= ?
+            ORDER BY sym_score DESC
+            LIMIT ?
+        """, [emb, emb] + params[1:]).fetchall()
+        return [{"symbol": r[0], "score": round(float(r[1]), 4)} for r in rows if r[0]]
+    except Exception as e:
+        print(f"[theme_ctx] pool query error: {e}", flush=True)
+        return []
+    finally:
+        try:
+            con.close()
+        except Exception:
+            pass
+
+
+_CLASSIFY_SYSTEM = """You judge whether an Indian company is genuinely involved in a \
+specific investment theme, for a stock screener, and write one short grounded line.
+
+You are given DOCUMENT EXCERPTS from the company's own filings. Reply with ONLY a \
+JSON object (no markdown) of the form:
+  {"tier": "project|adoption|none", "line": "<one sentence, <=30 words>"}
+
+TIER definitions (be strict — base it ONLY on the excerpts):
+- "project"  = the company BUILDS, SELLS, or DELIVERS products/services in the theme,
+               OR has dedicated projects, platforms, JVs, capacity, an order book or
+               revenue attributable to the theme.
+- "adoption" = the company merely USES the theme internally for efficiency/automation
+               (e.g. "deploying AI to improve operations") with no theme product/project.
+- "none"     = the excerpts do NOT actually show involvement in the theme. Use this
+               whenever evidence is absent, vague, or boilerplate.
+
+ABSOLUTE RULES:
+- Use ONLY facts in the excerpts. Never use outside knowledge. Never invent projects,
+  partners, numbers, capacities or clients. Keep any number exactly as written.
+- If tier is "none", set "line" to "".
+- The line must be one plain factual sentence, <=30 words, no hype, no buy/sell language,
+  starting with the concrete thing the company does (e.g. "Builds AI-based loan
+  underwriting platforms per its FY2024 annual report")."""
+
+
+def _classify_symbol(symbol: str, theme: str, score: float | None = None) -> dict | None:
+    """ONE grounded Haiku call: returns {symbol, line, source, tier, score} or None.
+
+    `tier` is one of project / adoption / none; callers drop `none`. Cached per
+    (symbol, theme) under a tier-aware key so it composes with build_symbol_line."""
+    symbol = (symbol or "").upper()
+    cache_key_theme = f"{theme}::basket"
+    cached = _cache_get(symbol, cache_key_theme)
+    if cached is not None:
+        return cached if cached.get("tier") in ("project", "adoption") else None
+
+    out: dict | None = None
+    try:
+        chunks = _retrieve_for_symbol(symbol, theme)
+        if not chunks:
+            _cache_put(symbol, cache_key_theme, {"symbol": symbol, "tier": "none"})
+            return None
+
+        excerpts = "\n".join(
+            f"[{_src_label(c)}] {_clip(c.get('text') or '', 600)}" for c in chunks
+        )
+        user_msg = (
+            f"THEME: {theme}\nCOMPANY: {symbol}\n\n"
+            f"DOCUMENT EXCERPTS:\n{excerpts}\n\n"
+            f"Return the JSON object."
+        )
+        client = _get_anthropic()
+        resp = client.messages.create(
+            model=HAIKU_MODEL, max_tokens=160, system=_CLASSIFY_SYSTEM,
+            messages=[{"role": "user", "content": user_msg}],
+        )
+        raw = (resp.content[0].text or "").strip()
+        if raw.startswith("```"):
+            raw = raw.split("```")[1]
+            if raw.startswith("json"):
+                raw = raw[4:]
+        data = json.loads(raw.strip())
+        tier = (data.get("tier") or "none").strip().lower()
+        line = _word_cap((data.get("line") or "").strip().strip('"'))
+        if tier not in ("project", "adoption") or not line or len(line) < 8:
+            _cache_put(symbol, cache_key_theme, {"symbol": symbol, "tier": "none"})
+            return None
+        out = {
+            "symbol": symbol,
+            "line":   line,
+            "source": _src_label(chunks[0]),
+            "tier":   tier,
+            "score":  score if score is not None else (chunks[0].get("score") or 0.0),
+        }
+    except Exception as e:
+        print(f"[theme_ctx] classify error ({symbol}): {e}", flush=True)
+        return None
+    _cache_put(symbol, cache_key_theme, out)
+    return out
+
+
+def screen_theme_basket(
+    query: str,
+    category_label: str | None,
+    structured_symbols: list[str] | None = None,
+    primary_sector: str | None = None,
+    max_results: int = BASKET_MAX,
+) -> dict | None:
+    """Evidence-driven thematic basket.
+
+    Returns None when there is NO qualitative theme (caller keeps the normal screen).
+    Otherwise returns:
+        {
+          "theme": "<theme term>",
+          "theme_outlook": "<one line>" | None,
+          "results": [ {symbol, line, source, tier}, ... ]   # ranked & capped
+        }
+    where `results` are ONLY the symbols whose filings actually evidence the theme,
+    ordered: all tier=='project' first (by score desc), then tier=='adoption'
+    (by score desc), capped at `max_results`.
+    Never raises: any internal failure degrades to None so the caller falls back."""
+    try:
+        theme = detect_theme(query, category_label)
+        if not theme:
+            return None
+        if not _RAG_OK:
+            return {"theme": theme, "theme_outlook": None, "results": []}
+
+        # Build the candidate pool. If the structured screen meaningfully narrowed
+        # the universe (sector/numeric), classify only within that set; otherwise
+        # scan the whole ingested universe.
+        cand = [s.upper() for s in (structured_symbols or []) if s] or None
+        pool = _theme_symbols(theme, candidate_symbols=cand, limit=POOL_LIMIT)
+        score_by_sym = {p["symbol"]: p["score"] for p in pool}
+        pool_syms = [p["symbol"] for p in pool]
+
+        # Cap how many symbols we LLM-classify (cost/latency); pool is already
+        # sorted by similarity so we take the strongest candidates.
+        classify_syms = pool_syms[:MAX_SYMBOLS]
+
+        results: list[dict] = []
+        for sym in classify_syms:
+            try:
+                r = _classify_symbol(sym, theme, score=score_by_sym.get(sym))
+            except Exception as e:
+                print(f"[theme_ctx] basket classify {sym} failed: {e}", flush=True)
+                r = None
+            if r and r.get("tier") in ("project", "adoption"):
+                results.append(r)
+
+        # Rank: projects first, then adoption; within each, score desc.
+        tier_rank = {"project": 0, "adoption": 1}
+        results.sort(key=lambda r: (tier_rank.get(r.get("tier"), 9), -(r.get("score") or 0.0)))
+        results = results[:max_results]
+
+        outlook = None
+        try:
+            outlook = build_theme_outlook(theme, primary_sector)
+        except Exception as e:
+            print(f"[theme_ctx] basket outlook failed: {e}", flush=True)
+
+        return {"theme": theme, "theme_outlook": outlook, "results": results}
+    except Exception as e:
+        print(f"[theme_ctx] screen_theme_basket fatal (ignored): {e}", flush=True)
+        return None
 
 
 # ══════════════════════════════════════════════════════════════════════════════
