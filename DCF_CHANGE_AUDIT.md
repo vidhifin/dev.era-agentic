@@ -194,8 +194,13 @@ Net: large improvement, 42 fixed vs 9 broken. Full per-name before/after in
     `blend_info`, so the note surfaces with no UI change.
   - `valuation_route.py`: `_VAL_CACHE_VERSION → v4-c6-basegate` (forces recompute).
   - A/B harness: `era-server/_dcf_c6_ab.py` (blended verdict, gate ON vs OFF).
-- **Status: BUILT, compiles. Awaiting deploy + live A/B (`_dcf_c6_ab.py`) to confirm the
-  gated names' BLENDED verdict improves and collateral on good names ≈ 0.**
+- **LIVE A/B VERIFIED (2026-06-14, `_dcf_c6_ab.py`, 2,163 NSE names, gate fired on 190):**
+  Blended-verdict buckets, gate OFF → ON: good 1,323 → 1,371 (**+48**); broken_high
+  155 → 127 (**−28**, −18%); broken_low 394 → 387; high 158 → 150; low 133 → 128. Among the
+  190 gated names, broken_high 46 → 18 and good 84 → 132. **Collateral = 4 names (0.2%)**, all
+  penny/micro (DAVANGERE ₹3.6, ROLLT ₹2.7, RSSOFTWARE/TARAPUR micro) — unreliable regardless.
+  Far below the simulated ~6% because the blend cushions (dropping a bad DCF rarely flips a
+  genuinely good name). **VERDICT: clean win — kept as-is, SHIPPED.**
 
 ## C7 — Under-valuation levers (growth fallback + terminal-ROIC floor) — PARKED
 
