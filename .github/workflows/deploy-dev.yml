@@ -21,7 +21,10 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: deploy-dev
+  # SHARED across deploy-dev + deploy-prod (same constant in both): they deploy to
+  # the same box (shared ~/.npm, pm2, CPU), so only ONE deploy runs at a time; the
+  # other queues. Prevents the dev+prod npm-cache race (ENOTEMPTY on _cacache).
+  group: era-r7g-deploy
   cancel-in-progress: false
 
 jobs:
@@ -68,11 +71,12 @@ jobs:
             ( cd era-server && DB_TARGET=dev ../venv/bin/alembic -c alembic.ini upgrade head )
 
             echo "frontend: clean install + build"
-            # npm cache clean: the lockfile-less install can otherwise reinstall a
-            # corrupted cached transitive (e.g. unist-util-visit missing EXIT/SKIP),
-            # breaking the build non-deterministically. Clearing the cache first
-            # forces a clean re-fetch.
-            ( cd frontend && rm -rf node_modules package-lock.json && npm cache clean --force && npm install && npm run build )
+            # Per-ENV npm cache (npm_config_cache): dev and prod never share ~/.npm,
+            # so neither can corrupt the other's _cacache (defense-in-depth alongside
+            # the shared concurrency group). npm cache clean: the lockfile-less install
+            # can otherwise reinstall a corrupted cached transitive (e.g. unist-util-visit
+            # missing EXIT/SKIP), breaking the build non-deterministically.
+            ( cd frontend && export npm_config_cache="$HOME/.npm-dev" && rm -rf node_modules package-lock.json && npm cache clean --force && npm install && npm run build )
 
             # ecosystem.config.cjs infers role=dev from the ~/era-dev path.
             # Reload ALL procs (api, web, worker) in one command — the proven,
