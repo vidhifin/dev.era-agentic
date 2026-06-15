@@ -27,6 +27,7 @@ import {
   Upload,
   Sparkles,
   Target,
+  Send,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useState, useEffect } from "react";
@@ -336,6 +337,70 @@ function TypewriterText({ text, className }: { text: string; className?: string 
 }
 
 // Live Candlestick Chart Component
+// Animated, streaming AI chat flow for the hero (replaces the old dashboard chart).
+const HERO_QA = [
+  { q: "Is RELIANCE a buy at today's price?", a: "RELIANCE trades near ₹1,432 — about 19% below our blended fair value of ₹1,705. Strong free cash flow and a debt-light balance sheet support the gap. Verdict: accumulate on dips." },
+  { q: "What's HDFC Bank worth on intrinsics?", a: "Our DCF + P/E blend pegs HDFC Bank around ₹1,980 vs ₹1,640 today — roughly 21% upside, with a 16% ROE and stable asset quality." },
+  { q: "Recompute CGPOWER's IV at 27% growth", a: "Re-running our DCF at 27% growth lifts the intrinsic value to about ₹612/share, well above the ₹193 base case — the market is pricing aggressive execution." },
+];
+
+function LiveChatFlow() {
+  const [pair, setPair] = useState(0);
+  const [typed, setTyped] = useState(0);
+  const [showA, setShowA] = useState(false);
+
+  useEffect(() => {
+    setTyped(0); setShowA(false);
+    const t = setTimeout(() => setShowA(true), 650);
+    return () => clearTimeout(t);
+  }, [pair]);
+
+  useEffect(() => {
+    if (!showA) return;
+    const ans = HERO_QA[pair].a;
+    if (typed < ans.length) {
+      const id = setTimeout(() => setTyped((n) => Math.min(n + 2, ans.length)), 20);
+      return () => clearTimeout(id);
+    }
+    const id = setTimeout(() => setPair((p) => (p + 1) % HERO_QA.length), 2600);
+    return () => clearTimeout(id);
+  }, [showA, typed, pair]);
+
+  const ans = HERO_QA[pair].a;
+  const typing = showA && typed < ans.length;
+
+  return (
+    <div className="relative flex h-[400px] flex-col">
+      <div className="flex items-center gap-2 border-b border-border/40 pb-3">
+        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/20 text-primary"><Sparkles className="h-4 w-4" /></span>
+        <span className="text-sm font-semibold text-foreground">Ask Intrynsic</span>
+        <span className="ml-auto flex items-center gap-1.5 font-mono text-[10px] text-emerald-500">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> LIVE
+        </span>
+      </div>
+
+      <div className="flex-1 space-y-3 overflow-hidden py-4">
+        <div className="ml-auto w-fit max-w-[80%] rounded-2xl rounded-br-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">
+          {HERO_QA[pair].q}
+        </div>
+        {showA && (
+          <div className="mr-auto max-w-[90%] rounded-2xl rounded-bl-md border border-border/50 bg-secondary/50 px-4 py-3 text-sm leading-relaxed text-foreground/90">
+            {ans.slice(0, typed)}
+            {typing && <span className="ml-0.5 inline-block h-[14px] w-[6px] translate-y-[2px] bg-primary animate-pulse" />}
+          </div>
+        )}
+      </div>
+
+      <div className="flex items-center gap-2 rounded-xl border border-border/50 bg-secondary/40 px-3 py-2.5">
+        <Mic className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <span className="flex-1 truncate text-xs text-muted-foreground">Start the hunt with a question, or tap the mic to speak…</span>
+        <span className="hidden sm:inline-flex items-center gap-1 rounded-md border border-primary/30 px-2 py-0.5 font-mono text-[10px] text-primary">Cinder ▾</span>
+        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-primary-foreground"><Send className="h-3.5 w-3.5" /></span>
+      </div>
+    </div>
+  );
+}
+
 function LiveCandlestickChart() {
   const candles = [
     { open: 70, close: 60, high: 75, low: 55, bullish: false },
@@ -701,97 +766,9 @@ function HeroSection() {
                   transition={{ duration: 3, repeat: Infinity, ease: "linear" }}
                 />
 
-                {/* Header */}
-                <div className="relative mb-6 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-0">
-                  <div>
-                    <motion.p
-                      className="text-sm text-muted-foreground"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ delay: 1 }}
-                    >
-                      Portfolio Value
-                    </motion.p>
-                    <motion.div
-                      className="flex items-baseline gap-2"
-                      initial={{ opacity: 0, x: -20 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: 1.2 }}
-                    >
-                      <span className="text-2xl sm:text-3xl font-bold text-foreground">₹24,84,293</span>
-                    </motion.div>
-                  </div>
-                  <motion.div
-                    className="flex items-center gap-2 rounded-full bg-primary/20 px-4 py-2 text-sm font-medium text-primary"
-                    initial={{ opacity: 0, scale: 0.8 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ delay: 1.4 }}
-                  >
-                    <motion.div
-                      animate={{ y: [0, -2, 0] }}
-                      transition={{ duration: 1, repeat: Infinity }}
-                    >
-                      <TrendingUp className="h-4 w-4" />
-                    </motion.div>
-                    +12.4% today
-                  </motion.div>
-                </div>
-
-                {/* Live Stock Ticker */}
-                <div className="mb-4 overflow-hidden rounded-xl bg-secondary/30 py-2 sm:py-3 w-full">
-                  <motion.div
-                    animate={{ x: [0, -1200] }}
-                    transition={{ duration: 25, repeat: Infinity, ease: "linear" }}
-                    className="flex gap-8 whitespace-nowrap"
-                  >
-                    {[...stockData, ...stockData].map((stock, i) => (
-                      <motion.div
-                        key={i}
-                        className="flex items-center gap-3 rounded-lg bg-secondary/30 px-3 py-1"
-                        whileHover={{ scale: 1.05, backgroundColor: "rgba(255,255,255,0.1)" }}
-                      >
-                        <span className="font-semibold text-foreground">{stock.symbol}</span>
-                        <span className="text-muted-foreground">₹{stock.price}</span>
-                        <span className={stock.positive ? "text-primary font-medium" : "text-destructive font-medium"}>
-                          {stock.change}
-                        </span>
-                      </motion.div>
-                    ))}
-                  </motion.div>
-                </div>
-
-                {/* Candlestick Chart */}
-                <motion.div
-                  className="mb-6 h-48 rounded-xl bg-secondary/30 p-4 relative overflow-hidden"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ delay: 0.8 }}
-                >
-                  <LiveCandlestickChart />
-                </motion.div>
-
-                {/* Stats Grid with animations */}
-                <div className="grid grid-cols-3 gap-2 sm:gap-4">
-                  {[
-                    { label: "Active Positions", value: 24, icon: BarChart3, suffix: "" },
-                    { label: "Win Rate", value: 87, icon: TrendingUp, suffix: "%" },
-                    { label: "Avg Return", value: 18.2, icon: LineChart, suffix: "%" },
-                  ].map((stat, index) => (
-                    <motion.div
-                      key={stat.label}
-                      className="group rounded-xl bg-secondary/30 p-2 sm:p-4 text-center transition-all hover:bg-secondary/50"
-                      initial={{ opacity: 0, y: 20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: 1.5 + index * 0.1 }}
-                      whileHover={{ scale: 1.02 }}
-                    >
-                      <stat.icon className="mx-auto mb-2 h-5 w-5 text-primary transition-transform group-hover:scale-110" />
-                      <p className="text-lg sm:text-2xl font-bold text-foreground">
-                        <AnimatedCounter value={stat.value} suffix={stat.suffix} />
-                      </p>
-                      <p className="text-[10px] sm:text-xs text-muted-foreground">{stat.label}</p>
-                    </motion.div>
-                  ))}
+                {/* Live AI chat flow (replaces the old portfolio dashboard) */}
+                <div className="relative">
+                  <LiveChatFlow />
                 </div>
               </motion.div>
 

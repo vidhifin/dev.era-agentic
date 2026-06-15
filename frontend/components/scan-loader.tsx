@@ -30,7 +30,7 @@ export function ScanLoader({
 
   useEffect(() => {
     const p = setInterval(
-      () => setPct((v) => (v >= 94 ? 94 : v + Math.random() * 6 + 2)),
+      () => setPct((v) => Math.min(94, v + Math.random() * 6 + 2)),
       240,
     );
     const d = setInterval(() => setDots((v) => (v + 1) % 4), 300);

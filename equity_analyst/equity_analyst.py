@@ -164,7 +164,9 @@ def fetch_beta_moneycontrol(symbol: str) -> Optional[float]:
 
 INDIA_RISK_FREE_RATE   = 0.070   # 10-yr G-Sec yield (update as needed)
 INDIA_MARKET_PREMIUM   = 0.055   # Equity Risk Premium for India (2026 calibrated)
-INDIA_TERMINAL_GROWTH  = 0.050   # Long-term nominal GDP growth
+INDIA_TERMINAL_GROWTH  = 0.060   # Long-run sustainable nominal growth for India (developing
+                                 # economy → above US ~4%; kept below the ~7% risk-free ceiling,
+                                 # NOT the current ~8.9% nominal GDP which won't persist forever)
 INDIA_CORPORATE_TAX    = 0.250   # Effective corporate tax rate
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -1372,6 +1374,12 @@ class FinancialDataExtractor:
         return self.latest('profit_loss', 'Sales') or 0
 
     def ebitda(self) -> float:
+        # Use the migrated EBITDA (operating_profit + other income, Yahoo-matched),
+        # the same figure shown on the Financials tab. Fall back to Operating Profit
+        # for any unmigrated row, then to revenue × OPM%.
+        e = self.latest('profit_loss', 'EBITDA (₹ Cr)')
+        if e:
+            return e
         op = self.latest('profit_loss', 'Operating Profit')
         if op:
             return op
@@ -1980,6 +1988,112 @@ def _lookup_revenue_guidance(symbol: str) -> Optional[float]:
 # VALUATION MODELS
 # ════════════════════════════════════════════════════════════════════════════
 
+def _company_is_cyclical(margin_pct_series) -> bool:
+    """
+    Data-driven cyclicality — measured on the company's own earnings, NOT a blanket
+    sector label. A company is cyclical if its operating margin shows high volatility,
+    a loss year, or a deep peak-to-trough compression over its available history.
+    """
+    m = [x for x in (margin_pct_series or []) if x is not None]
+    if len(m) < 4:
+        return False
+    if any(x < 0 for x in m):                 # any outright loss year → cyclical
+        return True
+    mean = sum(m) / len(m)
+    if mean:
+        var = sum((x - mean) ** 2 for x in m) / len(m)
+        if (var ** 0.5) / abs(mean) > 0.35:   # coefficient of variation > 0.35
+            return True
+    hi, lo = max(m), min(m)
+    if hi > 0 and lo < 0.5 * hi:              # >50% peak-to-trough margin compression
+        return True
+    return False
+
+
+def _normalized_base_fcf(ext, ctype):
+    """
+    Normalized FCFF base (Damodaran):  EBIT(1−tax) + D&A − total Capex − ΔWC.
+    EBIT is taken on a MID-CYCLE (median) operating margin for cyclical companies and
+    a RECENT 3-yr-average margin otherwise — so peak years don't inflate (IndiGo) and
+    a single weak year doesn't deflate the base.
+
+    Returns (base_fcf, note) or None. Returns None — so the caller falls back to the
+    existing median/latest/mean FCF logic — when any required input is missing OR when
+    the normalized base is non-positive (heavy-capex names where FCFF DCF isn't valid).
+    """
+    try:
+        rev = ext.revenue()
+        opm = [x for x in (ext.last_n('profit_loss', 'OPM %', 6) or []) if x is not None]
+
+        cap_series = ext.get_series('cash_flow', 'Capital Expenditure') or []
+        capex_vals = [abs(v) for v in cap_series if v is not None]
+        if not capex_vals:
+            inv = ext.get_series('cash_flow', 'Cash from Invest') or []
+            capex_vals = [abs(min(v, 0)) for v in inv if v is not None]
+
+        # ── Required inputs — without these we fall back to the legacy method ──
+        if not rev or rev <= 0 or len(opm) < 3 or not capex_vals:
+            return None
+        capex = _stats.median(capex_vals)   # smooth investment spikes across the cycle
+
+        # ── Margin basis: recent vs mid-cycle, with a TURNAROUND GUARD ──
+        # A volatile-margin company whose margins are structurally RISING (turnaround /
+        # scaling) must not be dragged down by its own low early-year margins — use the
+        # recent average, not the median. Only true down-cyclicals get the median.
+        recent3  = opm[-3:]
+        recent_m = sum(recent3) / len(recent3)
+        older    = opm[:-3] if len(opm) > 3 else []
+        older_m  = (sum(older) / len(older)) if older else recent_m
+        trending_up = recent_m > older_m * 1.15          # margins structurally improving
+
+        if _company_is_cyclical(opm) and not trending_up:
+            s = sorted(opm); n = len(s)
+            mid_opm = s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+            tag = "mid-cycle (median) margin — cyclical"
+        elif _company_is_cyclical(opm):
+            mid_opm = recent_m
+            tag = "recent 3-yr-avg margin — turnaround (rising margins)"
+        else:
+            mid_opm = recent_m
+            tag = "recent 3-yr-avg margin"
+
+        norm_op = rev * mid_opm / 100.0                  # normalized operating profit (~EBITDA)
+        dep     = ext.latest('profit_loss', 'Depreciation') or 0
+
+        # ── MAINTENANCE-CAPEX FLOOR for heavy reinvestors ──
+        # Smoothed capex far above depreciation is GROWTH capex, whose payoff is already
+        # embedded in the growth rate. Deducting it in full double-penalizes FCFF and
+        # guts capital-intensive names (RELIANCE/Jio). Cap the deduction at 2× D&A.
+        if dep and dep > 0 and capex > 2.0 * dep:
+            capex = 2.0 * dep
+            tag  += " · capex→2× D&A (heavy reinvestor)"
+
+        ebit    = norm_op - dep
+        nopat   = ebit * (1 - INDIA_CORPORATE_TAX)
+
+        # ΔWC (optional) — working-capital days × revenue change; 0 when unavailable.
+        dwc = 0.0
+        try:
+            wcd = ext.last_n('profit_loss', 'Working Capital Days', 2) or []
+            rev_s = ext.last_n('profit_loss', 'Sales', 2) or ext.last_n('profit_loss', 'Revenue', 2) or []
+            if wcd and len(rev_s) >= 2 and rev_s[-2]:
+                dwc = (wcd[-1] / 365.0) * (rev - rev_s[-2])
+        except Exception:
+            dwc = 0.0
+
+        base = nopat + dep - capex - dwc
+        if base <= 0:
+            return None   # non-positive steady-state FCFF → let the legacy logic handle it
+
+        note = (f"Normalized FCFF = EBIT(1−tax)+D&A−Capex−ΔWC · {tag} "
+                f"(OPM {mid_opm:.1f}%, Capex ₹{capex:,.0f} Cr)")
+        print(f"[DCF] {tag}: normalized base FCF ₹{base:,.0f} Cr (OPM {mid_opm:.1f}%)", flush=True)
+        return (base, note)
+    except Exception as e:
+        print(f"[DCF] normalized base FCF failed → fallback: {e}", flush=True)
+        return None
+
+
 class DCFModel:
     """Discounted Cash Flow — for Manufacturing & Infrastructure"""
 
@@ -1998,7 +2112,18 @@ class DCFModel:
         yrs    = self.o.get('projection_years', 10)
 
         fcf_h  = ext.fcf_series(5)
-        if len(fcf_h) >= 3:
+        _base_override = self.o.get('base_fcf')
+        # Normalized FCFF base (mid-cycle margin) — only when all inputs are present and
+        # the base is positive; otherwise _norm_base is None and we fall through to the
+        # legacy median/latest/mean logic exactly as before.
+        _norm_base = None if _base_override is not None else _normalized_base_fcf(ext, self.ctype)
+        if _base_override is not None:
+            # Explicit user/scenario starting free cash flow (₹ crore).
+            base       = float(_base_override)
+            fcf_method = "Base FCF from explicit scenario override"
+        elif _norm_base is not None:
+            base, fcf_method = _norm_base
+        elif len(fcf_h) >= 3:
             # Base FCF selection (Damodaran):
             #   - Pure median suits cyclical commodity companies (normalises price cycles)
             #   - For structurally growing businesses, median understates current run-rate
@@ -2068,15 +2193,28 @@ class DCFModel:
         if symbol:
             guided_growth = _lookup_revenue_guidance(symbol)
 
-        if guided_growth is not None:
+        _forced = self.o.get('force_high_growth')
+        if _forced is not None:
+            # Explicit user/scenario growth (e.g. from the chat "what-if" tool) is
+            # authoritative — bypass the guidance lookup AND the 3–20% clamp so the
+            # requested rate is used exactly as given.
+            h_grow = float(_forced)
+            print(f"[DCF] Revenue growth from explicit scenario override: {h_grow*100:.1f}%")
+        elif guided_growth is not None:
             h_grow = guided_growth
             print(f"[DCF] Revenue growth from guidance: {h_grow*100:.1f}% (overrides historical CAGR)")
         else:
             hist_cagr = ext.cagr(rev_h) or 0.10
             h_grow    = self.o.get('high_growth', hist_cagr * 0.80)
-            h_grow    = max(min(h_grow, 0.20), 0.03)   # cap 20%, floor 3%
+            # GROWTH FLOOR: cyclicals caught at a trough show a depressed (even negative)
+            # trailing CAGR — a deep cyclical mean-reverts UP, so it should not be modeled
+            # growing slower than the long-run economy. Floor cyclicals at the terminal
+            # rate; structural growers keep the standard 3% floor.
+            _cyc_opm = [x for x in (ext.last_n('profit_loss', 'OPM %', 6) or []) if x is not None]
+            _floor   = tg if _company_is_cyclical(_cyc_opm) else 0.03
+            h_grow    = max(min(h_grow, 0.20), _floor)   # cap 20%, floor 3% (tg if cyclical)
             print(f"[DCF] Revenue growth from historical CAGR: {h_grow*100:.1f}%"
-                  f" (no guidance found for {symbol or 'unknown'})")
+                  f" (no guidance found for {symbol or 'unknown'}, floor {_floor*100:.0f}%)")
 
         # Growth schedule
         gr = []
@@ -2140,6 +2278,28 @@ class DCFModel:
         iv_ps      = eq_cr / sh if sh else 0
         px         = ext.km.get('current_price', 0)
 
+        # ── C6 base-FCF plausibility gate ──────────────────────────────────────
+        # We FLAG (never silently alter) an implausible base so the blend can drop /
+        # down-weight the DCF. Trips when base FCF is an implausible share of revenue,
+        # or the company is a penny / micro-revenue name where the cash-flow base is
+        # not trustworthy. Fairly-valued names have a sane base and pass through.
+        _rev_latest   = rev_h[-1] if rev_h else None
+        _base_pct_rev = (100.0 * base / _rev_latest) if (_rev_latest and _rev_latest > 0) else None
+        _base_reliable, _base_flag = True, ""
+        if _base_pct_rev is not None and _base_pct_rev > 50.0:
+            _base_reliable = False
+            _base_flag = (f"DCF set aside: the cash-flow base works out to {_base_pct_rev:.0f}% of "
+                          f"revenue — implausibly high, so the input looks like a one-off or data "
+                          f"artifact rather than sustainable cash flow.")
+        elif px and 0 < px < 5:
+            _base_reliable = False
+            _base_flag = ("DCF set aside: this is a penny stock (price below ₹5), where the "
+                          "cash-flow base isn't reliable enough to value on a DCF.")
+        elif _rev_latest is not None and 0 <= _rev_latest < 50:
+            _base_reliable = False
+            _base_flag = ("DCF set aside: revenue is under ₹50 Cr — too small for a dependable "
+                          "cash-flow valuation, so we lean on the other methods instead.")
+
         details = {
             'Beta (equity sensitivity)': f"{beta:.2f}",
             'WACC (%)':               f"{wacc*100:.2f}%",
@@ -2181,6 +2341,9 @@ class DCFModel:
             '_fcf_h':       list(fcf_h),
             '_rev_h':       list(rev_h),
             '_base':        base,
+            '_base_reliable': _base_reliable,
+            '_base_flag':     _base_flag,
+            '_base_pct_rev':  _base_pct_rev,
             '_h_grow':      h_grow,
             '_rev_cagr':    _rev_cagr,
             '_pv_fcf_sum':  _pv_fcf_sum,
@@ -3657,7 +3820,20 @@ def generate_explanation(cname: str, ctype: str, results: List[ValuationResult],
     roe = km.get('roe', 0)
     roce = km.get('roce', 0)
 
-    valid = [r for r in results if r.iv > 0 and r.verdict != 'Insufficient Data']
+    # ── C6 base-FCF plausibility gate: keep an unreliable-base DCF OUT of the blend ──
+    # The DCF still appears in the per-model breakdown; it's simply not counted in the
+    # blended IV, and is flagged with a plain-English reason. Fairly-valued names have a
+    # sane base and are never touched.
+    _c6_dropped = {}
+    _blend_src  = []
+    for r in results:
+        if (r.method or '').upper().startswith('DCF') and r.details.get('_base_reliable') is False:
+            _c6_dropped[r.method] = r.details.get('_base_flag') or \
+                "DCF set aside: the cash-flow base looks unreliable for this company."
+        else:
+            _blend_src.append(r)
+
+    valid = [r for r in _blend_src if r.iv > 0 and r.verdict != 'Insufficient Data']
     ivs   = [r.iv for r in valid]
 
     # ── H1 fix: sector-aware, reliability-weighted blend ─────────────────────
@@ -3676,7 +3852,7 @@ def generate_explanation(cname: str, ctype: str, results: List[ValuationResult],
             from equity_analyst.model_weight_resolver import resolve_blend, verdict_from
         except ImportError:
             from model_weight_resolver import resolve_blend, verdict_from
-        blend = resolve_blend(results, nse_sector=nse_sector, ctype=ctype,
+        blend = resolve_blend(_blend_src, nse_sector=nse_sector, ctype=ctype,
                               payout_pct=payout_pct)
     except Exception:
         blend = None
@@ -3708,6 +3884,10 @@ def generate_explanation(cname: str, ctype: str, results: List[ValuationResult],
         low_iv  = min(ivs) if ivs else px
         high_iv = max(ivs) if ivs else px
         avg_iv  = sum(ivs) / len(ivs) if ivs else px
+
+    # ── C6: record the set-aside DCF in the blend breakdown (shown, not counted) ──
+    for _m, _note in _c6_dropped.items():
+        blend_info[_m] = {'in_blend': False, 'reason': _note}
 
     upside  = (avg_iv - px) / px * 100 if px else 0
 
