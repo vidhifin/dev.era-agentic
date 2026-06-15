@@ -2063,8 +2063,17 @@ def _normalized_base_fcf(ext, ctype):
 
         if _company_is_cyclical(opm) and not is_turnaround:
             s = sorted(opm); n = len(s)
-            mid_opm = s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
-            tag = "mid-cycle (median) margin — cyclical"
+            _median_opm = s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+            # C8 refinement: the rolled-over check normalizes a PASSED PEAK *down* to
+            # mid-cycle. If the company was rising-but-not-sustained yet its recent margin
+            # is already at/below mid-cycle, it's in a trough — not at a peak — so the median
+            # would *raise* it. Don't inflate; keep the conservative recent margin.
+            if trending_up and _median_opm >= recent_m:
+                mid_opm = recent_m
+                tag = "recent 3-yr-avg margin — cyclical (recent ≤ mid-cycle, not inflated)"
+            else:
+                mid_opm = _median_opm
+                tag = "mid-cycle (median) margin — cyclical"
         elif _company_is_cyclical(opm):
             mid_opm = recent_m
             tag = "recent 3-yr-avg margin — turnaround (rising, sustained margins)"
