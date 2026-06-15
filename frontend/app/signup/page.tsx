@@ -313,11 +313,9 @@ export default function SignupPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (step === 1) { setStep(2); return; }
-
     setLoading(true);
     try {
-      if (step === 2) {
+      if (step === 1) {
         if (authType === "email") {
           const res = await fetch("/api/auth/send-email-otp", {
             method: "POST",
@@ -330,8 +328,8 @@ export default function SignupPage() {
           await sendPhoneOtp();
         }
         setResendCooldown(60);
-        setStep(3);
-      } else if (step === 3) {
+        setStep(2);
+      } else if (step === 2) {
         if (authType === "email") {
           const res = await fetch("/api/auth/verify-email-otp", {
             method: "POST",
@@ -502,7 +500,7 @@ export default function SignupPage() {
                 </div>
                 {/* Step indicator */}
                 <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: "6px" }}>
-                  {[1, 2, 3].map((n) => (
+                  {[1, 2].map((n) => (
                     <div key={n} style={{ width: n === step ? "20px" : "6px", height: "6px", borderRadius: "99px", background: n <= step ? "oklch(0.80 0.155 82)" : "oklch(0.80 0.155 82 / 0.15)", transition: "all 0.35s cubic-bezier(0.4,0,0.2,1)" }} />
                   ))}
                 </div>
@@ -510,7 +508,7 @@ export default function SignupPage() {
 
               {/* Progress bar */}
               <div style={{ height: "2px", background: "oklch(0.80 0.155 82 / 0.08)", borderRadius: "99px", marginBottom: "36px", overflow: "hidden" }}>
-                <div style={{ height: "100%", width: step === 1 ? "33%" : step === 2 ? "66%" : "100%", background: "linear-gradient(90deg, oklch(0.80 0.155 82), #8a9870)", borderRadius: "99px", transition: "width 0.5s cubic-bezier(0.4,0,0.2,1)" }} />
+                <div style={{ height: "100%", width: step === 1 ? "50%" : "100%", background: "linear-gradient(90deg, oklch(0.80 0.155 82), #8a9870)", borderRadius: "99px", transition: "width 0.5s cubic-bezier(0.4,0,0.2,1)" }} />
               </div>
 
               {/* Error banner */}
@@ -528,14 +526,14 @@ export default function SignupPage() {
                   <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px" }}>
                     <div style={{ width: "4px", height: "4px", borderRadius: "50%", background: "oklch(0.80 0.155 82)" }} />
                     <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "9px", color: "var(--muted-foreground)", letterSpacing: "0.3em", textTransform: "uppercase" }}>
-                      {step === 1 ? "Step 1 of 3 — Your Details" : step === 2 ? "Step 2 of 3 — Your Plan" : "Step 3 of 3 — Verify"}
+                      {step === 1 ? "Step 1 of 2 — Your Details" : "Step 2 of 2 — Verify"}
                     </span>
                   </div>
                   <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "30px", fontWeight: 700, color: "var(--foreground)", lineHeight: 1.15, marginBottom: "8px" }}>
-                    {step === 1 ? "Create your account." : step === 2 ? "Choose your tier." : "Verify your account."}
+                    {step === 1 ? "Create your account." : "Verify your account."}
                   </h2>
                   <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "13px", color: "var(--muted-foreground)" }}>
-                    {step === 1 ? "Join 50,000+ investors using Intrynsic." : step === 2 ? "You can upgrade or downgrade anytime." : `Enter the 6-digit code sent to your ${authType === "email" ? "email" : "phone"}.`}
+                    {step === 1 ? "Join 50,000+ investors using Intrynsic." : `Enter the 6-digit code sent to your ${authType === "email" ? "email" : "phone"}.`}
                   </p>
                 </div>
 
@@ -667,68 +665,13 @@ export default function SignupPage() {
 
                     <button type="submit" className="submit-btn" disabled={!form.agree} style={{ marginTop: "6px" }}>
                       <span style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}>
-                        Continue to Plan Selection
+                        {loading ? "Sending code…" : "Continue"}
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
                       </span>
                     </button>
                   </form>
-                ) : step === 2 ? (
-                  /* ────── STEP 2 ────── */
-                  <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                    {PLANS.map((p) => (
-                      <div key={p.id} className={`plan-card ${plan === p.id ? "active-plan" : ""}`} onClick={() => setPlan(p.id)}>
-                        {p.tag && (
-                          <div style={{ position: "absolute", top: "-1px", right: "16px", fontFamily: "'DM Mono', monospace", fontSize: "9px", fontWeight: 600, color: "var(--primary-foreground)", background: "oklch(0.80 0.155 82)", padding: "3px 10px", letterSpacing: "0.1em", textTransform: "uppercase", borderRadius: "0 0 6px 6px" }}>
-                            {p.tag}
-                          </div>
-                        )}
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "12px" }}>
-                          <div>
-                            <div style={{ fontFamily: "'Playfair Display', serif", fontSize: "16px", fontWeight: 700, color: "var(--foreground)", marginBottom: "3px" }}>{p.id}</div>
-                            <div style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "11px", color: "var(--muted-foreground)" }}>{p.desc}</div>
-                          </div>
-                          <div style={{ textAlign: "right" }}>
-                            <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "20px", fontWeight: 600, color: p.accent }}>{p.price}</span>
-                            <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)" }}>{p.period}</span>
-                          </div>
-                        </div>
-                        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                          {p.features.map((f) => (
-                            <div key={f} style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke={p.accent} strokeWidth="2.5">
-                                <polyline points="2,6 5,9 10,3"/>
-                              </svg>
-                              <span style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "12px", color: "var(--muted-foreground)" }}>{f}</span>
-                            </div>
-                          ))}
-                        </div>
-                        {/* Selection indicator */}
-                        <div style={{ position: "absolute", top: "16px", right: p.tag ? "16px" : "16px", marginTop: p.tag ? "20px" : "0" }}>
-                          <div style={{ width: "18px", height: "18px", borderRadius: "50%", border: `1.5px solid ${plan === p.id ? p.accent : "var(--glass-border)"}`, background: plan === p.id ? `oklch(0.80 0.155 82 / 0.1)` : "transparent", display: "flex", alignItems: "center", justifyContent: "center", transition: "all 0.2s" }}>
-                            {plan === p.id && <div style={{ width: "8px", height: "8px", borderRadius: "50%", background: p.accent }} />}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-
-                    <div style={{ display: "flex", gap: "10px", marginTop: "6px" }}>
-                      <button type="button" className="ghost-btn" onClick={() => setStep(1)}>← Back</button>
-                      <button type="submit" className="submit-btn" disabled={loading} style={{ flex: 1 }}>
-                        {loading
-                          ? <span style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}>
-                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ animation: "spin 1s linear infinite" }}><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
-                              Creating Account…
-                            </span>
-                          : <span style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}>
-                              Create Account
-                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
-                            </span>
-                        }
-                      </button>
-                    </div>
-                  </form>
                 ) : (
-                  /* ────── STEP 3 ────── */
+                  /* ────── STEP 2 — VERIFY ────── */
                   <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
                     <div>
                       <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>One-Time Password</label>
