@@ -75,27 +75,12 @@ jobs:
             ( cd frontend && rm -rf node_modules package-lock.json && npm cache clean --force && npm install && npm run build )
 
             # ecosystem.config.cjs infers role=dev from the ~/era-dev path.
-            # API + web reload every deploy. The data-worker is reloaded ONLY when
-            # idle (no 'running' data_runs row for dev) so a deploy never kills an
-            # in-flight copy-swap; if it must be reloaded it re-queues its job on
-            # shutdown (data_worker._on_signal). New worker code applies on the next
-            # idle deploy.
-            pm2 startOrReload ecosystem.config.cjs --update-env --only era-api-dev,era-web-dev
-            if ! pm2 describe era-data-worker-dev >/dev/null 2>&1; then
-              echo "worker not running — starting it"
-              pm2 startOrReload ecosystem.config.cjs --update-env --only era-data-worker-dev || echo "worker start failed (non-fatal)"
-            else
-              # Reload the worker UNLESS it's confirmed busy (a positive running-count).
-              # idle (0) / unknown (empty/error) → reload, so a flaky check never leaves
-              # the worker on stale code. Reloading mid-job is safe: data_worker._on_signal
-              # re-queues the in-flight run.
-              RUNNING=$(ERA_ROLE=dev ./venv/bin/python3 worker_busy_count.py 2>/dev/null)
-              if [ "$RUNNING" -gt 0 ] 2>/dev/null; then
-                echo "worker busy (running=$RUNNING) — skipping reload to let the job finish"
-              else
-                echo "worker idle/unknown (got '${RUNNING:-}') — reloading for new code"
-                pm2 startOrReload ecosystem.config.cjs --update-env --only era-data-worker-dev || echo "worker reload failed (non-fatal)"
-              fi
-            fi
+            # Reload ALL procs (api, web, worker) in one command — the proven,
+            # reliable path. Reloading the worker mid-job is SAFE: data_worker._on_signal
+            # re-queues the in-flight run on the reload signal (SIGINT), and the worker's
+            # kill_timeout (ecosystem.config.cjs) gives that re-queue time to commit.
+            # (An earlier skip-if-busy guard here proved fragile and kept failing the
+            # deploy; the graceful re-queue handler makes the simple reload-all safe.)
+            pm2 startOrReload ecosystem.config.cjs --update-env
             pm2 save
             echo "Dev deploy complete."
