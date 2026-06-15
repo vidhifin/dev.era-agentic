@@ -81,17 +81,17 @@ jobs:
             # shutdown (data_worker._on_signal). New worker code applies on the next
             # idle deploy.
             pm2 startOrReload ecosystem.config.cjs --update-env --only era-api-dev,era-web-dev
-            if pm2 describe era-data-worker-dev >/dev/null 2>&1; then
-              RUNNING=$(ERA_ROLE=dev ./venv/bin/python3 -c "import sys;sys.path.insert(0,'.');sys.path.insert(0,'era-server');from db.engine import CacheSessionLocal;from db.models import DataRun;from sqlalchemy import select,func;s=CacheSessionLocal();n=s.execute(select(func.count()).select_from(DataRun).where(DataRun.status=='running',DataRun.env=='dev')).scalar();s.close();print(int(n or 0))" 2>/dev/null || echo BUSY)
+            if ! pm2 describe era-data-worker-dev >/dev/null 2>&1; then
+              echo "worker not running — starting it"
+              pm2 startOrReload ecosystem.config.cjs --update-env --only era-data-worker-dev || echo "worker start failed (non-fatal)"
+            else
+              RUNNING=$(ERA_ROLE=dev ./venv/bin/python3 worker_busy_count.py 2>/dev/null || echo 999)
               if [ "$RUNNING" = "0" ]; then
                 echo "worker idle — reloading for new code"
-                pm2 startOrReload ecosystem.config.cjs --update-env --only era-data-worker-dev
+                pm2 startOrReload ecosystem.config.cjs --update-env --only era-data-worker-dev || echo "worker reload failed (non-fatal)"
               else
-                echo "worker busy (running=$RUNNING) — skipping reload; new code applies after it drains"
+                echo "worker busy (running=$RUNNING) — skipping reload; new code applies on the next idle deploy"
               fi
-            else
-              echo "worker not running — starting it"
-              pm2 startOrReload ecosystem.config.cjs --update-env --only era-data-worker-dev
             fi
             pm2 save
             echo "Dev deploy complete."
