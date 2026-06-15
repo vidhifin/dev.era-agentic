@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Print the count of 'running' data_runs for THIS env (role from ERA_ROLE/DB_TARGET).
 
-Used by the deploy workflows to decide whether to reload the data-worker: reload
-only when this prints 0 (idle), so a deploy never kills an in-flight copy-swap.
-On ANY error it prints a large sentinel (999) so the caller treats the worker as
-busy and skips the reload — we never reload a worker we can't prove is idle.
+Used by the deploy workflows to decide whether to reload the data-worker. The
+caller reloads the worker UNLESS this prints a positive integer (a confirmed
+in-flight job). On idle it prints 0; on ANY error it exits non-zero with NO count
+on stdout — so the caller (which treats empty/non-numeric as "reload") never
+leaves the worker stranded on stale code. Reloading mid-job is safe: the worker's
+SIGTERM/SIGINT handler re-queues the running job rather than failing it.
 """
 import sys
 from pathlib import Path
@@ -24,6 +26,8 @@ try:
             select(func.count()).select_from(DataRun).where(
                 DataRun.status == "running", DataRun.env == role)).scalar()
     print(int(n or 0))
-except Exception as e:  # noqa: BLE001 — fail safe: unknown ⇒ "busy" ⇒ skip reload
+except Exception as e:  # noqa: BLE001 — error ⇒ emit no count ⇒ caller reloads
+    # (idle/unknown → reload; the graceful re-queue handler protects any job, so we
+    # never leave the worker on stale code because of a transient check failure).
     print(f"worker_busy_count error: {e}", file=sys.stderr)
-    print(999)
+    sys.exit(1)
