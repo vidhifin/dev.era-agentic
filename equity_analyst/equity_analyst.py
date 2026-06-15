@@ -169,6 +169,11 @@ INDIA_TERMINAL_GROWTH  = 0.060   # Long-run sustainable nominal growth for India
                                  # NOT the current ~8.9% nominal GDP which won't persist forever)
 INDIA_CORPORATE_TAX    = 0.250   # Effective corporate tax rate
 
+# C8: a rolled-over cyclical (margins already declining from a peak) must NOT be treated
+# as a turnaround. When True, the turnaround path also requires the latest margin to still
+# sit near the historical peak (sustained). Set False to restore pre-C8 behaviour (A/B).
+TURNAROUND_REQUIRE_SUSTAINED = True
+
 # ════════════════════════════════════════════════════════════════════════════
 # DAMODARAN EMERGING MARKETS BETA DATASET  (January 2026)
 # Source: Aswath Damodaran, pages.stern.nyu.edu/~adamodar/pc/datasets/betaemerg.xls
@@ -2046,13 +2051,32 @@ def _normalized_base_fcf(ext, ctype):
         older_m  = (sum(older) / len(older)) if older else recent_m
         trending_up = recent_m > older_m * 1.15          # margins structurally improving
 
-        if _company_is_cyclical(opm) and not trending_up:
+        # ── C8: distinguish a genuine TURNAROUND from a POST-PEAK CYCLICAL ──────
+        # Both show "recent > older". The difference is shape: a real turnaround is
+        # still AT/NEAR its margin high (sustained), whereas a cyclical that has rolled
+        # over from a peak (e.g. IndiGo 23.7→22.4→14.1) has already turned down. Only the
+        # sustained case keeps the recent margin; a rolled-over cyclical is normalized to
+        # the mid-cycle median so we don't value it off a passed peak.
+        _peak = max(opm) if opm else 0.0
+        sustained = (opm[-1] >= 0.80 * _peak) if _peak > 0 else True
+        is_turnaround = trending_up and (sustained or not TURNAROUND_REQUIRE_SUSTAINED)
+
+        if _company_is_cyclical(opm) and not is_turnaround:
             s = sorted(opm); n = len(s)
-            mid_opm = s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
-            tag = "mid-cycle (median) margin — cyclical"
+            _median_opm = s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+            # C8 refinement: the rolled-over check normalizes a PASSED PEAK *down* to
+            # mid-cycle. If the company was rising-but-not-sustained yet its recent margin
+            # is already at/below mid-cycle, it's in a trough — not at a peak — so the median
+            # would *raise* it. Don't inflate; keep the conservative recent margin.
+            if trending_up and _median_opm >= recent_m:
+                mid_opm = recent_m
+                tag = "recent 3-yr-avg margin — cyclical (recent ≤ mid-cycle, not inflated)"
+            else:
+                mid_opm = _median_opm
+                tag = "mid-cycle (median) margin — cyclical"
         elif _company_is_cyclical(opm):
             mid_opm = recent_m
-            tag = "recent 3-yr-avg margin — turnaround (rising margins)"
+            tag = "recent 3-yr-avg margin — turnaround (rising, sustained margins)"
         else:
             mid_opm = recent_m
             tag = "recent 3-yr-avg margin"
