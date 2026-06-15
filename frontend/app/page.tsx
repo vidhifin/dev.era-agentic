@@ -84,13 +84,25 @@ export function Navigation() {
           {/* Desktop Nav Links */}
           <div className="hidden items-center gap-8 md:flex">
             {["Features", "How it Works", "Pricing", "Blog", "FAQ"].map((item) => (
-              <Link
-                key={item}
-                href={`/${item.toLowerCase().replace(/ /g, "-")}`}
-                className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {item}
-              </Link>
+              item === "Pricing" ? (
+                // Pricing is shown but intentionally not clickable for now (no plan/payment flow).
+                <span
+                  key={item}
+                  aria-disabled="true"
+                  title="Coming soon"
+                  className="text-sm text-muted-foreground/50 cursor-not-allowed select-none"
+                >
+                  {item}
+                </span>
+              ) : (
+                <Link
+                  key={item}
+                  href={`/${item.toLowerCase().replace(/ /g, "-")}`}
+                  className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {item}
+                </Link>
+              )
             ))}
           </div>
 
@@ -159,13 +171,24 @@ export function Navigation() {
         >
           <div className="space-y-4 px-4 py-6">
             {["Features", "How it Works", "Pricing", "Blog", "FAQ"].map((item) => (
-              <Link
-                key={item}
-                href={`/${item.toLowerCase().replace(/ /g, "-")}`}
-                className="block text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {item}
-              </Link>
+              item === "Pricing" ? (
+                <span
+                  key={item}
+                  aria-disabled="true"
+                  title="Coming soon"
+                  className="block text-muted-foreground/50 cursor-not-allowed select-none"
+                >
+                  {item}
+                </span>
+              ) : (
+                <Link
+                  key={item}
+                  href={`/${item.toLowerCase().replace(/ /g, "-")}`}
+                  className="block text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {item}
+                </Link>
+              )
             ))}
             <div className="flex flex-col gap-3 pt-4">
               {user ? (
@@ -1451,7 +1474,6 @@ export function Footer() {
                 title: "Product",
                 links: [
                   { label: "About Intrynsic", href: "/about" },
-                  { label: "Pricing", href: "/pricing" },
                   { label: "FAQs", href: "/faq" },
                 ],
               },
