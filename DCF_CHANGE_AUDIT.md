@@ -202,6 +202,25 @@ Net: large improvement, 42 fixed vs 9 broken. Full per-name before/after in
   Far below the simulated ~6% because the blend cushions (dropping a bad DCF rarely flips a
   genuinely good name). **VERDICT: clean win — kept as-is, SHIPPED.**
 
+## C8 — Turnaround guard: exclude post-peak cyclicals (BUILT, A/B pending)
+
+- **Trigger:** IndiGo is flagged cyclical, but the G1 turnaround guard overrode the mid-cycle
+  median and valued it on its recent **near-peak** margin (OPM 20.1% → base ₹14,402 Cr) — the
+  exact "valuing a cyclical off the peak" error the normalization is meant to prevent. A
+  V-shaped cyclical recovery satisfies "recent > older," so G1 misreads it as a turnaround.
+- **Fix:** the turnaround path now also requires the margin to be **sustained** — the latest
+  year must be ≥ 80% of the historical peak (still at/near its high), not rolled over. A
+  cyclical that has already turned down (IndiGo 23.7→22.4→14.1; latest 14.1 < 0.80×23.7) no
+  longer qualifies → it gets the mid-cycle median. A genuine turnaround still climbing (latest
+  at/near its high) is preserved.
+- **Where:** `equity_analyst.py` `_normalized_base_fcf` (+ module toggle
+  `TURNAROUND_REQUIRE_SUSTAINED`, default True; set False to restore pre-C8 for the A/B).
+- **Expected:** IndiGo flips turnaround→median (base ₹14,402 → ₹9,308, IV down toward ~₹5,800,
+  a more conservative/correct cyclical read). CG Power preserved if still climbing.
+- **A/B:** `era-server/_dcf_c8_ab.py` — OFF (pre-C8) vs ON, count turnaround→median flips, the
+  bucket shift, and spotlight INDIGO/CGPOWER.
+- **Status: BUILT, compiles. Awaiting A/B run + decision before keeping.**
+
 ## C7 — Under-valuation levers (growth fallback + terminal-ROIC floor) — PARKED
 
 - Replace the flat 3% no-guidance growth floor with a sector/quality-aware fallback; floor the
