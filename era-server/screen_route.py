@@ -570,12 +570,12 @@ async def nl_screen(body: ScreenRequest):
                 if secs:
                     primary_sector = Counter(secs).most_common(1)[0][0]
 
-            # Pass the structured screen's symbols as the candidate pool ONLY when
-            # the screen meaningfully narrowed the universe (a category basket OR a
-            # WHERE filter). A bare "top by market cap" fallback (no where, no
-            # category) shouldn't constrain the cross-symbol search.
-            narrowed = bool(cat_label) or bool(where)
-            cand_syms = syms if narrowed else None
+            # Always bound the semantic pool to the screen's own returned symbols —
+            # never scan the entire chunk corpus. The whole-universe path computed a
+            # double cosine + window-sort over every ingested chunk and could blow past
+            # the request timeout → "Screen failed". Restricting to the candidate rows
+            # keeps the cosine query fast and the screen robust.
+            cand_syms = syms or None
 
             basket = screen_theme_basket(query, cat_label, cand_syms, primary_sector)
             if basket is not None:
