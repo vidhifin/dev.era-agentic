@@ -130,6 +130,79 @@ Net: large improvement, 42 fixed vs 9 broken. Full per-name before/after in
 - **Verify after deploy:** an NSE name (e.g. RELIANCE) values normally; a BSE-only symbol
   returns the polite block on the page, the stream, the Excel link, and SOTP.
 
+## C6 — Base-FCF plausibility gate (SCOPED, not yet built)
+
+- **Goal:** stop the dangerous over-valuations (IV ≫ CMP) caused by an implausible base FCF,
+  by validating the base for EVERY stock before the DCF runs. Applied universally — fairly
+  valued names already have a sane base and pass through untouched (that is the design test).
+- **Why universal, not just on flagged names:** you can't know a name is over/under-valued
+  until AFTER IV is computed, by which point the bad base already produced the bad number.
+  The guard must sit on the base, pre-DCF, for all names. (Confirmed by Mukul.)
+
+- **Diagnosis that drives this (NSE universe, `_dcf_param_diagnosis.py`):** base FCF as % of
+  revenue is the #1 driver in both tails — good median 8.7%, broken_high 14.2% (p90 104%,
+  p95 789%), broken_low 6.9%. Beta/WACC are second-order.
+
+- **Calibration finding (IMPORTANT — refines the design):** a symmetric base/rev band is
+  BLUNT. Good names span p5=2.4% … p95=31.4%, overlapping the broken cohorts. A `[3%,35%]`
+  band disturbs **12% of good names** while catching only 31% of broken_high / 22% of
+  broken_low. So:
+  - **Ceiling side = clean & shippable.** Good names top out ~31%; broken_high runs to
+    100%–27,550%. A **generous ceiling (~50% of revenue)** catches the egregious shells with
+    ≈0 collateral on good names. Plus a **penny/size guard** (suppress DCF when revenue or
+    price is below a floor) for the ₹1–6 shells printing ₹millions IVs.
+  - **Floor side = NOT in this gate.** Good (p5 2.4%) and broken_low (p5 1.2%) overlap too
+    much; a base floor would wrongly lift fair names. Under-valuation goes to SEPARATE levers
+    (growth fallback replacing flat 3%; terminal-ROIC floor) — tracked as C7, not here.
+
+- **Action when tripped (design choice):** do NOT silently cap the base (distorts borderline
+  names). Instead **flag the DCF as low-confidence → suppress it / down-weight it in the
+  blend**, and surface a clear note. Dovetails with the reliability-weighted-blend lever.
+
+- **Proposed thresholds (to be A/B-tuned, NOT final):** base/rev ceiling ≈ 50%; revenue floor
+  and price/penny floor TBD from the data; non-positive base for a *profitable* company → also
+  low-confidence.
+- **Where:** `equity_analyst.py` — a plausibility check around `_normalized_base_fcf` /
+  `DCFModel.run()` base selection, emitting a confidence flag in `details`; blend consumes it
+  in `valuation_route` / resolver.
+- **A/B RESULT (simulated on the diagnosis CSV — gate suppresses, so no re-run needed):**
+
+  | gate (ceiling%, penny<₹, rev<₹Cr) | tripped | broken_high caught | good collateral |
+  |---|---|---|---|
+  | 50% only | 72 | 30/177 (17%) | 18 (2.2%) |
+  | 50%, <5, <50Cr | 213 | 56/177 (32%) | 48 (5.8%) |
+  | 50%, <10, <100Cr | 330 | 73/177 (41%) | 89 (10.7%) |
+  | 35%, <10, <100Cr | 354 | 80/177 (45%) | 99 (11.9%) |
+
+  - Honest read: a base gate is a SAFETY RAIL, not a broken_high cure. Median broken_high has
+    base/rev only 14.2% (normal) — its over-valuation is low WACC (9.8%) + 68% terminal share,
+    NOT the base. Only the egregious tail (base/rev 100%–27,550%, the ₹2 shells) has a bad base.
+  - "Collateral" is mostly penny/micro names whose DCF is unreliable anyway → suppressing it is
+    prudent, so the real downside is smaller than the % implies.
+  - **Recommended: 50% ceiling + light penny guard (<₹5 & <₹50Cr rev)** — catches the 56 worst
+    incl. every absurd ₹-million shell at ~6% (mostly appropriate) collateral. Frame as
+    "never display an absurd DCF," not a broken_high fix.
+- **CONFIRMED & BUILT (2026-06-14, Mukul):** thresholds = base/rev > 50% OR price < ₹5 OR
+  revenue < ₹50 Cr → flag DCF low-confidence; action = **drop DCF from the blend + show a
+  plain-English note** (DCF still appears in the per-model breakdown, just not counted).
+- **Implementation:**
+  - `equity_analyst.py` → `DCFModel.run()`: computes `_base_reliable` / `_base_flag` /
+    `_base_pct_rev` in `details` (flags only — never alters the base).
+  - `equity_analyst.py` → `generate_explanation()`: a DCF with `_base_reliable is False` is
+    excluded from `_blend_src` (so it's out of `resolve_blend` AND the legacy fallback) and
+    recorded in `blend_info` as set-aside with the reason. Frontend already renders
+    `blend_info`, so the note surfaces with no UI change.
+  - `valuation_route.py`: `_VAL_CACHE_VERSION → v4-c6-basegate` (forces recompute).
+  - A/B harness: `era-server/_dcf_c6_ab.py` (blended verdict, gate ON vs OFF).
+- **Status: BUILT, compiles. Awaiting deploy + live A/B (`_dcf_c6_ab.py`) to confirm the
+  gated names' BLENDED verdict improves and collateral on good names ≈ 0.**
+
+## C7 — Under-valuation levers (growth fallback + terminal-ROIC floor) — PARKED
+
+- Replace the flat 3% no-guidance growth floor with a sector/quality-aware fallback; floor the
+  terminal ROIC so a temporarily depressed-ROIC name isn't crushed to ~0. Separate from C6;
+  scope later if C6 lands well.
+
 ## C4 — Beta / WACC correctness (in progress)
 
 - **Approved:** Mukul (chat), 2026-06-14. **Status: VERIFYING PREMISE before any code.**

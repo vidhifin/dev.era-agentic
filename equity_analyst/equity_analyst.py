@@ -2278,6 +2278,28 @@ class DCFModel:
         iv_ps      = eq_cr / sh if sh else 0
         px         = ext.km.get('current_price', 0)
 
+        # ── C6 base-FCF plausibility gate ──────────────────────────────────────
+        # We FLAG (never silently alter) an implausible base so the blend can drop /
+        # down-weight the DCF. Trips when base FCF is an implausible share of revenue,
+        # or the company is a penny / micro-revenue name where the cash-flow base is
+        # not trustworthy. Fairly-valued names have a sane base and pass through.
+        _rev_latest   = rev_h[-1] if rev_h else None
+        _base_pct_rev = (100.0 * base / _rev_latest) if (_rev_latest and _rev_latest > 0) else None
+        _base_reliable, _base_flag = True, ""
+        if _base_pct_rev is not None and _base_pct_rev > 50.0:
+            _base_reliable = False
+            _base_flag = (f"DCF set aside: the cash-flow base works out to {_base_pct_rev:.0f}% of "
+                          f"revenue — implausibly high, so the input looks like a one-off or data "
+                          f"artifact rather than sustainable cash flow.")
+        elif px and 0 < px < 5:
+            _base_reliable = False
+            _base_flag = ("DCF set aside: this is a penny stock (price below ₹5), where the "
+                          "cash-flow base isn't reliable enough to value on a DCF.")
+        elif _rev_latest is not None and 0 <= _rev_latest < 50:
+            _base_reliable = False
+            _base_flag = ("DCF set aside: revenue is under ₹50 Cr — too small for a dependable "
+                          "cash-flow valuation, so we lean on the other methods instead.")
+
         details = {
             'Beta (equity sensitivity)': f"{beta:.2f}",
             'WACC (%)':               f"{wacc*100:.2f}%",
@@ -2319,6 +2341,9 @@ class DCFModel:
             '_fcf_h':       list(fcf_h),
             '_rev_h':       list(rev_h),
             '_base':        base,
+            '_base_reliable': _base_reliable,
+            '_base_flag':     _base_flag,
+            '_base_pct_rev':  _base_pct_rev,
             '_h_grow':      h_grow,
             '_rev_cagr':    _rev_cagr,
             '_pv_fcf_sum':  _pv_fcf_sum,
@@ -3795,7 +3820,20 @@ def generate_explanation(cname: str, ctype: str, results: List[ValuationResult],
     roe = km.get('roe', 0)
     roce = km.get('roce', 0)
 
-    valid = [r for r in results if r.iv > 0 and r.verdict != 'Insufficient Data']
+    # ── C6 base-FCF plausibility gate: keep an unreliable-base DCF OUT of the blend ──
+    # The DCF still appears in the per-model breakdown; it's simply not counted in the
+    # blended IV, and is flagged with a plain-English reason. Fairly-valued names have a
+    # sane base and are never touched.
+    _c6_dropped = {}
+    _blend_src  = []
+    for r in results:
+        if (r.method or '').upper().startswith('DCF') and r.details.get('_base_reliable') is False:
+            _c6_dropped[r.method] = r.details.get('_base_flag') or \
+                "DCF set aside: the cash-flow base looks unreliable for this company."
+        else:
+            _blend_src.append(r)
+
+    valid = [r for r in _blend_src if r.iv > 0 and r.verdict != 'Insufficient Data']
     ivs   = [r.iv for r in valid]
 
     # ── H1 fix: sector-aware, reliability-weighted blend ─────────────────────
@@ -3814,7 +3852,7 @@ def generate_explanation(cname: str, ctype: str, results: List[ValuationResult],
             from equity_analyst.model_weight_resolver import resolve_blend, verdict_from
         except ImportError:
             from model_weight_resolver import resolve_blend, verdict_from
-        blend = resolve_blend(results, nse_sector=nse_sector, ctype=ctype,
+        blend = resolve_blend(_blend_src, nse_sector=nse_sector, ctype=ctype,
                               payout_pct=payout_pct)
     except Exception:
         blend = None
@@ -3846,6 +3884,10 @@ def generate_explanation(cname: str, ctype: str, results: List[ValuationResult],
         low_iv  = min(ivs) if ivs else px
         high_iv = max(ivs) if ivs else px
         avg_iv  = sum(ivs) / len(ivs) if ivs else px
+
+    # ── C6: record the set-aside DCF in the blend breakdown (shown, not counted) ──
+    for _m, _note in _c6_dropped.items():
+        blend_info[_m] = {'in_blend': False, 'reason': _note}
 
     upside  = (avg_iv - px) / px * 100 if px else 0
 
