@@ -313,6 +313,10 @@ export default function SignupPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (step === 1 && !form.agree) {
+      setError("Please accept the Terms of Service and Privacy Policy to continue.");
+      return;
+    }
     setLoading(true);
     try {
       if (step === 1) {
@@ -648,7 +652,7 @@ export default function SignupPage() {
                     {/* Terms */}
                     <label style={{ display: "flex", alignItems: "flex-start", gap: "10px", cursor: "pointer", userSelect: "none" }}>
                       <div onClick={() => setForm({ ...form, agree: !form.agree })}
-                        style={{ width: "16px", height: "16px", borderRadius: "4px", border: `1px solid ${form.agree ? "oklch(0.80 0.155 82 / 0.45)" : "var(--glass-border)"}`, background: form.agree ? "oklch(0.80 0.155 82 / 0.12)" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "all 0.2s", cursor: "pointer", marginTop: "1px" }}>
+                        style={{ width: "18px", height: "18px", borderRadius: "4px", border: `1.5px solid ${form.agree ? "oklch(0.80 0.155 82 / 0.8)" : "oklch(0.80 0.155 82 / 0.6)"}`, background: form.agree ? "oklch(0.80 0.155 82 / 0.18)" : "oklch(0.80 0.155 82 / 0.06)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, transition: "all 0.2s", cursor: "pointer", marginTop: "1px" }}>
                         {form.agree && (
                           <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="oklch(0.80 0.155 82)" strokeWidth="2.5" style={{ animation: "checkPop 0.25s cubic-bezier(0.34,1.56,0.64,1) both" }}>
                             <polyline points="2,6 5,9 10,3"/>
@@ -663,7 +667,7 @@ export default function SignupPage() {
                       </span>
                     </label>
 
-                    <button type="submit" className="submit-btn" disabled={!form.agree} style={{ marginTop: "6px" }}>
+                    <button type="submit" className="submit-btn" disabled={loading} style={{ marginTop: "6px" }}>
                       <span style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px" }}>
                         {loading ? "Sending code…" : "Continue"}
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
