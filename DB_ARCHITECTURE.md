@@ -35,6 +35,32 @@ its read-only handle via a generation counter — no restart). Atomic, no downti
 and instantly revertible (`swap_writer.py --rollback` swaps `.prev` back). A single
 per-env worker + `FOR UPDATE SKIP LOCKED` job claiming guarantees one writer at a time.
 
+### One write path — everything enqueues, the worker executes
+There is exactly **one** way the analytics DB is written, and **one** place each
+concern lives:
+
+- **DB-path resolution** → `db_config.resolve_live_db(role)` is the *single* resolver.
+  Order: `ERA_LIVE_DB` override → `LOCAL_DB_PATH` (what the API opens, per-env) →
+  role-derived (`dev`→`india_market_dev.duckdb`, `prod`→`india_market.duckdb`), then
+  `realpath`. **No script hardcodes a path and none reads the deploy checkout symlink**
+  (a deploy can repoint that symlink at the prod file — which once made a dev run clobber
+  prod). `data_worker._live_db()` is a thin call to it.
+- **Copy-swap engine** → `swap_writer.copy_swap` only, and the *only caller* is the
+  worker (`data_worker.py`). Scripts never call it directly anymore.
+- **Triggering** → `trigger_job.py` is the one entrypoint (the CLI twin of the console's
+  `POST /api/admin/data/run`): it inserts a `data_runs` row (`trigger=cron`,
+  `triggered_by=cron:<name>`, `env=role`, params) and `--wait`s for the worker.
+  Cron `.sh` scripts are now thin wrappers that `source cron_lib.sh` (does the one
+  role decision + `run_job`) and enqueue — `server_update`, `cron_refresh_financials`,
+  `refresh_universe`, `cap_refresh`, `refresh_chunk`, `backfill_splits`, `rescrape_stale`.
+  Side-tasks (MotherDuck sync, S3 upload, Slack) stay in the wrapper and run after the
+  job, reading the swapped-in DB read-only.
+- **Audit** (who/when/output) → the `data_runs` row the worker updates: status,
+  `started_at`/`finished_at`, `exit_code`, `host`, `rows_*`, `log_excerpt`. Cron runs and
+  console runs are now indistinguishable in the audit except by `trigger`/`triggered_by`,
+  and both surface in `/admin/data-ops`. A write job in the **prod** env refuses to enqueue
+  without `--confirm-prod-write`.
+
 ---
 
 ## Analytics tables (`india_market.duckdb`)

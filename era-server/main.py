@@ -56,6 +56,7 @@ from nse_ingest_route     import router as nse_ingest_router
 from feedback_route       import router as feedback_router
 from data_quality_route   import router as data_quality_router
 from data_ops_route        import router as data_ops_router
+from completeness_route     import router as completeness_router
 from internal_route        import router as internal_router
 from screen_route         import router as screen_router
 from google_auth_route    import router as google_auth_router
@@ -220,6 +221,7 @@ app.include_router(blog_router)
 app.include_router(options_screener_router)
 app.include_router(data_quality_router)
 app.include_router(data_ops_router)
+app.include_router(completeness_router)
 app.include_router(internal_router)
 
 

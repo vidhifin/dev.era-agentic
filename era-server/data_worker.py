@@ -33,24 +33,20 @@ from sqlalchemy import select
 
 sys.path.insert(0, str(_REPO))
 import swap_writer                                # type: ignore
+import db_config                                  # type: ignore — single DB-path resolver
 
 ROLE = (os.getenv("ERA_ROLE") or os.getenv("DB_TARGET") or "prod").strip().lower()
 HOST = socket.gethostname()
 POLL = float(os.getenv("ERA_WORKER_POLL", "5"))
 TOKEN = os.getenv("ERA_INTERNAL_TOKEN", "").strip() or None
-_MARKET_DB = _REPO / "india_market.duckdb"
 _DQ_DB = _REPO / "data_quality.duckdb"
 
 
 def _live_db() -> str:
-    # Prefer ERA_LIVE_DB, then LOCAL_DB_PATH (what the API itself uses — set
-    # per-env in .env, so dev points at its OWN copy), then the checkout symlink.
-    # Using LOCAL_DB_PATH keeps the worker and the API on the SAME file even if a
-    # deploy rewrites the symlink.
-    p = (os.getenv("ERA_LIVE_DB", "").strip()
-         or os.getenv("LOCAL_DB_PATH", "").strip()
-         or str(_MARKET_DB))
-    return os.path.realpath(p)
+    # Single source of truth for the live DB path — role-aware, override-able,
+    # never the deploy checkout symlink. (ERA_LIVE_DB → LOCAL_DB_PATH → role-
+    # derived prod/dev file; see db_config.resolve_live_db.)
+    return db_config.resolve_live_db(ROLE)
 
 
 def _reopen_urls() -> list[str]:

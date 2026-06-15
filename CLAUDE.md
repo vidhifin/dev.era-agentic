@@ -154,11 +154,18 @@ generation counter — no restart, no downtime). Revert = `swap_writer.py --roll
 - **Change-log**: overwrites of existing good data are snapshotted to S3
   (`changelogs/<date>/<run>.csv`) + indexed in Postgres `changelog_entries` — browsable + revertible.
 - **dev-DB isolation**: dev uses its own `india_market_dev.duckdb` copy; prod uses the
-  canonical file. Scripts/worker resolve the live DB **by role** (`LOCAL_DB_PATH` /
-  `*era-dev*` path check), NOT the deploy-reset checkout symlink.
-- The cron `.sh` jobs (`server_update`, `cron_refresh_financials`, `refresh_universe`,
-  `cap_refresh`) now copy-swap too (no API-stop downtime). See **`DB_ARCHITECTURE.md`**
-  for the Postgres tables + migrations.
+  canonical file. The live DB is resolved in exactly one place — **`db_config.resolve_live_db(role)`**
+  (`ERA_LIVE_DB` → `LOCAL_DB_PATH` → role-derived prod/dev file, realpath'd), NOT the
+  deploy-reset checkout symlink and NOT a hardcoded path. `data_worker._live_db()` calls it.
+- **One write path**: every analytics write — console **and** cron — enqueues a `data_runs`
+  job that the single per-env worker runs via `swap_writer.copy_swap` (the worker is the only
+  caller of the engine; no script writes in place or stops the API). Crons are thin wrappers:
+  they `source cron_lib.sh` (one role decision + `run_job`) and call **`trigger_job.py`** (CLI
+  twin of `POST /api/admin/data/run`; `--wait`s, refuses a prod write without
+  `--confirm-prod-write`). Converted: `server_update`, `cron_refresh_financials`,
+  `refresh_universe`, `cap_refresh`, `refresh_chunk`, `backfill_splits`, `rescrape_stale`.
+  Who/when/output is audited in `data_runs` for both cron and console runs. See
+  **`DB_ARCHITECTURE.md`** ("One write path") for details + migrations.
 
 ## Testing & CI — keep tests in sync with code/DB
 

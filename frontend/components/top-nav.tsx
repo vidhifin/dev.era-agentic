@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import {
   LayoutDashboard, Filter, FileText, Briefcase, Calculator,
   ChevronDown, Star, Lightbulb, Activity, TrendingUp, Layers, BookOpen,
-  User, LogOut, ShieldAlert, Menu, X,
+  User, LogOut, ShieldAlert, ClipboardCheck, Menu, X,
 } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
 import { Badge } from "@/components/ui/badge";
@@ -188,6 +188,11 @@ export function TopNav() {
                 {user?.is_admin && (
                   <Link href="/admin/data-quality" className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm hover:bg-secondary/60">
                     <ShieldAlert className="h-4 w-4" /> Data Quality
+                  </Link>
+                )}
+                {user?.is_admin && (
+                  <Link href="/admin/completeness" className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm hover:bg-secondary/60">
+                    <ClipboardCheck className="h-4 w-4" /> Completeness
                   </Link>
                 )}
                 <div className="px-1 py-1"><ThemeToggle /></div>
