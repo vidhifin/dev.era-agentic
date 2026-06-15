@@ -545,13 +545,45 @@ async def nl_screen(body: ScreenRequest):
     except Exception as e:
         return JSONResponse({"error": f"SQL error: {e}", "generated_sql": sql}, status_code=400)
 
+    out_rows = [[str(v) if v is not None else "" for v in r] for r in rows]
+
+    # ── 4. Thematic context (optional, best-effort) ───────────────────────────
+    # If the query carries a qualitative THEME (e.g. "AI", "solar", "defence"),
+    # add a grounded+cited one-liner per company and one theme/sector-outlook line.
+    # Pure numeric/sector screens get nothing. Never let this break the screen.
+    theme = None
+    theme_outlook = None
+    theme_context: dict = {}
+    try:
+        from screen_theme_context import annotate_theme
+        sym_i = result_cols.index("symbol") if "symbol" in result_cols else -1
+        sec_i = result_cols.index("sector") if "sector" in result_cols else -1
+        if sym_i >= 0:
+            syms = [r[sym_i] for r in out_rows if r[sym_i]]
+            primary_sector = None
+            if sec_i >= 0:
+                from collections import Counter
+                secs = [r[sec_i] for r in out_rows if r[sec_i] and r[sec_i] != "N/A"]
+                if secs:
+                    primary_sector = Counter(secs).most_common(1)[0][0]
+            ann = annotate_theme(query, cat_label, syms, primary_sector)
+            if ann:
+                theme         = ann.get("theme")
+                theme_outlook = ann.get("theme_outlook")
+                theme_context = ann.get("theme_context") or {}
+    except Exception as e:
+        print(f"[screen] theme annotation skipped: {e}", flush=True)
+
     return {
         "columns":        result_cols,
-        "rows":           [[str(v) if v is not None else "" for v in r] for r in rows],
+        "rows":           out_rows,
         "total":          len(rows),
         "ms":             ms,
         "explanation":    expl,
         "generated_sql":  sql,
         "where_clause":   where,
         "category_match": cat_label,
+        "theme":          theme,
+        "theme_outlook":  theme_outlook,
+        "theme_context":  theme_context,
     }

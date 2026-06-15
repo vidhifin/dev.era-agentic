@@ -26,6 +26,12 @@ const SIMPLE_MAX_COLS = 7;
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
+interface ThemeContext {
+  symbol: string;
+  line: string;
+  source: string | null;
+}
+
 interface ScreenResponse {
   columns: string[];
   rows: string[][];
@@ -35,6 +41,9 @@ interface ScreenResponse {
   generated_sql?: string;
   where_clause?: string;
   category_match?: string | null;
+  theme?: string | null;
+  theme_outlook?: string | null;
+  theme_context?: Record<string, ThemeContext>;
 }
 
 // Example natural-language queries to seed the box.
@@ -166,6 +175,19 @@ function SimpleScreenerCards({
             <p className="mt-2 text-sm leading-relaxed">
               {buildPlainSummary(String(name || symbol), String(sector), get)}
             </p>
+
+            {(() => {
+              const tc = result.theme_context?.[String(symbol).toUpperCase()];
+              if (!tc?.line) return null;
+              return (
+                <div className="mt-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2">
+                  <p className="text-xs leading-relaxed text-foreground/90">{tc.line}</p>
+                  {tc.source && (
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">Source: {tc.source}</p>
+                  )}
+                </div>
+              );
+            })()}
 
             {chipIdxs.length > 0 && (
               <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -343,6 +365,23 @@ export function ScreenerView() {
           <div>
             <p className="font-semibold">Screen failed</p>
             <p className="mt-0.5 text-destructive/80">{error}</p>
+          </div>
+        </div>
+      )}
+
+      {/* ── Theme / sector outlook (thematic screens only) ── */}
+      {result && !error && result.theme_outlook && (
+        <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
+          <div className="flex items-start gap-2.5">
+            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <div>
+              {result.theme && (
+                <p className="text-xs font-semibold uppercase tracking-wider text-primary">
+                  {result.theme} outlook
+                </p>
+              )}
+              <p className="mt-0.5 text-sm leading-relaxed text-foreground/90">{result.theme_outlook}</p>
+            </div>
           </div>
         </div>
       )}
