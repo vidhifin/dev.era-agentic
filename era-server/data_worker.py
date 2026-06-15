@@ -16,6 +16,7 @@ Env:
 from __future__ import annotations
 
 import os
+import signal
 import socket
 import sys
 import time
@@ -266,7 +267,46 @@ def _finish(run_id: str, res: dict):
         s.commit()
 
 
+# The run currently executing — set while a job runs so a shutdown signal can put
+# it back on the queue instead of leaving it orphaned.
+_CURRENT_RUN_ID: str | None = None
+
+
+def _requeue_current(reason: str) -> None:
+    """On graceful shutdown (deploy reload / pm2 restart), put the in-flight run
+    BACK on the queue so the next worker re-runs it — instead of it being reclaimed
+    as 'failed'. All jobs are idempotent/resumable (re-scrape, copy-swap from the
+    live file, chunked refresh ledger), so re-running from scratch is safe."""
+    rid = _CURRENT_RUN_ID
+    if not rid:
+        return
+    try:
+        with CacheSessionLocal() as s:
+            r = s.get(DataRun, rid)
+            if r and r.status == "running":
+                r.status = "queued"
+                r.started_at = None
+                r.host = None
+                r.worker_pid = None
+                r.error = None
+                s.commit()
+                print(f"[worker:{ROLE}] re-queued {rid} on shutdown ({reason})", flush=True)
+    except Exception as e:  # noqa: BLE001 — best-effort; a hard kill falls back to _reclaim_stale
+        print(f"[worker:{ROLE}] shutdown re-queue failed for {rid}: {e}", flush=True)
+
+
+def _on_signal(signum, _frame):
+    _requeue_current(f"signal {signum}")
+    sys.exit(0)
+
+
 def main() -> int:
+    # Graceful shutdown: a deploy reload (pm2 sends SIGINT) or restart (SIGTERM)
+    # re-queues the running job rather than killing it. Needs the worker's pm2
+    # kill_timeout to be generous enough for the re-queue UPDATE (see ecosystem).
+    signal.signal(signal.SIGTERM, _on_signal)
+    signal.signal(signal.SIGINT, _on_signal)
+    global _CURRENT_RUN_ID
     print(f"[worker:{ROLE}] starting on {HOST}; live_db={_live_db()}; "
           f"reopen={_reopen_urls()}", flush=True)
     _reclaim_stale()
@@ -282,12 +322,14 @@ def main() -> int:
             time.sleep(POLL)
             continue
         run_id, job_type, params = claim
+        _CURRENT_RUN_ID = run_id
         print(f"[worker:{ROLE}] running {job_type} ({run_id})", flush=True)
         try:
             res = _run_job(run_id, job_type, params)
         except Exception as e:  # noqa: BLE001
             res = {"ok": False, "error": repr(e)}
         _finish(run_id, res)
+        _CURRENT_RUN_ID = None
         print(f"[worker:{ROLE}] {job_type} ({run_id}) → {res.get('ok')}", flush=True)
 
 

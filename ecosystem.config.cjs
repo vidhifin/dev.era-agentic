@@ -46,6 +46,10 @@ const worker = (port) => ({
   },
   autorestart: true,
   max_restarts: 10,
+  // On reload/restart pm2 sends SIGINT then SIGKILLs after kill_timeout. Give the
+  // worker room to re-queue its in-flight job (data_worker._on_signal) before the
+  // hard kill, so a deploy never leaves a job stranded.
+  kill_timeout: 15000,
 });
 
 const apps = role === "dev"
