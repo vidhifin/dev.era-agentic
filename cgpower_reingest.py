@@ -39,6 +39,7 @@ import ingest_company as ic
 ic.ANNUAL_REPORT_MAX = 2      # latest 2 ARs
 ic.CONCALL_MAX       = 200    # effectively "all" concalls + transcripts in window
 ic.CORP_ANN_MAX      = 200    # effectively "all" corporate announcements in window
+ic.INVESTOR_PRES_MAX = 50     # effectively "all" investor/analyst presentations in window
 ic.LOOKBACK_DAYS     = 800    # ~Apr-2024 → now → covers all of 2025 + 2026
 
 argv = ["ingest_company.py", "CGPOWER", "--force"]

@@ -100,10 +100,26 @@ CONCALL_KEYWORDS = [
     "earning call", "earning conference",
     "q1 call", "q2 call", "q3 call", "q4 call",
 ]
+# Investor / analyst presentations — filed on NSE as corporate announcements but
+# crowded out by the generic top-N grab, so they get their own keyword filter.
+# These decks carry the management-stated TAM, segment growth %, capacity and
+# order-book-duration slides that financial filings omit — the single highest-value
+# source for explaining the residual between DCF intrinsic value and market price.
+PRESENTATION_KEYWORDS = [
+    "investor presentation", "analyst presentation", "investor/analyst presentation",
+    "investor & analyst presentation", "investor and analyst presentation",
+    "earnings presentation", "results presentation", "quarterly presentation",
+    "corporate presentation", "investor deck", "earnings deck",
+    "presentation to investors", "presentation to analysts",
+    "presentation made to", "presentation to be made",
+    "investor update presentation", "company presentation",
+]
+
 LOOKBACK_DAYS      = 730  # 2 years
 ANNUAL_REPORT_MAX  = 2    # latest N annual reports only
 CONCALL_MAX        = 5    # top N most recent concall PDFs
 CORP_ANN_MAX       = 5    # top N most recent corp announcements
+INVESTOR_PRES_MAX  = 6    # top N most recent investor/analyst presentation PDFs
 
 # ── Embedding config ──────────────────────────────────────────────────────────
 EMBED_MODEL   = "text-embedding-3-small"
@@ -362,6 +378,82 @@ def fetch_concall_urls(session: requests.Session, symbol: str,
         log.debug("", exc_info=True)
 
     log.info(f"  → {len(docs)} concall PDF(s) found (capped at {CONCALL_MAX})")
+    return docs
+
+
+def fetch_investor_presentation_urls(session: requests.Session, symbol: str,
+                                      log: logging.Logger) -> list[dict]:
+    """Returns the INVESTOR_PRES_MAX most recent investor/analyst presentation PDFs
+    within the lookback window. Same corporate-announcements feed as concalls, but
+    filtered on PRESENTATION_KEYWORDS so the TAM/segment-growth decks aren't crowded
+    out by the generic top-N corp-announcement grab.
+    """
+    url    = f"{NSE_BASE}/api/corporate-announcements?index=equities&symbol={url_quote(symbol)}"
+    cutoff = datetime.now() - timedelta(days=LOOKBACK_DAYS)
+    log.info(f"\n[INVESTOR PRESENTATIONS] Fetching top {INVESTOR_PRES_MAX}: {url}")
+    docs = []
+    try:
+        time.sleep(1.5)  # Add delay to avoid rate limiting
+        r = session.get(url, timeout=15)
+        log.debug(f"  HTTP {r.status_code}  ({len(r.content)} bytes)")
+        if r.status_code != 200:
+            log.warning(f"  Non-200 response: {r.status_code}")
+            return docs
+        data = r.json()
+        rows = data if isinstance(data, list) else data.get("data", [])
+        log.debug(f"  Total announcement records: {len(rows)}")
+
+        passed_date = 0
+        passed_kw   = 0
+        passed_pdf  = 0
+
+        for row in rows:
+            if len(docs) >= INVESTOR_PRES_MAX:
+                break
+
+            ann_date = _parse_nse_date(row.get("an_dt", "") or row.get("sort_date", ""))
+            if ann_date < cutoff:
+                continue
+            passed_date += 1
+
+            text = _ann_text(row)
+            if not any(kw in text for kw in PRESENTATION_KEYWORDS):
+                continue
+            passed_kw += 1
+
+            if not _ann_has_pdf(row):
+                log.debug(f"  Keyword match but no PDF: {row.get('desc','')[:80]}")
+                continue
+            passed_pdf += 1
+
+            att  = row.get("attchmntFile", "")
+            purl = _resolve_url(att) if att else None
+            if not purl:
+                continue
+
+            label = (row.get("desc", "") or row.get("subject", ""))[:100]
+            docs.append({
+                "doc_type":    "investor_presentation",
+                "url":         purl,
+                "fiscal_year": None,
+                "doc_date":    ann_date.strftime("%Y-%m-%d"),
+                "label":       label,
+                "raw_meta":    json.dumps(row, default=str),
+            })
+            log.info(f"  ✓ Investor presentation [{ann_date.date()}]: {label[:60]}")
+
+        log.debug(f"  Funnel: {len(rows)} total → {passed_date} in 2yr → "
+                  f"{passed_kw} keyword match → {passed_pdf} have PDF → "
+                  f"{len(docs)} kept (cap={INVESTOR_PRES_MAX})")
+
+    except Exception as e:
+        log.error(f"  Exception fetching investor presentations: {e}")
+        if 'r' in locals():
+            resp_text = r.text[:500] if r.text else "<empty response>"
+            log.error(f"  Response preview: {resp_text}")
+        log.debug("", exc_info=True)
+
+    log.info(f"  → {len(docs)} investor presentation PDF(s) found (capped at {INVESTOR_PRES_MAX})")
     return docs
 
 
@@ -848,14 +940,32 @@ def main():
     all_docs = []
     all_docs += fetch_annual_report_urls(session, symbol, log)
     time.sleep(0.5)
+    # Investor presentations first so that, if a deck is also keyword-matched as a
+    # concall/corp-ann, the URL-dedup below keeps the richer presentation typing.
+    all_docs += fetch_investor_presentation_urls(session, symbol, log)
+    time.sleep(0.5)
     if not args.skip_concalls:
         all_docs += fetch_concall_urls(session, symbol, log)
         time.sleep(0.5)
     all_docs += fetch_corp_ann_urls(session, symbol, log)
 
+    # Dedup by attachment URL — the same PDF can surface under multiple filters
+    # (e.g. a results deck matching both presentation and concall keywords). Keep
+    # the first occurrence, which by ordering above prefers investor_presentation.
+    seen_urls = set()
+    deduped   = []
+    for d in all_docs:
+        u = (d.get("url") or "").split("?")[0].lower()
+        if u and u in seen_urls:
+            log.debug(f"  Dedup: dropping duplicate {d['doc_type']} URL {d['url']}")
+            continue
+        seen_urls.add(u)
+        deduped.append(d)
+    all_docs = deduped
+
     log.info(f"\n  Total documents discovered: {len(all_docs)}")
     log.info(f"  Breakdown:")
-    for dt in ["annual_report", "concall", "corp_ann"]:
+    for dt in ["annual_report", "investor_presentation", "concall", "corp_ann"]:
         n = sum(1 for d in all_docs if d["doc_type"] == dt)
         if n:
             log.info(f"    {dt:<20}: {n}")
