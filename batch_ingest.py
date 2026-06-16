@@ -50,9 +50,11 @@ from ingest_company import (
     embed_chunks,
     extract_text,
     fetch_annual_report_urls,
+    fetch_bse_document_urls,
     fetch_concall_urls,
     fetch_corp_ann_urls,
     get_openai_client,
+    make_bse_session,
     make_doc_id,
     make_nse_session,
     mark_failed,
@@ -275,6 +277,7 @@ def _ingest_symbol(
     ingested_ids:   set[str],   # pre-loaded set of already-ingested doc_ids
     s3_pdf_bucket:  str | None = None,   # P1: archive originals here before delete
     exchange:       str = "NSE",
+    bse_code:       str | None = None,   # P3: required when exchange == "BSE"
 ) -> dict:
     """
     Worker function — runs in a thread pool.
@@ -293,24 +296,32 @@ def _ingest_symbol(
         elapsed_s    = 0.0,
     )
 
-    # NSE session — limited concurrency via semaphore
-    with _nse_semaphore:
-        session = make_nse_session(log)
-        time.sleep(0.3)
-
     sym_dir = DOCS_DIR / symbol
     sym_dir.mkdir(parents=True, exist_ok=True)
 
-    # Discover docs
-    with _nse_semaphore:
-        all_docs  = fetch_annual_report_urls(session, symbol, log)
-        time.sleep(0.3)
-    if not skip_concalls:
+    # Discover docs — BSE (by scrip code) or NSE (by symbol). Concurrency-capped.
+    if exchange == "BSE":
+        if not bse_code:
+            log.warning(f"  [{symbol}] no bse_code — skipping BSE ingest")
+            result["elapsed_s"] = time.time() - t0
+            return result
         with _nse_semaphore:
-            all_docs += fetch_concall_urls(session, symbol, log)
+            session  = make_bse_session(log)
+            all_docs = fetch_bse_document_urls(session, str(bse_code), symbol, log)
             time.sleep(0.3)
-    with _nse_semaphore:
-        all_docs += fetch_corp_ann_urls(session, symbol, log)
+    else:
+        with _nse_semaphore:
+            session = make_nse_session(log)
+            time.sleep(0.3)
+        with _nse_semaphore:
+            all_docs  = fetch_annual_report_urls(session, symbol, log)
+            time.sleep(0.3)
+        if not skip_concalls:
+            with _nse_semaphore:
+                all_docs += fetch_concall_urls(session, symbol, log)
+                time.sleep(0.3)
+        with _nse_semaphore:
+            all_docs += fetch_corp_ann_urls(session, symbol, log)
 
     for doc in all_docs:
         doc_id = make_doc_id(symbol, doc["doc_type"], doc["url"])
@@ -516,6 +527,15 @@ def main() -> None:
                 {"rows_fetched": 0, "rows_affected": 0, "docs_ok": 0, "docs_failed": 0, "symbols": 0}))
         return
 
+    # ── P3: symbol → bse_code map (needed when exchange=BSE) ──────────────────
+    code_map: dict[str, str] = {}
+    if exchange == "BSE" and Path(india_db).exists():
+        conn = duckdb.connect(str(india_db), read_only=True)
+        code_map = {r[0]: str(r[1]) for r in conn.execute(
+            "SELECT symbol, bse_code FROM companies WHERE exchange='BSE' AND bse_code IS NOT NULL").fetchall()}
+        conn.close()
+        log.info("Loaded %d BSE scrip codes", len(code_map))
+
     # ── Pre-load ingested doc_ids (avoids per-worker DB reads) ───────────────
     ingested_ids: set[str] = set()
     if not args.force and Path(db_path).exists():
@@ -567,6 +587,7 @@ def main() -> None:
                     ingested_ids,
                     s3_pdf_bkt,
                     exchange,
+                    code_map.get(sym),
                 ): sym
                 for sym in batch
             }

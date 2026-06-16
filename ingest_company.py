@@ -562,6 +562,106 @@ def _download_raw(session: requests.Session, url: str, dest: Path,
         return False
 
 
+# ── BSE doc discovery (P3) ──────────────────────────────────────────────────────
+# BSE-listed companies (keyed by numeric bse_code) — the NSE APIs don't cover them.
+# Announcements come from api.bseindia.com AnnSubCategoryGetData (browser headers,
+# no session cookies); the PDF lives at xml-data/corpfiling/AttachLive|AttachHis/<file>.
+BSE_API_BASE   = "https://api.bseindia.com/BseIndiaAPI/api"
+BSE_ATTACH     = "https://www.bseindia.com/xml-data/corpfiling/AttachLive/"
+BSE_ATTACH_HIS = "https://www.bseindia.com/xml-data/corpfiling/AttachHis/"
+BSE_HEADERS = {
+    "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"),
+    "Accept":          "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Accept-Encoding": "gzip, deflate",   # NOT br (see NSE_HEADERS note)
+    "Referer":         "https://www.bseindia.com/",
+    "Origin":          "https://www.bseindia.com",
+}
+
+
+def make_bse_session(log: logging.Logger) -> requests.Session:
+    log.info("\n[BSE] Initialising session...")
+    session = requests.Session()
+    session.headers.update(BSE_HEADERS)
+    try:
+        session.get("https://www.bseindia.com/", timeout=15)   # warm cookies (best-effort)
+        time.sleep(0.4)
+    except Exception as e:
+        log.warning(f"  BSE session warm warning: {e}")
+    return session
+
+
+def fetch_bse_document_urls(session: requests.Session, bse_code: str, symbol: str,
+                            log: logging.Logger) -> list[dict]:
+    """Discover BSE announcement PDFs (annual reports / concalls / investor ppts /
+    corporate announcements) for a scrip, newest-first, within LOOKBACK_DAYS.
+    Returns the same doc-dict shape the NSE fetchers + the pipeline use."""
+    cutoff = datetime.now() - timedelta(days=LOOKBACK_DAYS)
+    to_d   = datetime.now().strftime("%Y%m%d")
+    from_d = cutoff.strftime("%Y%m%d")
+    caps   = {"annual_report": ANNUAL_REPORT_MAX, "concall": CONCALL_MAX,
+              "investor_ppt": 3, "corp_ann": CORP_ANN_MAX}
+    picked: dict[str, list] = {k: [] for k in caps}
+    log.info(f"\n[BSE] Discovering docs for {symbol} (scrip {bse_code}) {from_d}→{to_d}")
+
+    def _classify(rec) -> str:
+        txt = f"{rec.get('NEWSSUB','')} {rec.get('HEADLINE','')} " \
+              f"{rec.get('CATEGORYNAME','')} {rec.get('SUBCATNAME','')}".lower()
+        if "annual report" in txt:
+            return "annual_report"
+        if str(rec.get("Investor_Presentation", "")).strip() not in ("", "0", "None") \
+                or "investor presentation" in txt or "analyst meet" in txt:
+            return "investor_ppt"
+        if any(kw in txt for kw in CONCALL_KEYWORDS):
+            return "concall"
+        return "corp_ann"
+
+    try:
+        for page in range(1, 5):
+            if all(len(picked[k]) >= caps[k] for k in caps):
+                break
+            url = (f"{BSE_API_BASE}/AnnSubCategoryGetData/w?pageno={page}&strCat=-1"
+                   f"&subcategory=&strPrevDate={from_d}&strToDate={to_d}"
+                   f"&strSearch=P&strscrip={bse_code}&strType=C")
+            time.sleep(1.2)
+            r = session.get(url, timeout=20)
+            if r.status_code != 200:
+                log.warning(f"  BSE page {page}: HTTP {r.status_code}"); break
+            rows = (r.json() or {}).get("Table", [])
+            if not rows:
+                break
+            for rec in rows:
+                att = (rec.get("ATTACHMENTNAME") or "").strip()
+                if not att:
+                    continue
+                try:
+                    dt = datetime.fromisoformat(str(rec.get("NEWS_DT", ""))[:19])
+                except Exception:
+                    dt = datetime.now()
+                if dt < cutoff:
+                    continue
+                dtype = _classify(rec)
+                if len(picked[dtype]) >= caps[dtype]:
+                    continue
+                fy = dt.year if dt.month >= 4 else dt.year - 1
+                picked[dtype].append({
+                    "doc_type":    dtype,
+                    "url":         BSE_ATTACH + att,
+                    "fiscal_year": fy if dtype == "annual_report" else None,
+                    "doc_date":    dt.strftime("%Y-%m-%d"),
+                    "label":       (rec.get("HEADLINE") or rec.get("NEWSSUB") or dtype)[:160],
+                    "raw_meta":    json.dumps(rec, default=str),
+                })
+    except Exception as e:
+        log.error(f"  Exception fetching BSE docs: {e}")
+        log.debug("", exc_info=True)
+
+    docs = [d for lst in picked.values() for d in lst]
+    log.info(f"  → BSE {symbol}: " + ", ".join(f"{k}={len(v)}" for k, v in picked.items()))
+    return docs
+
+
 def download_document(session: requests.Session, url: str, doc_id: str,
                        dest_dir: Path, log: logging.Logger) -> list[Path]:
     """
