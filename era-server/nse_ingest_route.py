@@ -56,7 +56,9 @@ NSE_HEADERS = {
     ),
     "Accept":          "application/json, text/plain, */*",
     "Accept-Language": "en-US,en;q=0.9,hi;q=0.8",
-    "Accept-Encoding": "gzip, deflate, br",
+    # NOT 'br': requests can't decode brotli without the brotli package → NSE's
+    # br-compressed JSON would arrive as raw bytes and fail to parse. gzip/deflate only.
+    "Accept-Encoding": "gzip, deflate",
     "Referer":         "https://www.nseindia.com/",
     "Connection":      "keep-alive",
 }

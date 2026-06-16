@@ -80,7 +80,11 @@ NSE_HEADERS = {
     ),
     "Accept":          "application/json, text/plain, */*",
     "Accept-Language": "en-US,en;q=0.9",
-    "Accept-Encoding": "gzip, deflate, br",
+    # NOT 'br' (brotli): requests can't decode brotli without the brotli package
+    # (absent in the venv), so NSE's br-compressed JSON arrived as raw bytes →
+    # r.json() failed with "Expecting value: line 1 column 1". gzip/deflate are
+    # decoded natively. (Confirmed: dropping br → valid JSON from NSE.)
+    "Accept-Encoding": "gzip, deflate",
     "Referer":         "https://www.nseindia.com/",
     "Connection":      "keep-alive",
 }
