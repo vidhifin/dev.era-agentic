@@ -249,11 +249,17 @@ def _run_job(run_id: str, job_type: str, params: dict | None) -> dict:
     return res
 
 
+def _pg_safe(s: str | None) -> str | None:
+    """Strip NUL (0x00) bytes — PostgreSQL TEXT columns reject them and the write
+    would raise (and crash the worker). tqdm/PDF output in job logs can contain NUL."""
+    return s.replace("\x00", "") if s else s
+
+
 def _tail(path: str, n: int = 8000) -> str:
     try:
         with open(path, "rb") as fh:
             fh.seek(0, 2); size = fh.tell(); fh.seek(max(0, size - n))
-            return fh.read().decode("utf-8", "replace")
+            return fh.read().decode("utf-8", "replace").replace("\x00", "")
     except Exception:
         return ""
 
@@ -306,7 +312,7 @@ def _finish(run_id: str, res: dict):
         r.finished_at = _now()
         r.exit_code = res.get("rc")
         if res.get("error"):
-            r.error = str(res["error"])[:4000]
+            r.error = _pg_safe(str(res["error"]))[:4000]
         rj = res.get("result") or {}
         if rj.get("rows_fetched") is not None:
             r.rows_fetched = rj["rows_fetched"]
@@ -320,7 +326,7 @@ def _finish(run_id: str, res: dict):
         if res.get("needs_review") and rj.get("diff") is not None:
             import json as _j
             r.changelog_path = None
-            r.log_excerpt = _j.dumps({"review_diff": rj["diff"]})[:8000]
+            r.log_excerpt = _pg_safe(_j.dumps({"review_diff": rj["diff"]})[:8000])
         s.commit()
 
 
