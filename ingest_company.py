@@ -663,9 +663,26 @@ def fetch_bse_document_urls(session: requests.Session, bse_code: str, symbol: st
 
 
 def download_document(session: requests.Session, url: str, doc_id: str,
-                       dest_dir: Path, log: logging.Logger) -> list[Path]:
+                      dest_dir: Path, log: logging.Logger) -> list[Path]:
     """
     Download a document (PDF or ZIP) and return a list of usable PDF paths.
+    BSE serves recent filings under .../AttachLive/ but rolls older ones to
+    .../AttachHis/ (AttachLive then 404s), so on a miss we retry the History path.
+    """
+    candidates = [url]
+    if "/AttachLive/" in url:
+        candidates.append(url.replace("/AttachLive/", "/AttachHis/"))
+    for cand in candidates:
+        paths = _download_one(session, cand, doc_id, dest_dir, log)
+        if paths:
+            return paths
+    return []
+
+
+def _download_one(session: requests.Session, url: str, doc_id: str,
+                  dest_dir: Path, log: logging.Logger) -> list[Path]:
+    """
+    Download a single document URL (PDF or ZIP) and return usable PDF paths.
     - PDF  → [dest_dir/{doc_id}.pdf]
     - ZIP  → extract all PDFs inside → [dest_dir/{doc_id}_p0.pdf, ...]
     Returns empty list on failure.
