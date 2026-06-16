@@ -217,6 +217,20 @@ def _ann_text(row: dict) -> str:
     ).lower()
 
 
+def _ann_filename_norm(row: dict) -> str:
+    """Lowercased attachment filename with separators normalised to spaces.
+
+    NSE often files the investor-presentation DECK under a generic subject
+    ("Analysts/Institutional Investor Meet/Con. Call Updates"), so the only
+    signal that a row is a presentation is the attachment filename, e.g.
+    'CGPOWER_..._Investor_Presentation.pdf'. Underscores/hyphens are turned
+    into spaces so phrase keywords ('investor presentation') match.
+    """
+    att = row.get("attchmntFile", "") or ""
+    name = att.split("/")[-1].split("?")[0]
+    return re.sub(r"[_\-.]+", " ", name).lower()
+
+
 def _parse_nse_date(s: str) -> datetime:
     s = (s or "").strip()[:11].strip()
     for fmt in ("%d-%b-%Y", "%Y-%m-%d", "%d/%m/%Y"):
@@ -416,7 +430,10 @@ def fetch_investor_presentation_urls(session: requests.Session, symbol: str,
                 continue
             passed_date += 1
 
-            text = _ann_text(row)
+            # Scan BOTH the announcement text and the (separator-normalised)
+            # attachment filename — the deck is often filed under a generic
+            # subject with the only signal in the PDF filename itself.
+            text = _ann_text(row) + " " + _ann_filename_norm(row)
             if not any(kw in text for kw in PRESENTATION_KEYWORDS):
                 continue
             passed_kw += 1
