@@ -128,8 +128,11 @@ def _build_argv(spec, params: dict | None, run_id: str):
         # reads symbols from the role-correct india_market DB.
         result_path = f"/tmp/dataops_{run_id}.result.json"
         scratch = _docs_db() + ".new"   # matches swap_writer's scratch naming
+        # --no-s3: copy-swap owns the era_docs file; batch_ingest must NOT upload the
+        # whole-DB snapshot (its _upload_to_s3 targets the live prod path, not the
+        # scratch). Per-PDF archival (--s3-pdf-bucket) stays on.
         argv += ["--db-path", scratch, "--india-db-path", _live_db(),
-                 "--run-id", run_id, "--result-json", result_path,
+                 "--run-id", run_id, "--result-json", result_path, "--no-s3",
                  "--scope", str(params.get("scope") or "company"),
                  "--exchange", str(params.get("exchange") or "NSE")]
         if params.get("sector"):
