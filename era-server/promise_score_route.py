@@ -30,7 +30,16 @@ router = APIRouter()
 
 _SERVER_DIR = Path(__file__).parent
 _AGENT_DIR  = _SERVER_DIR.parent
-DB_PATH     = _AGENT_DIR / "era_docs.duckdb"
+# DB_PATH = shared corpus we READ; DB_PATH_WRITE = the promise cache we WRITE
+# (prod → shared, dev → isolated). Single resolver, no checkout-symlink dependence.
+try:
+    import sys as _sys
+    _sys.path.insert(0, str(_AGENT_DIR))
+    import db_config as _dbc
+    DB_PATH       = Path(_dbc.resolve_docs_db())                 # read → shared
+    DB_PATH_WRITE = Path(_dbc.resolve_docs_db(for_write=True))   # write → role-aware
+except Exception:
+    DB_PATH = DB_PATH_WRITE = _AGENT_DIR / "era_docs.duckdb"     # fallback: checkout symlink
 
 EMBED_MODEL   = "text-embedding-3-small"
 EMBED_DIM     = 512
@@ -61,9 +70,9 @@ def _get_db() -> Optional[duckdb.DuckDBPyConnection]:
 
 
 def _get_db_write() -> Optional[duckdb.DuckDBPyConnection]:
-    if not DB_PATH.exists():
+    if not DB_PATH_WRITE.exists():
         return None
-    return duckdb.connect(str(DB_PATH), read_only=False)
+    return duckdb.connect(str(DB_PATH_WRITE), read_only=False)
 
 
 def _ensure_cache_table() -> None:

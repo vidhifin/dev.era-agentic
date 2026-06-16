@@ -248,18 +248,37 @@ _s3_pdf_lock   = threading.Lock()
 def _upload_pdf_to_s3(bucket: str, local_path: Path, exchange: str,
                       symbol: str, doc_id: str, log: logging.Logger) -> str | None:
     """Upload one original PDF to s3://<bucket>/docs/<exchange>/<symbol>/<doc_id>.pdf.
-    Returns the s3:// URI on success, else None. Thread-safe (shared boto3 client)."""
+    Idempotent: if the key already exists with the SAME byte size we skip the upload
+    (re-runs / rebuilds don't re-PUT); a size mismatch (truncated/corrupt earlier
+    upload) forces a re-upload. Returns the s3:// URI on success, else None.
+    Thread-safe (shared boto3 client)."""
     global _s3_pdf_client
     try:
         import boto3
+        from botocore.exceptions import ClientError
         with _s3_pdf_lock:
             if _s3_pdf_client is None:
                 _s3_pdf_client = boto3.client("s3")
         key = f"docs/{(exchange or 'NSE').upper()}/{symbol}/{doc_id}{local_path.suffix or '.pdf'}"
+        uri = f"s3://{bucket}/{key}"
+        local_size = local_path.stat().st_size
+
+        # Skip-if-exists + size match (the dedup the operator asked for).
+        try:
+            head = _s3_pdf_client.head_object(Bucket=bucket, Key=key)
+            if head.get("ContentLength") == local_size:
+                log.debug("  [%s] S3 PDF already present (%d B) — skipping upload", doc_id, local_size)
+                return uri
+            log.info("  [%s] S3 PDF size mismatch (s3=%s local=%d) — re-uploading",
+                     doc_id, head.get("ContentLength"), local_size)
+        except ClientError as ce:
+            if ce.response.get("Error", {}).get("Code") not in ("404", "NoSuchKey", "NotFound"):
+                raise   # a real error (perms/network), not just a missing key
+
         _s3_pdf_client.upload_file(
             str(local_path), bucket, key,
             ExtraArgs={"StorageClass": "STANDARD_IA"})
-        return f"s3://{bucket}/{key}"
+        return uri
     except ImportError:
         return None
     except Exception as exc:  # noqa: BLE001 — PDF archival is best-effort
@@ -394,7 +413,9 @@ def _ingest_symbol(
             "chunks":     chunks,
             "extra":      {"exchange": exchange,
                            "source": exchange.lower(),
-                           "doc_s3_path": doc_s3_path},
+                           "doc_s3_path": doc_s3_path,
+                           "doc_bytes": (pdf_paths[0].stat().st_size
+                                         if pdf_paths and pdf_paths[0].exists() else None)},
         })
         result["docs_ok"] += 1
 

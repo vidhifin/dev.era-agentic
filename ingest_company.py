@@ -863,7 +863,8 @@ CREATE TABLE IF NOT EXISTS doc_registry (
     -- P1 additions (also ALTER-added below for pre-existing DBs):
     exchange     VARCHAR,   -- NSE | BSE (source exchange)
     source       VARCHAR,   -- 'nse' | 'bse' | 'upload' | 'url'
-    doc_s3_path  VARCHAR    -- s3://<bucket>/docs/<exchange>/<symbol>/<doc_id>.pdf (original PDF)
+    doc_s3_path  VARCHAR,   -- s3://<bucket>/docs/<exchange>/<symbol>/<doc_id>.pdf (original PDF)
+    doc_bytes    BIGINT     -- original PDF size in bytes (for the S3 skip/size-match dedup)
 );
 
 CREATE TABLE IF NOT EXISTS doc_chunks (
@@ -882,6 +883,7 @@ CREATE TABLE IF NOT EXISTS doc_chunks (
 ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS exchange    VARCHAR;
 ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS source      VARCHAR;
 ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS doc_s3_path VARCHAR;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS doc_bytes   BIGINT;
 """
 
 
@@ -907,7 +909,8 @@ def store_document(conn, doc_id: str, symbol: str, doc_meta: dict,
     """Upsert doc_registry row + all chunks into DB.
 
     `extra` (optional, P1) carries provenance written to the new columns:
-        {'exchange': 'NSE'|'BSE', 'source': 'nse'|'bse'|..., 'doc_s3_path': 's3://...'}
+        {'exchange': 'NSE'|'BSE', 'source': 'nse'|'bse'|..., 'doc_s3_path': 's3://...',
+         'doc_bytes': <int>}
     Defaults to None so single-symbol ingest (which doesn't set them) is unaffected.
     """
     now = datetime.now()
@@ -918,13 +921,14 @@ def store_document(conn, doc_id: str, symbol: str, doc_meta: dict,
         INSERT OR REPLACE INTO doc_registry
             (doc_id, symbol, doc_type, fiscal_year, doc_date, label, url,
              filename, pages, raw_tokens, chunks, status, error_msg, ingested_at,
-             exchange, source, doc_s3_path)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+             exchange, source, doc_s3_path, doc_bytes)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     """, [
         doc_id, symbol, doc_meta["doc_type"], doc_meta.get("fiscal_year"),
         doc_meta.get("doc_date"), doc_meta.get("label"), doc_meta.get("url"),
         pdf_path.name, pages, raw_tokens, len(chunks), "ingested", None, now,
         extra.get("exchange"), extra.get("source"), extra.get("doc_s3_path"),
+        extra.get("doc_bytes"),
     ])
 
     # Delete any existing chunks for this doc (idempotent re-ingest)

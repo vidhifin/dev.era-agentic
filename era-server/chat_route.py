@@ -1707,10 +1707,16 @@ def _macro_sector_context(sector: str, message: str) -> str:
 
 # ── Annual Report / Concall RAG (era_docs.duckdb) ────────────────────────────
 
-_ERA_DOCS_DB_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "era_docs.duckdb"
-)
+try:                                                   # shared corpus via the single resolver
+    import sys as _sys
+    _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    import db_config as _dbc
+    _ERA_DOCS_DB_PATH = _dbc.resolve_docs_db()         # read-only → shared era_docs.duckdb
+except Exception:
+    _ERA_DOCS_DB_PATH = os.path.join(                  # fallback: checkout symlink
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "era_docs.duckdb"
+    )
 _DOC_TICKER_CACHE: dict = {}   # ticker → (timestamp, has_docs bool)
 _DOC_CACHE_TTL = 300            # 5 minutes
 
