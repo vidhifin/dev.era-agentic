@@ -58,6 +58,19 @@ def _reopen_urls() -> list[str]:
     return [f"http://127.0.0.1:{port}/internal/db/reopen"]
 
 
+def _docs_db() -> str:
+    # era_docs.duckdb path for this role (dev gets its own copy). See db_config.resolve_docs_db.
+    return db_config.resolve_docs_db(ROLE)
+
+
+def _docs_reopen_urls() -> list[str]:
+    # No reopen needed for era_docs: every API consumer opens it per-request
+    # read-only (no persistent/cached handle), so the atomic copy-swap rename is
+    # picked up automatically on the next query. (Contrast india_market, which the
+    # API holds open via a generation-counter handle and must be told to reopen.)
+    return []
+
+
 def _now():
     return datetime.now(timezone.utc)
 
@@ -91,6 +104,24 @@ def _build_argv(spec, params: dict | None, run_id: str):
         argv += ["--spec", spec_path, "--result-json", result_path]
         if params.get("review"):
             argv += ["--dry-run"]          # compute the diff read-only; don't apply
+        return argv, {}, (0,), result_path
+
+    if spec.key == "doc_ingest":
+        # batch_ingest.py writes the era_docs copy-swap scratch (<docs_live>.new) and
+        # reads symbols from the role-correct india_market DB.
+        result_path = f"/tmp/dataops_{run_id}.result.json"
+        scratch = _docs_db() + ".new"   # matches swap_writer's scratch naming
+        argv += ["--db-path", scratch, "--india-db-path", _live_db(),
+                 "--run-id", run_id, "--result-json", result_path,
+                 "--scope", str(params.get("scope") or "company"),
+                 "--exchange", str(params.get("exchange") or "NSE")]
+        if params.get("sector"):
+            argv += ["--sector", str(params["sector"])]
+        if params.get("symbols"):
+            sym_path = f"/tmp/dataops_{run_id}.symbols"
+            with open(sym_path, "w") as fh:
+                fh.write("\n".join(str(s).strip() for s in params["symbols"] if str(s).strip()))
+            argv += ["--symbols-file", sym_path]
         return argv, {}, (0,), result_path
 
     # Conditional flags only exist on india_market.py (other scripts would reject them).
@@ -183,10 +214,15 @@ def _run_job(run_id: str, job_type: str, params: dict | None) -> dict:
         return {"ok": rc in ok_codes, "rc": rc, "swapped": False,
                 "log_path": log_path, "result": _read_result(result_path)}
 
-    # write job — copy-swap (no API downtime)
+    # write job — copy-swap (no API downtime). Target the DB this job writes:
+    # era_docs (DocRAG store) for doc_ingest, else the india_market analytics DB.
+    if getattr(spec, "target_db", "india_market") == "era_docs":
+        live_db, reopen_urls = _docs_db(), _docs_reopen_urls()
+    else:
+        live_db, reopen_urls = _live_db(), _reopen_urls()
     res = swap_writer.copy_swap(
-        argv, live_db=_live_db(), env_extra=env_extra, log_path=log_path,
-        reopen_urls=_reopen_urls(), token=TOKEN, ok_codes=ok_codes)
+        argv, live_db=live_db, env_extra=env_extra, log_path=log_path,
+        reopen_urls=reopen_urls, token=TOKEN, ok_codes=ok_codes)
     res["log_path"] = log_path
     res["result"] = _read_result(result_path)
     return res

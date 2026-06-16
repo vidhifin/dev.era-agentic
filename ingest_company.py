@@ -629,7 +629,11 @@ CREATE TABLE IF NOT EXISTS doc_registry (
     chunks       INTEGER,
     status       VARCHAR,
     error_msg    VARCHAR,
-    ingested_at  TIMESTAMP
+    ingested_at  TIMESTAMP,
+    -- P1 additions (also ALTER-added below for pre-existing DBs):
+    exchange     VARCHAR,   -- NSE | BSE (source exchange)
+    source       VARCHAR,   -- 'nse' | 'bse' | 'upload' | 'url'
+    doc_s3_path  VARCHAR    -- s3://<bucket>/docs/<exchange>/<symbol>/<doc_id>.pdf (original PDF)
 );
 
 CREATE TABLE IF NOT EXISTS doc_chunks (
@@ -643,6 +647,11 @@ CREATE TABLE IF NOT EXISTS doc_chunks (
     embedding   FLOAT[512],
     ingested_at TIMESTAMP
 );
+
+-- Idempotent migration for DBs created before the P1 columns existed.
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS exchange    VARCHAR;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS source      VARCHAR;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS doc_s3_path VARCHAR;
 """
 
 
@@ -663,20 +672,29 @@ def doc_already_ingested(conn, doc_id: str) -> bool:
 
 def store_document(conn, doc_id: str, symbol: str, doc_meta: dict,
                     pdf_path: Path, pages: int, raw_tokens: int,
-                    chunks: list[dict], log: logging.Logger):
-    """Upsert doc_registry row + all chunks into DB."""
+                    chunks: list[dict], log: logging.Logger,
+                    extra: dict | None = None):
+    """Upsert doc_registry row + all chunks into DB.
+
+    `extra` (optional, P1) carries provenance written to the new columns:
+        {'exchange': 'NSE'|'BSE', 'source': 'nse'|'bse'|..., 'doc_s3_path': 's3://...'}
+    Defaults to None so single-symbol ingest (which doesn't set them) is unaffected.
+    """
     now = datetime.now()
+    extra = extra or {}
 
     # Upsert registry row
     conn.execute("""
         INSERT OR REPLACE INTO doc_registry
             (doc_id, symbol, doc_type, fiscal_year, doc_date, label, url,
-             filename, pages, raw_tokens, chunks, status, error_msg, ingested_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+             filename, pages, raw_tokens, chunks, status, error_msg, ingested_at,
+             exchange, source, doc_s3_path)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     """, [
         doc_id, symbol, doc_meta["doc_type"], doc_meta.get("fiscal_year"),
         doc_meta.get("doc_date"), doc_meta.get("label"), doc_meta.get("url"),
-        pdf_path.name, pages, raw_tokens, len(chunks), "ingested", None, now
+        pdf_path.name, pages, raw_tokens, len(chunks), "ingested", None, now,
+        extra.get("exchange"), extra.get("source"), extra.get("doc_s3_path"),
     ])
 
     # Delete any existing chunks for this doc (idempotent re-ingest)

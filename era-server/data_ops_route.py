@@ -156,6 +156,10 @@ class RunRequest(BaseModel):
     review: bool = False
     chunk_size: Optional[int] = None
     chunk_delay: Optional[float] = None
+    # doc_ingest (DocRAG) scoping — threaded to the worker via params
+    scope: Optional[str] = None               # company | sector | all
+    sector: Optional[str] = None              # sector name when scope=sector (NSE only)
+    exchange: Optional[str] = None            # NSE | BSE (P1 = NSE)
 
 
 @router.post("/run")

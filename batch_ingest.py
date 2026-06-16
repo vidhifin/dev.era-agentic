@@ -111,11 +111,11 @@ def load_symbols(log: logging.Logger) -> list[str]:
     return syms
 
 
-def already_ingested_symbols(log: logging.Logger) -> set[str]:
+def already_ingested_symbols(log: logging.Logger, db_path: Path = DB_PATH) -> set[str]:
     """Return symbols that already have at least one ingested doc in era_docs.duckdb."""
-    if not DB_PATH.exists():
+    if not Path(db_path).exists():
         return set()
-    conn  = duckdb.connect(str(DB_PATH), read_only=True)
+    conn  = duckdb.connect(str(db_path), read_only=True)
     rows  = conn.execute(
         "SELECT DISTINCT symbol FROM doc_registry WHERE status = 'ingested'"
     ).fetchall()
@@ -124,21 +124,56 @@ def already_ingested_symbols(log: logging.Logger) -> set[str]:
     log.info("%d symbols already have ingested docs — use --force to re-ingest", len(syms))
     return syms
 
+
+def select_symbols(scope: str, sector: str | None, exchange: str | None,
+                   explicit: list[str] | None, symbols_file: str | None,
+                   india_db: Path, log: logging.Logger) -> list[str]:
+    """Resolve the symbol list from scope (company|sector|all) + optional sector/exchange.
+    Explicit --symbols or --symbols-file always win (treated as scope=company)."""
+    if symbols_file and Path(symbols_file).exists():
+        syms = [l.strip().upper() for l in Path(symbols_file).read_text().splitlines() if l.strip()]
+        log.info("Loaded %d symbols from %s", len(syms), symbols_file)
+        return syms
+    if explicit:
+        return [s.strip().upper() for s in explicit]
+    if not Path(india_db).exists():
+        log.warning("india DB not found at %s — falling back to era_docs symbols", india_db)
+        return load_symbols(log)
+    where, params = [], []
+    if exchange:
+        if exchange.upper() == "NSE":
+            where.append("(exchange IS NULL OR exchange='NSE')")
+        else:
+            where.append("exchange = ?"); params.append(exchange.upper())
+    if scope == "sector":
+        if not sector:
+            log.error("scope=sector requires --sector"); return []
+        where.append("sector = ?"); params.append(sector)
+    clause = (" WHERE " + " AND ".join(where)) if where else ""
+    conn = duckdb.connect(str(india_db), read_only=True)
+    rows = conn.execute(f"SELECT symbol FROM companies{clause} ORDER BY symbol", params).fetchall()
+    conn.close()
+    log.info("Selected %d symbols (scope=%s sector=%s exchange=%s)",
+             len(rows), scope, sector, exchange)
+    return [r[0] for r in rows]
+
 # ── Writer thread ─────────────────────────────────────────────────────────────
 
 _SENTINEL = object()   # signals writer thread to stop
 
 
-def writer_thread(write_q: queue.Queue, log: logging.Logger) -> None:
+def writer_thread(write_q: queue.Queue, log: logging.Logger,
+                  db_path: Path = DB_PATH) -> None:
     """
     Single-threaded DuckDB writer.  Runs as a daemon thread.
+    `db_path` lets the Data-Ops worker point writes at a copy-swap scratch era_docs.
     Messages on write_q are dicts with key 'type':
         {'type': 'store', 'doc_id', 'symbol', 'doc_meta', 'pdf_path',
-                          'pages', 'raw_tokens', 'chunks'}
+                          'pages', 'raw_tokens', 'chunks', 'extra'?}
         {'type': 'fail',  'doc_id', 'symbol', 'doc_meta', 'pdf_path', 'error'}
         _SENTINEL  → stop
     """
-    conn = duckdb.connect(str(DB_PATH))
+    conn = duckdb.connect(str(db_path))
     conn.execute(SCHEMA_SQL)
     wlog = log.getChild("writer")
 
@@ -158,6 +193,7 @@ def writer_thread(write_q: queue.Queue, log: logging.Logger) -> None:
                     msg["raw_tokens"],
                     msg["chunks"],
                     wlog,
+                    extra=msg.get("extra"),
                 )
             elif msg["type"] == "fail":
                 mark_failed(
@@ -202,6 +238,32 @@ def _upload_to_s3(bucket: str, key: str, log: logging.Logger) -> bool:
         log.error("  S3 upload failed: %s", exc)
         return False
 
+
+_s3_pdf_client = None
+_s3_pdf_lock   = threading.Lock()
+
+
+def _upload_pdf_to_s3(bucket: str, local_path: Path, exchange: str,
+                      symbol: str, doc_id: str, log: logging.Logger) -> str | None:
+    """Upload one original PDF to s3://<bucket>/docs/<exchange>/<symbol>/<doc_id>.pdf.
+    Returns the s3:// URI on success, else None. Thread-safe (shared boto3 client)."""
+    global _s3_pdf_client
+    try:
+        import boto3
+        with _s3_pdf_lock:
+            if _s3_pdf_client is None:
+                _s3_pdf_client = boto3.client("s3")
+        key = f"docs/{(exchange or 'NSE').upper()}/{symbol}/{doc_id}{local_path.suffix or '.pdf'}"
+        _s3_pdf_client.upload_file(
+            str(local_path), bucket, key,
+            ExtraArgs={"StorageClass": "STANDARD_IA"})
+        return f"s3://{bucket}/{key}"
+    except ImportError:
+        return None
+    except Exception as exc:  # noqa: BLE001 — PDF archival is best-effort
+        log.warning("  [%s] S3 PDF upload failed: %s", doc_id, exc)
+        return None
+
 # ── Per-company worker ────────────────────────────────────────────────────────
 
 def _ingest_symbol(
@@ -211,6 +273,8 @@ def _ingest_symbol(
     openai_client,
     write_q:        queue.Queue,
     ingested_ids:   set[str],   # pre-loaded set of already-ingested doc_ids
+    s3_pdf_bucket:  str | None = None,   # P1: archive originals here before delete
+    exchange:       str = "NSE",
 ) -> dict:
     """
     Worker function — runs in a thread pool.
@@ -301,6 +365,12 @@ def _ingest_symbol(
             result["docs_failed"] += 1
             continue
 
+        # P1: archive the original PDF to S3 BEFORE deleting it locally.
+        doc_s3_path = None
+        if s3_pdf_bucket:
+            doc_s3_path = _upload_pdf_to_s3(
+                s3_pdf_bucket, pdf_paths[0], exchange, symbol, doc_id, log)
+
         # Queue for DB write (serialised by writer thread)
         write_q.put({
             "type":       "store",
@@ -311,10 +381,13 @@ def _ingest_symbol(
             "pages":      total_pages,
             "raw_tokens": raw_tokens,
             "chunks":     chunks,
+            "extra":      {"exchange": exchange,
+                           "source": exchange.lower(),
+                           "doc_s3_path": doc_s3_path},
         })
         result["docs_ok"] += 1
 
-        # Delete PDFs immediately after embedding — no point keeping them on disk
+        # Delete PDFs after embedding + S3 archival — no point keeping them on disk
         for pp in pdf_paths:
             try:
                 pp.unlink(missing_ok=True)
@@ -391,38 +464,62 @@ def main() -> None:
                         help="Skip S3 upload after each batch")
     parser.add_argument("--s3-bucket",    type=str, default=S3_BUCKET,
                         help=f"S3 bucket for DB snapshots (default: {S3_BUCKET})")
+    # ── P1: Data-Ops worker integration ──
+    parser.add_argument("--db-path",      type=str, default=None,
+                        help="Override era_docs DB path (the copy-swap scratch when run by the worker)")
+    parser.add_argument("--india-db-path", type=str, default=None,
+                        help="Override india_market DB path (symbol source; role-correct on dev/prod)")
+    parser.add_argument("--symbols-file", type=str, default=None,
+                        help="Newline-delimited symbols to ingest (worker writes this)")
+    parser.add_argument("--scope",        choices=["company", "sector", "all"], default="company",
+                        help="company (use --symbols/-file) | sector (--sector) | all (whole universe)")
+    parser.add_argument("--sector",       type=str, default=None, help="Sector name for --scope sector (NSE only)")
+    parser.add_argument("--exchange",     type=str, default="NSE", choices=["NSE", "BSE"],
+                        help="Source exchange (P1 = NSE)")
+    parser.add_argument("--no-s3-pdfs",   action="store_true",
+                        help="Skip archiving original PDFs to S3")
+    parser.add_argument("--s3-pdf-bucket", type=str, default=S3_BUCKET,
+                        help=f"S3 bucket for original-PDF archival (default: {S3_BUCKET})")
+    parser.add_argument("--run-id",       type=str, default=None, help="Data-Ops run id (for result-json)")
+    parser.add_argument("--result-json",  type=str, default=None,
+                        help="Write {rows_fetched, rows_affected, ...} job stats here on exit")
     args = parser.parse_args()
 
-    s3_bucket = None if args.no_s3 else args.s3_bucket
+    s3_bucket   = None if args.no_s3 else args.s3_bucket
+    s3_pdf_bkt  = None if args.no_s3_pdfs else args.s3_pdf_bucket
+    db_path     = Path(args.db_path) if args.db_path else DB_PATH
+    india_db    = Path(args.india_db_path) if args.india_db_path else INDIA_DB_PATH
+    exchange    = (args.exchange or "NSE").upper()
 
     log = _make_batch_logger()
-    log.info("ERA Batch Ingest — %d workers, batch-size=%d, s3=%s",
-             args.workers, args.batch_size, s3_bucket or "disabled")
+    log.info("ERA Batch Ingest — %d workers, scope=%s exchange=%s db=%s s3-pdfs=%s",
+             args.workers, args.scope, exchange, db_path, s3_pdf_bkt or "disabled")
 
-    # ── Symbol list ───────────────────────────────────────────────────────────
-    if args.symbols:
-        symbols = [s.strip().upper() for s in args.symbols]
-        log.info("Using %d explicitly provided symbols", len(symbols))
-    else:
-        symbols = load_symbols(log)
+    # ── Symbol list (scope-aware) ─────────────────────────────────────────────
+    symbols = select_symbols(args.scope, args.sector, exchange,
+                             args.symbols, args.symbols_file, india_db, log)
 
     if args.limit:
         symbols = symbols[:args.limit]
         log.info("Limited to first %d symbols", len(symbols))
 
     if args.resume:
-        done    = already_ingested_symbols(log)
+        done    = already_ingested_symbols(log, db_path)
         symbols = [s for s in symbols if s not in done]
         log.info("%d symbols remaining after resume filter", len(symbols))
 
     if not symbols:
         log.warning("No symbols to process — exiting")
+        if args.result_json:
+            import json as _json
+            Path(args.result_json).write_text(_json.dumps(
+                {"rows_fetched": 0, "rows_affected": 0, "docs_ok": 0, "docs_failed": 0, "symbols": 0}))
         return
 
     # ── Pre-load ingested doc_ids (avoids per-worker DB reads) ───────────────
     ingested_ids: set[str] = set()
-    if not args.force and DB_PATH.exists():
-        conn = duckdb.connect(str(DB_PATH), read_only=True)
+    if not args.force and Path(db_path).exists():
+        conn = duckdb.connect(str(db_path), read_only=True)
         rows = conn.execute(
             "SELECT doc_id FROM doc_registry WHERE status = 'ingested'"
         ).fetchall()
@@ -435,7 +532,7 @@ def main() -> None:
 
     # ── Writer thread ─────────────────────────────────────────────────────────
     write_q = queue.Queue()
-    wt      = threading.Thread(target=writer_thread, args=(write_q, log), daemon=True)
+    wt      = threading.Thread(target=writer_thread, args=(write_q, log, db_path), daemon=True)
     wt.start()
     log.info("Writer thread started")
 
@@ -468,6 +565,8 @@ def main() -> None:
                     openai_client,
                     write_q,
                     ingested_ids,
+                    s3_pdf_bkt,
+                    exchange,
                 ): sym
                 for sym in batch
             }
@@ -509,6 +608,21 @@ def main() -> None:
     log.info("All batches complete.  Total time: %.0fs (%.1f min)", total_secs, total_secs / 60)
     log.info("Total cost (embeddings only): $%.4f", cumulative["embed_cost"])
     log.info("Note: promise scoring cost is separate — run batch_promise_score.py after ingestion")
+
+    # ── Result JSON for the Data-Ops worker (rows_affected = docs ingested) ──
+    if args.result_json:
+        import json as _json
+        Path(args.result_json).write_text(_json.dumps({
+            "rows_fetched":  cumulative["docs_ok"],
+            "rows_affected": cumulative["docs_ok"],
+            "docs_ok":       cumulative["docs_ok"],
+            "docs_failed":   cumulative["docs_failed"],
+            "docs_skipped":  cumulative["docs_skipped"],
+            "symbols":       cumulative["symbols"],
+            "embed_cost":    round(cumulative["embed_cost"], 4),
+            "run_id":        args.run_id,
+        }))
+        log.info("Wrote result JSON → %s", args.result_json)
 
 
 if __name__ == "__main__":
