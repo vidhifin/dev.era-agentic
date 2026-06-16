@@ -298,6 +298,7 @@ def run_dcf_scenario(ticker: str, high_growth=None, wacc=None,
         sym = (ticker or "").upper().strip()
         raw = LocalDBFetcher(sym).fetch()
         raw["company_info"]["ticker"] = sym
+        raw.setdefault("key_metrics", {})["symbol"] = sym
         ctype = classify_company(raw["company_info"])
         ext = FinancialDataExtractor(raw)
 
@@ -308,6 +309,17 @@ def run_dcf_scenario(ticker: str, high_growth=None, wacc=None,
         if projection_years is not None: ov["projection_years"] = int(projection_years)
         if beta is not None:             ov["beta"] = float(beta)
         if base_fcf is not None:         ov["base_fcf"] = float(base_fcf)
+
+        # When the caller pins neither beta nor WACC, default to the SAME blended beta the
+        # valuation tab uses — otherwise infer_beta (e.g. IndiGo → 9.7) skews the scenario.
+        if "beta" not in ov and "wacc" not in ov:
+            try:
+                from valuation_route import _get_blended_beta
+                _b, _ = _get_blended_beta(sym, ctype)
+                if _b is not None:
+                    ov["beta"] = float(_b)
+            except Exception:
+                pass
 
         res = DCFModel(ext, overrides=ov, ctype=ctype).run()
         d = res.details or {}
@@ -364,11 +376,21 @@ def run_full_valuation(ticker: str) -> dict:
         sym = (ticker or "").upper().strip()
         raw = LocalDBFetcher(sym).fetch()
         raw["company_info"]["ticker"] = sym
+        raw.setdefault("key_metrics", {})["symbol"] = sym
         ctype = classify_company(raw["company_info"])
         ext = FinancialDataExtractor(raw)
+        # Use the SAME blended beta the valuation tab injects. Without this, the DCF falls
+        # back to infer_beta — e.g. IndiGo relevers to β=9.7 → WACC 44% → negative IV, which
+        # is exactly the stale-looking number the chat was showing vs the (correct) val tab.
+        try:
+            from valuation_route import _get_blended_beta
+            _blended, _ = _get_blended_beta(sym, ctype)
+        except Exception:
+            _blended = None
+        _beta = _blended if _blended is not None else ext.infer_beta(ctype)
         sel = select_models_with_rationale(ext, ctype, raw)
         methods = sel.get("selected") or ["DCF"]
-        results = run_all_models(ext, ctype, methods)
+        results = run_all_models(ext, ctype, methods, overrides={"beta": _beta})
         name = raw["company_info"].get("name", sym)
         expl = generate_explanation(name, ctype, results, raw.get("key_metrics", {}))
 
