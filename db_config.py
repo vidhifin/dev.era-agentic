@@ -161,6 +161,26 @@ def resolve_live_db(role: str | None = None) -> str:
     return os.path.realpath(os.path.join(base_dir, fname))
 
 
+def resolve_docs_db(role: str | None = None) -> str:
+    """Resolve the DocRAG `era_docs.duckdb` path for an env role — the same role-aware,
+    override-able, no-symlink resolution as resolve_live_db, but for the separate
+    documents store. Dev gets its OWN copy (era_docs_dev.duckdb) so admin-triggered
+    doc ingests on dev never write the prod docs DB.
+
+    Order (first hit wins), then realpath():
+      1. ERA_DOCS_DB        — explicit operator override.
+      2. role-derived       — dev → <base>/era_docs_dev.duckdb, prod → <base>/era_docs.duckdb,
+                              where <base> is the directory of the auto-detected analytics DB.
+    """
+    r = current_role(role)
+    override = os.environ.get("ERA_DOCS_DB", "").strip()
+    if override:
+        return os.path.realpath(override)
+    base_dir = os.path.dirname(_autodetect_local_db())
+    fname = "era_docs_dev.duckdb" if r == "dev" else "era_docs.duckdb"
+    return os.path.realpath(os.path.join(base_dir, fname))
+
+
 if __name__ == "__main__":
     print(f"DB_MODE          = {DB_MODE}")
     print(f"connection_string= {connection_string()!r}")

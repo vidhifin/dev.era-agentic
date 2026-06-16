@@ -29,6 +29,10 @@ class JobSpec:
     supports_merge_mode: bool    # accepts --merge-mode overwrite|append|coalesce
     est_minutes: int
     schedule: Optional[str] = None   # human note on the cron cadence, if any
+    # Which DuckDB this job writes — selects the copy-swap target + API reopen handle.
+    # "india_market" (default analytics DB) or "era_docs" (the DocRAG store).
+    target_db: str = "india_market"
+    supports_scope: bool = False     # accepts --scope company|sector|all (+ --sector)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -100,6 +104,14 @@ _SPECS: tuple[JobSpec, ...] = (
             ("data_quality.py",),
             needs_write_lock=False, supports_symbols=False, supports_date_range=False,
             supports_merge_mode=False, est_minutes=3, schedule="daily, post price fill"),
+    JobSpec("doc_ingest", "Fetch company documents (DocRAG)",
+            "Fetch + index company documents (annual reports, concalls, results, "
+            "announcements) into era_docs.duckdb. Scope: a single company, a sector "
+            "(NSE only — BSE has no sector data), or the whole universe.",
+            ("batch_ingest.py",),
+            needs_write_lock=True, supports_symbols=True, supports_date_range=False,
+            supports_merge_mode=False, est_minutes=60, target_db="era_docs",
+            supports_scope=True),
     # Internal jobs (not user-triggered from the job dropdown; driven by the edit /
     # change-log endpoints). They write the analytics DB via copy-swap too.
     JobSpec("manual_edit", "Manual edit",

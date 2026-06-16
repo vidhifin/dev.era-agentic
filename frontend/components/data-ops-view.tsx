@@ -48,6 +48,7 @@ interface JobSpec {
   supports_symbols: boolean;
   supports_date_range: boolean;
   supports_merge_mode: boolean;
+  supports_scope?: boolean;     // doc_ingest: company | sector | all
 }
 
 const STATUS_STYLE: Record<string, string> = {
@@ -115,6 +116,10 @@ export function DataOpsView() {
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [mergeMode, setMergeMode] = useState("coalesce");
+  // doc_ingest scoping
+  const [scope, setScope] = useState("company");      // company | sector | all
+  const [docSector, setDocSector] = useState("");
+  const [sectors, setSectors] = useState<string[]>([]);
 
   const load = useCallback(async (showSpinner = true) => {
     if (showSpinner) setLoading(true);
@@ -169,6 +174,16 @@ export function DataOpsView() {
     }
   }, [selSpec, allSymbols.length]);
 
+  // Lazy-load sector list the first time a scope-aware job is picked.
+  useEffect(() => {
+    if (selSpec?.supports_scope && sectors.length === 0) {
+      api.get<any>("/api/sector-hub/sectors").then((r) => {
+        const arr = Array.isArray(r) ? r : (r.sectors || r.items || []);
+        setSectors(arr.map((x: any) => (typeof x === "string" ? x : x.sector || x.name)).filter(Boolean));
+      }).catch(() => {});
+    }
+  }, [selSpec, sectors.length]);
+
   const symMatches = symQuery.trim().length >= 1
     ? allSymbols.filter((s) =>
         s.symbol.toLowerCase().includes(symQuery.toLowerCase()) ||
@@ -190,6 +205,10 @@ export function DataOpsView() {
         if (dateTo) body.date_to = dateTo;
       }
       if (selSpec?.supports_merge_mode) body.merge_mode = mergeMode;
+      if (selSpec?.supports_scope) {
+        body.scope = scope;
+        if (scope === "sector" && docSector) body.sector = docSector;
+      }
       const r = await api.post<{ id: string; status: string; env: string; queue_depth: number }>(
         "/api/admin/data/run", body);
       setTriggerMsg(`Queued ${selectedSection?.label || triggerJob} on ${r.env} (queue depth ${r.queue_depth})`
@@ -345,9 +364,30 @@ export function DataOpsView() {
           </button>
         </div>
         {/* Conditional inputs, driven by the job's supports_* flags */}
-        {(selSpec?.supports_symbols || selSpec?.supports_date_range || selSpec?.supports_merge_mode) && (
+        {(selSpec?.supports_symbols || selSpec?.supports_date_range || selSpec?.supports_merge_mode || selSpec?.supports_scope) && (
           <div className="mt-3 flex flex-wrap items-start gap-4 border-t border-border/50 pt-3">
-            {selSpec?.supports_symbols && (
+            {selSpec?.supports_scope && (
+              <div>
+                <label className="block text-[11px] uppercase text-muted-foreground mb-1">Scope</label>
+                <select value={scope} onChange={(e) => setScope(e.target.value)}
+                        className="rounded-lg border border-border bg-background px-3 py-2 text-sm">
+                  <option value="company">Single / multiple companies</option>
+                  <option value="sector">A sector (NSE only)</option>
+                  <option value="all">All companies (bulk)</option>
+                </select>
+                {scope === "sector" && (
+                  <select value={docSector} onChange={(e) => setDocSector(e.target.value)}
+                          className="mt-2 block rounded-lg border border-border bg-background px-3 py-2 text-sm max-w-60">
+                    <option value="">Select sector…</option>
+                    {sectors.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                )}
+                {scope === "all" && (
+                  <p className="mt-1 text-[11px] text-muted-foreground max-w-52">Ingests the whole NSE universe — long-running.</p>
+                )}
+              </div>
+            )}
+            {selSpec?.supports_symbols && (!selSpec?.supports_scope || scope === "company") && (
               <div className="min-w-72">
                 <label className="block text-[11px] uppercase text-muted-foreground mb-1">
                   Companies <span className="normal-case">(blank = whole universe)</span>
