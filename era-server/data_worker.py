@@ -63,6 +63,23 @@ def _docs_db() -> str:
     return db_config.resolve_docs_db(ROLE)
 
 
+def _ensure_docs_db(path: str) -> None:
+    """Create an EMPTY schema-only era_docs DB if it doesn't exist yet.
+    Dev starts empty — we never copy the 7.7GB prod corpus; dev builds up its own
+    small test corpus. Lets copy-swap have a 'live' file to copy → scratch → swap."""
+    if os.path.exists(path):
+        return
+    try:
+        import duckdb as _dd
+        from ingest_company import SCHEMA_SQL   # repo root is on sys.path
+        con = _dd.connect(path)
+        con.execute(SCHEMA_SQL)
+        con.close()
+        print(f"[worker:{ROLE}] initialized empty era_docs DB at {path}", flush=True)
+    except Exception as e:  # noqa: BLE001 — copy_swap will surface a clear error if still missing
+        print(f"[worker:{ROLE}] could not init empty docs DB {path}: {e}", flush=True)
+
+
 def _docs_reopen_urls() -> list[str]:
     # No reopen needed for era_docs: every API consumer opens it per-request
     # read-only (no persistent/cached handle), so the atomic copy-swap rename is
@@ -218,6 +235,7 @@ def _run_job(run_id: str, job_type: str, params: dict | None) -> dict:
     # era_docs (DocRAG store) for doc_ingest, else the india_market analytics DB.
     if getattr(spec, "target_db", "india_market") == "era_docs":
         live_db, reopen_urls = _docs_db(), _docs_reopen_urls()
+        _ensure_docs_db(live_db)   # dev starts empty (no 7.7GB copy)
     else:
         live_db, reopen_urls = _live_db(), _reopen_urls()
     res = swap_writer.copy_swap(
