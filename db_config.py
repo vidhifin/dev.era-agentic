@@ -161,23 +161,34 @@ def resolve_live_db(role: str | None = None) -> str:
     return os.path.realpath(os.path.join(base_dir, fname))
 
 
-def resolve_docs_db(role: str | None = None) -> str:
-    """Resolve the DocRAG `era_docs.duckdb` path for an env role — the same role-aware,
-    override-able, no-symlink resolution as resolve_live_db, but for the separate
-    documents store. Dev gets its OWN copy (era_docs_dev.duckdb) so admin-triggered
-    doc ingests on dev never write the prod docs DB.
+def resolve_docs_db(role: str | None = None, *, for_write: bool = False) -> str:
+    """Resolve the DocRAG `era_docs.duckdb` path — the single, no-symlink resolver
+    every reader and writer of the documents store must use (no checkout-relative
+    `era_docs.duckdb` hardcodes, which depend on a per-checkout symlink a deploy can
+    drop). The model is **shared read-only corpus, prod is the sole writer**:
+
+      • READS  (for_write=False, default) → the SHARED corpus `era_docs.duckdb`, for
+        BOTH roles. Dev's API thus serves the full prod corpus with no copy and no
+        re-embed — a bulk ingest on prod is visible to dev immediately.
+      • WRITES (for_write=True) → prod writes the shared `era_docs.duckdb`; dev writes
+        its OWN isolated `era_docs_dev.duckdb`, so a dev ingest/upload test never
+        touches the prod corpus.
 
     Order (first hit wins), then realpath():
-      1. ERA_DOCS_DB        — explicit operator override.
-      2. role-derived       — dev → <base>/era_docs_dev.duckdb, prod → <base>/era_docs.duckdb,
-                              where <base> is the directory of the auto-detected analytics DB.
+      1. ERA_DOCS_DB     — explicit operator override (e.g. flip a dev API at the
+                           isolated test corpus while validating an ingest).
+      2. derived         — `<base>/era_docs.duckdb` (shared) or, for a dev write,
+                           `<base>/era_docs_dev.duckdb`, where <base> is the directory
+                           of the env's analytics DB (`resolve_live_db`, already
+                           realpath'd) — NOT the checkout dir, so the result does not
+                           depend on the `era_docs` checkout symlink existing.
     """
-    r = current_role(role)
     override = os.environ.get("ERA_DOCS_DB", "").strip()
     if override:
         return os.path.realpath(override)
-    base_dir = os.path.dirname(_autodetect_local_db())
-    fname = "era_docs_dev.duckdb" if r == "dev" else "era_docs.duckdb"
+    base_dir = os.path.dirname(resolve_live_db(role))
+    fname = "era_docs_dev.duckdb" if (for_write and current_role(role) == "dev") \
+        else "era_docs.duckdb"
     return os.path.realpath(os.path.join(base_dir, fname))
 
 

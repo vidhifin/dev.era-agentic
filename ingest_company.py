@@ -562,10 +562,127 @@ def _download_raw(session: requests.Session, url: str, dest: Path,
         return False
 
 
+# ── BSE doc discovery (P3) ──────────────────────────────────────────────────────
+# BSE-listed companies (keyed by numeric bse_code) — the NSE APIs don't cover them.
+# Announcements come from api.bseindia.com AnnSubCategoryGetData (browser headers,
+# no session cookies); the PDF lives at xml-data/corpfiling/AttachLive|AttachHis/<file>.
+BSE_API_BASE   = "https://api.bseindia.com/BseIndiaAPI/api"
+BSE_ATTACH     = "https://www.bseindia.com/xml-data/corpfiling/AttachLive/"
+BSE_ATTACH_HIS = "https://www.bseindia.com/xml-data/corpfiling/AttachHis/"
+BSE_HEADERS = {
+    "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                   "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"),
+    "Accept":          "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Accept-Encoding": "gzip, deflate",   # NOT br (see NSE_HEADERS note)
+    "Referer":         "https://www.bseindia.com/",
+    "Origin":          "https://www.bseindia.com",
+}
+
+
+def make_bse_session(log: logging.Logger) -> requests.Session:
+    log.info("\n[BSE] Initialising session...")
+    session = requests.Session()
+    session.headers.update(BSE_HEADERS)
+    try:
+        session.get("https://www.bseindia.com/", timeout=15)   # warm cookies (best-effort)
+        time.sleep(0.4)
+    except Exception as e:
+        log.warning(f"  BSE session warm warning: {e}")
+    return session
+
+
+def fetch_bse_document_urls(session: requests.Session, bse_code: str, symbol: str,
+                            log: logging.Logger) -> list[dict]:
+    """Discover BSE announcement PDFs (annual reports / concalls / investor ppts /
+    corporate announcements) for a scrip, newest-first, within LOOKBACK_DAYS.
+    Returns the same doc-dict shape the NSE fetchers + the pipeline use."""
+    cutoff = datetime.now() - timedelta(days=LOOKBACK_DAYS)
+    to_d   = datetime.now().strftime("%Y%m%d")
+    from_d = cutoff.strftime("%Y%m%d")
+    caps   = {"annual_report": ANNUAL_REPORT_MAX, "concall": CONCALL_MAX,
+              "investor_ppt": 3, "corp_ann": CORP_ANN_MAX}
+    picked: dict[str, list] = {k: [] for k in caps}
+    log.info(f"\n[BSE] Discovering docs for {symbol} (scrip {bse_code}) {from_d}→{to_d}")
+
+    def _classify(rec) -> str:
+        txt = f"{rec.get('NEWSSUB','')} {rec.get('HEADLINE','')} " \
+              f"{rec.get('CATEGORYNAME','')} {rec.get('SUBCATNAME','')}".lower()
+        if "annual report" in txt:
+            return "annual_report"
+        if str(rec.get("Investor_Presentation", "")).strip() not in ("", "0", "None") \
+                or "investor presentation" in txt or "analyst meet" in txt:
+            return "investor_ppt"
+        if any(kw in txt for kw in CONCALL_KEYWORDS):
+            return "concall"
+        return "corp_ann"
+
+    try:
+        for page in range(1, 5):
+            if all(len(picked[k]) >= caps[k] for k in caps):
+                break
+            url = (f"{BSE_API_BASE}/AnnSubCategoryGetData/w?pageno={page}&strCat=-1"
+                   f"&subcategory=&strPrevDate={from_d}&strToDate={to_d}"
+                   f"&strSearch=P&strscrip={bse_code}&strType=C")
+            time.sleep(1.2)
+            r = session.get(url, timeout=20)
+            if r.status_code != 200:
+                log.warning(f"  BSE page {page}: HTTP {r.status_code}"); break
+            rows = (r.json() or {}).get("Table", [])
+            if not rows:
+                break
+            for rec in rows:
+                att = (rec.get("ATTACHMENTNAME") or "").strip()
+                if not att:
+                    continue
+                try:
+                    dt = datetime.fromisoformat(str(rec.get("NEWS_DT", ""))[:19])
+                except Exception:
+                    dt = datetime.now()
+                if dt < cutoff:
+                    continue
+                dtype = _classify(rec)
+                if len(picked[dtype]) >= caps[dtype]:
+                    continue
+                fy = dt.year if dt.month >= 4 else dt.year - 1
+                picked[dtype].append({
+                    "doc_type":    dtype,
+                    "url":         BSE_ATTACH + att,
+                    "fiscal_year": fy if dtype == "annual_report" else None,
+                    "doc_date":    dt.strftime("%Y-%m-%d"),
+                    "label":       (rec.get("HEADLINE") or rec.get("NEWSSUB") or dtype)[:160],
+                    "raw_meta":    json.dumps(rec, default=str),
+                })
+    except Exception as e:
+        log.error(f"  Exception fetching BSE docs: {e}")
+        log.debug("", exc_info=True)
+
+    docs = [d for lst in picked.values() for d in lst]
+    log.info(f"  → BSE {symbol}: " + ", ".join(f"{k}={len(v)}" for k, v in picked.items()))
+    return docs
+
+
 def download_document(session: requests.Session, url: str, doc_id: str,
-                       dest_dir: Path, log: logging.Logger) -> list[Path]:
+                      dest_dir: Path, log: logging.Logger) -> list[Path]:
     """
     Download a document (PDF or ZIP) and return a list of usable PDF paths.
+    BSE serves recent filings under .../AttachLive/ but rolls older ones to
+    .../AttachHis/ (AttachLive then 404s), so on a miss we retry the History path.
+    """
+    candidates = [url]
+    if "/AttachLive/" in url:
+        candidates.append(url.replace("/AttachLive/", "/AttachHis/"))
+    for cand in candidates:
+        paths = _download_one(session, cand, doc_id, dest_dir, log)
+        if paths:
+            return paths
+    return []
+
+
+def _download_one(session: requests.Session, url: str, doc_id: str,
+                  dest_dir: Path, log: logging.Logger) -> list[Path]:
+    """
+    Download a single document URL (PDF or ZIP) and return usable PDF paths.
     - PDF  → [dest_dir/{doc_id}.pdf]
     - ZIP  → extract all PDFs inside → [dest_dir/{doc_id}_p0.pdf, ...]
     Returns empty list on failure.
@@ -746,7 +863,8 @@ CREATE TABLE IF NOT EXISTS doc_registry (
     -- P1 additions (also ALTER-added below for pre-existing DBs):
     exchange     VARCHAR,   -- NSE | BSE (source exchange)
     source       VARCHAR,   -- 'nse' | 'bse' | 'upload' | 'url'
-    doc_s3_path  VARCHAR    -- s3://<bucket>/docs/<exchange>/<symbol>/<doc_id>.pdf (original PDF)
+    doc_s3_path  VARCHAR,   -- s3://<bucket>/docs/<exchange>/<symbol>/<doc_id>.pdf (original PDF)
+    doc_bytes    BIGINT     -- original PDF size in bytes (for the S3 skip/size-match dedup)
 );
 
 CREATE TABLE IF NOT EXISTS doc_chunks (
@@ -765,6 +883,7 @@ CREATE TABLE IF NOT EXISTS doc_chunks (
 ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS exchange    VARCHAR;
 ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS source      VARCHAR;
 ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS doc_s3_path VARCHAR;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS doc_bytes   BIGINT;
 """
 
 
@@ -790,7 +909,8 @@ def store_document(conn, doc_id: str, symbol: str, doc_meta: dict,
     """Upsert doc_registry row + all chunks into DB.
 
     `extra` (optional, P1) carries provenance written to the new columns:
-        {'exchange': 'NSE'|'BSE', 'source': 'nse'|'bse'|..., 'doc_s3_path': 's3://...'}
+        {'exchange': 'NSE'|'BSE', 'source': 'nse'|'bse'|..., 'doc_s3_path': 's3://...',
+         'doc_bytes': <int>}
     Defaults to None so single-symbol ingest (which doesn't set them) is unaffected.
     """
     now = datetime.now()
@@ -801,13 +921,14 @@ def store_document(conn, doc_id: str, symbol: str, doc_meta: dict,
         INSERT OR REPLACE INTO doc_registry
             (doc_id, symbol, doc_type, fiscal_year, doc_date, label, url,
              filename, pages, raw_tokens, chunks, status, error_msg, ingested_at,
-             exchange, source, doc_s3_path)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+             exchange, source, doc_s3_path, doc_bytes)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     """, [
         doc_id, symbol, doc_meta["doc_type"], doc_meta.get("fiscal_year"),
         doc_meta.get("doc_date"), doc_meta.get("label"), doc_meta.get("url"),
         pdf_path.name, pages, raw_tokens, len(chunks), "ingested", None, now,
         extra.get("exchange"), extra.get("source"), extra.get("doc_s3_path"),
+        extra.get("doc_bytes"),
     ])
 
     # Delete any existing chunks for this doc (idempotent re-ingest)

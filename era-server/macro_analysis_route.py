@@ -23,7 +23,13 @@ from fastapi.responses import JSONResponse, StreamingResponse
 router = APIRouter(prefix="/api/macro", tags=["macro-analysis"])
 
 _HERE   = Path(__file__).parent
-_DB     = _HERE.parent / "era_docs.duckdb"   # era-agentic/era_docs.duckdb
+try:                                                   # shared corpus via the single resolver
+    import sys as _sys
+    _sys.path.insert(0, str(_HERE.parent))
+    import db_config as _dbc
+    _DB = Path(_dbc.resolve_docs_db())                 # read-only → shared era_docs.duckdb
+except Exception:
+    _DB = _HERE.parent / "era_docs.duckdb"             # fallback: checkout symlink
 
 
 def _get_db():

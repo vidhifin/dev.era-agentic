@@ -38,7 +38,16 @@ router = APIRouter()
 
 _SERVER_DIR  = Path(__file__).parent
 _AGENT_DIR   = _SERVER_DIR.parent
-DOCS_DB_PATH = _AGENT_DIR / "era_docs.duckdb"
+# DOCS_DB_PATH = shared corpus we READ; DOCS_DB_WRITE = the cache we WRITE
+# (prod → shared, dev → isolated). Routed through the single resolver (no symlink dep).
+try:
+    import sys as _sys
+    _sys.path.insert(0, str(_AGENT_DIR))
+    import db_config as _dbc
+    DOCS_DB_PATH  = Path(_dbc.resolve_docs_db())                 # read → shared
+    DOCS_DB_WRITE = Path(_dbc.resolve_docs_db(for_write=True))   # write → role-aware
+except Exception:
+    DOCS_DB_PATH = DOCS_DB_WRITE = _AGENT_DIR / "era_docs.duckdb"  # fallback: checkout symlink
 
 HAIKU_MODEL = "claude-haiku-4-5-20251001"
 EMBED_MODEL = "text-embedding-3-small"
@@ -423,9 +432,9 @@ CREATE TABLE IF NOT EXISTS sotp_segments_cache (
 
 
 def _ensure_cache_table() -> None:
-    if not DOCS_DB_PATH.exists():
+    if not DOCS_DB_WRITE.exists():
         return
-    conn = duckdb.connect(str(DOCS_DB_PATH), read_only=False)
+    conn = duckdb.connect(str(DOCS_DB_WRITE), read_only=False)
     try:
         conn.execute(_CACHE_SCHEMA)
         # Migration: if table exists but lacks PRIMARY KEY (old EC2 schema),
@@ -453,9 +462,10 @@ def _ensure_cache_table() -> None:
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def _get_docs_db(read_only: bool = True) -> Optional[duckdb.DuckDBPyConnection]:
-    if not DOCS_DB_PATH.exists():
+    path = DOCS_DB_PATH if read_only else DOCS_DB_WRITE   # read → shared, write → role-aware
+    if not path.exists():
         return None
-    return duckdb.connect(str(DOCS_DB_PATH), read_only=read_only)
+    return duckdb.connect(str(path), read_only=read_only)
 
 
 def _get_openai() -> OpenAI:

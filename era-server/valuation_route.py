@@ -71,7 +71,11 @@ _VALUATION_HTML = _PROJECT_DIR / "valuation.html"
 # *qualitative* "why" from era_docs (annual reports / concalls / filings) — the
 # semiconductor foray, order book, debt-free status — by quoting the actual
 # source sentence. Nothing is paraphrased or generated; every quote is verbatim.
-_DOCS_DB = _PROJECT_DIR / "era_docs.duckdb"   # symlink → /home/ubuntu/era_docs.duckdb
+try:                                          # shared corpus via the single resolver
+    import db_config as _dbc_docs             # _PROJECT_DIR already on sys.path (above)
+    _DOCS_DB = Path(_dbc_docs.resolve_docs_db())   # read-only → shared era_docs.duckdb
+except Exception:
+    _DOCS_DB = _PROJECT_DIR / "era_docs.duckdb"    # fallback: checkout symlink
 
 # theme_key, regex, qualitative-card title, severity
 _GAP_DOC_THEMES = [

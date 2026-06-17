@@ -80,12 +80,17 @@ jobs:
             ( cd frontend && export npm_config_cache="$HOME/.npm-prod" && rm -rf node_modules package-lock.json && npm cache clean --force && npm install && npm run build )
 
             # ecosystem.config.cjs infers role=prod from the ~/era-agentic path.
-            # Reload ALL procs (api, web, worker) in one command — the proven,
-            # reliable path. Reloading the worker mid-job is SAFE: data_worker._on_signal
-            # re-queues the in-flight run on the reload signal (SIGINT), and the worker's
-            # kill_timeout (ecosystem.config.cjs) gives that re-queue time to commit.
-            # (An earlier skip-if-busy guard here proved fragile and kept failing the
-            # deploy; the graceful re-queue handler makes the simple reload-all safe.)
+            # api + web get a zero-downtime reload. The WORKER is then HARD-restarted:
+            # `pm2 reload` does NOT reliably load new worker code (observed — after a
+            # reload the worker kept running the previous revision, so a doc_ingest
+            # resolved its DB path with stale db_config and wrote the wrong file). The
+            # API has no in-process signal handler so reload cycles it cleanly, but the
+            # worker resolves its DB paths (_docs_db / db_config) IN-process, so it must
+            # actually restart. Restart is SAFE: data_worker._on_signal re-queues any
+            # in-flight run on SIGTERM (kill_timeout gives the re-queue time to commit),
+            # and every job is idempotent (doc_ingest skips already-ingested docs + S3
+            # dedup), so a re-queued run simply resumes.
             pm2 startOrReload ecosystem.config.cjs --update-env
+            pm2 restart era-data-worker-prod --update-env
             pm2 save
             echo "Prod deploy complete."

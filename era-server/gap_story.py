@@ -60,7 +60,13 @@ except Exception:
         return (slug or "").replace("_", " ").title()
 
 _HERE     = Path(__file__).parent
-_DOCS_DB  = _HERE.parent / "era_docs.duckdb"
+try:                                                   # shared corpus via the single resolver
+    import sys as _sys
+    _sys.path.insert(0, str(_HERE.parent))
+    import db_config as _dbc
+    _DOCS_DB = Path(_dbc.resolve_docs_db())            # read-only → shared era_docs.duckdb
+except Exception:
+    _DOCS_DB = _HERE.parent / "era_docs.duckdb"        # fallback: checkout symlink
 
 SONNET_MODEL   = "claude-sonnet-4-6"
 STORY_MODEL    = os.getenv("GAP_STORY_MODEL", "sonnet").lower()  # 'haiku' | 'sonnet'

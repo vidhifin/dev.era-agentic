@@ -59,8 +59,10 @@ def _reopen_urls() -> list[str]:
 
 
 def _docs_db() -> str:
-    # era_docs.duckdb path for this role (dev gets its own copy). See db_config.resolve_docs_db.
-    return db_config.resolve_docs_db(ROLE)
+    # The docs DB this worker WRITES: prod → shared era_docs.duckdb, dev → its own
+    # isolated era_docs_dev.duckdb (so a dev ingest never touches the prod corpus).
+    # See db_config.resolve_docs_db.
+    return db_config.resolve_docs_db(ROLE, for_write=True)
 
 
 def _ensure_docs_db(path: str) -> None:

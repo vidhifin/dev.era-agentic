@@ -45,7 +45,17 @@ log    = logging.getLogger("doc_chat")
 # ── Paths ─────────────────────────────────────────────────────────────────────
 _SERVER_DIR = Path(__file__).parent
 _AGENT_DIR  = _SERVER_DIR.parent
-DB_PATH     = _AGENT_DIR / "era_docs.duckdb"
+# DB_PATH = the corpus we READ (shared era_docs.duckdb, both envs); DB_PATH_WRITE =
+# the corpus we WRITE (admin upload/ingest): prod → shared, dev → isolated test DB.
+# Routed through the single resolver so we don't depend on the checkout symlink.
+try:
+    import sys as _sys
+    _sys.path.insert(0, str(_AGENT_DIR))
+    import db_config as _dbc
+    DB_PATH       = Path(_dbc.resolve_docs_db())                 # read → shared
+    DB_PATH_WRITE = Path(_dbc.resolve_docs_db(for_write=True))   # write → role-aware
+except Exception:
+    DB_PATH = DB_PATH_WRITE = _AGENT_DIR / "era_docs.duckdb"     # fallback: checkout symlink
 
 # ── Load .env — search era-server/, era-agentic/, ERA/ ────────────────────────
 # Load ALL .env files found (closest first, override=False so the nearest wins).
@@ -189,9 +199,9 @@ def _get_db() -> Optional[duckdb.DuckDBPyConnection]:
 
 def _ensure_query_log():
     """Create query_log table if it doesn't exist."""
-    if not DB_PATH.exists():
+    if not DB_PATH_WRITE.exists():
         return
-    conn = duckdb.connect(str(DB_PATH))
+    conn = duckdb.connect(str(DB_PATH_WRITE))
     conn.execute("""
         CREATE TABLE IF NOT EXISTS query_log (
             id            INTEGER PRIMARY KEY,
@@ -234,7 +244,7 @@ def _log_query(
 ):
     """Persist a completed query to query_log."""
     try:
-        conn = duckdb.connect(str(DB_PATH))
+        conn = duckdb.connect(str(DB_PATH_WRITE))
         conn.execute("""
             INSERT INTO query_log
                 (id, symbol, question, answer,
@@ -730,7 +740,7 @@ def _store_uploaded_doc(
 ) -> dict:
     """Chunk, embed, and upsert an uploaded document into era_docs.duckdb."""
     oai   = _get_openai()
-    conn  = duckdb.connect(str(DB_PATH))
+    conn  = duckdb.connect(str(DB_PATH_WRITE))
 
     # Ensure tables exist (same DDL as ingest_company.py)
     conn.execute("""
@@ -1090,7 +1100,7 @@ def ingest_url(req: IngestUrlRequest, _admin: dict = Depends(require_admin)):  #
             pages=1,
         )
         # Backfill the source URL into doc_registry
-        conn = duckdb.connect(str(DB_PATH))
+        conn = duckdb.connect(str(DB_PATH_WRITE))
         conn.execute(
             "UPDATE doc_registry SET url = ? WHERE doc_id = ?",
             [url, store_result["doc_id"]],
