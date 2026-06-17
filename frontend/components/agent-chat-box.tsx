@@ -264,7 +264,10 @@ export function AgentChatBox({
                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/20 text-accent"><Bot className="h-4 w-4" /></div>
                 )}
                 <div className={cn(
-                  "max-w-[80%] rounded-2xl px-4 py-3 text-sm",
+                  "rounded-2xl px-4 py-3 text-sm",
+                  // Assistant answers are long analysis — let them use the width;
+                  // keep user prompts compact.
+                  msg.role === "user" ? "max-w-[80%]" : "max-w-[92%]",
                   msg.role === "user"
                     ? "bg-primary text-primary-foreground rounded-br-md"
                     : msg.error
@@ -293,12 +296,13 @@ export function AgentChatBox({
           </div>
         </div>
 
-        {/* Follow-up suggestions */}
+        {/* Follow-up suggestions — single horizontally-scrollable row so they
+            never stack into a tall band that squeezes the conversation. */}
         {suggestions.length > 0 && !isLoading && (
-          <div className="px-4 pt-3 flex flex-wrap gap-2">
+          <div className="shrink-0 px-4 pt-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {suggestions.map((q, i) => (
-              <button key={i} onClick={() => handleSend(q)}
-                className="rounded-full border border-accent/30 bg-accent/5 px-3 py-1.5 text-xs text-left text-accent hover:bg-accent/15 transition-colors">
+              <button key={i} onClick={() => handleSend(q)} title={q}
+                className="shrink-0 max-w-[280px] truncate rounded-full border border-accent/30 bg-accent/5 px-3 py-1.5 text-xs text-left text-accent hover:bg-accent/15 transition-colors">
                 {q}
               </button>
             ))}
