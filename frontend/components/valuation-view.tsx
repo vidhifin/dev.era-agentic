@@ -1576,20 +1576,22 @@ export function ValuationView() {
               <MetricChips r={result} />
 
               <Card title="Intrinsic value vs current price">
-                <div className="h-[320px]">
+                <div className="h-[320px] text-muted-foreground">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={models.map((m: any) => ({ ...m, label: shortMethod(m.method) }))} margin={{ top: 28, right: 16, left: 8, bottom: 8 }}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                      <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 12 }} interval={0} height={28} />
-                      <YAxis axisLine={false} tickLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 12 }} width={48} />
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="currentColor" strokeOpacity={0.18} />
+                      <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: "currentColor", fontSize: 12 }} interval={0} height={28} />
+                      <YAxis axisLine={false} tickLine={false} tick={{ fill: "currentColor", fontSize: 12 }} width={48} />
                       <RechartsTooltip cursor={{ fill: "var(--muted)", opacity: 0.3 }}
                         contentStyle={{ backgroundColor: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px" }}
+                        labelStyle={{ color: "var(--popover-foreground)" }}
+                        itemStyle={{ color: "var(--popover-foreground)" }}
                         formatter={(v: number) => [`₹${v.toLocaleString()}`, "Intrinsic value"]} />
                       <ReferenceLine y={result.current_price} stroke="oklch(0.80 0.155 82)" strokeDasharray="5 4"
                         label={{ value: `CMP ₹${fmt(result.current_price)}`, position: "insideTopRight", fill: "oklch(0.80 0.155 82)", fontSize: 11, fontWeight: 600 }} />
                       <Bar dataKey="iv" radius={[6, 6, 0, 0]} maxBarSize={84}>
                         <LabelList dataKey="iv" position="top" formatter={(v: number) => `₹${Math.round(v).toLocaleString()}`}
-                          style={{ fill: "var(--muted-foreground)", fontSize: 11, fontWeight: 600 }} />
+                          style={{ fill: "currentColor", fontSize: 11, fontWeight: 600 }} />
                         {models.map((e: any, i: number) => <Cell key={i} fill={e.upside > 0 ? "oklch(0.62 0.19 160)" : "oklch(0.62 0.19 25)"} />)}
                       </Bar>
                     </BarChart>
