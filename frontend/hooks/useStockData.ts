@@ -137,13 +137,23 @@ export function useStockData(ticker: string = "RELIANCE") {
             for (let i = 0; i < result.dates.length; i++) {
                 const eps = epsAsOf(result.dates[i]);
                 // Split/bonus-adjusted close so the trend line and P/E aren't distorted by corporate actions.
-                const px = result.adjclose && result.adjclose[i] != null ? result.adjclose[i] : result.close[i];
+                const rawClose = result.close?.[i];
+                const px = result.adjclose && result.adjclose[i] != null ? result.adjclose[i] : rawClose;
+                // Per-date adjustment ratio: close is already split/bonus-adjusted but
+                // OHL are raw Bhavcopy. Scale OHL by (adjClose / rawClose) so every
+                // candle is on the SAME basis (ratio = 0.5 for a 1:1 bonus pre-record-date,
+                // 0.2 for a 5:1 split, 1.0 when no action / post-action). Never blanket.
+                const adjRatio = (result.adjclose && result.adjclose[i] != null && rawClose)
+                    ? result.adjclose[i] / rawClose
+                    : 1;
+                const adj = (v: number | null | undefined) =>
+                    v != null ? parseFloat((v * adjRatio).toFixed(2)) : null;
                 newPriceHistory.push({
                     date: result.dates[i], // Full YYYY-MM-DD date
                     price: px,
-                    open: result.open?.[i] ?? null,
-                    high: result.high?.[i] ?? null,
-                    low: result.low?.[i] ?? null,
+                    open: adj(result.open?.[i]),
+                    high: adj(result.high?.[i]),
+                    low: adj(result.low?.[i]),
                     volume: result.volume?.[i] ?? null,
                     eps: eps,
                     pe: eps > 0 ? parseFloat((px / eps).toFixed(1)) : 0
