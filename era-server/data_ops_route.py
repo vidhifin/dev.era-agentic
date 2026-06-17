@@ -160,6 +160,7 @@ class RunRequest(BaseModel):
     scope: Optional[str] = None               # company | sector | all
     sector: Optional[str] = None              # sector name when scope=sector (NSE only)
     exchange: Optional[str] = None            # NSE | BSE (P1 = NSE)
+    priority: int = 100                       # higher = picked sooner; bulk backfills use low (e.g. 10)
 
 
 @router.post("/run")
@@ -178,6 +179,7 @@ def trigger_run(req: RunRequest, request: Request, _admin: dict = Depends(requir
     run_id = uuid.uuid4().hex
     params = req.model_dump(exclude_none=True)
     params.pop("confirm_prod_write", None)
+    params.pop("priority", None)              # a real column, not a worker param
     with CacheSessionLocal() as s:
         s.add(DataRun(
             id=run_id, job_type=req.job_type, status="queued", trigger="manual",
@@ -185,6 +187,7 @@ def trigger_run(req: RunRequest, request: Request, _admin: dict = Depends(requir
             triggered_by_email=(_admin or {}).get("email"),
             params=params or None,
             symbols_count=(len(req.symbols) if req.symbols else None),
+            priority=req.priority,
             queued_at=datetime.now(timezone.utc),
         ))
         s.commit()

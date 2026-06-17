@@ -63,6 +63,10 @@ def _parse_args(argv=None):
                     help="extra param (repeatable)")
     ap.add_argument("--confirm-prod-write", action="store_true",
                     help="required for a write job in the prod env")
+    ap.add_argument("--priority", type=int, default=100,
+                    help="queue priority; higher = picked sooner (default 100). "
+                         "Use a low value (e.g. 10) for long bulk backfills so crons "
+                         "and ad-hoc jobs jump ahead.")
     return ap.parse_args(argv)
 
 
@@ -119,6 +123,7 @@ def main(argv=None) -> int:
                 env=role, triggered_by=f"cron:{caller}",
                 params=params or None,
                 symbols_count=(len(params["symbols"]) if params.get("symbols") else None),
+                priority=args.priority,
                 queued_at=datetime.now(timezone.utc),
             ))
             s.commit()
