@@ -4,6 +4,7 @@ import { Analytics } from '@vercel/analytics/next'
 import { ThemeProvider } from '@/components/theme-provider'
 import { ViewModeProvider } from '@/components/view-mode-provider'
 import { VoiceAgent } from '@/components/voice-agent'
+import { DisclaimerBar } from '@/components/disclaimer-bar'
 import './globals.css'
 
 // Jost = open-source geometric sans modelled on Futura (free; Futura itself is
@@ -96,6 +97,7 @@ export default function RootLayout({
           <ViewModeProvider defaultMode="pro">
             {children}
             <VoiceAgent />
+            <DisclaimerBar />
           </ViewModeProvider>
           {process.env.NODE_ENV === 'production' && <Analytics />}
         </ThemeProvider>
