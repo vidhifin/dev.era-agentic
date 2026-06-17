@@ -1584,6 +1584,8 @@ export function ValuationView() {
                       <YAxis axisLine={false} tickLine={false} tick={{ fill: "currentColor", fontSize: 12 }} width={48} />
                       <RechartsTooltip cursor={{ fill: "var(--muted)", opacity: 0.3 }}
                         contentStyle={{ backgroundColor: "var(--popover)", border: "1px solid var(--border)", borderRadius: "8px" }}
+                        labelStyle={{ color: "var(--popover-foreground)" }}
+                        itemStyle={{ color: "var(--popover-foreground)" }}
                         formatter={(v: number) => [`₹${v.toLocaleString()}`, "Intrinsic value"]} />
                       <ReferenceLine y={result.current_price} stroke="oklch(0.80 0.155 82)" strokeDasharray="5 4"
                         label={{ value: `CMP ₹${fmt(result.current_price)}`, position: "insideTopRight", fill: "oklch(0.80 0.155 82)", fontSize: 11, fontWeight: 600 }} />
