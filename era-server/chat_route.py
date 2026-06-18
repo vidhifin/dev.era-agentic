@@ -391,6 +391,11 @@ def run_full_valuation(ticker: str) -> dict:
         sel = select_models_with_rationale(ext, ctype, raw)
         methods = sel.get("selected") or ["DCF"]
         results = run_all_models(ext, ctype, methods, overrides={"beta": _beta})
+        try:
+            from valuation_route import _apply_new_business_to_dcf
+            _apply_new_business_to_dcf(results, sym)   # fold OSAT/new-business into DCF IV
+        except Exception as _nbe:
+            print(f"[ERA Chat] new-business fold skipped: {_nbe}", flush=True)
         name = raw["company_info"].get("name", sym)
         expl = generate_explanation(name, ctype, results, raw.get("key_metrics", {}))
 
@@ -869,6 +874,11 @@ def _era_valuation_snapshot(ticker: str) -> str:
                      else VALUATION_METHODS.get(ctype, ["DCF"]))
 
         results = run_all_models(ext, ctype, methods, overrides={"beta": _beta})
+        try:
+            from valuation_route import _apply_new_business_to_dcf
+            _apply_new_business_to_dcf(results, ticker)   # fold OSAT/new-business into DCF IV
+        except Exception as _nbe:
+            print(f"[ERA Chat] new-business fold skipped: {_nbe}", flush=True)
         expl    = generate_explanation(
             raw["company_info"].get("name", ticker), ctype, results, km
         )
@@ -1862,16 +1872,44 @@ def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str], list[di
                 dr.fiscal_year,
                 dr.label,
                 dr.doc_date,
-                array_cosine_similarity(dc.embedding::FLOAT[512], ?::FLOAT[512]) AS score
+                array_cosine_similarity(dc.embedding::FLOAT[512], ?::FLOAT[512]) AS score,
+                dr.url
             FROM doc_chunks dc
             JOIN doc_registry dr ON dc.doc_id = dr.doc_id
             WHERE dc.symbol = ? AND dr.status = 'ingested'
             ORDER BY score DESC
-            LIMIT 4
+            LIMIT 8
         """, [embedding, ticker.upper()]).fetchall()
+
+        relevant = [r for r in rows if r[5] >= 0.28]
+
+        # Keyword backfill — guarantee material, often-asked-about facts (new
+        # businesses, order book, capex, JVs) are in the evidence even when semantic
+        # ranking under-weights them. These come from annual reports AND the ingested
+        # investor presentations, so the answer can speak to forward-looking drivers.
+        _KW = (r"(?i)(semiconductor|\bOSAT\b|order book|order intake|railway|defence|"
+               r"capex|capital expenditure|joint venture|\bJV\b|diversif|new (business|vertical)|"
+               r"export|greenfield|acquisition)")
+        try:
+            kw_rows = conn.execute("""
+                SELECT dc.text, dr.doc_type, dr.fiscal_year, dr.label, dr.doc_date,
+                       NULL AS score, dr.url
+                FROM doc_chunks dc JOIN doc_registry dr ON dc.doc_id = dr.doc_id
+                WHERE dc.symbol = ? AND dr.status = 'ingested'
+                  AND regexp_matches(dc.text, ?)
+                ORDER BY (dr.doc_type = 'annual_report') DESC, dc.chunk_idx
+                LIMIT 4
+            """, [ticker.upper(), _KW]).fetchall()
+        except Exception:
+            kw_rows = []
         conn.close()
 
-        relevant = [r for r in rows if r[5] >= 0.30]
+        seen_text = {r[0][:80] for r in relevant}
+        for r in kw_rows:
+            if r[0][:80] not in seen_text:
+                relevant.append(r)
+                seen_text.add(r[0][:80])
+
         if not relevant:
             return "", [], []
 
@@ -1886,18 +1924,21 @@ def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str], list[di
         source_labels = []
         seen_sources  = set()
         citations = []
-        for i, (text, doc_type, fiscal_year, label, doc_date, score) in enumerate(relevant, 1):
+        for i, (text, doc_type, fiscal_year, label, doc_date, score, url) in enumerate(relevant, 1):
             if doc_type == "annual_report":
                 src = f"Annual Report FY{fiscal_year}"
             elif doc_type == "concall":
                 src = f"Concall ({doc_date})"
+            elif doc_type in ("presentation", "investor_presentation") or (label and "present" in label.lower()):
+                src = f"Investor Presentation ({doc_date})" if doc_date else "Investor Presentation"
             elif doc_type == "corp_ann":
                 src = f"Corporate Announcement ({doc_date})"
             else:
                 src = label or doc_type
-            lines.append(f"\n[Doc {i}] {src} (relevance: {score:.0%})")
+            rel = f" (relevance: {score:.0%})" if isinstance(score, (int, float)) else ""
+            lines.append(f"\n[Doc {i}] {src}{rel}")
             lines.append(text.strip()[:700])
-            citations.append({"n": i, "label": src, "snippet": " ".join(text.strip().split())[:240]})
+            citations.append({"n": i, "label": src, "snippet": " ".join(text.strip().split())[:240], "url": (url or None)})
             if src not in seen_sources:
                 source_labels.append(src)
                 seen_sources.add(src)
