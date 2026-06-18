@@ -128,6 +128,16 @@ battery-cell plant, a data-centre build-out, a green-hydrogen unit, a defence/ae
 foray, or a newly incorporated JV/subsidiary with disclosed capex. Ordinary capacity
 expansion of the EXISTING business does NOT qualify.
 
+CRITICAL — only flag a new business when MOST of its value is still in the FUTURE: the
+plant/capacity is being built or is in early ramp and large spending is still ahead. This
+is true EVEN IF the business already books some small early revenue (e.g. a fab that just
+started with tiny sales but is ramping to many times that). Do NOT flag a business that is
+already MATURE and running at full scale — its earnings are already in the company's
+financials, so counting it again would double-count. Set "stage" accordingly:
+  "pre-revenue" = not earning yet
+  "ramping"     = early, small sales today, growing toward a much bigger build-out
+  "scaled"      = already mature / at full scale (in this case set has_new_business=false)
+
 Return STRICT JSON, no markdown:
 {
  "has_new_business": true/false,
@@ -318,9 +328,12 @@ def _size(symbol: str, ext: dict):
     if not capex or capex <= 0:
         return None, "no disclosed capex"
     cohort = ext.get("peer_cohort") or "other"
-    peers = PEER_COHORTS.get(cohort) or [t for t in (ext.get("peer_tickers") or []) if t]
-    if not peers:
-        return None, "no peer set"
+    # Only auto-size against VETTED peer cohorts. If the model fell back to "other"
+    # it guessed the peer tickers itself (often wrong/made-up), so we don't trust a
+    # number from them — leave it for human review instead of fabricating a value.
+    if cohort not in PEER_COHORTS:
+        return None, "needs real peers (auto-suggested ones not vetted)"
+    peers = PEER_COHORTS[cohort]
     if not yf:
         return None, "yfinance unavailable"
 
@@ -462,6 +475,12 @@ def main():
         if conf < args.min_confidence:
             skipped += 1
             print(f"[{i}/{len(syms)}] {sym:<12} low confidence {conf:.2f} ({ext.get('label')})", flush=True)
+            continue
+        # Skip already-mature businesses — they're already in the financials, so
+        # adding a peer leg would double-count.
+        if (ext.get("stage") or "").lower() in ("scaled", "mature", "fully ramped", "fully-ramped"):
+            skipped += 1
+            print(f"[{i}/{len(syms)}] {sym:<12} skip — '{ext.get('label')}' already mature (already in the numbers)", flush=True)
             continue
         leg, why = _size(sym, ext)
         if not leg:
