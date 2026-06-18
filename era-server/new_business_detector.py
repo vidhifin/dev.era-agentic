@@ -1,0 +1,355 @@
+#!/usr/bin/env python3
+"""
+new_business_detector.py — populate per-company NEW-business legs at scale
+=========================================================================
+Finds companies that have a disclosed alternate / new business a backward-looking
+DCF cannot see (semiconductor/OSAT, EV/battery, data-centre, new JV/subsidiary,
+etc.), sizes it on that business's OWN peers, and writes a per-share value so the
+valuation page can fold it into the DCF intrinsic value (see fair_value_gap.py).
+
+It does NOT touch the live store. It writes CANDIDATES to
+    new_business_legs_candidates.json
+for human review; you promote approved entries into new_business_legs.json.
+Each candidate carries its confidence, raw evidence, and peer medians so a
+reviewer can sanity-check before it moves a verdict.
+
+Pipeline
+--------
+0. PRE-FILTER (cheap SQL): only symbols whose ingested presentation/filing chunks
+   actually mention new-business markers — keeps the LLM bill tiny.
+1. EXTRACT (1 Haiku call/symbol): strict JSON — is there a genuinely NEW business,
+   its capex, the company's stake, stage, and the peer set to value it against.
+2. SIZE (yfinance peer medians): capex x asset-turnover x net-margin x exit-P/E
+   x stake / shares  ->  a single per-share value, with a stepwise trace + sources.
+3. WRITE candidates for review.
+
+Run (server, venv with yfinance + keys in /home/ubuntu/.env):
+  cd ~/era-agentic/era-server && source ../venv/bin/activate
+  python3 new_business_detector.py --limit 30           # pilot
+  python3 new_business_detector.py --symbols CGPOWER,DIXON,KAYNES
+  python3 new_business_detector.py                       # full pre-filtered universe
+"""
+import argparse, json, os, re, sys, statistics as st
+from datetime import date
+from pathlib import Path
+
+import duckdb
+
+_HERE = Path(__file__).parent
+
+# ── reuse the corpus resolver + RAG/LLM helpers already used by gap_story ──────
+try:
+    sys.path.insert(0, str(_HERE.parent))
+    import db_config as _dbc
+    _DOCS_DB = Path(_dbc.resolve_docs_db())
+except Exception:
+    _DOCS_DB = _HERE.parent / "era_docs.duckdb"
+
+try:
+    from doc_chat_route import _get_anthropic, HAIKU_MODEL
+    from gap_story import _retrieve_chunks, _src_label, _clip
+    _OK = True
+except Exception as e:
+    print(f"[detector] helpers unavailable: {e}", flush=True)
+    _OK = False
+
+try:
+    import yfinance as yf
+except ImportError:
+    yf = None
+
+CANDIDATES_OUT = _HERE / "new_business_legs_candidates.json"
+
+# Symbols whose chunks mention any of these are worth an LLM look. High-signal,
+# rarely boilerplate. (Pre-filter only — the LLM makes the real call.)
+_PREFILTER_RX = (
+    r"semiconductor|\bOSAT\b|\bATMP\b|fab\b|wafer|"
+    r"electric vehicle|\bEV\b|battery|gigafactory|cell manufacturing|"
+    r"data cent(er|re)|hyperscale|"
+    r"green hydrogen|electrolyser|renewable|solar module|"
+    r"joint venture|\bJV\b|new subsidiary|incorporated[^.]{0,60}(subsidiary|private limited)|"
+    r"foray|forayed into|new vertical|greenfield|defence|aerospace"
+)
+
+# Curated peer cohorts the LLM can pick by name (it may also propose tickers).
+PEER_COHORTS = {
+    "global_osat":   ["AMKR", "ASX", "IMOS", "6239.TW"],
+    "ev_battery":    ["TSLA", "BYDDY", "CATL.SW", "QS"],
+    "data_centre":   ["EQIX", "DLR", "SRVR"],
+    "solar_module":  ["FSLR", "CSIQ", "JKS"],
+    "green_h2":      ["PLUG", "BE", "NEL.OL"],
+    "defence":       ["LMT", "RTX", "BA"],
+}
+
+SONNET = "claude-sonnet-4-6"
+
+_SYSTEM = """You are an equity analyst screening Indian companies for a NEW or ALTERNATE
+business line that a standard discounted-cash-flow model cannot value yet — because
+it is pre-revenue, recently announced, or a separate joint venture/subsidiary.
+
+You are given verbatim excerpts from the company's own investor presentations and
+filings. Decide, using ONLY these excerpts, whether the company has such a new business.
+
+A qualifying NEW business is something MATERIALLY DIFFERENT from the core operations,
+with a concrete commitment in the documents — e.g. a semiconductor/OSAT fab, an EV or
+battery-cell plant, a data-centre build-out, a green-hydrogen unit, a defence/aerospace
+foray, or a newly incorporated JV/subsidiary with disclosed capex. Ordinary capacity
+expansion of the EXISTING business does NOT qualify.
+
+Return STRICT JSON, no markdown:
+{
+ "has_new_business": true/false,
+ "label": "short name, e.g. 'Semiconductor (OSAT)'",
+ "description": "one sentence on what it is",
+ "capex_cr": number or null,          // total disclosed project/investment cost, Rs crore
+ "stake_pct": number or null,         // company's % ownership of the venture (100 if wholly-owned)
+ "stage": "pre-revenue | ramping | scaled",
+ "peer_cohort": one of ["global_osat","ev_battery","data_centre","solar_module","green_h2","defence","other"],
+ "peer_tickers": ["TICKER", ...],     // if peer_cohort is "other", suggest 2-4 listed peers (yfinance tickers)
+ "evidence_quote": "<=200 chars verbatim from the excerpts that proves it",
+ "confidence": 0.0-1.0
+}
+Rules:
+- has_new_business=false unless the excerpts clearly support a distinct new business.
+- Never invent a number. If capex or stake isn't in the excerpts, use null.
+- Keep every number exactly as written in the excerpts."""
+
+
+def _candidate_symbols(limit=None, only=None):
+    """Symbols whose ingested chunks hit the pre-filter (or an explicit list)."""
+    con = duckdb.connect(str(_DOCS_DB), read_only=True)
+    try:
+        if only:
+            syms = [s.strip().upper() for s in only if s.strip()]
+            q = ("SELECT DISTINCT symbol FROM doc_chunks WHERE upper(symbol) = ANY(?) ")
+            rows = con.execute(q, [syms]).fetchall()
+        else:
+            rows = con.execute(
+                "SELECT symbol, count(*) n FROM doc_chunks "
+                "WHERE regexp_matches(text, ?, 'i') GROUP BY symbol ORDER BY n DESC",
+                [_PREFILTER_RX]).fetchall()
+    finally:
+        con.close()
+    syms = [r[0] for r in rows]
+    return syms[:limit] if limit else syms
+
+
+def _parse_json(txt: str):
+    t = (txt or "").strip()
+    if t.startswith("```"):
+        t = t.lstrip("`")
+        if t[:4].lower() == "json":
+            t = t[4:]
+    i, j = t.find("{"), t.rfind("}")
+    if i >= 0 and j > i:
+        t = t[i:j + 1]
+    try:
+        return json.loads(t)
+    except Exception:
+        return None
+
+
+def _extract(symbol: str, model: str):
+    """One LLM call → new-business extraction dict (or None)."""
+    chunks = _retrieve_chunks(symbol)
+    if not chunks:
+        return None, []
+    ev = []
+    for c in chunks[:14]:
+        ev.append(f"[{_src_label(c)}] {_clip(c.get('text') or '', 600)}")
+    evidence = "\n".join(ev)
+    client = _get_anthropic()
+    try:
+        resp = client.messages.create(
+            model=model, max_tokens=700, system=_SYSTEM,
+            messages=[{"role": "user",
+                       "content": f"<EXCERPTS>\n{evidence}\n</EXCERPTS>\n\nReturn the JSON now."}],
+        )
+        out = _parse_json(resp.content[0].text)
+    except Exception as e:
+        print(f"  [{symbol}] extract error: {e}", flush=True)
+        return None, chunks
+    return out, chunks
+
+
+def _median(xs):
+    xs = [x for x in xs if isinstance(x, (int, float))]
+    return st.median(xs) if xs else None
+
+
+def _pull_peer(ticker: str) -> dict:
+    tk = yf.Ticker(ticker)
+    info = {}
+    try:
+        info = tk.info or {}
+    except Exception:
+        pass
+    nm, pe = info.get("profitMargins"), info.get("trailingPE")
+    rev, ni = info.get("totalRevenue"), info.get("netIncomeToCommon")
+    ta = None
+    try:
+        bs = tk.balance_sheet
+        for k in ("Total Assets", "TotalAssets"):
+            if k in bs.index:
+                ta = float(bs.loc[k].iloc[0]); break
+    except Exception:
+        pass
+    if nm is None and rev and ni:
+        nm = ni / rev
+    return {"ticker": ticker, "net_margin": nm,
+            "asset_turnover": (rev / ta) if (rev and ta) else None, "pe": pe}
+
+
+def _shares_cr(symbol: str):
+    """Shares outstanding in crore, via yfinance (.NS then .BO)."""
+    if not yf:
+        return None
+    for suf in (".NS", ".BO"):
+        try:
+            so = (yf.Ticker(symbol + suf).info or {}).get("sharesOutstanding")
+            if so:
+                return so / 1e7
+        except Exception:
+            continue
+    return None
+
+
+def _size(symbol: str, ext: dict):
+    """Turn an extraction into a per-share value + stepwise trace, on peer medians."""
+    capex = ext.get("capex_cr")
+    stake = (ext.get("stake_pct") or 100) / 100.0
+    if not capex or capex <= 0:
+        return None, "no disclosed capex"
+    cohort = ext.get("peer_cohort") or "other"
+    peers = PEER_COHORTS.get(cohort) or [t for t in (ext.get("peer_tickers") or []) if t]
+    if not peers:
+        return None, "no peer set"
+    if not yf:
+        return None, "yfinance unavailable"
+
+    pdata = [_pull_peer(p) for p in peers]
+    m_ato = _median([d["asset_turnover"] for d in pdata])
+    m_nm  = _median([d["net_margin"]     for d in pdata])
+    m_pe  = _median([d["pe"]             for d in pdata])
+    if not (m_ato and m_nm and m_pe):
+        return None, f"incomplete peer medians (ato={m_ato}, nm={m_nm}, pe={m_pe})"
+
+    shares = _shares_cr(symbol)
+    if not shares:
+        return None, "no share count"
+
+    revenue = capex * m_ato
+    profit  = revenue * m_nm
+    equity  = profit * m_pe
+    co_eq   = equity * stake
+    per_sh  = co_eq / shares
+    if per_sh <= 0:
+        return None, "non-positive value"
+
+    label = ext.get("label", "New business")
+    peers_used = [d["ticker"] for d in pdata]
+    steps = [
+        {"label": "Plant investment to steady-state revenue",
+         "formula": f"Rs {capex:,.0f} cr x {m_ato:.2f}x peer asset turnover",
+         "value": f"Rs {revenue:,.0f} cr revenue",
+         "note": "Revenue the investment can generate once fully ramped, using how much revenue the peer set earns per rupee of assets.",
+         "source": f"Capex Rs {capex:,.0f} cr: company filings/presentation. Asset turnover {m_ato:.2f}x: median of peers {', '.join(peers_used)} (yfinance)."},
+        {"label": "Revenue to net profit",
+         "formula": f"Rs {revenue:,.0f} cr x {m_nm*100:.1f}% peer net margin",
+         "value": f"Rs {profit:,.0f} cr profit",
+         "note": "Applying the peer set's typical net margin.",
+         "source": f"Net margin {m_nm*100:.1f}%: median of peers {', '.join(peers_used)} (yfinance)."},
+        {"label": "Profit to business value",
+         "formula": f"Rs {profit:,.0f} cr x {m_pe:.1f}x peer exit P/E",
+         "value": f"Rs {equity:,.0f} cr",
+         "note": "Value of the whole new business on the earnings multiple peers trade at.",
+         "source": f"Exit P/E {m_pe:.1f}x: trailing P/E median of peers {', '.join(peers_used)} (yfinance)."},
+        {"label": "Company's share of the business",
+         "formula": f"Rs {equity:,.0f} cr x {stake*100:.0f}% stake",
+         "value": f"Rs {co_eq:,.0f} cr",
+         "note": "The company's disclosed ownership of the venture.",
+         "source": f"Stake {stake*100:.0f}%: company disclosure."},
+        {"label": "Per share",
+         "formula": f"Rs {co_eq:,.0f} cr / {shares:,.0f} cr shares",
+         "value": f"Rs {per_sh:,.0f} / share",
+         "note": "Spread across all shares, added on top of the core DCF value.",
+         "source": f"Share count ~{shares:,.0f} cr: yfinance."},
+    ]
+    leg = {
+        "label": label,
+        "per_share": round(per_sh),
+        "method": f"{cohort} peer build-up",
+        "basis": f"Disclosed capex valued on {cohort.replace('_', ' ')} peer economics (asset turnover x net margin x exit P/E), at the company's stake",
+        "stage": ext.get("stage", "pre-revenue"),
+        "peers": peers_used,
+        "evidence": ext.get("evidence_quote", ""),
+        "simple": (f"We value this new {label} business the way the market values comparable "
+                   f"listed peers. At full capacity it could earn ~Rs {profit:,.0f} cr a year; on "
+                   f"those peers' multiples, the company's stake works out to about Rs {per_sh:,.0f} "
+                   f"per share on top of the core business."),
+        "steps": steps,
+        "updated": str(date.today()),
+        "_review": {
+            "confidence": ext.get("confidence"),
+            "capex_cr": capex, "stake_pct": ext.get("stake_pct"),
+            "shares_cr": round(shares, 2),
+            "peer_medians": {"asset_turnover": round(m_ato, 3),
+                             "net_margin": round(m_nm, 4), "exit_pe": round(m_pe, 1)},
+            "description": ext.get("description", ""),
+        },
+    }
+    return leg, None
+
+
+def main():
+    if not _OK:
+        print("RAG/LLM helpers not importable — run inside era-server with keys set.")
+        sys.exit(1)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--symbols", default=None, help="comma-separated; bypasses the pre-filter")
+    ap.add_argument("--model", default="haiku", choices=["haiku", "sonnet"])
+    ap.add_argument("--min-confidence", type=float, default=0.55)
+    args = ap.parse_args()
+    model = SONNET if args.model == "sonnet" else HAIKU_MODEL
+
+    only = args.symbols.split(",") if args.symbols else None
+    syms = _candidate_symbols(limit=args.limit, only=only)
+    print(f"Screening {len(syms)} candidate symbols (pre-filtered) with {model}\n", flush=True)
+
+    out = {}
+    if CANDIDATES_OUT.exists():
+        try:
+            out = json.load(open(CANDIDATES_OUT))
+        except Exception:
+            out = {}
+
+    kept = skipped = 0
+    for i, sym in enumerate(syms, 1):
+        ext, _ = _extract(sym, model)
+        if not ext or not ext.get("has_new_business"):
+            skipped += 1
+            print(f"[{i}/{len(syms)}] {sym:<12} no new business", flush=True)
+            continue
+        conf = ext.get("confidence") or 0
+        if conf < args.min_confidence:
+            skipped += 1
+            print(f"[{i}/{len(syms)}] {sym:<12} low confidence {conf:.2f} ({ext.get('label')})", flush=True)
+            continue
+        leg, why = _size(sym, ext)
+        if not leg:
+            skipped += 1
+            print(f"[{i}/{len(syms)}] {sym:<12} found '{ext.get('label')}' but unsized: {why}", flush=True)
+            continue
+        out[sym.upper()] = leg
+        kept += 1
+        print(f"[{i}/{len(syms)}] {sym:<12} ✓ {leg['label']} = Rs {leg['per_share']}/sh "
+              f"(conf {conf:.2f})", flush=True)
+        json.dump(out, open(CANDIDATES_OUT, "w"), indent=2, ensure_ascii=False)
+
+    print(f"\nDone. kept={kept}  skipped={skipped}  →  {CANDIDATES_OUT}", flush=True)
+    print("Review the file, then move approved entries into new_business_legs.json.", flush=True)
+
+
+if __name__ == "__main__":
+    main()
