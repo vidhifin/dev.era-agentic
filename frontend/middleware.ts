@@ -1,22 +1,16 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-// App pages that require login. Everything else — marketing/legal/auth pages and
-// the public app pages (/learn, /news, /sectors) — is open. Server-side gate:
-// runs before the page renders, so there's no content flash. Token validity
-// (expiry) is enforced at the API layer (401 → client bounces to /login).
+// Pages that require login (need a user identity to save/personalise). The
+// research pages — dashboard, valuation, screener, macro, ai-research, reports,
+// signals, recommendations — are OPEN so people can try the product as a guest
+// without an account ("sign-up-less access"). User-scoped data calls inside those
+// pages fail soft for guests (see lib/api.ts), prompting an optional free signup.
 const GATED = [
-  "/dashboard",
-  "/screener",
-  "/valuation",
-  "/macro",
-  "/recommendations",
-  "/reports",
-  "/signals",
-  "/ai-research",
   "/watchlist",
   "/broker",
   "/admin",
+  "/dashboard/profile",
 ];
 
 export function middleware(req: NextRequest) {
@@ -39,16 +33,9 @@ export function middleware(req: NextRequest) {
 export const config = {
   // Only run on the gated routes (keeps middleware off static assets, /api, public pages).
   matcher: [
-    "/dashboard", "/dashboard/:path*",
-    "/screener", "/screener/:path*",
-    "/valuation", "/valuation/:path*",
-    "/macro", "/macro/:path*",
-    "/recommendations", "/recommendations/:path*",
-    "/reports", "/reports/:path*",
-    "/signals", "/signals/:path*",
-    "/ai-research", "/ai-research/:path*",
     "/watchlist", "/watchlist/:path*",
     "/broker", "/broker/:path*",
     "/admin", "/admin/:path*",
+    "/dashboard/profile", "/dashboard/profile/:path*",
   ],
 };

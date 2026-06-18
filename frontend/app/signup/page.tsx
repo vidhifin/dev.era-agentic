@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Script from "next/script";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { enterGuest } from "@/lib/guest";
 
 // Normalize an Indian mobile number to +91XXXXXXXXXX (see login page for rules).
 function normalizeIndianPhone(raw: string): string {
@@ -727,6 +728,17 @@ export default function SignupPage() {
                   onMouseLeave={(e) => (e.currentTarget.style.opacity = "1")}>
                   Sign in →
                 </Link>
+              </p>
+
+              {/* Sign-up-less access */}
+              <p style={{ textAlign: "center", marginTop: "10px" }}>
+                <button
+                  type="button"
+                  onClick={() => { enterGuest(); window.location.href = "/dashboard"; }}
+                  style={{ background: "none", border: "none", color: "var(--muted-foreground)", fontSize: "12px", cursor: "pointer", fontFamily: "'DM Sans', sans-serif", textDecoration: "underline", textUnderlineOffset: "3px" }}
+                >
+                  or continue as a guest — no account needed →
+                </button>
               </p>
             </div>
           </div>

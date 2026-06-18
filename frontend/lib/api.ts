@@ -39,6 +39,10 @@ function handleUnauthorized(): void {
   if (typeof window === "undefined") return;
   const p = window.location.pathname;
   if (p.startsWith("/login") || p.startsWith("/signup") || p.startsWith("/forgot-password")) return;
+  // Guests deliberately have no session. A 401 on a user-scoped call (watchlist,
+  // saved chats, profile) is expected for them — don't bounce to login; let the
+  // caller handle the ApiError (e.g. show a "sign up to save" prompt).
+  try { if (localStorage.getItem("era_guest") === "1") return; } catch { /* ignore */ }
   try {
     localStorage.removeItem("era_token");
     localStorage.removeItem("user");
