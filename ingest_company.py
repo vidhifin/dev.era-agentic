@@ -1112,6 +1112,9 @@ def get_openai_client(log: logging.Logger) -> OpenAI:
             for line in env_file.read_text().splitlines():
                 if line.startswith("OPENAI_API_KEY="):
                     key = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    # Strip an inline '# comment' (e.g. '...#Dev') — OpenAI keys never
+                    # contain '#', and an unstripped marker yields a 401 invalid_api_key.
+                    key = key.split("#", 1)[0].strip()
                     break
     if not key:
         log.error("OPENAI_API_KEY not set. Export it or add to ERA/.env")
