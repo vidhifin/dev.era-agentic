@@ -16,6 +16,7 @@ interface Citation {
   n: number;
   label: string;
   snippet?: string;
+  url?: string | null;
 }
 
 interface Message {
@@ -318,7 +319,12 @@ export function AgentChatBox({
                         {msg.citations.map((c) => (
                           <li key={c.n} id={`cite-${index}-${c.n}`} className="flex gap-2 text-xs leading-snug scroll-mt-24 target:bg-primary/10 rounded">
                             <span className="shrink-0 font-mono font-semibold text-primary">[{c.n}]</span>
-                            <span className="text-muted-foreground"><span className="font-medium text-foreground/80">{c.label}</span>{c.snippet ? <> — “{c.snippet}”</> : null}</span>
+                            <span className="text-muted-foreground">
+                              {c.url
+                                ? <a href={c.url} target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">{c.label}</a>
+                                : <span className="font-medium text-foreground/80">{c.label}</span>}
+                              {c.snippet ? <> — “{c.snippet}”</> : null}
+                            </span>
                           </li>
                         ))}
                       </ol>
