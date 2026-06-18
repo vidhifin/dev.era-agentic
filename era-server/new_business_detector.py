@@ -46,7 +46,7 @@ except Exception:
     _DOCS_DB = _HERE.parent / "era_docs.duckdb"
 
 try:
-    from doc_chat_route import _get_anthropic, HAIKU_MODEL
+    from doc_chat_route import _get_anthropic, HAIKU_MODEL, _embed_question, _similarity_search
     from gap_story import _retrieve_chunks, _src_label, _clip
     _OK = True
 except Exception as e:
@@ -106,6 +106,7 @@ Return STRICT JSON, no markdown:
  "stage": "pre-revenue | ramping | scaled",
  "peer_cohort": one of ["global_osat","ev_battery","data_centre","solar_module","green_h2","defence","other"],
  "peer_tickers": ["TICKER", ...],     // if peer_cohort is "other", suggest 2-4 listed peers (yfinance tickers)
+ "story": "3-5 sentence grounded narrative of the new business built from the excerpts: what it is, the investment/capacity, the stake, partners, and timeline — using ONLY facts in the excerpts",
  "evidence_quote": "<=200 chars verbatim from the excerpts that proves it",
  "confidence": 0.0-1.0
 }
@@ -186,17 +187,38 @@ def _parse_json(txt: str):
 
 def _extract(symbol: str, model: str):
     """One LLM call → new-business extraction dict (or None)."""
-    chunks = _retrieve_chunks(symbol)
+    # Pull broadly from ALL of the company's ingested documents (annual reports,
+    # concalls, corporate announcements, presentations) — the new-business facts
+    # are scattered across them, so cast a wide net with several retrieval angles.
+    chunks = list(_retrieve_chunks(symbol) or [])
+    _EXTRA_QUERIES = [
+        "total investment, project cost or capital outlay for the new business or facility, in rupees crore",
+        "company's shareholding or equity stake percentage in the new joint venture or subsidiary",
+        "production capacity, commissioning timeline and commercial start of the new plant or facility",
+        "anchor customers, technology partners and offtake agreements for the new business",
+    ]
+    seen_ids = {c.get("chunk_id") for c in chunks}
+    for q in _EXTRA_QUERIES:
+        try:
+            emb, _ = _embed_question(q)
+            for h in _similarity_search(symbol, emb, top_k=5):
+                if h.get("chunk_id") in seen_ids:
+                    continue
+                seen_ids.add(h.get("chunk_id"))
+                chunks.append(h)
+        except Exception:
+            continue
+
     ev, seen = [], set()
-    for c in (chunks or [])[:14]:
+    for c in chunks[:28]:
         txt = c.get("text") or ""
-        ev.append(f"[{_src_label(c)}] {_clip(txt, 600)}")
+        ev.append(f"[{_src_label(c)}] {_clip(txt, 650)}")
         seen.add(txt[:80])
-    # Guarantee the capex/investment sentence is present (semantic ranking misses it).
+    # Guarantee any rupee investment sentence is present (semantic ranking misses it).
     for txt in _capex_chunks(symbol):
         if txt[:80] in seen:
             continue
-        ev.append(f"[Filing — investment figure] {_clip(txt, 600)}")
+        ev.append(f"[Filing — investment figure] {_clip(txt, 650)}")
         seen.add(txt[:80])
     if not ev:
         return None, []
@@ -204,7 +226,7 @@ def _extract(symbol: str, model: str):
     client = _get_anthropic()
     try:
         resp = client.messages.create(
-            model=model, max_tokens=700, system=_SYSTEM,
+            model=model, max_tokens=1100, system=_SYSTEM,
             messages=[{"role": "user",
                        "content": f"<EXCERPTS>\n{evidence}\n</EXCERPTS>\n\nReturn the JSON now."}],
         )
@@ -325,6 +347,7 @@ def _size(symbol: str, ext: dict):
         "basis": f"Disclosed capex valued on {cohort.replace('_', ' ')} peer economics (asset turnover x net margin x exit P/E), at the company's stake",
         "stage": ext.get("stage", "pre-revenue"),
         "peers": peers_used,
+        "story": ext.get("story", ""),
         "evidence": ext.get("evidence_quote", ""),
         "simple": (f"We value this new {label} business the way the market values comparable "
                    f"listed peers. At full capacity it could earn ~Rs {profit:,.0f} cr a year; on "
@@ -381,10 +404,25 @@ def main():
             continue
         leg, why = _size(sym, ext)
         if not leg:
+            # New business found but not auto-sizable (usually no capex in the docs).
+            # Still write a candidate WITH the story so a reviewer can supply the
+            # missing number — the detector never fabricates it.
+            out[sym.upper()] = {
+                "label": ext.get("label", "New business"),
+                "per_share": None,
+                "needs_review": why,
+                "stage": ext.get("stage", ""),
+                "peer_cohort": ext.get("peer_cohort", ""),
+                "peers": PEER_COHORTS.get(ext.get("peer_cohort"), ext.get("peer_tickers", [])),
+                "story": ext.get("story", ""),
+                "evidence": ext.get("evidence_quote", ""),
+                "_review": {"confidence": conf, "capex_cr": ext.get("capex_cr"),
+                            "stake_pct": ext.get("stake_pct"), "description": ext.get("description", "")},
+                "updated": str(date.today()),
+            }
             skipped += 1
-            print(f"[{i}/{len(syms)}] {sym:<12} found '{ext.get('label')}' but unsized: {why}", flush=True)
-            print(f"            extracted: capex_cr={ext.get('capex_cr')} stake_pct={ext.get('stake_pct')} "
-                  f"cohort={ext.get('peer_cohort')} | \"{(ext.get('evidence_quote') or '')[:120]}\"", flush=True)
+            print(f"[{i}/{len(syms)}] {sym:<12} ~ {ext.get('label')} — needs capex ({why})", flush=True)
+            json.dump(out, open(CANDIDATES_OUT, "w"), indent=2, ensure_ascii=False)
             continue
         out[sym.upper()] = leg
         kept += 1
