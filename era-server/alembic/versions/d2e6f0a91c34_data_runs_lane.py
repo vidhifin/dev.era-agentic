@@ -23,8 +23,10 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.add_column('data_runs', sa.Column('lane', sa.String(), nullable=True))
-    op.create_index('ix_data_runs_lane', 'data_runs', ['lane'])
+    # Idempotent (IF NOT EXISTS) — see the priority migration: applied to the shared
+    # era_prod cache DB out-of-band during a prod freeze, then a no-op on prod deploy.
+    op.execute("ALTER TABLE data_runs ADD COLUMN IF NOT EXISTS lane VARCHAR")
+    op.execute("CREATE INDEX IF NOT EXISTS ix_data_runs_lane ON data_runs (lane)")
     # Backfill so any existing QUEUED rows are still claimable under the new lanes.
     op.execute("""
         UPDATE data_runs SET lane = CASE
@@ -37,5 +39,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index('ix_data_runs_lane', table_name='data_runs')
-    op.drop_column('data_runs', 'lane')
+    op.execute("DROP INDEX IF EXISTS ix_data_runs_lane")
+    op.execute("ALTER TABLE data_runs DROP COLUMN IF EXISTS lane")

@@ -23,14 +23,13 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.add_column(
-        'data_runs',
-        sa.Column('priority', sa.Integer(), nullable=False, server_default='100'),
-    )
-    # Speeds the worker's claim ORDER BY priority DESC, queued_at.
-    op.create_index('ix_data_runs_priority', 'data_runs', ['priority'])
+    # Idempotent (IF NOT EXISTS): data_runs lives in the SHARED era_prod cache DB,
+    # so this column may be applied to era_prod out-of-band during a prod freeze;
+    # a later prod `alembic upgrade head` must then be a clean no-op.
+    op.execute("ALTER TABLE data_runs ADD COLUMN IF NOT EXISTS priority INTEGER NOT NULL DEFAULT 100")
+    op.execute("CREATE INDEX IF NOT EXISTS ix_data_runs_priority ON data_runs (priority)")
 
 
 def downgrade() -> None:
-    op.drop_index('ix_data_runs_priority', table_name='data_runs')
-    op.drop_column('data_runs', 'priority')
+    op.execute("DROP INDEX IF EXISTS ix_data_runs_priority")
+    op.execute("ALTER TABLE data_runs DROP COLUMN IF EXISTS priority")
