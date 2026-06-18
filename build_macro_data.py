@@ -84,6 +84,12 @@ DB_SEARCH = [
 ]
 
 def find_db() -> Path:
+    # Honor LOCAL_DB_PATH (the copy-swap scratch the Data-Ops worker points us at),
+    # so this writes the scratch copy — not the live file the API is reading. This
+    # is what lets the macro refresh run with the site up (no downtime).
+    env_db = os.environ.get("LOCAL_DB_PATH", "").strip()
+    if env_db:
+        return Path(env_db)
     for p in DB_SEARCH:
         if p.exists():
             return p
