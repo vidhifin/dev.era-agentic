@@ -2,17 +2,28 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { X } from "lucide-react";
 import { isGuest, exitGuest } from "@/lib/guest";
 
-// Slim top bar shown to guests (sign-up-less users). Self-hides for logged-in
-// users and after dismissal. Rendered once in the root layout.
+// Slim top bar shown to guests (sign-up-less users). Only rendered on the in-app
+// research pages — the marketing/auth pages use a fixed nav the banner would
+// overlap, and already have Sign-in / Create-account CTAs. Self-hides for
+// logged-in users and after dismissal. Rendered once in the root layout.
 const DISMISS_KEY = "era_guest_banner_dismissed";
+const APP_ROUTES = [
+  "/dashboard", "/valuation", "/screener", "/macro", "/ai-research",
+  "/reports", "/signals", "/watchlist", "/broker", "/financials",
+  "/recommendations", "/sectors", "/news", "/learn",
+];
 
 export function GuestBanner() {
+  const pathname = usePathname();
+  const onApp = APP_ROUTES.some((r) => pathname === r || pathname.startsWith(r + "/"));
   const [show, setShow] = useState(false);
 
   useEffect(() => {
+    if (!onApp) { setShow(false); return; }
     if (!isGuest()) return;
     try { if (sessionStorage.getItem(DISMISS_KEY) === "1") return; } catch { /* ignore */ }
     let active = true;
@@ -26,7 +37,7 @@ export function GuestBanner() {
       })
       .catch(() => { if (active) setShow(true); });
     return () => { active = false; };
-  }, []);
+  }, [onApp]);
 
   if (!show) return null;
 
