@@ -74,6 +74,12 @@ _SPECS: tuple[JobSpec, ...] = (
             ("india_market.py", "--splits"),
             needs_write_lock=True, supports_symbols=True, supports_date_range=False,
             supports_merge_mode=False, est_minutes=20),
+    JobSpec("macro_refresh", "Macro data refresh (daily prices)",
+            "Refresh macro_data daily market series (USD/INR, Nifty, Sensex, crude, "
+            "gold, VIX) from yfinance — feeds the home-page marquee + Macro Explorer.",
+            ("build_macro_data.py", "--prices-only"),
+            needs_write_lock=True, supports_symbols=False, supports_date_range=False,
+            supports_merge_mode=False, est_minutes=3, schedule="weekdays 12:00 UTC"),
     JobSpec("benchmarks", "Sector benchmarks",
             "Recompute sector benchmark medians from existing financials.",
             ("india_market.py", "--benchmarks"),

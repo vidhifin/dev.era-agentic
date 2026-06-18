@@ -37,6 +37,10 @@ fi
 # ── Step 2: recompute sector benchmarks (worker copy-swap; non-fatal) ──
 run_job benchmarks || true
 
+# ── Step 2b: refresh macro market data (USD/INR, Nifty, Sensex, crude, gold, VIX)
+#    for the home-page marquee + Macro Explorer (worker copy-swap; non-fatal) ──
+run_job macro_refresh || true
+
 # Subsequent read-only side-tasks resolve the now-live (swapped-in) file.
 REAL_DB="$(live_db)"
 export LOCAL_DB_PATH="$REAL_DB"
