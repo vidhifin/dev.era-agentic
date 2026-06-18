@@ -634,6 +634,10 @@ class DataRun(Base):
     #   interactive / cron = 100 (default), bulk backfills = 10, urgent ad-hoc = 200.
     priority:           Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="100", default=100, index=True)
+    # Concurrency lane: 'india_write' | 'docs_write' | 'compute'. The worker runs one
+    # in-flight job per WRITE lane (single writer per DuckDB file) but lanes run
+    # concurrently. Set at enqueue from the job spec's effective_lane.
+    lane:               Mapped[Optional[str]] = mapped_column(String, index=True)
 
 
 # Append-only audit of every admin action on the Data-Ops / changelog surface

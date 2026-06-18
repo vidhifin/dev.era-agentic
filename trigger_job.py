@@ -124,6 +124,7 @@ def main(argv=None) -> int:
                 params=params or None,
                 symbols_count=(len(params["symbols"]) if params.get("symbols") else None),
                 priority=args.priority,
+                lane=spec.effective_lane,
                 queued_at=datetime.now(timezone.utc),
             ))
             s.commit()

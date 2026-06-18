@@ -188,6 +188,7 @@ def trigger_run(req: RunRequest, request: Request, _admin: dict = Depends(requir
             params=params or None,
             symbols_count=(len(req.symbols) if req.symbols else None),
             priority=req.priority,
+            lane=spec.effective_lane,
             queued_at=datetime.now(timezone.utc),
         ))
         s.commit()
