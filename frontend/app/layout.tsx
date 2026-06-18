@@ -5,6 +5,7 @@ import { ThemeProvider } from '@/components/theme-provider'
 import { ViewModeProvider } from '@/components/view-mode-provider'
 import { VoiceAgent } from '@/components/voice-agent'
 import { DisclaimerBar } from '@/components/disclaimer-bar'
+import { GuestBanner } from '@/components/guest-banner'
 import './globals.css'
 
 // Jost = open-source geometric sans modelled on Futura (free; Futura itself is
@@ -95,6 +96,7 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <ViewModeProvider defaultMode="pro">
+            <GuestBanner />
             {children}
             <VoiceAgent />
             <DisclaimerBar />

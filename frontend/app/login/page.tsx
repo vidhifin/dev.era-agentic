@@ -8,6 +8,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { safeJson, friendlyMessage, toUserMessage } from "@/lib/http";
 import { TestimonialReel } from "@/components/testimonial-reel";
+import { enterGuest } from "@/lib/guest";
 
 // Normalize an Indian mobile number to +91XXXXXXXXXX.
 // - "+91…" is accepted as-is (user controls the country code)
@@ -774,6 +775,21 @@ export default function LoginPage() {
                   onMouseLeave={(e) => (e.currentTarget.style.opacity = "1")}>
                   Create your account →
                 </Link>
+              </p>
+
+              {/* Sign-up-less access */}
+              <p style={{ textAlign: "center", marginTop: "12px" }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    enterGuest();
+                    const n = new URLSearchParams(window.location.search).get("next");
+                    window.location.href = n && n.startsWith("/") ? n : "/dashboard";
+                  }}
+                  style={{ background: "none", border: "none", color: "var(--muted-foreground)", fontSize: "12px", cursor: "pointer", fontFamily: "'DM Sans', sans-serif", textDecoration: "underline", textUnderlineOffset: "3px" }}
+                >
+                  or continue as a guest — no account needed →
+                </button>
               </p>
 
               {/* Security note */}

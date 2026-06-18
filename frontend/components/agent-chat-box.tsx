@@ -10,6 +10,7 @@ import {
   Bot, User, Send, FileText, Sparkles, Plus, MessageSquare,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { consumeGuestQuota } from "@/lib/guest";
 
 interface Message {
   role: "user" | "assistant";
@@ -149,6 +150,18 @@ export function AgentChatBox({
   const handleSend = async (override?: string) => {
     const text = (override ?? input).trim();
     if (!text || isLoading) return;
+
+    // Guests get a small daily allowance of AI research questions; past it, we
+    // nudge a free signup instead of running another (metered) AI call.
+    if (!consumeGuestQuota("ai_research")) {
+      setInput("");
+      setMessages((prev) => [
+        ...prev,
+        { role: "user", message: text },
+        { role: "assistant", error: true, message: "You've used today's free AI research questions for guests. Create a free account to keep going — it takes about 20 seconds, and your chats and watchlist get saved. Sign up at /signup." },
+      ]);
+      return;
+    }
 
     const userMessage: Message = { role: "user", message: text };
     const priorHistory = messages.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.message }));
