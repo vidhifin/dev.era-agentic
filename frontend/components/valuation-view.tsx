@@ -794,17 +794,31 @@ function DcfSteps({ t, projections, verdict }: { t: any; projections: any[]; ver
       <StepBlock n={7} title="Intrinsic value per share">
         <Row label="Equity value" value={_cr(t.equity_val)} />
         <Row label="÷ Shares outstanding (Cr)" value={typeof t.shares === "number" ? fmt(t.shares) : "—"} />
-        <Row label="Intrinsic value / share" value={`₹${fmt(t.iv)}`} hl />
+        <Row label={t.new_business ? "Core DCF value / share" : "Intrinsic value / share"} value={`₹${fmt(t.iv)}`} hl />
       </StepBlock>
 
-      <StepBlock n={8} title="Verdict">
-        <Row label="Intrinsic value / share" value={`₹${fmt(t.iv)}`} />
+      {t.new_business && (
+        <StepBlock n={8} title="Add new business (not yet in the cash flows)">
+          <Row label="Core DCF value / share" value={`₹${fmt(t.core_iv ?? t.iv)}`} />
+          <Row label={`+ ${t.new_business.label}`} value={`₹${fmt(t.new_business.value)}`} />
+          <Row label="Intrinsic value / share" value={`₹${fmt(t.total_iv)}`} hl />
+          <p className="text-xs text-muted-foreground leading-relaxed pt-1.5">
+            A DCF only values the business as it earns today. {t.new_business.label} is disclosed but pre-revenue, so its peer-based value is added on top here. Full working in the panel below.
+          </p>
+        </StepBlock>
+      )}
+
+      <StepBlock n={t.new_business ? 9 : 8} title="Verdict">
+        <Row label="Intrinsic value / share" value={`₹${fmt(t.new_business ? t.total_iv : t.iv)}`} />
         <Row label="Current market price" value={`₹${fmt(t.px)}`} />
-        <Row label="Upside / (downside)" value={
-          <span className={cn(typeof t.upside === "number" && t.upside >= 0 ? "text-green-500" : "text-destructive")}>
-            {typeof t.upside === "number" ? `${t.upside > 0 ? "+" : ""}${t.upside.toFixed(1)}%` : "—"}
-          </span>
-        } />
+        <Row label="Upside / (downside)" value={(() => {
+          const u = t.new_business && typeof t.total_upside === "number" ? t.total_upside : t.upside;
+          return (
+            <span className={cn(typeof u === "number" && u >= 0 ? "text-green-500" : "text-destructive")}>
+              {typeof u === "number" ? `${u > 0 ? "+" : ""}${u.toFixed(1)}%` : "—"}
+            </span>
+          );
+        })()} />
         <div className="pt-2">
           <span className={cn("px-2.5 py-1 rounded-full text-xs font-semibold border", getVerdictColor(verdict))}>{verdict}</span>
         </div>

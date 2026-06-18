@@ -11,13 +11,10 @@ stack (no realisation band, deliberately simple for retail):
     = fair value
     sentiment premium       = CMP - fair value   (multiple / momentum; NOT a number we add)
 
-Only returned when BOTH hold:
-  • CMP >= TRIGGER_RATIO x core DCF   (a genuine, large gap worth explaining), and
-  • a new-business leg exists for the symbol.
-
-Otherwise None — the block simply doesn't render, so we never tell a user their
-whole premium is "sentiment" for a company whose premium is something else
-(sector quality, cyclical trough, etc.).
+Returned whenever a new-business leg exists for the symbol (the new business is
+real regardless of the price gap, and its value is FOLDED INTO the DCF intrinsic
+value upstream so the whole page reads core + new business). Otherwise None and
+the block doesn't render.
 
 The new-business value is hand-seeded for CG Power and otherwise produced for the
 universe by new_business_detector.py (RAG over ingested investor presentations +
@@ -67,8 +64,6 @@ def build_fair_value_gap(ticker: str, core_dcf: float, current_price: float) -> 
         return None
     if core <= 0 or cmp <= 0:
         return None
-    if cmp < TRIGGER_RATIO * core:
-        return None                      # gap too small to bother explaining
 
     leg = get_new_business_leg(ticker)
     if not leg:
