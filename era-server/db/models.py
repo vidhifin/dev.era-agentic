@@ -657,3 +657,16 @@ class AdminAudit(Base):
     user_agent:  Mapped[Optional[str]] = mapped_column(String)
     ts:          Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+# Per-source token bucket for the distributed rate governor (rate_governor.py).
+# Shared across the EC2 box + Lambda so the AGGREGATE request rate to each source
+# (nse/bse/screener/…) stays within the configured limit. One row per source.
+class RateBucket(Base):
+    __tablename__ = "rate_buckets"
+    source:     Mapped[str] = mapped_column(String, primary_key=True)
+    tokens:     Mapped[float] = mapped_column(Float, nullable=False, server_default="0")
+    rate:       Mapped[float] = mapped_column(Float, nullable=False)   # tokens (req) per second
+    burst:      Mapped[float] = mapped_column(Float, nullable=False)   # max accrued tokens
+    updated_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), server_default=func.now())

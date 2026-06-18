@@ -916,6 +916,57 @@ def doc_already_ingested(conn, doc_id: str) -> bool:
     return r is not None and r[0] == "ingested"
 
 
+def process_doc(session, source: str, symbol: str, doc: dict, *,
+                governor=None, client=None, dest_dir: Path, log: logging.Logger) -> dict:
+    """The composable per-document pipeline — identical on-box or inside the Lambda:
+        acquire rate token → download → extract → chunk → embed → return a BUNDLE.
+
+    It does NOT touch any DB (so it can run anywhere). The caller persists the bundle
+    (an on-box DB insert via store_document, or an S3 result object for the Lambda
+    dispatcher) and owns PDF archival + cleanup. A per-doc failure returns
+    {"status": "failed", "error": ...} rather than raising, so one bad doc never
+    aborts the batch. `source` ("nse"|"bse"|…) selects the rate-governor bucket;
+    `session` is the source-appropriate requests.Session the caller created.
+    """
+    doc_id = make_doc_id(symbol, doc["doc_type"], doc["url"])
+    bundle: dict = {"doc_id": doc_id, "symbol": symbol, "doc_meta": doc, "source": source}
+
+    # 1) governed fetch — every request to the source goes through the token bucket
+    if governor is not None and not governor.acquire(source):
+        bundle.update(status="failed", error="rate-governor acquire timeout")
+        return bundle
+    pdf_paths = download_document(session, doc["url"], doc_id, dest_dir, log)
+    if not pdf_paths:
+        bundle.update(status="failed", error="download failed")
+        return bundle
+    bundle["pdf_paths"] = [str(p) for p in pdf_paths]
+
+    # 2) extract (CPU-bound — the stage Lambda parallelizes)
+    parts, pages = [], 0
+    for pp in pdf_paths:
+        t, p = extract_text(pp, log)
+        parts.append(t)
+        pages += p
+    text = "\n\n".join(parts)
+    bundle["pages"] = pages
+    if not text.strip():
+        bundle.update(status="failed", error="no text extracted")
+        return bundle
+    bundle["raw_tokens"] = count_tokens(text)
+
+    # 3) chunk + 4) embed (embed_chunks retries then RAISES on persistent failure —
+    #    no zero-vectors; we turn that into a per-doc failure for the caller)
+    chunks = chunk_text(text, doc_id, log)
+    try:
+        chunks = embed_chunks(chunks, client, log)
+    except Exception as e:  # noqa: BLE001
+        bundle.update(status="failed", error=f"embed: {e}")
+        return bundle
+
+    bundle.update(status="ok", chunks=chunks)
+    return bundle
+
+
 def store_document(conn, doc_id: str, symbol: str, doc_meta: dict,
                     pdf_path: Path, pages: int, raw_tokens: int,
                     chunks: list[dict], log: logging.Logger,
