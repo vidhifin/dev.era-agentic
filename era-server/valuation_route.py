@@ -429,6 +429,18 @@ def _result_to_dict(r) -> dict:
             "px":          round(px, 0),
             "upside":      round((iv_ps / px - 1) * 100, 1) if px else 0,
         }
+        # New-business bridge: when a new business (e.g. semiconductor/OSAT) was
+        # folded into the DCF IV upstream, expose it so the card flows
+        # core (cash flows) → + new business → total intrinsic value.
+        _nb = d.get("_new_business")
+        if _nb and isinstance(_nb.get("value"), (int, float)):
+            _core = d.get("_core_dcf_iv", iv_ps)
+            _total = _core + _nb["value"]
+            dcf_trace["new_business"] = {"label": _nb.get("label", "New business"),
+                                         "value": round(_nb["value"], 0)}
+            dcf_trace["core_iv"]      = round(_core, 0)
+            dcf_trace["total_iv"]     = round(_total, 0)
+            dcf_trace["total_upside"] = round((_total / px - 1) * 100, 1) if px else 0
 
     # ── Bank FCFE DCF: projection table (same pattern as standard DCF) ────────
     bank_fcfe_projections = None
@@ -561,7 +573,7 @@ def _result_to_dict(r) -> dict:
 # ── Shared valuation cache (company-level; same for all users) ────────────────
 # Bump this whenever the valuation ENGINE changes (formulas, EBITDA basis, etc.)
 # so every cached result is invalidated and recomputed on the next request.
-_VAL_CACHE_VERSION = "v5-c8-cyclical-2026-06-14"
+_VAL_CACHE_VERSION = "v6-c9-newbiz-iv-2026-06-18"
 
 
 def _val_assumptions_key(req) -> str:
@@ -737,6 +749,9 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(get_role)):
                      else VALUATION_METHODS.get(ctype, ['DCF']))
 
         results   = run_all_models(ext, ctype, methods, overrides=_model_overrides)
+        # Fold any new-business (e.g. semiconductor/OSAT) value into the DCF IV
+        # BEFORE the blend, so the whole page reads core DCF + new business.
+        _fvg = _apply_new_business_to_dcf(results, ticker)
         expl      = generate_explanation(
             raw["company_info"].get("name", ticker), ctype, results,
             raw.get("key_metrics", {}),
@@ -869,6 +884,7 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(get_role)):
         "reverse_dcf":  rdcf or {},
         "gap_analysis": gap_reasons,
         "gap_story":    gap_story or {},
+        "fair_value_gap": _fvg or {},
     }
 
     _val_cache_write(ticker, _akey, _stamp, result)
@@ -951,6 +967,45 @@ async def download_excel(
     except Exception as e:
         traceback.print_exc()
         return JSONResponse(status_code=500, content={"error": str(e)})
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  FAIR-VALUE GAP — core DCF + new-business leg = fair value (single value)
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _apply_new_business_to_dcf(results: list, ticker: str) -> dict:
+    """Fold a company's NEW-business value into the DCF model's intrinsic value.
+
+    Must run AFTER run_all_models but BEFORE generate_explanation, so the blended
+    IV, verdict, hero range and Overview chart all reflect core DCF + new business
+    (a single combined intrinsic value). Mutates the DCF result in place:
+      iv → core + new-business; recomputes upside + verdict; stashes the core and
+      the new-business leg in details so the DCF card can show the bridge.
+
+    Returns the fair-value-gap decomposition dict (built from the ORIGINAL core),
+    or {} when there is no new-business leg for the symbol.
+    """
+    try:
+        dcf_r = next((r for r in (results or [])
+                      if r.method in ("DCF", "Bank FCFE DCF")), None)
+        if not dcf_r:
+            return {}
+        from fair_value_gap import build_fair_value_gap
+        fvg = build_fair_value_gap(ticker, dcf_r.iv, dcf_r.px) or {}
+        if not fvg.get("applies"):
+            return {}
+        import equity_analyst as _ea
+        nb   = fvg["new_business"]
+        core = float(dcf_r.iv)
+        dcf_r.iv      = core + float(nb["value"])
+        dcf_r.upside  = ((dcf_r.iv - dcf_r.px) / dcf_r.px * 100) if dcf_r.px else 0
+        dcf_r.verdict = _ea.verdict(dcf_r.iv, dcf_r.px)
+        dcf_r.details["_core_dcf_iv"] = round(core, 2)
+        dcf_r.details["_new_business"] = {"label": nb["label"], "value": nb["value"]}
+        return fvg
+    except Exception as _e:
+        print(f"[valuation] new-business augmentation error: {_e}", flush=True)
+        return {}
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1201,6 +1256,10 @@ async def valuation_stream(
                     yield _evt({'type': 'model_done', 'model': method,
                                 'status': 'error', 'reason': str(me)[:120]})
 
+            # Fold any new-business (e.g. semiconductor/OSAT) value into the DCF
+            # IV before sanity + blend, so the whole stream reads core + new business.
+            _fvg = _apply_new_business_to_dcf(results, ticker)
+
             # ── Step 5: Sanity check ──────────────────────────────────────
             yield _evt({'type': 'step', 'step': 5,
                         'msg': 'Running post-valuation sanity check…'})
@@ -1331,6 +1390,7 @@ async def valuation_stream(
                 'gap_analysis': gap_reasons,
                 'gap_story':    {},          # fetched lazily by the frontend (below)
                 'story_numbers': numbers,    # inputs for the lazy /gap-story call
+                'fair_value_gap': _fvg or {},
             }
 
             elapsed = round(_time.time() - t0, 1)
