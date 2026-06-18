@@ -60,12 +60,12 @@ export function CompareView({ c }: { c: Competitor }) {
       <section className="mx-auto max-w-4xl px-6 py-10">
         <h2 className="mb-4 text-center text-2xl font-bold tracking-tight">Feature by feature</h2>
         <div className="overflow-hidden rounded-2xl border border-border/60">
-          <table className="w-full text-sm">
+          <table className="w-full table-fixed text-sm">
             <thead>
               <tr className="bg-foreground/[0.03] text-xs uppercase tracking-wider text-muted-foreground">
-                <th className="px-4 py-3 text-left font-semibold">Capability</th>
-                <th className="px-3 py-3 text-center font-semibold text-foreground">Intrynsic</th>
-                <th className="px-3 py-3 text-center font-semibold">{c.name}</th>
+                <th className="w-[46%] px-4 py-3 text-left font-semibold">Capability</th>
+                <th className="w-[27%] px-3 py-3 text-center font-semibold text-foreground">Intrynsic</th>
+                <th className="w-[27%] px-3 py-3 text-center font-semibold">{c.name}</th>
               </tr>
             </thead>
             <tbody>
@@ -73,9 +73,9 @@ export function CompareView({ c }: { c: Competitor }) {
                 <tr key={i} className="border-t border-border/40">
                   <td className="px-4 py-3 leading-snug">{f.label}</td>
                   <td className="px-3 py-3"><MarkIcon m={f.intrynsic} /></td>
-                  <td className="px-3 py-3">
+                  <td className="px-3 py-3 text-center">
                     <MarkIcon m={f.them} />
-                    {f.note && <div className="mt-0.5 text-[10px] leading-tight text-muted-foreground/70">{f.note}</div>}
+                    {f.note && <div className="mx-auto mt-0.5 max-w-[180px] text-center text-[10px] leading-tight text-muted-foreground/70">{f.note}</div>}
                   </td>
                 </tr>
               ))}

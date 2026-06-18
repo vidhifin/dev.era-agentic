@@ -83,7 +83,7 @@ export function Navigation() {
 
           {/* Desktop Nav Links */}
           <div className="hidden items-center gap-8 md:flex">
-            {["Features", "How it Works", "Plans", "Blog", "FAQ"].map((item) => (
+            {["Features", "How it Works", "Plans", "Compare", "Blog", "FAQ"].map((item) => (
               (
                 <Link
                   key={item}
@@ -160,7 +160,7 @@ export function Navigation() {
           className="border-t border-border/50 bg-background/95 backdrop-blur-xl md:hidden"
         >
           <div className="space-y-4 px-4 py-6">
-            {["Features", "How it Works", "Plans", "Blog", "FAQ"].map((item) => (
+            {["Features", "How it Works", "Plans", "Compare", "Blog", "FAQ"].map((item) => (
               (
                 <Link
                   key={item}
