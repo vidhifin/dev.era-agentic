@@ -301,12 +301,26 @@ function FairValueGapBlock({ fvg }: { fvg: any }) {
   const steps: any[] = Array.isArray(nb.steps) ? nb.steps : [];
 
   return (
-    <Card title="🧮 Fair value = core business + new business">
+    <Card title="🧮 Intrinsic value = core business + new business">
       <p className="text-sm text-muted-foreground leading-relaxed mb-4">
-        Our DCF values the existing business at <span className="font-semibold text-foreground font-mono">₹{fmt(core)}</span>.
-        A discounted-cash-flow model can&apos;t see a brand-new business that hasn&apos;t earned yet — so we value{" "}
-        {nb.label ? <span className="font-semibold text-foreground">{nb.label}</span> : "it"} separately on its own peers and add it on top.
+        A discounted-cash-flow model only values the business as it earns <span className="font-semibold text-foreground">today</span> — it
+        can&apos;t see a brand-new business line that hasn&apos;t generated revenue yet.{" "}
+        {nb.label ? <span className="font-semibold text-foreground">{nb.label}</span> : "This new business"} is real and disclosed but still{" "}
+        {nb.stage ? <span className="lowercase">{nb.stage}</span> : "early-stage"}, so the DCF misses it entirely.
+        We value it separately on its own peers and <span className="font-semibold text-foreground">add it to the DCF</span> to get the full intrinsic value.
       </p>
+
+      {/* headline equation — the combined intrinsic value */}
+      <div className="rounded-lg border border-primary/30 bg-primary/5 p-4 mb-5">
+        <p className="text-[10px] font-semibold uppercase tracking-wider text-primary mb-1">Intrinsic value</p>
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 font-mono">
+          <span className="text-2xl font-bold">₹{fmt(fair)}</span>
+          <span className="text-sm text-muted-foreground">= ₹{fmt(core)}</span>
+          <span className="text-xs text-muted-foreground">core (DCF)</span>
+          <span className="text-sm text-muted-foreground">+ ₹{fmt(leg)}</span>
+          <span className="text-xs text-muted-foreground">{nb.label}</span>
+        </div>
+      </div>
 
       {/* composition bar */}
       <div className="flex h-8 w-full overflow-hidden rounded-md text-[11px] font-semibold">
@@ -330,7 +344,7 @@ function FairValueGapBlock({ fvg }: { fvg: any }) {
           {nb.stage && <p className="mt-1 text-[11px] text-muted-foreground capitalize">{nb.stage}</p>}
         </div>
         <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-primary">Fair value</p>
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-primary">Intrinsic value</p>
           <p className="mt-1.5 text-2xl font-bold font-mono leading-none">₹{fmt(fair)}</p>
         </div>
       </div>
@@ -340,7 +354,7 @@ function FairValueGapBlock({ fvg }: { fvg: any }) {
           At <span className="font-semibold text-foreground font-mono">₹{fmt(cmp)}</span>, the market pays{" "}
           <span className="font-semibold text-foreground font-mono">₹{fmt(sent)}</span>
           {typeof fvg.sentiment_pct === "number" ? <> (~{fvg.sentiment_pct}% of the price)</> : null}{" "}
-          above this fair value. That extra is the sector multiple, momentum and optimism the cash flows don&apos;t yet support — not something our models add.
+          above this intrinsic value. That extra is the sector multiple, momentum and optimism the cash flows don&apos;t yet support — not something our models add.
         </div>
       )}
 
@@ -1329,7 +1343,7 @@ function SimpleValuation({ result, gapStory, forward, intelNote, onSeeFull, onWh
         <Card title="Where the value comes from">
           <p className="text-sm leading-relaxed text-foreground/90 mb-4">
             {result.fair_value_gap.new_business.simple
-              || `Our model values the core business at ₹${fmt(result.fair_value_gap.core_dcf)}. Its new ${result.fair_value_gap.new_business.label} business adds about ₹${fmt(result.fair_value_gap.new_business.value)} per share on top — a fair value near ₹${fmt(result.fair_value_gap.fair_value)}.`}
+              || `Our model values the core business at ₹${fmt(result.fair_value_gap.core_dcf)}. Its new ${result.fair_value_gap.new_business.label} business adds about ₹${fmt(result.fair_value_gap.new_business.value)} per share on top — an intrinsic value near ₹${fmt(result.fair_value_gap.fair_value)}.`}
           </p>
           <div className="flex items-stretch gap-2 text-center">
             <div className="flex-1 rounded-lg border border-border/50 bg-secondary/20 p-3">
@@ -1343,7 +1357,7 @@ function SimpleValuation({ result, gapStory, forward, intelNote, onSeeFull, onWh
             </div>
             <div className="flex items-center text-muted-foreground font-bold">=</div>
             <div className="flex-1 rounded-lg border border-primary/30 bg-primary/5 p-3">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-primary">Fair value</p>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-primary">Intrinsic value</p>
               <p className="mt-1 text-lg font-bold font-mono">₹{fmt(result.fair_value_gap.fair_value)}</p>
             </div>
           </div>
