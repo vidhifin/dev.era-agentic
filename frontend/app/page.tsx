@@ -83,21 +83,11 @@ export function Navigation() {
 
           {/* Desktop Nav Links */}
           <div className="hidden items-center gap-8 md:flex">
-            {["Features", "How it Works", "Pricing", "Blog", "FAQ"].map((item) => (
-              item === "Pricing" ? (
-                // Pricing is shown but intentionally not clickable for now (no plan/payment flow).
-                <span
-                  key={item}
-                  aria-disabled="true"
-                  title="Coming soon"
-                  className="text-sm text-muted-foreground/50 cursor-not-allowed select-none"
-                >
-                  {item}
-                </span>
-              ) : (
+            {["Features", "How it Works", "Plans", "Blog", "FAQ"].map((item) => (
+              (
                 <Link
                   key={item}
-                  href={`/${item.toLowerCase().replace(/ /g, "-")}`}
+                  href={item === "Plans" ? "/pricing" : `/${item.toLowerCase().replace(/ /g, "-")}`}
                   className="text-sm text-muted-foreground transition-colors hover:text-foreground"
                 >
                   {item}
@@ -170,20 +160,11 @@ export function Navigation() {
           className="border-t border-border/50 bg-background/95 backdrop-blur-xl md:hidden"
         >
           <div className="space-y-4 px-4 py-6">
-            {["Features", "How it Works", "Pricing", "Blog", "FAQ"].map((item) => (
-              item === "Pricing" ? (
-                <span
-                  key={item}
-                  aria-disabled="true"
-                  title="Coming soon"
-                  className="block text-muted-foreground/50 cursor-not-allowed select-none"
-                >
-                  {item}
-                </span>
-              ) : (
+            {["Features", "How it Works", "Plans", "Blog", "FAQ"].map((item) => (
+              (
                 <Link
                   key={item}
-                  href={`/${item.toLowerCase().replace(/ /g, "-")}`}
+                  href={item === "Plans" ? "/pricing" : `/${item.toLowerCase().replace(/ /g, "-")}`}
                   className="block text-muted-foreground transition-colors hover:text-foreground"
                 >
                   {item}

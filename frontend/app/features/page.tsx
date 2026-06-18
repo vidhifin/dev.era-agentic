@@ -391,7 +391,7 @@ function HeroSection() {
             whileTap={{ scale: 0.97 }}
             className="inline-flex items-center gap-2 rounded-xl border border-foreground/15 bg-foreground/5 px-7 py-3.5 text-sm font-semibold backdrop-blur-sm transition-colors hover:border-foreground/30 hover:bg-foreground/10"
           >
-            View Pricing
+            View Plans
             <ChevronRight className="h-4 w-4" />
           </motion.a>
         </motion.div>

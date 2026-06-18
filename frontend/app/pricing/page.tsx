@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState, useEffect } from "react";
+import React, { useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import {
   motion,
@@ -148,42 +148,6 @@ const PLANS: Plan[] = [
   },
 ];
 
-// ─── Animated Price Number ────────────────────────────────────────────────────
-
-function AnimatedPrice({ value, annual }: { value: number | null; annual: boolean }) {
-  const displayed = value === null ? null : annual ? Math.round(value * 0.8) : value;
-  const [shown, setShown] = useState(displayed);
-
-  useEffect(() => {
-    if (displayed === null) { setShown(null); return; }
-    if (shown === null) { setShown(displayed); return; }
-    const start = shown;
-    const end = displayed;
-    const diff = end - start;
-    const steps = 18;
-    let i = 0;
-    const id = setInterval(() => {
-      i++;
-      setShown(Math.round(start + diff * (i / steps)));
-      if (i >= steps) clearInterval(id);
-    }, 22);
-    return () => clearInterval(id);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayed]);
-
-  if (value === null) {
-    return <span className="text-4xl font-extrabold tracking-tight text-foreground">Custom</span>;
-  }
-  if (value === 0) {
-    return <span className="text-4xl font-extrabold tracking-tight text-foreground">Free</span>;
-  }
-  return (
-    <span className="text-4xl font-extrabold tracking-tight text-foreground">
-      ₹{shown?.toLocaleString("en-IN")}
-    </span>
-  );
-}
-
 // ─── 3-D Tilt Card Wrapper ────────────────────────────────────────────────────
 
 function TiltCard({
@@ -248,11 +212,9 @@ function SpinningBorder() {
 
 function PricingCard({
   plan,
-  annual,
   index,
 }: {
   plan: Plan;
-  annual: boolean;
   index: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -301,10 +263,10 @@ function PricingCard({
                   initial={{ opacity: 0, y: -8, scale: 0.85 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   transition={{ delay: 0.5, duration: 0.4, ease: "easeOut" }}
-                  className="flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-300 backdrop-blur-md"
-                  style={{ boxShadow: "0 0 16px rgba(16,185,129,0.4)" }}
+                  className="flex items-center gap-1.5 rounded-full bg-amber-400 px-3.5 py-1 text-xs font-bold text-amber-950 shadow-md"
+                  style={{ boxShadow: "0 4px 14px -2px rgba(245,158,11,0.55)" }}
                 >
-                  <Star className="h-3 w-3 fill-amber-300" />
+                  <Star className="h-3 w-3 fill-amber-950" />
                   {plan.badge}
                 </motion.div>
               </div>
@@ -322,32 +284,12 @@ function PricingCard({
                 <h3 className="text-lg font-bold text-foreground">{plan.name}</h3>
               </div>
 
-              <div className="flex items-end gap-1.5 mb-1">
-                <AnimatedPrice value={plan.monthlyPrice} annual={annual} />
-                {plan.monthlyPrice !== null && plan.monthlyPrice !== 0 && (
-                  <span className="mb-1.5 text-sm text-foreground/40">/mo at launch</span>
-                )}
-              </div>
-
-              {plan.monthlyPrice !== null && plan.monthlyPrice !== 0 && (
+              <div className="mb-1 flex items-baseline gap-2">
+                <span className="text-3xl font-extrabold tracking-tight text-foreground">Free</span>
                 <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
-                  <Sparkles className="h-3 w-3" /> Free during beta
+                  <Sparkles className="h-3 w-3" /> in beta
                 </span>
-              )}
-
-              {plan.monthlyPrice !== null && plan.monthlyPrice !== 0 && annual && (
-                <AnimatePresence>
-                  <motion.p
-                    key="annual-note"
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                    className="text-xs text-amber-400/80"
-                  >
-                    Billed ₹{Math.round(plan.monthlyPrice * 0.8 * 12).toLocaleString("en-IN")}/yr — 2 months free
-                  </motion.p>
-                </AnimatePresence>
-              )}
+              </div>
 
               <p className="mt-2 text-sm leading-relaxed text-foreground/45">{plan.tagline}</p>
             </div>
@@ -432,80 +374,11 @@ function PricingCard({
   );
 }
 
-// ─── Billing Toggle ───────────────────────────────────────────────────────────
-
-function BillingToggle({
-  annual,
-  onChange,
-}: {
-  annual: boolean;
-  onChange: (v: boolean) => void;
-}) {
-  return (
-    <div className="flex items-center gap-4">
-      <span
-        className={cn("text-sm font-medium transition-colors", !annual ? "text-foreground" : "text-foreground/40")}
-      >
-        Monthly
-      </span>
-
-      <button
-        onClick={() => onChange(!annual)}
-        className="relative flex h-8 w-16 items-center rounded-full border border-foreground/10 bg-foreground/[0.06] p-1 backdrop-blur-md focus:outline-none"
-        aria-label="Toggle billing period"
-      >
-        <motion.div
-          layout
-          layoutId="toggle-pill"
-          transition={{ type: "spring", stiffness: 380, damping: 28 }}
-          className={cn(
-            "h-6 w-6 rounded-full shadow-md",
-            annual ? "bg-amber-400" : "bg-foreground/60"
-          )}
-          style={annual ? { boxShadow: "0 0 10px rgba(16,185,129,0.7)" } : {}}
-          animate={{ x: annual ? 32 : 0 }}
-        />
-      </button>
-
-      <div className="flex items-center gap-2">
-        <span
-          className={cn("text-sm font-medium transition-colors", annual ? "text-foreground" : "text-foreground/40")}
-        >
-          Annual
-        </span>
-        <AnimatePresence>
-          {annual && (
-            <motion.span
-              key="save"
-              initial={{ opacity: 0, scale: 0.7, y: -4 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.7, y: -4 }}
-              transition={{ type: "spring", stiffness: 400, damping: 22 }}
-              className="rounded-full border border-amber-500/40 bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-bold text-amber-300"
-              style={{ boxShadow: "0 0 12px rgba(16,185,129,0.35)" }}
-            >
-              Save 20%
-            </motion.span>
-          )}
-        </AnimatePresence>
-      </div>
-    </div>
-  );
-}
-
 // ─── Trust Banner ─────────────────────────────────────────────────────────────
 
 function TrustBanner() {
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { once: true, margin: "-5% 0px" });
-
-  const providers = [
-    { label: "Razorpay" },
-    { label: "Visa" },
-    { label: "Mastercard" },
-    { label: "UPI" },
-    { label: "Net Banking" },
-  ];
 
   return (
     <motion.div
@@ -530,21 +403,12 @@ function TrustBanner() {
         {/* Separator */}
         <div className="hidden h-10 w-px bg-foreground/[0.08] sm:block" />
 
-        {/* Payment icons */}
-        <div className="flex flex-col items-center gap-2 sm:items-end">
+        {/* Beta note */}
+        <div className="flex flex-col items-center gap-1.5 sm:items-end">
           <p className="text-[11px] font-medium uppercase tracking-widest text-foreground/30">
-            Accepted payments
+            During beta
           </p>
-          <div className="flex flex-wrap items-center gap-2.5">
-            {providers.map((p) => (
-              <span
-                key={p.label}
-                className="rounded-md border border-foreground/[0.09] bg-foreground/[0.04] px-2.5 py-1 text-[11px] font-semibold text-foreground/50"
-              >
-                {p.label}
-              </span>
-            ))}
-          </div>
+          <p className="text-sm font-semibold text-foreground/60">Free access — no card required</p>
         </div>
       </div>
     </motion.div>
@@ -554,9 +418,8 @@ function TrustBanner() {
 // ─── FAQ Strip ────────────────────────────────────────────────────────────────
 
 const FAQS = [
-  { q: "Is it really free right now?", a: "Yes. While Intrynsic is in beta, every feature — including all Pro and Max capabilities — is free for everyone, with no card required. The prices shown are what each plan will cost once we exit beta and launch paid billing." },
-  { q: "Will I be charged automatically when billing starts?", a: "No. Nothing is charged during the beta, and we won't quietly start billing you — when paid plans go live you'll be told first and can choose a plan then. There's no card on file to charge." },
-  { q: "Can I switch plans at any time?", a: "Yes — once paid plans launch you can upgrade or downgrade anytime. If you upgrade mid-cycle, you're only charged the prorated difference; downgrades take effect at the next billing date." },
+  { q: "Is it really free right now?", a: "Yes. While Intrynsic is in beta, every feature — including all Pro and Max capabilities — is free for everyone, with no card required. Paid plans will be introduced after the beta, and we'll announce the details well before anything changes." },
+  { q: "Will I be charged automatically?", a: "No. Nothing is charged during the beta and there's no card on file. When paid plans eventually go live, you'll be told first and can choose a plan then — we'll never quietly start billing you." },
   { q: "Which stocks does Intrynsic cover?", a: "5,000+ NSE & BSE listed companies, with price history going back decades and a decade of fundamentals." },
   { q: "Is Intrynsic investment advice?", a: "No. Intrynsic is a research and analysis tool — its outputs are model estimates and starting points for your own due diligence, not investment advice." },
 ];
@@ -647,7 +510,7 @@ function BackgroundOrbs() {
 
 // ─── Hero / Heading ───────────────────────────────────────────────────────────
 
-function PricingHero({ annual, setAnnual }: { annual: boolean; setAnnual: (v: boolean) => void }) {
+function PricingHero() {
   return (
     <section className="flex flex-col items-center px-6 pb-12 pt-32 text-center">
       <motion.div
@@ -668,7 +531,7 @@ function PricingHero({ annual, setAnnual }: { annual: boolean; setAnnual: (v: bo
           variants={fadeUp}
           className="max-w-3xl text-5xl font-extrabold tracking-tight text-foreground sm:text-6xl"
         >
-          Transparent pricing.{" "}
+          Full access.{" "}
           <span
             className="bg-clip-text text-transparent"
             style={{
@@ -677,17 +540,14 @@ function PricingHero({ annual, setAnnual }: { annual: boolean; setAnnual: (v: bo
               animation: "shimmer 4s linear infinite",
             }}
           >
-            Research-grade intelligence.
+            Free during beta.
           </span>
         </motion.h1>
 
         <motion.p variants={fadeUp} className="max-w-xl text-lg text-foreground/45 leading-relaxed">
-          While we&apos;re in beta, <span className="text-foreground/80 font-medium">everything is free</span> — all Pro and Max features unlocked, no card required. The prices below are what they&apos;ll cost once we launch.
+          While we&apos;re in beta, <span className="text-foreground/80 font-medium">everything is free</span> — every plan and every feature unlocked, no card required. We&apos;ll introduce paid plans later, and tell you well before anything changes.
         </motion.p>
 
-        <motion.div variants={fadeUp}>
-          <BillingToggle annual={annual} onChange={setAnnual} />
-        </motion.div>
       </motion.div>
 
       <style>{`
@@ -710,7 +570,7 @@ function PricingHero({ annual, setAnnual }: { annual: boolean; setAnnual: (v: bo
 
 // ─── Pricing Cards Section ────────────────────────────────────────────────────
 
-function PricingSection({ annual }: { annual: boolean }) {
+function PricingSection() {
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { once: true, margin: "-5% 0px" });
 
@@ -718,7 +578,7 @@ function PricingSection({ annual }: { annual: boolean }) {
     <section ref={ref} className="mx-auto max-w-6xl px-6 pb-10">
       <div className="grid gap-6 md:grid-cols-3 md:items-start">
         {PLANS.map((plan, i) => (
-          <PricingCard key={plan.id} plan={plan} annual={annual} index={i} />
+          <PricingCard key={plan.id} plan={plan} index={i} />
         ))}
       </div>
 
@@ -767,14 +627,12 @@ function SocialProof() {
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function PricingPage() {
-  const [annual, setAnnual] = useState(false);
-
   return (
     <main className="relative min-h-screen overflow-x-hidden bg-background text-foreground">
       <BackgroundOrbs />
       <Navigation />
-      <PricingHero annual={annual} setAnnual={setAnnual} />
-      <PricingSection annual={annual} />
+      <PricingHero />
+      <PricingSection />
       <SocialProof />
       <FAQSection />
       <Footer />
