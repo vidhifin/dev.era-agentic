@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Markdown } from "@/components/markdown";
 import {
-  Bot, User, Send, FileText, Sparkles, Plus, MessageSquare,
+  Bot, User, Send, Sparkles, Plus, MessageSquare,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { consumeGuestQuota } from "@/lib/guest";
@@ -76,6 +76,10 @@ export function AgentChatBox({
 }: { ticker?: string; initialQuestion?: string; fill?: boolean; withHistory?: boolean }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [sources, setSources] = useState<string[]>([]);
+  // The company the *conversation* is about. Defaults to the page ticker, but a
+  // loaded past chat (e.g. a CG Power chat opened from the Pidilite dashboard)
+  // adopts its own ticker so retrieval/valuation use the right company's docs.
+  const [chatTicker, setChatTicker] = useState(ticker);
   const [input, setInput] = useState(initialQuestion);
   const [isLoading, setIsLoading] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -101,6 +105,7 @@ export function AgentChatBox({
 
   // Restore the active conversation for this ticker (survives close / navigation).
   useEffect(() => {
+    setChatTicker(ticker);   // new page ticker → conversation is about it again
     try {
       const raw = localStorage.getItem(activeKey(ticker));
       if (raw) {
@@ -136,12 +141,14 @@ export function AgentChatBox({
 
   function startNewChat() {
     setMessages([]); setSources([]); setInput(""); setSuggestions([]);
+    setChatTicker(ticker);
     sessionIdRef.current = ""; newChatRef.current = true;
     try { localStorage.removeItem(activeKey(ticker)); } catch { /* ignore */ }
   }
 
-  // Load a past conversation from the server into the chat view.
-  const loadSession = async (id: string) => {
+  // Load a past conversation from the server into the chat view. We pass the
+  // session's own ticker so follow-ups + retrieval target that company's docs.
+  const loadSession = async (id: string, sessTicker?: string) => {
     if (isLoading) return;
     setIsLoading(true);
     try {
@@ -154,6 +161,7 @@ export function AgentChatBox({
       }));
       setMessages(msgs);
       setSources([]); setSuggestions([]);
+      setChatTicker(sessTicker || ticker);
       sessionIdRef.current = r.session_id || id;
       newChatRef.current = false;
     } catch { /* non-fatal */ } finally { setIsLoading(false); }
@@ -162,7 +170,7 @@ export function AgentChatBox({
   const fetchSuggestions = async () => {
     try {
       const r = await api.get<{ questions?: string[] }>(
-        `/api/era/suggested_questions?ticker=${encodeURIComponent(ticker)}&anon_id=${encodeURIComponent(getAnonId())}`,
+        `/api/era/suggested_questions?ticker=${encodeURIComponent(chatTicker)}&anon_id=${encodeURIComponent(getAnonId())}`,
       );
       setSuggestions(Array.isArray(r.questions) ? r.questions.slice(0, 4) : []);
     } catch { /* non-fatal */ }
@@ -194,7 +202,7 @@ export function AgentChatBox({
 
     try {
       const data = await api.post<ChatResponse>("/api/era/chat", {
-        ticker, message: text, history: priorHistory,
+        ticker: chatTicker, message: text, history: priorHistory,
         anon_id: getAnonId(), session_id: sessionIdRef.current, new_chat: newChatRef.current,
       });
       newChatRef.current = false;
@@ -235,7 +243,7 @@ export function AgentChatBox({
             {history.map((s) => (
               <button
                 key={s.session_id}
-                onClick={() => loadSession(s.session_id)}
+                onClick={() => loadSession(s.session_id, s.ticker)}
                 className={cn(
                   "w-full text-left rounded-lg px-3 py-2 transition-colors hover:bg-secondary/60",
                   sessionIdRef.current === s.session_id && "bg-secondary/60",
@@ -257,14 +265,14 @@ export function AgentChatBox({
       )}
 
       {/* Chat Section */}
-      <div className={cn("flex-1 flex flex-col min-w-0", sources.length > 0 && "lg:border-r border-border/50")}>
+      <div className="flex-1 flex flex-col min-w-0">
         {/* Header */}
         <div className="flex items-center gap-3 border-b border-border/50 p-4">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/20 text-accent">
             <Bot className="h-5 w-5" />
           </div>
           <div>
-            <h3 className="font-semibold flex items-center gap-2">AI Financial Analyst<Sparkles className="h-4 w-4 text-accent" /></h3>
+            <h3 className="font-semibold flex items-center gap-2">AI Research Analyst<Sparkles className="h-4 w-4 text-accent" /></h3>
             <p className="text-xs text-muted-foreground">RAG-powered research assistant</p>
           </div>
           {!withHistory && (
@@ -387,22 +395,8 @@ export function AgentChatBox({
         </div>
       </div>
 
-      {/* Sources Panel */}
-      {sources.length > 0 && (
-        <div className="w-full lg:w-72 border-t lg:border-t-0 border-border/50 bg-secondary/20">
-          <div className="p-4 border-b border-border/50">
-            <h4 className="font-semibold text-sm flex items-center gap-2"><FileText className="h-4 w-4 text-accent" />Referenced Sources</h4>
-            <p className="text-xs text-muted-foreground mt-1">Documents used for analysis</p>
-          </div>
-          <div className="h-[calc(100%-80px)] overflow-y-auto p-4">
-            <div className="flex flex-wrap gap-2">
-              {sources.map((source, index) => (
-                <Badge key={index} variant="outline" className="border-border/50 bg-secondary/40 text-[11px] font-normal">{source}</Badge>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* The old right-hand "Referenced Sources" panel was removed — sources now
+          appear inline under each answer as numbered, clickable citations. */}
     </div>
   );
 }
