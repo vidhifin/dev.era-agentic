@@ -128,6 +128,8 @@ EMBED_PRICE   = 0.02 / 1_000_000   # $ per token
 CHUNK_SIZE    = 800    # tokens per chunk
 CHUNK_OVERLAP = 80     # token overlap between chunks
 EMBED_BATCH   = 100    # chunks per OpenAI API call
+EMBED_MAX_RETRIES = 4   # per-batch embedding attempts before giving up
+EMBED_RETRY_BASE  = 2.0 # exponential backoff base seconds (2,4,8…) for OpenAI 429/5xx
 
 # ── Logging setup ─────────────────────────────────────────────────────────────
 
@@ -811,31 +813,43 @@ def embed_chunks(chunks: list[dict], client: OpenAI,
         batch_tok = sum(c["tokens"] for c in batch)
         log.debug(f"    Batch {b+1}/{n_batches}: {len(batch)} chunks, {batch_tok:,} tokens")
 
-        t0 = time.time()
-        try:
-            resp = client.embeddings.create(
-                model      = EMBED_MODEL,
-                input      = texts,
-                dimensions = EMBED_DIM,
-            )
-            elapsed = time.time() - t0
-            used_tok = resp.usage.total_tokens
-            cost     = used_tok * EMBED_PRICE
-            total_tok += used_tok
-            log.debug(f"    → {used_tok:,} tokens used, ${cost:.5f}, {elapsed:.1f}s")
+        # Retry with exponential backoff (OpenAI 429/5xx are transient). On total
+        # failure we RAISE rather than store a zero vector — a zero-vector chunk is
+        # silent retrieval corruption (matches nothing / matches degenerately). The
+        # caller marks the doc failed (no chunks written) so it's excluded from
+        # retrieval and picked up by the retry-failed job.
+        resp = None
+        last_err = None
+        for attempt in range(EMBED_MAX_RETRIES):
+            try:
+                t0 = time.time()
+                resp = client.embeddings.create(
+                    model      = EMBED_MODEL,
+                    input      = texts,
+                    dimensions = EMBED_DIM,
+                )
+                elapsed = time.time() - t0
+                break
+            except Exception as e:               # noqa: BLE001 — retry transient API errors
+                last_err = e
+                if attempt < EMBED_MAX_RETRIES - 1:
+                    delay = EMBED_RETRY_BASE * (2 ** attempt)
+                    log.warning(f"    Embed batch {b+1}/{n_batches} attempt {attempt+1} "
+                                f"failed: {e} — retrying in {delay:.0f}s")
+                    time.sleep(delay)
+        if resp is None:
+            raise RuntimeError(
+                f"embedding batch {b+1}/{n_batches} failed after {EMBED_MAX_RETRIES} "
+                f"attempts: {last_err}")
 
-            for i, item in enumerate(resp.data):
-                c = dict(batch[i])
-                c["embedding"] = item.embedding
-                results.append(c)
-
-        except Exception as e:
-            log.error(f"    Embedding batch {b+1} failed: {e}")
-            # Attach zero-vector so the document still gets stored
-            for c in batch:
-                c2 = dict(c)
-                c2["embedding"] = [0.0] * EMBED_DIM
-                results.append(c2)
+        used_tok = resp.usage.total_tokens
+        cost     = used_tok * EMBED_PRICE
+        total_tok += used_tok
+        log.debug(f"    → {used_tok:,} tokens used, ${cost:.5f}, {elapsed:.1f}s")
+        for i, item in enumerate(resp.data):
+            c = dict(batch[i])
+            c["embedding"] = item.embedding
+            results.append(c)
 
     log.debug(f"    Total embedding tokens used: {total_tok:,}  "
               f"(${total_tok * EMBED_PRICE:.5f})")
@@ -1174,10 +1188,19 @@ def main():
         chunks = chunk_text(text, doc_id, log)
         log.info(f"  Chunks: {len(chunks)}")
 
-        # 4. Embed
+        # 4. Embed — on total failure embed_chunks RAISES (never zero-vectors);
+        #    mark the doc failed (no chunks written) instead of corrupting the store.
         log.info(f"  Embedding {len(chunks)} chunks via {EMBED_MODEL} ({EMBED_DIM}d)...")
         t0 = time.time()
-        chunks = embed_chunks(chunks, client, log)
+        try:
+            chunks = embed_chunks(chunks, client, log)
+        except Exception as exc:                 # noqa: BLE001
+            log.error(f"  FAILED: embedding — {exc}")
+            if conn:
+                mark_failed(conn, doc_id, symbol, doc, pdf_paths[0], f"embed: {exc}", log)
+            results.append({"doc_type": doc["doc_type"], "status": "failed",
+                            "chunks": 0, "raw_tokens": raw_tokens, "pages": pages})
+            continue
         embed_secs = time.time() - t0
         chunk_tokens = sum(c["tokens"] for c in chunks)
         embed_cost   = chunk_tokens * EMBED_PRICE
