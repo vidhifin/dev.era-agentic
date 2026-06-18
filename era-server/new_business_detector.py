@@ -101,7 +101,7 @@ Return STRICT JSON, no markdown:
  "has_new_business": true/false,
  "label": "short name, e.g. 'Semiconductor (OSAT)'",
  "description": "one sentence on what it is",
- "capex_cr": number or null,          // total disclosed project/investment cost, Rs crore
+ "capex_cr": number or null,          // total disclosed project cost / investment / capital outlay for the new business, Rs crore. ANY of these phrasings count: "investment of Rs X cr", "project cost", "capital outlay", "Rs X crore facility/fab/plant", "total outlay". Convert "Rs X,XXX crore" to the number X,XXX. If a range, take the upper figure.
  "stake_pct": number or null,         // company's % ownership of the venture (100 if wholly-owned)
  "stage": "pre-revenue | ramping | scaled",
  "peer_cohort": one of ["global_osat","ev_battery","data_centre","solar_module","green_h2","defence","other"],
@@ -147,6 +147,28 @@ def _candidate_symbols(limit=None, only=None):
     return syms[:limit] if limit else syms
 
 
+def _capex_chunks(symbol: str, limit: int = 6):
+    """Pull chunks that carry a rupee investment figure next to a new-business term,
+    straight from SQL — guarantees the capex sentence is in the evidence even when
+    semantic ranking under-weights it."""
+    con = _connect_docs()
+    try:
+        rows = con.execute(
+            "SELECT dc.text FROM doc_chunks dc JOIN doc_registry dr ON dc.doc_id = dr.doc_id "
+            "WHERE dc.symbol = ? AND dr.status = 'ingested' "
+            "  AND regexp_matches(dc.text, '(?i)(rs\\.?|₹|inr)\\s?[0-9][0-9,]*\\s?(cr|crore|bn|billion|lakh crore)') "
+            "  AND regexp_matches(dc.text, '(?i)(invest|capex|capital expenditure|project cost|outlay|"
+            "semiconductor|osat|atmp|fab|wafer|joint venture|gigafact|battery|data cent|greenfield)') "
+            "ORDER BY (dr.doc_type = 'presentation') DESC, dc.chunk_idx LIMIT ?",
+            [symbol, limit]).fetchall()
+    except Exception as e:
+        print(f"  [{symbol}] capex-chunk pull error: {e}", flush=True)
+        rows = []
+    finally:
+        con.close()
+    return [r[0] for r in rows]
+
+
 def _parse_json(txt: str):
     t = (txt or "").strip()
     if t.startswith("```"):
@@ -165,11 +187,19 @@ def _parse_json(txt: str):
 def _extract(symbol: str, model: str):
     """One LLM call → new-business extraction dict (or None)."""
     chunks = _retrieve_chunks(symbol)
-    if not chunks:
+    ev, seen = [], set()
+    for c in (chunks or [])[:14]:
+        txt = c.get("text") or ""
+        ev.append(f"[{_src_label(c)}] {_clip(txt, 600)}")
+        seen.add(txt[:80])
+    # Guarantee the capex/investment sentence is present (semantic ranking misses it).
+    for txt in _capex_chunks(symbol):
+        if txt[:80] in seen:
+            continue
+        ev.append(f"[Filing — investment figure] {_clip(txt, 600)}")
+        seen.add(txt[:80])
+    if not ev:
         return None, []
-    ev = []
-    for c in chunks[:14]:
-        ev.append(f"[{_src_label(c)}] {_clip(c.get('text') or '', 600)}")
     evidence = "\n".join(ev)
     client = _get_anthropic()
     try:
@@ -353,6 +383,8 @@ def main():
         if not leg:
             skipped += 1
             print(f"[{i}/{len(syms)}] {sym:<12} found '{ext.get('label')}' but unsized: {why}", flush=True)
+            print(f"            extracted: capex_cr={ext.get('capex_cr')} stake_pct={ext.get('stake_pct')} "
+                  f"cohort={ext.get('peer_cohort')} | \"{(ext.get('evidence_quote') or '')[:120]}\"", flush=True)
             continue
         out[sym.upper()] = leg
         kept += 1
