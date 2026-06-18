@@ -1754,7 +1754,6 @@ export function ValuationView() {
 
             {/* WHY THE GAP — lazy */}
             <TabsContent value="gap" className="space-y-6 pt-4">
-              {result.fair_value_gap?.applies && <FairValueGapBlock fvg={result.fair_value_gap} />}
               {gap.loading ? (
                 <div className="flex p-8 justify-center"><ScanLoader codename={sym} states={["RETRIEVING FILINGS", "CROSS-EXAMINING DOCS", "BUILDING THE NARRATIVE"]} /></div>
               ) : gapStory && (gapStory.thesis || (gapStory.sections || []).length) ? (
@@ -1806,8 +1805,11 @@ export function ValuationView() {
             {/* PER-MODEL deep-dive tabs */}
             {modelTabs.map((t) => (
               <TabsContent key={t.id} value={t.id} className="pt-4">
-                <div className="max-h-[calc(100vh-240px)] overflow-y-auto pr-1">
+                <div className="max-h-[calc(100vh-240px)] overflow-y-auto pr-1 space-y-6">
                   <ModelCard m={t.m} />
+                  {result.fair_value_gap?.applies && /DCF/i.test(t.m?.method || "") && (
+                    <FairValueGapBlock fvg={result.fair_value_gap} />
+                  )}
                 </div>
               </TabsContent>
             ))}
