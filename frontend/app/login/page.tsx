@@ -243,6 +243,9 @@ function ShowcasePanel() {
         <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "15px", lineHeight: 1.75, color: "var(--muted-foreground)", maxWidth: "360px", margin: 0 }}>
           Deep fundamental research for Indian equities — DCF valuations, screening, and the reasoning behind every number. Anything you want, everything you need.
         </p>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: "7px", marginTop: "18px", padding: "5px 13px", borderRadius: "999px", border: "1px solid color-mix(in oklch, var(--primary), transparent 65%)", background: "color-mix(in oklch, var(--primary), transparent 88%)", color: "var(--primary)", fontFamily: "'DM Sans', sans-serif", fontSize: "12px", fontWeight: 600 }}>
+          Free during beta — every feature unlocked, no card required
+        </div>
       </div>
 
       {/* Stats */}

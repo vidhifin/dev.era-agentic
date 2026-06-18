@@ -66,6 +66,14 @@ const CATEGORIES: Category[] = [
         a: "They are model estimates, not predictions or price targets. Each is built from historical financials and explicit assumptions — risk-free rate, equity risk premium, terminal growth — that you can adjust yourself. Treat the fair-value range as a well-reasoned starting point for your own due diligence, not a guarantee.",
       },
       {
+        q: "How is an intrinsic value different from a broker's price target?",
+        a: "A broker's price target usually predicts where the share price might trade over the next year, and is often shaped by sentiment and momentum. Intrynsic's intrinsic value instead estimates what the business is fundamentally worth today from its own cash flows, earnings, and assets — independent of where the crowd is pushing the price. The difference between the two is exactly what the 'Why the gap?' analysis breaks down.",
+      },
+      {
+        q: "What's the difference between Simple and Pro view?",
+        a: "Simple view gives a clean, plain-English verdict — roughly what a stock looks worth, why, and the key risks — for everyday investors. Pro view exposes the full machinery: every model's step-by-step working, assumptions you can change, sensitivity tables, and the underlying financial statements. Switch between them anytime with the toggle in the top bar.",
+      },
+      {
         q: "What can the AI research agent do?",
         a: "It reads annual reports, earnings-call transcripts, and corporate filings, then answers your questions in plain English with citations back to the source. It also synthesises price trends, EPS trajectory, sector comparison, shareholding changes, and recent news into a structured equity note in seconds.",
       },
@@ -110,12 +118,16 @@ const CATEGORIES: Category[] = [
     blurb: "Plans, trials, and everything money.",
     items: [
       {
-        q: "What plans does Intrynsic offer?",
-        a: "Three: Free (₹0/month) to explore the platform, Pro (₹999/month) for full valuation, unlimited analyses, the AI chat and natural-language screener, and Max (₹1,999/month) which adds daily briefs, portfolio alerts, earnings-call analysis, news sentiment, and broker integration.",
+        q: "Is Intrynsic free right now?",
+        a: "Yes. While we're in beta, every feature — including everything in Pro and Max — is free for everyone, with no credit card required. The plan prices below are simply what each tier will cost once we exit beta and switch on paid billing; nothing is charged until then, and you'll be told before that happens.",
       },
       {
-        q: "Is there a free trial?",
-        a: "Early users get extended free access to Pro features during the beta as a thank-you for joining early — no credit card required to start.",
+        q: "What plans does Intrynsic offer?",
+        a: "Three: Free (₹0/month) to explore the platform, Pro (₹999/month) for full valuation, unlimited analyses, the AI chat and natural-language screener, and Max (₹1,999/month) which adds daily briefs, portfolio alerts, earnings-call analysis, news sentiment, and broker integration. During the beta all three tiers are unlocked free, so you can try everything before deciding what fits.",
+      },
+      {
+        q: "Do I need to pay or add a card to start?",
+        a: "No. You can sign up and use the full platform free during the beta without entering any payment details. We never auto-charge — paid billing only begins after the beta, and only once you actively choose a plan.",
       },
       {
         q: "Can I change plans at any time?",
@@ -155,7 +167,11 @@ const CATEGORIES: Category[] = [
       },
       {
         q: "Can I export the analysis?",
-        a: "Yes — Pro and Max users can export valuation workbooks and screener results to Excel for their own records and models.",
+        a: "Yes — you can export valuation workbooks and screener results to Excel for your own records and models. (This is a Pro/Max feature, and it's unlocked free for everyone during the beta.)",
+      },
+      {
+        q: "Can I use Intrynsic on my phone?",
+        a: "Yes — Intrynsic runs in any modern mobile browser, with the dashboard, valuation, screener, and AI research all designed to work on smaller screens. There's nothing to install.",
       },
     ],
   },

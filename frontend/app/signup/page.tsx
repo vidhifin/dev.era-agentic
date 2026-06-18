@@ -539,6 +539,11 @@ export default function SignupPage() {
                   <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "13px", color: "var(--muted-foreground)" }}>
                     {step === 1 ? "Join 50,000+ investors using Intrynsic." : `Enter the 6-digit code sent to your ${authType === "email" ? "email" : "phone"}.`}
                   </p>
+                  {step === 1 && (
+                    <p style={{ fontFamily: "'DM Sans', sans-serif", fontSize: "12px", fontWeight: 600, color: "var(--primary)", marginTop: "6px" }}>
+                      Free during beta — every feature unlocked, no card required.
+                    </p>
+                  )}
                 </div>
 
                 {step === 1 && (
