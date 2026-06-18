@@ -285,12 +285,13 @@ def _reclaim_stale():
 
 
 def _claim_one():
-    """Atomically claim the oldest queued row for this env. Returns (id, job_type, params) or None."""
+    """Atomically claim the next queued row for this env: highest priority first,
+    then oldest-queued (FIFO) within a priority. Returns (id, job_type, params) or None."""
     with CacheSessionLocal() as s:
         r = s.execute(
             select(DataRun)
             .where(DataRun.status == "queued", DataRun.env == ROLE)
-            .order_by(DataRun.queued_at)
+            .order_by(DataRun.priority.desc(), DataRun.queued_at)
             .limit(1)
             .with_for_update(skip_locked=True)
         ).scalars().first()

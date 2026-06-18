@@ -628,6 +628,12 @@ class DataRun(Base):
     finished_at:        Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     cancel_requested:   Mapped[Optional[bool]] = mapped_column(Boolean, default=False)
     worker_pid:         Mapped[Optional[int]] = mapped_column(Integer)
+    # Higher = more urgent. The single per-env worker claims the highest-priority
+    # queued row first, then FIFO (queued_at) within a priority. It only reorders
+    # QUEUED jobs — a running job is never preempted. Convention:
+    #   interactive / cron = 100 (default), bulk backfills = 10, urgent ad-hoc = 200.
+    priority:           Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="100", default=100, index=True)
 
 
 # Append-only audit of every admin action on the Data-Ops / changelog surface
