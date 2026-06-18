@@ -12,10 +12,17 @@ import {
 import { api } from "@/lib/api";
 import { consumeGuestQuota } from "@/lib/guest";
 
+interface Citation {
+  n: number;
+  label: string;
+  snippet?: string;
+}
+
 interface Message {
   role: "user" | "assistant";
   message: string;
   error?: boolean;
+  citations?: Citation[];
 }
 
 interface ChatResponse {
@@ -23,6 +30,19 @@ interface ChatResponse {
   messages: string[];
   session_id: string | null;
   doc_sources: string[];
+  citations?: Citation[];
+}
+
+// Turn the model's inline [n] markers into in-page links to that message's
+// numbered sources, but only for citation numbers we actually have — so a stray
+// "[5]" in prose isn't turned into a dead link.
+function linkifyCitations(text: string, mi: number, citations?: Citation[]): string {
+  if (!citations || citations.length === 0) return text;
+  const valid = new Set(citations.map((c) => c.n));
+  return text.replace(/\[(\d+)\]/g, (m, d) => {
+    const n = parseInt(d, 10);
+    return valid.has(n) ? `[${n}](#cite-${mi}-${n})` : m;
+  });
 }
 
 interface SessionMeta {
@@ -179,7 +199,7 @@ export function AgentChatBox({
       newChatRef.current = false;
       if (data.session_id) sessionIdRef.current = data.session_id;
       setSources(data.doc_sources || []);
-      setMessages((prev) => [...prev, { role: "assistant", message: data.response }]);
+      setMessages((prev) => [...prev, { role: "assistant", message: data.response, citations: data.citations || [] }]);
       fetchSuggestions();
       loadHistory();   // refresh the recent-chats list (titles/timestamps)
     } catch (err) {
@@ -288,8 +308,22 @@ export function AgentChatBox({
                       : "bg-secondary/50 border border-border/50 rounded-bl-md",
                 )}>
                   {msg.role === "assistant" && !msg.error
-                    ? <Markdown>{msg.message}</Markdown>
+                    ? <Markdown>{linkifyCitations(msg.message, index, msg.citations)}</Markdown>
                     : <div className="whitespace-pre-wrap leading-relaxed">{msg.message}</div>}
+
+                  {msg.role === "assistant" && !msg.error && msg.citations && msg.citations.length > 0 && (
+                    <div className="mt-3 border-t border-border/40 pt-2">
+                      <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Sources</p>
+                      <ol className="space-y-1">
+                        {msg.citations.map((c) => (
+                          <li key={c.n} id={`cite-${index}-${c.n}`} className="flex gap-2 text-xs leading-snug scroll-mt-24 target:bg-primary/10 rounded">
+                            <span className="shrink-0 font-mono font-semibold text-primary">[{c.n}]</span>
+                            <span className="text-muted-foreground"><span className="font-medium text-foreground/80">{c.label}</span>{c.snippet ? <> — “{c.snippet}”</> : null}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
                 </div>
                 {msg.role === "user" && (
                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/20 text-primary"><User className="h-4 w-4" /></div>

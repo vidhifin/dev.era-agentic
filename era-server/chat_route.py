@@ -1831,7 +1831,7 @@ def _resolve_doc_ticker(message: str, context_ticker: str) -> str:
     return best
 
 
-def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str]]:
+def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str], list[dict]]:
     """
     Embed the user's message, retrieve the top-4 most relevant chunks from
     era_docs.duckdb (annual reports, concalls, corp announcements) for the
@@ -1844,7 +1844,7 @@ def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str]]:
 
         openai_key = os.environ.get("OPENAI_API_KEY")
         if not openai_key:
-            return "", []
+            return "", [], []
 
         oai  = _OpenAI(api_key=openai_key, timeout=15.0, max_retries=1)
         resp = oai.embeddings.create(
@@ -1873,16 +1873,19 @@ def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str]]:
 
         relevant = [r for r in rows if r[5] >= 0.30]
         if not relevant:
-            return "", []
+            return "", [], []
 
         lines = ["\n\n=== ANNUAL REPORT / CONCALL CONTEXT ==="]
         lines.append(
-            f"The following excerpts from {ticker}'s indexed documents are relevant to "
-            "the user's question. Cite the source when using this information "
-            "(e.g. 'Annual Report FY24 states...')."
+            f"The following numbered excerpts from {ticker}'s indexed documents are relevant "
+            "to the user's question. When you use a fact from an excerpt, add an inline "
+            "citation marker immediately after that sentence using the excerpt's number in "
+            "square brackets — e.g. 'Revenue grew 18% in FY24 [1].' Use the matching [Doc N] "
+            "number; you may cite more than one (e.g. [1][3]). Only cite excerpts you actually used."
         )
         source_labels = []
         seen_sources  = set()
+        citations = []
         for i, (text, doc_type, fiscal_year, label, doc_date, score) in enumerate(relevant, 1):
             if doc_type == "annual_report":
                 src = f"Annual Report FY{fiscal_year}"
@@ -1894,15 +1897,16 @@ def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str]]:
                 src = label or doc_type
             lines.append(f"\n[Doc {i}] {src} (relevance: {score:.0%})")
             lines.append(text.strip()[:700])
+            citations.append({"n": i, "label": src, "snippet": " ".join(text.strip().split())[:240]})
             if src not in seen_sources:
                 source_labels.append(src)
                 seen_sources.add(src)
         lines.append("=== END ANNUAL REPORT CONTEXT ===")
-        return "\n".join(lines), source_labels
+        return "\n".join(lines), source_labels, citations
 
     except Exception as e:
         print(f"[DocRAG] retrieval error: {e}", flush=True)
-        return "", []
+        return "", [], []
 
 
 def _build_search_query(ticker: str, message: str) -> str:
@@ -2534,9 +2538,10 @@ async def era_chat(req: ChatRequest, request: Request):
 
     # ── Annual report / concall RAG — runs BEFORE web search so doc queries don't hit the web ──
     doc_sources: list[str] = []
+    doc_citations: list[dict] = []
     doc_ticker  = _resolve_doc_ticker(message, ticker)
     if doc_ticker:
-        doc_ctx, doc_sources = _doc_rag_context(doc_ticker, message)
+        doc_ctx, doc_sources, doc_citations = _doc_rag_context(doc_ticker, message)
         if doc_ctx:
             print(f"[DocRAG] {doc_ticker}: injecting {len(doc_sources)} source(s): {doc_sources}", flush=True)
             system_prompt += doc_ctx
@@ -2808,7 +2813,8 @@ async def era_chat(req: ChatRequest, request: Request):
 
     print(f"[Chat] [{ticker}] {len(message)} chars → {len(parts)} messages", flush=True)
     all_sources = doc_sources + [f"🌐 {s} Sector" for s in macro_sources]
-    return {"response": answer, "messages": parts, "session_id": session_id, "doc_sources": all_sources}
+    return {"response": answer, "messages": parts, "session_id": session_id,
+            "doc_sources": all_sources, "citations": doc_citations}
 
 
 # ══════════════════════════════════════════════════════════════════════════════

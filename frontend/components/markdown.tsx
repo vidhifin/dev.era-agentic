@@ -24,11 +24,22 @@ export function Markdown({ children, className }: { children: string; className?
           h1: ({ children }) => <h1 className="text-base font-semibold mt-2">{children}</h1>,
           h2: ({ children }) => <h2 className="text-base font-semibold mt-2">{children}</h2>,
           h3: ({ children }) => <h3 className="text-sm font-semibold mt-2">{children}</h3>,
-          a: ({ children, href }) => (
-            <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
-              {children}
-            </a>
-          ),
+          a: ({ children, href }) => {
+            // Inline citation marker (e.g. [1]) → small superscript chip that
+            // scrolls to the answer's numbered source. In-page, not a new tab.
+            if (typeof href === "string" && href.startsWith("#cite-")) {
+              return (
+                <a href={href} className="mx-0.5 inline-flex items-center rounded bg-primary/15 px-1 align-super text-[0.7em] font-semibold leading-none text-primary no-underline hover:bg-primary/30">
+                  {children}
+                </a>
+              );
+            }
+            return (
+              <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+                {children}
+              </a>
+            );
+          },
           code: ({ className: c, children }) => {
             const inline = !String(c || "").includes("language-");
             return inline ? (
