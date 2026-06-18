@@ -1,0 +1,33 @@
+{
+  "_meta": {
+    "purpose": "Per-symbol value of a company's NEW / alternate business line that a backward-looking DCF cannot capture. A single per-share number (no realisation band). Added on TOP of the pure DCF intrinsic value to give a 'fair value'; anything the market pays above that is labelled sentiment/multiple. Seeded by hand for CG Power; regenerated for the universe by the presentation detector (new_business_detector.py).",
+    "schema": {
+      "label": "short name of the new business, e.g. 'Semiconductor (OSAT)'",
+      "per_share": "single per-share value in rupees (integer)",
+      "basis": "one line on how it was valued",
+      "stage": "pre-revenue | ramping | scaled",
+      "peers": "tickers the value was benchmarked against",
+      "evidence": "one line of grounding from the company's own filings/presentations",
+      "updated": "YYYY-MM-DD"
+    },
+    "updated": "2026-06-18"
+  },
+  "CGPOWER": {
+    "label": "Semiconductor (OSAT)",
+    "per_share": 108,
+    "method": "OSAT peer build-up",
+    "basis": "Planned Sanand OSAT capacity valued on global OSAT peer economics (asset turnover x net margin x exit P/E), at CG's stake",
+    "stage": "pre-revenue",
+    "peers": ["AMKR", "ASX", "IMOS"],
+    "evidence": "Rs 7,584 cr CG Semi fab at Sanand with Renesas and Stars Microelectronics; 4bn+ units/year; pilot expected FY2026, ramp FY2028-29.",
+    "simple": "We value CG's new chip-assembly (OSAT) plant the way the market values established OSAT companies abroad. At full capacity it could earn ~Rs 288 cr a year; on the kind of multiple those peers trade at, CG's stake works out to about Rs 108 per share on top of the core business.",
+    "steps": [
+      {"label": "Plant investment to steady-state revenue", "formula": "Rs 7,584 cr fab x 0.68x OSAT peer asset turnover", "value": "Rs 5,141 cr revenue", "note": "What the Sanand fab can sell once fully ramped, using how much revenue global OSAT peers generate per rupee of assets.", "source": "Fab investment of Rs 7,584 cr: CG Power / CG Semi investor presentation and Sanand project announcement. Asset turnover 0.68x: median revenue/total-assets of listed OSAT peers (Amkor, ASE/ASX, ChipMOS) from their latest annual filings."},
+      {"label": "Revenue to net profit", "formula": "Rs 5,141 cr x 5.6% OSAT peer net margin", "value": "Rs 288 cr profit", "note": "Applying the typical bottom-line margin of established OSAT players.", "source": "Net margin 5.6%: median net-income margin of OSAT peers (Amkor, ASE/ASX, ChipMOS), latest reported financials."},
+      {"label": "Profit to business value", "formula": "Rs 288 cr x 64.1x OSAT peer exit P/E", "value": "Rs 18,454 cr", "note": "What the whole semiconductor business could be worth, on the earnings multiple OSAT peers trade at.", "source": "Exit P/E 64.1x: trailing price-to-earnings of the OSAT peer set at the time of analysis (market data, yfinance)."},
+      {"label": "CG's share of the business", "formula": "Rs 18,454 cr x 92.3% stake", "value": "Rs 17,033 cr", "note": "CG Power's ownership in the CG Semi venture.", "source": "Stake 92.3%: CG Power's disclosed holding in CG Semi (company announcement / shareholding disclosure)."},
+      {"label": "Per share", "formula": "Rs 17,033 cr / 157 cr shares", "value": "Rs 108 / share", "note": "Spread across all CG Power shares, on top of the core DCF value.", "source": "Share count ~157 cr: CG Power shares outstanding from the latest balance sheet / exchange filing."}
+    ],
+    "updated": "2026-06-18"
+  }
+}

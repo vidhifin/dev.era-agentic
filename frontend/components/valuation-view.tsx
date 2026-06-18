@@ -286,6 +286,100 @@ function ValuationDisclaimer() {
   );
 }
 
+// ── Fair-value gap: core DCF + new-business leg = fair value (single value) ───
+// Reconciles a high market price against a low DCF intrinsic value with ONE clean
+// stack, and shows the new-business value derived step-by-step like the DCF.
+function FairValueGapBlock({ fvg }: { fvg: any }) {
+  if (!fvg || !fvg.applies || !fvg.new_business) return null;
+  const nb = fvg.new_business;
+  const cmp = Number(fvg.current_price) || 0;
+  const core = Number(fvg.core_dcf) || 0;
+  const leg = Number(nb.value) || 0;
+  const fair = Number(fvg.fair_value) || core + leg;
+  const sent = Number(fvg.sentiment_premium);
+  const pct = (n: number) => (cmp > 0 ? Math.max(0, Math.min(100, (n / cmp) * 100)) : 0);
+  const steps: any[] = Array.isArray(nb.steps) ? nb.steps : [];
+
+  return (
+    <Card title="🧮 Fair value = core business + new business">
+      <p className="text-sm text-muted-foreground leading-relaxed mb-4">
+        Our DCF values the existing business at <span className="font-semibold text-foreground font-mono">₹{fmt(core)}</span>.
+        A discounted-cash-flow model can&apos;t see a brand-new business that hasn&apos;t earned yet — so we value{" "}
+        {nb.label ? <span className="font-semibold text-foreground">{nb.label}</span> : "it"} separately on its own peers and add it on top.
+      </p>
+
+      {/* composition bar */}
+      <div className="flex h-8 w-full overflow-hidden rounded-md text-[11px] font-semibold">
+        <div className="flex items-center justify-center bg-green-500/80 text-green-950" style={{ width: `${pct(core)}%` }} title={`Core DCF ₹${fmt(core)}`}>core</div>
+        <div className="flex items-center justify-center bg-amber-500/80 text-amber-950" style={{ width: `${pct(leg)}%` }} title={`${nb.label} ₹${fmt(leg)}`}>new</div>
+        <div className="flex items-center justify-center bg-secondary text-muted-foreground" style={{ width: `${pct(sent)}%` }} title={`Sentiment ₹${fmt(sent)}`}>sentiment / multiple</div>
+      </div>
+      <div className="flex justify-between text-[11px] text-muted-foreground mt-1 mb-5">
+        <span>₹0</span><span>fair value ₹{fmt(fair)}</span><span>price ₹{fmt(cmp)}</span>
+      </div>
+
+      {/* three-part stack */}
+      <div className="grid gap-3 sm:grid-cols-3 mb-5">
+        <div className="rounded-lg border border-border/50 border-l-4 border-l-green-500 bg-secondary/20 p-4">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{fvg.core_label || "Core business (DCF)"}</p>
+          <p className="mt-1.5 text-2xl font-bold font-mono leading-none">₹{fmt(core)}</p>
+        </div>
+        <div className="rounded-lg border border-border/50 border-l-4 border-l-amber-500 bg-secondary/20 p-4">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{nb.label}</p>
+          <p className="mt-1.5 text-2xl font-bold font-mono leading-none">+₹{fmt(leg)}</p>
+          {nb.stage && <p className="mt-1 text-[11px] text-muted-foreground capitalize">{nb.stage}</p>}
+        </div>
+        <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-primary">Fair value</p>
+          <p className="mt-1.5 text-2xl font-bold font-mono leading-none">₹{fmt(fair)}</p>
+        </div>
+      </div>
+
+      {typeof sent === "number" && isFinite(sent) && (
+        <div className="rounded-lg border border-border/50 bg-secondary/20 p-4 mb-6 text-sm leading-relaxed text-muted-foreground">
+          At <span className="font-semibold text-foreground font-mono">₹{fmt(cmp)}</span>, the market pays{" "}
+          <span className="font-semibold text-foreground font-mono">₹{fmt(sent)}</span>
+          {typeof fvg.sentiment_pct === "number" ? <> (~{fvg.sentiment_pct}% of the price)</> : null}{" "}
+          above this fair value. That extra is the sector multiple, momentum and optimism the cash flows don&apos;t yet support — not something our models add.
+        </div>
+      )}
+
+      {/* step-by-step derivation of the new-business value (mirrors the DCF trace) */}
+      {steps.length > 0 && (
+        <>
+          <SubHead>How we get the ₹{fmt(leg)}{nb.method ? ` — ${nb.method}` : ""}</SubHead>
+          <div className="space-y-2.5 mt-2">
+            {steps.map((s: any, i: number) => (
+              <StepBlock key={i} n={i + 1} title={s.label || `Step ${i + 1}`}>
+                <Row label={s.formula || ""} value={s.value || ""} hl />
+                {s.note && <p className="text-xs text-muted-foreground leading-relaxed pt-1.5">{s.note}</p>}
+                {s.source && (
+                  <p className="text-[11px] text-muted-foreground/80 leading-relaxed pt-1.5 mt-1.5 border-t border-border/30">
+                    <span className="font-semibold uppercase tracking-wider text-[10px]">Source</span> — {s.source}
+                  </p>
+                )}
+              </StepBlock>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* grounding */}
+      {(nb.evidence || (Array.isArray(nb.peers) && nb.peers.length)) && (
+        <div className="mt-5 pt-4 border-t border-border/40 space-y-2">
+          {nb.evidence && <p className="text-xs text-muted-foreground leading-relaxed"><span className="font-semibold text-foreground">From the filings:</span> {nb.evidence}</p>}
+          {Array.isArray(nb.peers) && nb.peers.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-muted-foreground">Benchmarked against:</span>
+              {nb.peers.map((p: string, i: number) => <span key={i} className="text-[11px] bg-secondary/50 border border-border/40 rounded px-1.5 py-0.5 font-mono">{p}</span>)}
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function GapReceiptCards({ reasons }: { reasons: any[] }) {
   if (!Array.isArray(reasons) || !reasons.length) return null;
   const sevCls = (s: string) =>
@@ -1231,6 +1325,36 @@ function SimpleValuation({ result, gapStory, forward, intelNote, onSeeFull, onWh
         </Card>
       )}
 
+      {result.fair_value_gap?.applies && result.fair_value_gap?.new_business && (
+        <Card title="Where the value comes from">
+          <p className="text-sm leading-relaxed text-foreground/90 mb-4">
+            {result.fair_value_gap.new_business.simple
+              || `Our model values the core business at ₹${fmt(result.fair_value_gap.core_dcf)}. Its new ${result.fair_value_gap.new_business.label} business adds about ₹${fmt(result.fair_value_gap.new_business.value)} per share on top — a fair value near ₹${fmt(result.fair_value_gap.fair_value)}.`}
+          </p>
+          <div className="flex items-stretch gap-2 text-center">
+            <div className="flex-1 rounded-lg border border-border/50 bg-secondary/20 p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Core business</p>
+              <p className="mt-1 text-lg font-bold font-mono">₹{fmt(result.fair_value_gap.core_dcf)}</p>
+            </div>
+            <div className="flex items-center text-muted-foreground font-bold">+</div>
+            <div className="flex-1 rounded-lg border border-border/50 bg-secondary/20 p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{result.fair_value_gap.new_business.label}</p>
+              <p className="mt-1 text-lg font-bold font-mono">₹{fmt(result.fair_value_gap.new_business.value)}</p>
+            </div>
+            <div className="flex items-center text-muted-foreground font-bold">=</div>
+            <div className="flex-1 rounded-lg border border-primary/30 bg-primary/5 p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-primary">Fair value</p>
+              <p className="mt-1 text-lg font-bold font-mono">₹{fmt(result.fair_value_gap.fair_value)}</p>
+            </div>
+          </div>
+          {typeof result.fair_value_gap.sentiment_pct === "number" && (
+            <p className="mt-3 text-xs text-muted-foreground leading-relaxed">
+              Today&apos;s price of ₹{fmt(result.fair_value_gap.current_price)} is about {result.fair_value_gap.sentiment_pct}% above this — that extra is market optimism, not something the numbers prove yet.
+            </p>
+          )}
+        </Card>
+      )}
+
       {(reasons.length > 0 || thesis) && (
         <Card title="Why the gap?">
           {thesis && <p className="mb-3 text-sm leading-relaxed text-foreground/90">{thesis}</p>}
@@ -1630,6 +1754,7 @@ export function ValuationView() {
 
             {/* WHY THE GAP — lazy */}
             <TabsContent value="gap" className="space-y-6 pt-4">
+              {result.fair_value_gap?.applies && <FairValueGapBlock fvg={result.fair_value_gap} />}
               {gap.loading ? (
                 <div className="flex p-8 justify-center"><ScanLoader codename={sym} states={["RETRIEVING FILINGS", "CROSS-EXAMINING DOCS", "BUILDING THE NARRATIVE"]} /></div>
               ) : gapStory && (gapStory.thesis || (gapStory.sections || []).length) ? (

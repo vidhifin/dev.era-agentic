@@ -869,6 +869,7 @@ async def run_valuation(req: ValuationRequest, _role: str = Depends(get_role)):
         "reverse_dcf":  rdcf or {},
         "gap_analysis": gap_reasons,
         "gap_story":    gap_story or {},
+        "fair_value_gap": _fair_value_gap(results, km.get("current_price"), ticker),
     }
 
     _val_cache_write(ticker, _akey, _stamp, result)
@@ -951,6 +952,29 @@ async def download_excel(
     except Exception as e:
         traceback.print_exc()
         return JSONResponse(status_code=500, content={"error": str(e)})
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  FAIR-VALUE GAP — core DCF + new-business leg = fair value (single value)
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _fair_value_gap(results: list, current_price, ticker: str) -> dict:
+    """Single-value CMP vs DCF decomposition (see fair_value_gap.py).
+
+    Uses the PURE DCF intrinsic value (DCF or Bank FCFE DCF model) as the core —
+    never the blended IV, which already embeds relative-multiple/sentiment value.
+    Returns {} when the block should not render (small gap or no new-business leg).
+    """
+    try:
+        dcf_r = next((r for r in (results or [])
+                      if r.method in ("DCF", "Bank FCFE DCF")), None)
+        if not dcf_r:
+            return {}
+        from fair_value_gap import build_fair_value_gap
+        return build_fair_value_gap(ticker, dcf_r.iv, current_price) or {}
+    except Exception as _e:
+        print(f"[valuation] fair_value_gap error: {_e}", flush=True)
+        return {}
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1331,6 +1355,7 @@ async def valuation_stream(
                 'gap_analysis': gap_reasons,
                 'gap_story':    {},          # fetched lazily by the frontend (below)
                 'story_numbers': numbers,    # inputs for the lazy /gap-story call
+                'fair_value_gap': _fair_value_gap(results, km.get('current_price'), ticker),
             }
 
             elapsed = round(_time.time() - t0, 1)
