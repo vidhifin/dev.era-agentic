@@ -83,6 +83,36 @@ PEER_COHORTS = {
 
 SONNET = "claude-sonnet-4-6"
 
+# Pilot preset — liquid large- and mid-caps that plausibly trade above DCF and may
+# carry a new business. The CMP >= gap-min x DCF IV test decides who actually runs.
+PRESET_LARGE = ["ADANIENT", "TRENT", "DMART", "TITAN", "TATAPOWER"]
+PRESET_MID   = ["KAYNES", "DIXON", "SYRMA", "AMBER", "DATAPATTNS"]
+
+
+def _dcf_gap(symbol: str):
+    """Pure DCF IV + live CMP for a symbol via the valuation engine. Returns
+    {dcf_iv, cmp, ratio} or None. This is the gap-first screen (CMP vs DCF IV)."""
+    try:
+        sys.path.insert(0, str(_HERE))           # local_db_fetcher lives in era-server
+        from local_db_fetcher import LocalDBFetcher
+        from equity_analyst import (FinancialDataExtractor, classify_company,
+                                    VALUATION_METHODS, run_all_models,
+                                    select_models_with_rationale)
+        raw = LocalDBFetcher(symbol).fetch()
+        cmp = (raw.get("key_metrics") or {}).get("current_price")
+        ctype = classify_company(raw["company_info"])
+        ext = FinancialDataExtractor(raw)
+        sel = select_models_with_rationale(ext, ctype, raw)
+        methods = sel.get("selected") or VALUATION_METHODS.get(ctype, ["DCF"])
+        results = run_all_models(ext, ctype, methods)
+        dcf = next((r for r in results if r.method in ("DCF", "Bank FCFE DCF")), None)
+        if not dcf or not cmp or not dcf.iv:
+            return None
+        return {"dcf_iv": round(dcf.iv, 1), "cmp": round(cmp, 1), "ratio": cmp / dcf.iv}
+    except Exception as e:
+        print(f"  [{symbol}] gap screen error: {e}", flush=True)
+        return None
+
 _SYSTEM = """You are an equity analyst screening Indian companies for a NEW or ALTERNATE
 business line that a standard discounted-cash-flow model cannot value yet — because
 it is pre-revenue, recently announced, or a separate joint venture/subsidiary.
@@ -374,14 +404,43 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--symbols", default=None, help="comma-separated; bypasses the pre-filter")
+    ap.add_argument("--preset", default=None, choices=["pilot"],
+                    help="pilot = 5 large + 5 mid caps, gap-screened")
+    ap.add_argument("--gap-first", action="store_true",
+                    help="keep only symbols with CMP >= gap-min x DCF IV before detecting")
+    ap.add_argument("--gap-min", type=float, default=1.30)
     ap.add_argument("--model", default="haiku", choices=["haiku", "sonnet"])
     ap.add_argument("--min-confidence", type=float, default=0.55)
     args = ap.parse_args()
     model = SONNET if args.model == "sonnet" else HAIKU_MODEL
 
-    only = args.symbols.split(",") if args.symbols else None
-    syms = _candidate_symbols(limit=args.limit, only=only)
-    print(f"Screening {len(syms)} candidate symbols (pre-filtered) with {model}\n", flush=True)
+    if args.preset == "pilot":
+        syms = PRESET_LARGE + PRESET_MID
+        args.gap_first = True
+    elif args.symbols:
+        syms = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
+    else:
+        syms = _candidate_symbols(limit=args.limit, only=None)
+
+    # ── Gap-first screen: keep only CMP >= gap-min x DCF IV ──────────────────
+    if args.gap_first:
+        print(f"Gap screen — keep CMP >= {args.gap_min:.2f} x DCF IV\n", flush=True)
+        print(f"  {'symbol':<12}{'DCF IV':>10}{'CMP':>10}{'CMP/DCF':>10}   status", flush=True)
+        passed = []
+        for s in syms:
+            g = _dcf_gap(s)
+            if not g:
+                print(f"  {s:<12}{'—':>10}{'—':>10}{'—':>10}   no data", flush=True)
+                continue
+            ok = g["ratio"] >= args.gap_min
+            print(f"  {s:<12}{g['dcf_iv']:>10}{g['cmp']:>10}{g['ratio']:>9.2f}x   "
+                  f"{'PASS' if ok else 'skip'}", flush=True)
+            if ok:
+                passed.append(s)
+        syms = passed
+        print(f"\n{len(syms)} of the set pass the gap screen → detecting new business.\n", flush=True)
+
+    print(f"Screening {len(syms)} symbols with {model}\n", flush=True)
 
     out = {}
     if CANDIDATES_OUT.exists():
