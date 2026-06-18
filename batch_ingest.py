@@ -32,13 +32,15 @@ import shutil
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 
 import duckdb
 
 sys.path.insert(0, str(Path(__file__).parent))
+
+from rate_governor import RateGovernor   # noqa: E402 — repo root on sys.path above
 
 from ingest_company import (
     DB_PATH,
@@ -59,6 +61,7 @@ from ingest_company import (
     make_doc_id,
     make_nse_session,
     mark_failed,
+    process_doc,
     setup_logging,
     store_document,
 )
@@ -288,6 +291,12 @@ def _upload_pdf_to_s3(bucket: str, local_path: Path, exchange: str,
 
 # ── Per-company worker ────────────────────────────────────────────────────────
 
+def _pool_warmup(_):
+    """No-op to force-spawn the ProcessPool workers while the main process is still
+    single-threaded (forking from a multithreaded process is unsafe)."""
+    return True
+
+
 def _ingest_symbol(
     symbol:         str,
     force:          bool,
@@ -298,6 +307,8 @@ def _ingest_symbol(
     s3_pdf_bucket:  str | None = None,   # P1: archive originals here before delete
     exchange:       str = "NSE",
     bse_code:       str | None = None,   # P3: required when exchange == "BSE"
+    governor=None,                       # rate governor (acquire before each fetch)
+    extract_pool=None,                   # ProcessPoolExecutor for CPU-bound extraction
 ) -> dict:
     """
     Worker function — runs in a thread pool.
@@ -352,49 +363,32 @@ def _ingest_symbol(
             result["docs_skipped"] += 1
             continue
 
-        # Download
-        with _nse_semaphore:
-            pdf_paths = download_document(session, doc["url"], doc_id, sym_dir, log)
-            time.sleep(0.3)
-
-        if not pdf_paths:
-            log.warning("  [%s] Download failed", doc_id)
+        # Per-doc pipeline: governed fetch → download → ProcessPool extract → embed.
+        # Rate governor caps the aggregate request rate to the source; extraction
+        # runs in the (nice'd) process pool to use both cores without the GIL wall.
+        source = "bse" if exchange == "BSE" else "nse"
+        bundle = process_doc(session, source, symbol, doc,
+                             governor=governor, client=openai_client,
+                             dest_dir=sym_dir, log=log, extract_executor=extract_pool)
+        if bundle["status"] != "ok":
+            log.warning("  [%s] %s", doc_id, bundle.get("error"))
             write_q.put({"type": "fail", "doc_id": doc_id, "symbol": symbol,
-                         "doc_meta": doc, "pdf_path": None, "error": "download failed"})
+                         "doc_meta": doc, "pdf_path": None, "error": bundle.get("error")})
             result["docs_failed"] += 1
+            for f in sym_dir.glob(f"{doc_id}*"):     # sweep this doc's partial files
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
             continue
 
-        # Extract
-        combined, total_pages = [], 0
-        for pp in pdf_paths:
-            t, p = extract_text(pp, log)
-            combined.append(t)
-            total_pages += p
-        text       = "\n\n".join(combined)
-        raw_tokens = sum(len(t.split()) for t in combined)   # approx; real count in ingest_company
-
-        if not text.strip():
-            log.warning("  [%s] No text extracted", doc_id)
-            write_q.put({"type": "fail", "doc_id": doc_id, "symbol": symbol,
-                         "doc_meta": doc, "pdf_path": pdf_paths[0], "error": "no text extracted"})
-            result["docs_failed"] += 1
-            continue
-
-        # Chunk
-        chunks = chunk_text(text, doc_id, log)
-
-        # Embed
-        try:
-            chunks      = embed_chunks(chunks, openai_client, log)
-            chunk_toks  = sum(c["tokens"] for c in chunks)
-            result["embed_tokens"] += chunk_toks
-            result["embed_cost"]   += chunk_toks * EMBED_PRICE
-        except Exception as exc:
-            log.error("  [%s] Embed failed: %s", doc_id, exc)
-            write_q.put({"type": "fail", "doc_id": doc_id, "symbol": symbol,
-                         "doc_meta": doc, "pdf_path": pdf_paths[0], "error": f"embed: {exc}"})
-            result["docs_failed"] += 1
-            continue
+        pdf_paths   = [Path(p) for p in bundle["pdf_paths"]]
+        total_pages = bundle["pages"]
+        raw_tokens  = bundle["raw_tokens"]
+        chunks      = bundle["chunks"]
+        chunk_toks  = sum(c["tokens"] for c in chunks)
+        result["embed_tokens"] += chunk_toks
+        result["embed_cost"]   += chunk_toks * EMBED_PRICE
 
         # P1: archive the original PDF to S3 BEFORE deleting it locally.
         doc_s3_path = None
@@ -489,7 +483,9 @@ def main() -> None:
     parser.add_argument("--symbols",      nargs="+", help="Override: specific symbols only")
     parser.add_argument("--limit",        type=int,  help="Process first N symbols only")
     parser.add_argument("--workers",      type=int,  default=DEFAULT_WORKERS,
-                        help=f"Parallel worker threads (default {DEFAULT_WORKERS})")
+                        help=f"Parallel worker threads for I/O stages (default {DEFAULT_WORKERS})")
+    parser.add_argument("--extract-procs", type=int, default=int(os.getenv("ERA_EXTRACT_PROCS", "2")),
+                        help="ProcessPool workers for CPU-bound PDF extraction (default 2 = vCPUs)")
     parser.add_argument("--batch-size",   type=int,  default=BATCH_SIZE,
                         help=f"Symbols per cost report (default {BATCH_SIZE})")
     parser.add_argument("--force",        action="store_true",
@@ -590,6 +586,25 @@ def main() -> None:
     # ── OpenAI client (shared; thread-safe) ──────────────────────────────────
     openai_client = get_openai_client(log)
 
+    # ── Low OS priority so live API/web traffic always preempts us; rate governor
+    #    (aggregate per-source cap) + ProcessPool for CPU-bound extraction (2 vCPUs).
+    try:
+        os.nice(int(os.getenv("ERA_INGEST_NICE", "10")))   # raising niceness is always permitted
+    except Exception:  # noqa: BLE001
+        pass
+    n_extract = max(1, args.extract_procs)
+    extract_pool = ProcessPoolExecutor(max_workers=n_extract)
+    # Force-spawn the workers now, while single-threaded (fork-in-threaded = unsafe).
+    list(extract_pool.map(_pool_warmup, range(n_extract)))
+    try:
+        governor = RateGovernor()
+        governor.ensure("nse"); governor.ensure("bse")
+        log.info("Rate governor + extraction pool ready (procs=%d, nice=%s)",
+                 n_extract, os.getenv("ERA_INGEST_NICE", "10"))
+    except Exception as e:  # noqa: BLE001 — degrade gracefully if the governor store is unreachable
+        governor = None
+        log.warning("Rate governor unavailable (%s) — proceeding without aggregate rate cap", e)
+
     # ── Writer thread ─────────────────────────────────────────────────────────
     write_q = queue.Queue()
     wt      = threading.Thread(target=writer_thread, args=(write_q, log, db_path), daemon=True)
@@ -628,6 +643,8 @@ def main() -> None:
                     s3_pdf_bkt,
                     exchange,
                     code_map.get(sym),
+                    governor,
+                    extract_pool,
                 ): sym
                 for sym in batch
             }
@@ -661,9 +678,10 @@ def main() -> None:
             s3_bucket  = s3_bucket,
         )
 
-    # ── Shutdown writer ───────────────────────────────────────────────────────
+    # ── Shutdown writer + extraction pool ─────────────────────────────────────
     write_q.put(_SENTINEL)
     wt.join()
+    extract_pool.shutdown(wait=True)
 
     # End-of-run backstop: sweep any symbol scratch dirs a crashed worker left
     # behind (per-symbol cleanup is skipped if _ingest_symbol raised). Keeps the

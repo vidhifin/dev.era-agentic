@@ -726,32 +726,36 @@ def _download_one(session: requests.Session, url: str, doc_id: str,
 
 # ── Text extraction ───────────────────────────────────────────────────────────
 
+def _extract_pdf_worker(path_str: str) -> tuple[str, int]:
+    """Picklable, log-free PDF text extraction — the CPU-bound stage, runnable in a
+    ProcessPoolExecutor (breaks the GIL wall) or a Lambda. Returns (text, pages);
+    ('', 0) on failure."""
+    try:
+        reader = PdfReader(path_str)
+        pages  = len(reader.pages)
+        parts  = []
+        for page in reader.pages:
+            try:
+                parts.append(page.extract_text() or "")
+            except Exception:  # noqa: BLE001 — one bad page shouldn't fail the doc
+                parts.append("")
+        text = re.sub(r"[ \t]{2,}", " ", re.sub(r"\n{3,}", "\n\n", "\n".join(parts))).strip()
+        return text, pages
+    except Exception:  # noqa: BLE001
+        return "", 0
+
+
 def extract_text(pdf_path: Path, log: logging.Logger) -> tuple[str, int]:
     """Extract text from PDF. Returns (text, page_count)."""
     log.debug(f"  [EXTRACT] {pdf_path.name}")
-    try:
-        reader = PdfReader(str(pdf_path))
-        pages  = len(reader.pages)
-        parts  = []
-        for i, page in enumerate(reader.pages):
-            try:
-                t = page.extract_text() or ""
-                parts.append(t)
-            except Exception as pe:
-                log.debug(f"    Page {i+1} extract error: {pe}")
-                parts.append("")
-        text = "\n".join(parts)
-        # Normalise whitespace
-        text = re.sub(r"\n{3,}", "\n\n", text)
-        text = re.sub(r"[ \t]{2,}", " ", text)
-        text = text.strip()
+    text, pages = _extract_pdf_worker(str(pdf_path))
+    if pages == 0:
+        log.error(f"    Extraction failed for {pdf_path.name}")
+    elif len(text) < 100:
+        log.warning(f"    Very little text extracted ({len(text)} chars) — may be scanned PDF")
+    else:
         log.debug(f"    {pages} pages, {len(text):,} chars extracted")
-        if len(text) < 100:
-            log.warning(f"    Very little text extracted ({len(text)} chars) — may be scanned PDF")
-        return text, pages
-    except Exception as e:
-        log.error(f"    Extraction failed: {e}")
-        return "", 0
+    return text, pages
 
 
 def count_tokens(text: str) -> int:
@@ -917,7 +921,8 @@ def doc_already_ingested(conn, doc_id: str) -> bool:
 
 
 def process_doc(session, source: str, symbol: str, doc: dict, *,
-                governor=None, client=None, dest_dir: Path, log: logging.Logger) -> dict:
+                governor=None, client=None, dest_dir: Path, log: logging.Logger,
+                extract_executor=None) -> dict:
     """The composable per-document pipeline — identical on-box or inside the Lambda:
         acquire rate token → download → extract → chunk → embed → return a BUNDLE.
 
@@ -941,12 +946,19 @@ def process_doc(session, source: str, symbol: str, doc: dict, *,
         return bundle
     bundle["pdf_paths"] = [str(p) for p in pdf_paths]
 
-    # 2) extract (CPU-bound — the stage Lambda parallelizes)
+    # 2) extract (CPU-bound) — offload to the ProcessPool (breaks the GIL wall) when
+    #    an executor is given (on-box), else inline (Lambda runs one doc per invocation).
     parts, pages = [], 0
-    for pp in pdf_paths:
-        t, p = extract_text(pp, log)
-        parts.append(t)
-        pages += p
+    if extract_executor is not None:
+        for fut in [extract_executor.submit(_extract_pdf_worker, str(pp)) for pp in pdf_paths]:
+            t, p = fut.result()
+            parts.append(t)
+            pages += p
+    else:
+        for pp in pdf_paths:
+            t, p = extract_text(pp, log)
+            parts.append(t)
+            pages += p
     text = "\n\n".join(parts)
     bundle["pages"] = pages
     if not text.strip():
