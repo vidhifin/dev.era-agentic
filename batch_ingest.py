@@ -28,6 +28,7 @@ import argparse
 import logging
 import os
 import queue
+import shutil
 import sys
 import threading
 import time
@@ -419,13 +420,18 @@ def _ingest_symbol(
         })
         result["docs_ok"] += 1
 
-        # Delete PDFs after embedding + S3 archival — no point keeping them on disk
-        for pp in pdf_paths:
+        # Delete this doc's local files after embed + S3 archival — glob {doc_id}*
+        # so the .zip (download_document leaves it) and extracted _p*.pdf go too.
+        for f in sym_dir.glob(f"{doc_id}*"):
             try:
-                pp.unlink(missing_ok=True)
-            except Exception:
+                f.unlink()
+            except OSError:
                 pass
 
+    # Sweep this symbol's scratch dir: success docs are embedded + in S3; failed
+    # docs re-download on retry. Stops the docs/ PDF-cache leak (failure paths
+    # above don't delete per-doc, and the writer only needs the file *name*).
+    shutil.rmtree(sym_dir, ignore_errors=True)
     result["elapsed_s"] = time.time() - t0
     return result
 
@@ -645,6 +651,16 @@ def main() -> None:
     # ── Shutdown writer ───────────────────────────────────────────────────────
     write_q.put(_SENTINEL)
     wt.join()
+
+    # End-of-run backstop: sweep any symbol scratch dirs a crashed worker left
+    # behind (per-symbol cleanup is skipped if _ingest_symbol raised). Keeps the
+    # docs/ PDF cache from accumulating (the 48 GB leak).
+    try:
+        for d in DOCS_DIR.iterdir():
+            if d.is_dir():
+                shutil.rmtree(d, ignore_errors=True)
+    except (OSError, FileNotFoundError):
+        pass
 
     total_secs = time.time() - total_start
     log.info("All batches complete.  Total time: %.0fs (%.1f min)", total_secs, total_secs / 60)
