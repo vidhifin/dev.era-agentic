@@ -115,9 +115,22 @@ Rules:
 - Keep every number exactly as written in the excerpts."""
 
 
+# era_docs.duckdb is large and the box is memory-constrained (prod + dev + workers
+# resident). Cap DuckDB RAM and let it SPILL to disk so a big scan can't OOM-kill us.
+_DDB_SPILL = os.environ.get("DDB_SPILL_DIR", "/tmp/ddb_spill")
+_DDB_MEM   = os.environ.get("DDB_MEM_LIMIT", "512MB")
+
+
+def _connect_docs():
+    os.makedirs(_DDB_SPILL, exist_ok=True)
+    return duckdb.connect(str(_DOCS_DB), read_only=True, config={
+        "memory_limit": _DDB_MEM, "threads": "1", "temp_directory": _DDB_SPILL,
+    })
+
+
 def _candidate_symbols(limit=None, only=None):
     """Symbols whose ingested chunks hit the pre-filter (or an explicit list)."""
-    con = duckdb.connect(str(_DOCS_DB), read_only=True)
+    con = _connect_docs()
     try:
         if only:
             syms = [s.strip().upper() for s in only if s.strip()]
@@ -125,8 +138,8 @@ def _candidate_symbols(limit=None, only=None):
             rows = con.execute(q, [syms]).fetchall()
         else:
             rows = con.execute(
-                "SELECT symbol, count(*) n FROM doc_chunks "
-                "WHERE regexp_matches(text, ?, 'i') GROUP BY symbol ORDER BY n DESC",
+                "SELECT DISTINCT symbol FROM doc_chunks "
+                "WHERE regexp_matches(text, ?, 'i') ORDER BY symbol",
                 [_PREFILTER_RX]).fetchall()
     finally:
         con.close()
