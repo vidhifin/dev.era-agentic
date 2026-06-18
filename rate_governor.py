@@ -65,7 +65,9 @@ class RateGovernor:
         return self._engine
 
     def _cfg(self, source: str) -> dict:
-        return self._limits.get(source, self._limits["default"])
+        return (self._limits.get(source)
+                or self._limits.get("default")
+                or {"rate": 2.0, "burst": 4.0})
 
     def ensure(self, source: str) -> None:
         """Create/refresh the bucket row for `source` with its configured rate/burst."""
