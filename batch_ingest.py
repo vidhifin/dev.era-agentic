@@ -521,6 +521,8 @@ def main() -> None:
     parser.add_argument("--run-id",       type=str, default=None, help="Data-Ops run id (for result-json)")
     parser.add_argument("--result-json",  type=str, default=None,
                         help="Write {rows_fetched, rows_affected, ...} job stats here on exit")
+    parser.add_argument("--force-live-write", action="store_true",
+                        help="Override the live-DB write guard (NOT recommended — use the queue).")
     args = parser.parse_args()
 
     s3_bucket   = None if args.no_s3 else args.s3_bucket
@@ -530,6 +532,17 @@ def main() -> None:
     exchange    = (args.exchange or "NSE").upper()
 
     log = _make_batch_logger()
+
+    # Guard: refuse a direct write to a LIVE era_docs DB. The worker passes a
+    # copy-swap scratch (<db>.new) which is NOT a live path → no-op there; this only
+    # bites a manual `batch_ingest --db-path <live era_docs>` (the incident shape).
+    try:
+        import db_lock  # repo root on sys.path (line 41)
+        if db_lock.acquire_live_write_or_refuse(str(db_path), force=args.force_live_write):
+            log.info("  [lock] holding write lock on live DB %s", db_path)
+    except Exception as e:  # noqa: BLE001 — LockBusy (refuse) or import issue
+        log.error(str(e))
+        sys.exit(2)
     log.info("ERA Batch Ingest — %d workers, scope=%s exchange=%s db=%s s3-pdfs=%s",
              args.workers, args.scope, exchange, db_path, s3_pdf_bkt or "disabled")
 

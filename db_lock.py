@@ -133,6 +133,35 @@ _USE_QUEUE_MSG = (
 )
 
 
+_held_fds: list[int] = []   # keep lock fds open for the process lifetime
+
+
+def acquire_live_write_or_refuse(path: str, *, force: bool = False) -> bool:
+    """CLI guard for direct-writer entrypoints. If `path` is a LIVE DB:
+      • free            → take the write lock and HOLD it for the process lifetime
+                          (the long-running CLI keeps writing; flock frees on exit).
+      • held & !force   → raise LockBusy with the 'use the queue' message (refuse-fast).
+      • held & force    → proceed WITHOUT the lock (loud override; caller should warn).
+    Non-live path (scratch/.new/temp) or no fcntl → no-op. Returns True if a lock
+    is now held. Use this at startup, before opening the DuckDB connection."""
+    if not _HAVE_FLOCK or not is_live_db(path):
+        return False
+    lp = _lock_path(path)
+    fd = os.open(lp, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _held_fds.append(fd)          # never closed → held until the process exits
+        return True
+    except OSError as e:
+        if e.errno not in (errno.EAGAIN, errno.EACCES):
+            os.close(fd)
+            raise
+        os.close(fd)
+        if force:
+            return False              # override: caller proceeds unlocked
+        raise LockBusy(_USE_QUEUE_MSG.format(path=path))
+
+
 @contextmanager
 def guarded_connect(path: str, *, read_only: bool = False, force: bool = False,
                     timeout: float = 120.0):

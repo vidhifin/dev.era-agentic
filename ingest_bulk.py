@@ -187,12 +187,21 @@ def ingest_one(symbol: str, force: bool, skip_concalls: bool) -> tuple[str, bool
 
 # ── Merge phase ───────────────────────────────────────────────────────────────
 
-def merge_temp_dbs(symbols: list[str], verbose: bool = True):
+def merge_temp_dbs(symbols: list[str], verbose: bool = True, force_live: bool = False):
     """
     Attach each per-symbol temp DB and copy rows into the main era_docs.duckdb.
     Skips symbols where the temp DB wasn't created (worker failed early).
     """
     import duckdb
+    # Guard: this is a DIRECT write to the live era_docs. Refuse if the worker
+    # (copy-swap) holds the lock, pointing the caller to the queue (--force overrides).
+    try:
+        import db_lock
+        if db_lock.acquire_live_write_or_refuse(str(DB_PATH), force=force_live):
+            print(f"  [lock] holding write lock on live DB {DB_PATH}", flush=True)
+    except Exception as e:  # noqa: BLE001 — LockBusy (refuse) or import issue
+        print(str(e), flush=True)
+        sys.exit(2)
     conn = duckdb.connect(str(DB_PATH))
 
     # Ensure main tables exist
@@ -275,6 +284,8 @@ def main():
                         help="Show plan only")
     parser.add_argument("--no-cleanup",    action="store_true",
                         help="Keep temp DBs after merge (for debugging)")
+    parser.add_argument("--force-live-write", action="store_true",
+                        help="Override the live-DB write guard on the merge (NOT recommended — use the queue).")
     args = parser.parse_args()
 
     # ── Build symbol list ──────────────────────────────────────────────────────
@@ -361,7 +372,7 @@ def main():
     print(f"\n{'─'*62}")
     print(f"  PHASE 2  —  Merging {len(succeeded)} temp DBs → era_docs.duckdb")
     print(f"{'─'*62}")
-    merge_temp_dbs(succeeded, verbose=len(succeeded) <= 50)
+    merge_temp_dbs(succeeded, verbose=len(succeeded) <= 50, force_live=args.force_live_write)
 
     # ── Phase 3: cleanup ───────────────────────────────────────────────────────
     if not args.no_cleanup:

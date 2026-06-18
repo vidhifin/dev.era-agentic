@@ -1068,6 +1068,9 @@ def main():
                         help="Skip concall PDFs (faster test)")
     parser.add_argument("--db-path", type=str, default=None,
                         help="Override DB path (used by parallel bulk ingest)")
+    parser.add_argument("--force-live-write", action="store_true",
+                        help="Override the live-DB write guard (NOT recommended — "
+                             "writes should go through the queue / trigger_job).")
     args   = parser.parse_args()
     symbol = args.symbol.strip().upper()
 
@@ -1077,6 +1080,18 @@ def main():
         DB_PATH = Path(args.db_path)
 
     log    = setup_logging(symbol)
+
+    # Guard: refuse a direct write to a LIVE DB (the worker/copy-swap owns it).
+    # No-op when --db-path is a per-symbol temp / copy-swap scratch (not a live file).
+    if not args.dry_run:
+        try:
+            import db_lock  # repo root on sys.path (added at module import)
+            if db_lock.acquire_live_write_or_refuse(str(DB_PATH), force=args.force_live_write):
+                log.info(f"  [lock] holding write lock on live DB {DB_PATH}")
+        except Exception as e:  # noqa: BLE001 — LockBusy (refuse) or import issue
+            log.error(str(e))
+            sys.exit(2)
+
     client = None if args.dry_run else get_openai_client(log)
     conn   = None if args.dry_run else init_db(log)
 
