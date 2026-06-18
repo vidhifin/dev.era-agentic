@@ -104,7 +104,7 @@ const PLANS: Plan[] = [
     icon: Zap,
     monthlyPrice: 999,
     tagline: "Deep research for the serious investor.",
-    cta: "Upgrade to Pro",
+    cta: "Start Pro — free in beta",
     ctaHref: "/signup?plan=pro",
     isPro: true,
     accent: "text-amber-400",
@@ -128,7 +128,7 @@ const PLANS: Plan[] = [
     icon: Building2,
     monthlyPrice: 1999,
     tagline: "Everything, plus briefs, alerts & deeper signals.",
-    cta: "Get Max",
+    cta: "Start Max — free in beta",
     ctaHref: "/signup?plan=max",
     isPro: false,
     accent: "text-purple-400",
@@ -325,9 +325,15 @@ function PricingCard({
               <div className="flex items-end gap-1.5 mb-1">
                 <AnimatedPrice value={plan.monthlyPrice} annual={annual} />
                 {plan.monthlyPrice !== null && plan.monthlyPrice !== 0 && (
-                  <span className="mb-1.5 text-sm text-foreground/40">/mo</span>
+                  <span className="mb-1.5 text-sm text-foreground/40">/mo at launch</span>
                 )}
               </div>
+
+              {plan.monthlyPrice !== null && plan.monthlyPrice !== 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+                  <Sparkles className="h-3 w-3" /> Free during beta
+                </span>
+              )}
 
               {plan.monthlyPrice !== null && plan.monthlyPrice !== 0 && annual && (
                 <AnimatePresence>
@@ -548,8 +554,9 @@ function TrustBanner() {
 // ─── FAQ Strip ────────────────────────────────────────────────────────────────
 
 const FAQS = [
-  { q: "Can I switch plans at any time?", a: "Yes — upgrade or downgrade anytime. If you upgrade mid-cycle, you're only charged the prorated difference; downgrades take effect at the next billing date." },
-  { q: "Is there a free trial for Pro?", a: "Early users get extended free access to Pro features during the beta — no credit card required to start." },
+  { q: "Is it really free right now?", a: "Yes. While Intrynsic is in beta, every feature — including all Pro and Max capabilities — is free for everyone, with no card required. The prices shown are what each plan will cost once we exit beta and launch paid billing." },
+  { q: "Will I be charged automatically when billing starts?", a: "No. Nothing is charged during the beta, and we won't quietly start billing you — when paid plans go live you'll be told first and can choose a plan then. There's no card on file to charge." },
+  { q: "Can I switch plans at any time?", a: "Yes — once paid plans launch you can upgrade or downgrade anytime. If you upgrade mid-cycle, you're only charged the prorated difference; downgrades take effect at the next billing date." },
   { q: "Which stocks does Intrynsic cover?", a: "5,000+ NSE & BSE listed companies, with price history going back decades and a decade of fundamentals." },
   { q: "Is Intrynsic investment advice?", a: "No. Intrynsic is a research and analysis tool — its outputs are model estimates and starting points for your own due diligence, not investment advice." },
 ];
@@ -651,10 +658,10 @@ function PricingHero({ annual, setAnnual }: { annual: boolean; setAnnual: (v: bo
       >
         <motion.div
           variants={popIn}
-          className="inline-flex items-center gap-2 rounded-full border border-foreground/10 bg-foreground/[0.04] px-4 py-1.5 text-sm text-foreground/60 backdrop-blur-md"
+          className="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-1.5 text-sm font-semibold text-primary backdrop-blur-md"
         >
-          <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-          No hidden fees. Cancel anytime.
+          <Sparkles className="h-3.5 w-3.5" />
+          Free during beta — every feature unlocked
         </motion.div>
 
         <motion.h1
@@ -675,7 +682,7 @@ function PricingHero({ annual, setAnnual }: { annual: boolean; setAnnual: (v: bo
         </motion.h1>
 
         <motion.p variants={fadeUp} className="max-w-xl text-lg text-foreground/45 leading-relaxed">
-          Start free, upgrade when you&apos;re ready. No hidden fees, no lock-in. Cancel anytime.
+          While we&apos;re in beta, <span className="text-foreground/80 font-medium">everything is free</span> — all Pro and Max features unlocked, no card required. The prices below are what they&apos;ll cost once we launch.
         </motion.p>
 
         <motion.div variants={fadeUp}>
