@@ -93,7 +93,9 @@ def _dcf_gap(symbol: str):
     """Pure DCF IV + live CMP for a symbol via the valuation engine. Returns
     {dcf_iv, cmp, ratio} or None. This is the gap-first screen (CMP vs DCF IV)."""
     try:
-        sys.path.insert(0, str(_HERE))           # local_db_fetcher lives in era-server
+        for _p in (str(_HERE.parent / "equity_analyst"), str(_HERE.parent), str(_HERE)):
+            if _p not in sys.path:
+                sys.path.insert(0, _p)
         from local_db_fetcher import LocalDBFetcher
         from equity_analyst import (FinancialDataExtractor, classify_company,
                                     VALUATION_METHODS, run_all_models,
