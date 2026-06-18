@@ -731,15 +731,18 @@ export default function SignupPage() {
               </p>
 
               {/* Sign-up-less access */}
-              <p style={{ textAlign: "center", marginTop: "10px" }}>
-                <button
-                  type="button"
-                  onClick={() => { enterGuest(); window.location.href = "/dashboard"; }}
-                  style={{ background: "none", border: "none", color: "var(--muted-foreground)", fontSize: "12px", cursor: "pointer", fontFamily: "'DM Sans', sans-serif", textDecoration: "underline", textUnderlineOffset: "3px" }}
-                >
-                  or continue as a guest — no account needed →
-                </button>
-              </p>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", margin: "16px 0 12px" }}>
+                <div style={{ flex: 1, height: "1px", background: "var(--border)" }} />
+                <span style={{ fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.1em" }}>or</span>
+                <div style={{ flex: 1, height: "1px", background: "var(--border)" }} />
+              </div>
+              <button
+                type="button"
+                onClick={() => { enterGuest(); window.location.href = "/dashboard"; }}
+                style={{ width: "100%", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "7px", padding: "11px 18px", borderRadius: "12px", border: "1px solid color-mix(in oklch, var(--primary), transparent 60%)", background: "color-mix(in oklch, var(--primary), transparent 92%)", color: "var(--foreground)", fontSize: "13.5px", fontWeight: 600, cursor: "pointer", fontFamily: "'DM Sans', sans-serif" }}
+              >
+                Continue as a guest — no account needed →
+              </button>
             </div>
           </div>
 
