@@ -192,8 +192,8 @@ function Ticker() {
 const PLANS = [
   {
     id: "Starter",
-    price: "₹0",
-    period: "/ month",
+    price: "Free",
+    period: "in beta",
     tag: null,
     desc: "For the curious investor",
     features: ["5 AI queries per day", "Basic chart overlays", "100 instruments", "Community access"],
@@ -202,8 +202,8 @@ const PLANS = [
   },
   {
     id: "Professional",
-    price: "₹999",
-    period: "/ month",
+    price: "Free",
+    period: "in beta",
     tag: "Most Popular",
     desc: "For the serious investor",
     features: ["Unlimited AI queries", "Real-time alerts + screener", "All 5,200+ instruments", "Priority support", "Portfolio attribution", "Backtesting engine"],

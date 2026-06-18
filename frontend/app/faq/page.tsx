@@ -119,11 +119,11 @@ const CATEGORIES: Category[] = [
     items: [
       {
         q: "Is Intrynsic free right now?",
-        a: "Yes. While we're in beta, every feature — including everything in Pro and Max — is free for everyone, with no credit card required. The plan prices below are simply what each tier will cost once we exit beta and switch on paid billing; nothing is charged until then, and you'll be told before that happens.",
+        a: "Yes. While we're in beta, every feature — including everything in Pro and Max — is free for everyone, with no credit card required. Paid plans will be introduced after the beta; nothing is charged until then, and we'll tell you well before anything changes.",
       },
       {
         q: "What plans does Intrynsic offer?",
-        a: "Three: Free (₹0/month) to explore the platform, Pro (₹999/month) for full valuation, unlimited analyses, the AI chat and natural-language screener, and Max (₹1,999/month) which adds daily briefs, portfolio alerts, earnings-call analysis, news sentiment, and broker integration. During the beta all three tiers are unlocked free, so you can try everything before deciding what fits.",
+        a: "Three tiers: Free to explore the platform, Pro for full valuation, unlimited analyses, the AI chat and natural-language screener, and Max which adds daily briefs, portfolio alerts, earnings-call analysis, news sentiment, and broker integration. During the beta all three are unlocked free, so you can try everything; we'll announce plan pricing before the public launch.",
       },
       {
         q: "Do I need to pay or add a card to start?",
