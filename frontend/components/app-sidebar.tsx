@@ -46,7 +46,7 @@ const navItems = [
   { name: "News",            href: "/news",         icon: Newspaper       },
   { name: "Screener",        href: "/screener",     icon: Filter          },
   { name: "Sector Hub",      href: "/sectors",      icon: Layers          },
-  { name: "AI Research",     href: "/ai-research",  icon: Bot             },
+  { name: "ERA Research",    href: "/ai-research",  icon: Bot             },
   { name: "Macro Analysis",  href: "/macro",        icon: TrendingUp      },
   { name: "Valuation",       href: "/valuation",    icon: Calculator      },
   { name: "Financials",      href: "/financials",   icon: Table2          },
@@ -234,8 +234,8 @@ export function AppSidebar() {
               {showLabels && (
                 <>
                   <span>{item.name}</span>
-                  {item.name === "AI Research" && (
-                    <Badge variant="secondary" className="ml-auto bg-accent/20 text-accent text-[10px] px-1.5">AI</Badge>
+                  {item.name === "ERA Research" && (
+                    <Badge variant="secondary" className="ml-auto bg-accent/20 text-accent text-[10px] px-1.5">ERA</Badge>
                   )}
                   {comingSoon && (
                     <Badge variant="secondary" className="ml-auto bg-secondary text-muted-foreground text-[10px] px-1.5">Soon</Badge>

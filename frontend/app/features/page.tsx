@@ -245,7 +245,7 @@ const bentoItems = [
     glow: "oklch(0.55 0.22 250 / 0.13)",
     metric: "RAG",
     metricLabel: "Source-Grounded",
-    badge: "AI Research",
+    badge: "ERA Research",
     size: "small" as const,
   },
   {
