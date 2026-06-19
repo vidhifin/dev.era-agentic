@@ -33,9 +33,23 @@ class JobSpec:
     # "india_market" (default analytics DB) or "era_docs" (the DocRAG store).
     target_db: str = "india_market"
     supports_scope: bool = False     # accepts --scope company|sector|all (+ --sector)
+    # Concurrency lane. The worker runs ONE in-flight job per write-lane (single
+    # writer per DuckDB file) but runs the lanes CONCURRENTLY — so an india_market
+    # write and an era_docs write progress in parallel. None → derived (below).
+    lane: Optional[str] = None
+
+    @property
+    def effective_lane(self) -> str:
+        if self.lane:
+            return self.lane
+        if not self.needs_write_lock:
+            return "compute"                       # read-only (e.g. data_quality) — N parallel
+        return "docs_write" if self.target_db == "era_docs" else "india_write"
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        d = asdict(self)
+        d["lane"] = self.effective_lane
+        return d
 
 
 _SPECS: tuple[JobSpec, ...] = (
@@ -118,6 +132,27 @@ _SPECS: tuple[JobSpec, ...] = (
             needs_write_lock=True, supports_symbols=True, supports_date_range=False,
             supports_merge_mode=False, est_minutes=60, target_db="era_docs",
             supports_scope=True),
+    # Admin DB & Backup console (Step 13). db_backup is read-only (a file copy → S3
+    # + manifest row, runs in place). db_restore / db_reset_empty WRITE via copy-swap
+    # (the engine swaps in the downloaded snapshot / empty shell, keeping a .prev
+    # rollback). Their copy-swap target + lane are chosen per-run from params["db"].
+    JobSpec("db_backup", "Backup database → S3",
+            "Snapshot a live DuckDB (india_market | era_docs) to versioned S3 + record "
+            "a manifest row. Read-only — no downtime.",
+            ("db_admin.py", "backup"),
+            needs_write_lock=False, supports_symbols=False, supports_date_range=False,
+            supports_merge_mode=False, est_minutes=5),
+    JobSpec("db_restore", "Restore database from S3",
+            "Download a versioned S3 snapshot and atomically swap it in (keeps a .prev "
+            "rollback). Destructive — replaces the live DB.",
+            ("db_admin.py", "restore"),
+            needs_write_lock=True, supports_symbols=False, supports_date_range=False,
+            supports_merge_mode=False, est_minutes=10),
+    JobSpec("db_reset_empty", "Reset DB to empty shell (dev only)",
+            "Replace the live DB with a fresh schema-only shell. DEV-ONLY.",
+            ("db_admin.py", "reset-empty"),
+            needs_write_lock=True, supports_symbols=False, supports_date_range=False,
+            supports_merge_mode=False, est_minutes=2),
     # Internal jobs (not user-triggered from the job dropdown; driven by the edit /
     # change-log endpoints). They write the analytics DB via copy-swap too.
     JobSpec("manual_edit", "Manual edit",

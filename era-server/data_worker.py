@@ -19,7 +19,9 @@ import os
 import signal
 import socket
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -82,6 +84,14 @@ def _ensure_docs_db(path: str) -> None:
         print(f"[worker:{ROLE}] could not init empty docs DB {path}: {e}", flush=True)
 
 
+def _logical_db_path(db_name: str) -> str:
+    """Resolve the writable live path for a logical DB name (Admin DB console).
+    india_market → role-aware analytics file; era_docs → role-aware writable corpus
+    (prod: shared era_docs.duckdb, dev: era_docs_dev.duckdb). Symmetric with the
+    copy-swap target so backup snapshots exactly what restore would replace."""
+    return _docs_db() if db_name == "era_docs" else _live_db()
+
+
 def _docs_reopen_urls() -> list[str]:
     # No reopen needed for era_docs: every API consumer opens it per-request
     # read-only (no persistent/cached handle), so the atomic copy-swap rename is
@@ -123,6 +133,39 @@ def _build_argv(spec, params: dict | None, run_id: str):
         argv += ["--spec", spec_path, "--result-json", result_path]
         if params.get("review"):
             argv += ["--dry-run"]          # compute the diff read-only; don't apply
+        return argv, {}, (0,), result_path
+
+    if spec.key == "db_backup":
+        # read-only: snapshot the live DB to versioned S3 + manifest. Worker mints
+        # the timestamped key (datetime is fine here — this is the worker process).
+        result_path = f"/tmp/dataops_{run_id}.result.json"
+        db_name = str(params.get("db") or "india_market")
+        ts = _now().strftime("%Y%m%d_%H%M%S")
+        s3_key = f"backups/{db_name}/{db_name}_{ROLE}_{ts}.duckdb"
+        argv += ["--db", _logical_db_path(db_name), "--logical", db_name,
+                 "--env", ROLE, "--s3-key", s3_key, "--run-id", run_id,
+                 "--result-json", result_path]
+        if params.get("actor"):
+            argv += ["--created-by", str(params["actor"])]
+        if params.get("note"):
+            argv += ["--note", str(params["note"])]
+        return argv, {}, (0,), result_path
+
+    if spec.key == "db_restore":
+        # write via copy-swap: db_admin downloads the snapshot over the scratch
+        # (LOCAL_DB_PATH, set by copy_swap), then the engine swaps it in.
+        result_path = f"/tmp/dataops_{run_id}.result.json"
+        argv += ["--s3-key", str(params.get("s3_key") or ""),
+                 "--result-json", result_path]
+        if params.get("expect_sha256"):
+            argv += ["--expect-sha256", str(params["expect_sha256"])]
+        return argv, {}, (0,), result_path
+
+    if spec.key == "db_reset_empty":
+        result_path = f"/tmp/dataops_{run_id}.result.json"
+        db_name = str(params.get("db") or "era_docs")
+        schema = "docs" if db_name == "era_docs" else "india"
+        argv += ["--schema", schema, "--result-json", result_path]
         return argv, {}, (0,), result_path
 
     if spec.key == "doc_ingest":
@@ -238,7 +281,16 @@ def _run_job(run_id: str, job_type: str, params: dict | None) -> dict:
 
     # write job — copy-swap (no API downtime). Target the DB this job writes:
     # era_docs (DocRAG store) for doc_ingest, else the india_market analytics DB.
-    if getattr(spec, "target_db", "india_market") == "era_docs":
+    # db_restore / db_reset_empty choose their target per-run from params["db"].
+    if spec.key in ("db_restore", "db_reset_empty"):
+        db_name = str(params.get("db") or ("era_docs" if spec.key == "db_reset_empty"
+                                           else "india_market"))
+        if db_name == "era_docs":
+            live_db, reopen_urls = _docs_db(), _docs_reopen_urls()
+            _ensure_docs_db(live_db)
+        else:
+            live_db, reopen_urls = _live_db(), _reopen_urls()
+    elif getattr(spec, "target_db", "india_market") == "era_docs":
         live_db, reopen_urls = _docs_db(), _docs_reopen_urls()
         _ensure_docs_db(live_db)   # dev starts empty (no 7.7GB copy)
     else:
@@ -284,13 +336,22 @@ def _reclaim_stale():
         print(f"[worker:{ROLE}] reclaim skipped: {e}", flush=True)
 
 
-def _claim_one():
-    """Atomically claim the oldest queued row for this env. Returns (id, job_type, params) or None."""
+# Concurrency lanes: ONE in-flight WRITE job per lane (single writer per DuckDB
+# file) but the lanes run CONCURRENTLY — so an india_market write and an era_docs
+# write progress in parallel. The read-only `compute` lane runs up to COMPUTE_MAX.
+WRITE_LANES = ("india_write", "docs_write")
+COMPUTE_LANE = "compute"
+COMPUTE_MAX = int(os.getenv("ERA_COMPUTE_LANES", "2"))
+
+
+def _claim_for_lane(lane: str):
+    """Atomically claim the next queued row for this env + lane: highest priority
+    first, then oldest-queued (FIFO). Returns (id, job_type, params) or None."""
     with CacheSessionLocal() as s:
         r = s.execute(
             select(DataRun)
-            .where(DataRun.status == "queued", DataRun.env == ROLE)
-            .order_by(DataRun.queued_at)
+            .where(DataRun.status == "queued", DataRun.env == ROLE, DataRun.lane == lane)
+            .order_by(DataRun.priority.desc(), DataRun.queued_at)
             .limit(1)
             .with_for_update(skip_locked=True)
         ).scalars().first()
@@ -332,70 +393,92 @@ def _finish(run_id: str, res: dict):
         s.commit()
 
 
-# The run currently executing — set while a job runs so a shutdown signal can put
-# it back on the queue instead of leaving it orphaned.
-_CURRENT_RUN_ID: str | None = None
+# Runs currently executing (run_id → lane). A shutdown signal re-queues them all.
+_inflight: dict[str, str] = {}
+_inflight_lock = threading.Lock()
 
 
-def _requeue_current(reason: str) -> None:
-    """On graceful shutdown (deploy reload / pm2 restart), put the in-flight run
-    BACK on the queue so the next worker re-runs it — instead of it being reclaimed
-    as 'failed'. All jobs are idempotent/resumable (re-scrape, copy-swap from the
-    live file, chunked refresh ledger), so re-running from scratch is safe."""
-    rid = _CURRENT_RUN_ID
-    if not rid:
-        return
+def _requeue_run(rid: str, reason: str) -> None:
+    """Put an in-flight run BACK on the queue so the next worker re-runs it (instead
+    of it being reclaimed as 'failed'). All jobs are idempotent/resumable (re-scrape,
+    copy-swap from the live file, doc dedup), so re-running from scratch is safe."""
     try:
         with CacheSessionLocal() as s:
             r = s.get(DataRun, rid)
             if r and r.status == "running":
-                r.status = "queued"
-                r.started_at = None
-                r.host = None
-                r.worker_pid = None
-                r.error = None
+                r.status = "queued"; r.started_at = None; r.host = None
+                r.worker_pid = None; r.error = None
                 s.commit()
                 print(f"[worker:{ROLE}] re-queued {rid} on shutdown ({reason})", flush=True)
     except Exception as e:  # noqa: BLE001 — best-effort; a hard kill falls back to _reclaim_stale
         print(f"[worker:{ROLE}] shutdown re-queue failed for {rid}: {e}", flush=True)
 
 
+def _run_and_finish(run_id: str, job_type: str, params, lane: str) -> None:
+    """Run one job to completion in a lane thread, then record + clear it."""
+    try:
+        res = _run_job(run_id, job_type, params)
+    except Exception as e:  # noqa: BLE001
+        res = {"ok": False, "error": repr(e)}
+    _finish(run_id, res)
+    with _inflight_lock:
+        _inflight.pop(run_id, None)
+    print(f"[worker:{ROLE}] {job_type} ({run_id}) → {res.get('ok')}", flush=True)
+
+
 def _on_signal(signum, _frame):
-    _requeue_current(f"signal {signum}")
-    sys.exit(0)
+    # Re-queue EVERY in-flight run, then exit hard. os._exit avoids waiting on the
+    # lane worker threads (each blocked on a job subprocess); the requeued jobs
+    # re-run cleanly. pm2 kill_timeout gives this handler time to commit the UPDATEs.
+    with _inflight_lock:
+        rids = list(_inflight.keys())
+    for rid in rids:
+        _requeue_run(rid, f"signal {signum}")
+    os._exit(0)
 
 
 def main() -> int:
-    # Graceful shutdown: a deploy reload (pm2 sends SIGINT) or restart (SIGTERM)
-    # re-queues the running job rather than killing it. Needs the worker's pm2
-    # kill_timeout to be generous enough for the re-queue UPDATE (see ecosystem).
+    # Graceful shutdown: a deploy reload (SIGINT) or pm2 restart (SIGTERM) re-queues
+    # ALL in-flight runs rather than killing them. Needs the worker's pm2
+    # kill_timeout to be generous enough for the re-queue UPDATEs (see ecosystem).
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
-    global _CURRENT_RUN_ID
-    print(f"[worker:{ROLE}] starting on {HOST}; live_db={_live_db()}; "
-          f"reopen={_reopen_urls()}", flush=True)
+    print(f"[worker:{ROLE}] starting on {HOST}; live_db={_live_db()}; docs_db={_docs_db()}; "
+          f"reopen={_reopen_urls()}; lanes={WRITE_LANES}+{COMPUTE_LANE}×{COMPUTE_MAX}", flush=True)
     _reclaim_stale()
+    pool = ThreadPoolExecutor(max_workers=len(WRITE_LANES) + COMPUTE_MAX,
+                              thread_name_prefix="lane")
+
+    def _launch(claim, lane):
+        run_id, job_type, params = claim
+        with _inflight_lock:
+            _inflight[run_id] = lane
+        print(f"[worker:{ROLE}] running {job_type} ({run_id}) lane={lane}", flush=True)
+        pool.submit(_run_and_finish, run_id, job_type, params, lane)
+
     while True:
-        claim = None
+        with _inflight_lock:
+            busy = list(_inflight.values())
+        busy_write = {l for l in busy if l in WRITE_LANES}
+        compute_n = sum(1 for l in busy if l == COMPUTE_LANE)
         try:
-            claim = _claim_one()
+            # one in-flight job per WRITE lane (concurrent across lanes)…
+            for lane in WRITE_LANES:
+                if lane in busy_write:
+                    continue
+                claim = _claim_for_lane(lane)
+                if claim:
+                    _launch(claim, lane)
+            # …and up to COMPUTE_MAX read-only/compute jobs in parallel.
+            while compute_n < COMPUTE_MAX:
+                claim = _claim_for_lane(COMPUTE_LANE)
+                if not claim:
+                    break
+                _launch(claim, COMPUTE_LANE)
+                compute_n += 1
         except Exception as e:  # noqa: BLE001 — keep the worker alive on transient PG errors
             print(f"[worker:{ROLE}] claim error: {e}", flush=True)
-            time.sleep(POLL)
-            continue
-        if not claim:
-            time.sleep(POLL)
-            continue
-        run_id, job_type, params = claim
-        _CURRENT_RUN_ID = run_id
-        print(f"[worker:{ROLE}] running {job_type} ({run_id})", flush=True)
-        try:
-            res = _run_job(run_id, job_type, params)
-        except Exception as e:  # noqa: BLE001
-            res = {"ok": False, "error": repr(e)}
-        _finish(run_id, res)
-        _CURRENT_RUN_ID = None
-        print(f"[worker:{ROLE}] {job_type} ({run_id}) → {res.get('ok')}", flush=True)
+        time.sleep(POLL)
 
 
 if __name__ == "__main__":

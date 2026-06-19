@@ -166,6 +166,13 @@ generation counter — no restart, no downtime). Revert = `swap_writer.py --roll
   `refresh_universe`, `cap_refresh`, `refresh_chunk`, `backfill_splits`, `rescrape_stale`.
   Who/when/output is audited in `data_runs` for both cron and console runs. See
   **`DB_ARCHITECTURE.md`** ("One write path") for details + migrations.
+- **Direct live-DB writes are LOCKED OUT** (`db_lock.py`). The ingest entrypoints
+  (`ingest_company.py`, `batch_ingest.py`, `ingest_bulk.py`) call
+  `acquire_live_write_or_refuse()` at startup: a direct `--db-path <live>` write is
+  refused fast (an `fcntl.flock` the worker holds for its whole copy-swap) with a
+  **"use the queue"** message — enqueue via `trigger_job.py` / Admin → Data Ops
+  instead. This is the guard against the concurrent-manual-write corruption incident.
+  Escape hatch (not recommended): `--force-live-write`.
 
 ## Testing & CI — keep tests in sync with code/DB
 

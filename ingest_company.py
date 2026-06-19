@@ -128,6 +128,9 @@ EMBED_PRICE   = 0.02 / 1_000_000   # $ per token
 CHUNK_SIZE    = 800    # tokens per chunk
 CHUNK_OVERLAP = 80     # token overlap between chunks
 EMBED_BATCH   = 100    # chunks per OpenAI API call
+EMBED_MAX_RETRIES = 4   # per-batch embedding attempts before giving up
+EMBED_RETRY_BASE  = 2.0 # exponential backoff base seconds (2,4,8…) for OpenAI 429/5xx
+PIPELINE_VERSION  = "2026.06-bse-docs"   # ingest code version marker (provenance)
 
 # ── Logging setup ─────────────────────────────────────────────────────────────
 
@@ -724,32 +727,36 @@ def _download_one(session: requests.Session, url: str, doc_id: str,
 
 # ── Text extraction ───────────────────────────────────────────────────────────
 
+def _extract_pdf_worker(path_str: str) -> tuple[str, int]:
+    """Picklable, log-free PDF text extraction — the CPU-bound stage, runnable in a
+    ProcessPoolExecutor (breaks the GIL wall) or a Lambda. Returns (text, pages);
+    ('', 0) on failure."""
+    try:
+        reader = PdfReader(path_str)
+        pages  = len(reader.pages)
+        parts  = []
+        for page in reader.pages:
+            try:
+                parts.append(page.extract_text() or "")
+            except Exception:  # noqa: BLE001 — one bad page shouldn't fail the doc
+                parts.append("")
+        text = re.sub(r"[ \t]{2,}", " ", re.sub(r"\n{3,}", "\n\n", "\n".join(parts))).strip()
+        return text, pages
+    except Exception:  # noqa: BLE001
+        return "", 0
+
+
 def extract_text(pdf_path: Path, log: logging.Logger) -> tuple[str, int]:
     """Extract text from PDF. Returns (text, page_count)."""
     log.debug(f"  [EXTRACT] {pdf_path.name}")
-    try:
-        reader = PdfReader(str(pdf_path))
-        pages  = len(reader.pages)
-        parts  = []
-        for i, page in enumerate(reader.pages):
-            try:
-                t = page.extract_text() or ""
-                parts.append(t)
-            except Exception as pe:
-                log.debug(f"    Page {i+1} extract error: {pe}")
-                parts.append("")
-        text = "\n".join(parts)
-        # Normalise whitespace
-        text = re.sub(r"\n{3,}", "\n\n", text)
-        text = re.sub(r"[ \t]{2,}", " ", text)
-        text = text.strip()
+    text, pages = _extract_pdf_worker(str(pdf_path))
+    if pages == 0:
+        log.error(f"    Extraction failed for {pdf_path.name}")
+    elif len(text) < 100:
+        log.warning(f"    Very little text extracted ({len(text)} chars) — may be scanned PDF")
+    else:
         log.debug(f"    {pages} pages, {len(text):,} chars extracted")
-        if len(text) < 100:
-            log.warning(f"    Very little text extracted ({len(text)} chars) — may be scanned PDF")
-        return text, pages
-    except Exception as e:
-        log.error(f"    Extraction failed: {e}")
-        return "", 0
+    return text, pages
 
 
 def count_tokens(text: str) -> int:
@@ -811,31 +818,43 @@ def embed_chunks(chunks: list[dict], client: OpenAI,
         batch_tok = sum(c["tokens"] for c in batch)
         log.debug(f"    Batch {b+1}/{n_batches}: {len(batch)} chunks, {batch_tok:,} tokens")
 
-        t0 = time.time()
-        try:
-            resp = client.embeddings.create(
-                model      = EMBED_MODEL,
-                input      = texts,
-                dimensions = EMBED_DIM,
-            )
-            elapsed = time.time() - t0
-            used_tok = resp.usage.total_tokens
-            cost     = used_tok * EMBED_PRICE
-            total_tok += used_tok
-            log.debug(f"    → {used_tok:,} tokens used, ${cost:.5f}, {elapsed:.1f}s")
+        # Retry with exponential backoff (OpenAI 429/5xx are transient). On total
+        # failure we RAISE rather than store a zero vector — a zero-vector chunk is
+        # silent retrieval corruption (matches nothing / matches degenerately). The
+        # caller marks the doc failed (no chunks written) so it's excluded from
+        # retrieval and picked up by the retry-failed job.
+        resp = None
+        last_err = None
+        for attempt in range(EMBED_MAX_RETRIES):
+            try:
+                t0 = time.time()
+                resp = client.embeddings.create(
+                    model      = EMBED_MODEL,
+                    input      = texts,
+                    dimensions = EMBED_DIM,
+                )
+                elapsed = time.time() - t0
+                break
+            except Exception as e:               # noqa: BLE001 — retry transient API errors
+                last_err = e
+                if attempt < EMBED_MAX_RETRIES - 1:
+                    delay = EMBED_RETRY_BASE * (2 ** attempt)
+                    log.warning(f"    Embed batch {b+1}/{n_batches} attempt {attempt+1} "
+                                f"failed: {e} — retrying in {delay:.0f}s")
+                    time.sleep(delay)
+        if resp is None:
+            raise RuntimeError(
+                f"embedding batch {b+1}/{n_batches} failed after {EMBED_MAX_RETRIES} "
+                f"attempts: {last_err}")
 
-            for i, item in enumerate(resp.data):
-                c = dict(batch[i])
-                c["embedding"] = item.embedding
-                results.append(c)
-
-        except Exception as e:
-            log.error(f"    Embedding batch {b+1} failed: {e}")
-            # Attach zero-vector so the document still gets stored
-            for c in batch:
-                c2 = dict(c)
-                c2["embedding"] = [0.0] * EMBED_DIM
-                results.append(c2)
+        used_tok = resp.usage.total_tokens
+        cost     = used_tok * EMBED_PRICE
+        total_tok += used_tok
+        log.debug(f"    → {used_tok:,} tokens used, ${cost:.5f}, {elapsed:.1f}s")
+        for i, item in enumerate(resp.data):
+            c = dict(batch[i])
+            c["embedding"] = item.embedding
+            results.append(c)
 
     log.debug(f"    Total embedding tokens used: {total_tok:,}  "
               f"(${total_tok * EMBED_PRICE:.5f})")
@@ -864,7 +883,18 @@ CREATE TABLE IF NOT EXISTS doc_registry (
     exchange     VARCHAR,   -- NSE | BSE (source exchange)
     source       VARCHAR,   -- 'nse' | 'bse' | 'upload' | 'url'
     doc_s3_path  VARCHAR,   -- s3://<bucket>/docs/<exchange>/<symbol>/<doc_id>.pdf (original PDF)
-    doc_bytes    BIGINT     -- original PDF size in bytes (for the S3 skip/size-match dedup)
+    doc_bytes    BIGINT,    -- original PDF size in bytes (for the S3 skip/size-match dedup)
+    -- Provenance (where/when/how each datum came from):
+    fetched_at        TIMESTAMP,  -- when the source doc was downloaded
+    content_sha256    VARCHAR,    -- sha256 of the original PDF bytes (integrity/dedup)
+    extractor         VARCHAR,    -- text extractor used (e.g. 'pypdf')
+    extractor_version VARCHAR,
+    embed_model       VARCHAR,    -- embedding model + dims at ingest time
+    embed_dim         INTEGER,
+    embedded_at       TIMESTAMP,
+    run_id            VARCHAR,    -- the data_runs job that produced this row
+    pipeline_version  VARCHAR,    -- ingest code version marker
+    quality_flag      VARCHAR     -- 'ok' | 'low_text' | … (retrieval-quality marker)
 );
 
 CREATE TABLE IF NOT EXISTS doc_chunks (
@@ -884,6 +914,16 @@ ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS exchange    VARCHAR;
 ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS source      VARCHAR;
 ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS doc_s3_path VARCHAR;
 ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS doc_bytes   BIGINT;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS fetched_at        TIMESTAMP;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS content_sha256    VARCHAR;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS extractor         VARCHAR;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS extractor_version VARCHAR;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS embed_model       VARCHAR;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS embed_dim         INTEGER;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS embedded_at       TIMESTAMP;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS run_id            VARCHAR;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS pipeline_version  VARCHAR;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS quality_flag      VARCHAR;
 """
 
 
@@ -900,6 +940,82 @@ def doc_already_ingested(conn, doc_id: str) -> bool:
         "SELECT status FROM doc_registry WHERE doc_id = ?", [doc_id]
     ).fetchone()
     return r is not None and r[0] == "ingested"
+
+
+def process_doc(session, source: str, symbol: str, doc: dict, *,
+                governor=None, client=None, dest_dir: Path, log: logging.Logger,
+                extract_executor=None) -> dict:
+    """The composable per-document pipeline — identical on-box or inside the Lambda:
+        acquire rate token → download → extract → chunk → embed → return a BUNDLE.
+
+    It does NOT touch any DB (so it can run anywhere). The caller persists the bundle
+    (an on-box DB insert via store_document, or an S3 result object for the Lambda
+    dispatcher) and owns PDF archival + cleanup. A per-doc failure returns
+    {"status": "failed", "error": ...} rather than raising, so one bad doc never
+    aborts the batch. `source` ("nse"|"bse"|…) selects the rate-governor bucket;
+    `session` is the source-appropriate requests.Session the caller created.
+    """
+    doc_id = make_doc_id(symbol, doc["doc_type"], doc["url"])
+    bundle: dict = {"doc_id": doc_id, "symbol": symbol, "doc_meta": doc, "source": source}
+
+    # 1) governed fetch — every request to the source goes through the token bucket
+    if governor is not None and not governor.acquire(source):
+        bundle.update(status="failed", error="rate-governor acquire timeout")
+        return bundle
+    pdf_paths = download_document(session, doc["url"], doc_id, dest_dir, log)
+    if not pdf_paths:
+        bundle.update(status="failed", error="download failed")
+        return bundle
+    bundle["pdf_paths"] = [str(p) for p in pdf_paths]
+    fetched_at = datetime.now()                  # provenance: when we pulled it
+    try:
+        content_sha256 = hashlib.sha256(pdf_paths[0].read_bytes()).hexdigest()
+    except Exception:  # noqa: BLE001
+        content_sha256 = None
+
+    # 2) extract (CPU-bound) — offload to the ProcessPool (breaks the GIL wall) when
+    #    an executor is given (on-box), else inline (Lambda runs one doc per invocation).
+    parts, pages = [], 0
+    if extract_executor is not None:
+        for fut in [extract_executor.submit(_extract_pdf_worker, str(pp)) for pp in pdf_paths]:
+            t, p = fut.result()
+            parts.append(t)
+            pages += p
+    else:
+        for pp in pdf_paths:
+            t, p = extract_text(pp, log)
+            parts.append(t)
+            pages += p
+    text = "\n\n".join(parts)
+    bundle["pages"] = pages
+    if not text.strip():
+        bundle.update(status="failed", error="no text extracted")
+        return bundle
+    bundle["raw_tokens"] = count_tokens(text)
+
+    # 3) chunk + 4) embed (embed_chunks retries then RAISES on persistent failure —
+    #    no zero-vectors; we turn that into a per-doc failure for the caller)
+    chunks = chunk_text(text, doc_id, log)
+    try:
+        chunks = embed_chunks(chunks, client, log)
+    except Exception as e:  # noqa: BLE001
+        bundle.update(status="failed", error=f"embed: {e}")
+        return bundle
+
+    import pypdf  # for the extractor version (provenance)
+    bundle["prov"] = {
+        "fetched_at": fetched_at,
+        "content_sha256": content_sha256,
+        "extractor": "pypdf",
+        "extractor_version": getattr(pypdf, "__version__", None),
+        "embed_model": EMBED_MODEL,
+        "embed_dim": EMBED_DIM,
+        "embedded_at": datetime.now(),
+        "pipeline_version": PIPELINE_VERSION,
+        "quality_flag": "ok" if bundle.get("raw_tokens", 0) >= 50 else "low_text",
+    }
+    bundle.update(status="ok", chunks=chunks)
+    return bundle
 
 
 def store_document(conn, doc_id: str, symbol: str, doc_meta: dict,
@@ -921,14 +1037,20 @@ def store_document(conn, doc_id: str, symbol: str, doc_meta: dict,
         INSERT OR REPLACE INTO doc_registry
             (doc_id, symbol, doc_type, fiscal_year, doc_date, label, url,
              filename, pages, raw_tokens, chunks, status, error_msg, ingested_at,
-             exchange, source, doc_s3_path, doc_bytes)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+             exchange, source, doc_s3_path, doc_bytes,
+             fetched_at, content_sha256, extractor, extractor_version,
+             embed_model, embed_dim, embedded_at, run_id, pipeline_version, quality_flag)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     """, [
         doc_id, symbol, doc_meta["doc_type"], doc_meta.get("fiscal_year"),
         doc_meta.get("doc_date"), doc_meta.get("label"), doc_meta.get("url"),
         pdf_path.name, pages, raw_tokens, len(chunks), "ingested", None, now,
         extra.get("exchange"), extra.get("source"), extra.get("doc_s3_path"),
         extra.get("doc_bytes"),
+        extra.get("fetched_at"), extra.get("content_sha256"), extra.get("extractor"),
+        extra.get("extractor_version"), extra.get("embed_model"), extra.get("embed_dim"),
+        extra.get("embedded_at"), extra.get("run_id"), extra.get("pipeline_version"),
+        extra.get("quality_flag"),
     ])
 
     # Delete any existing chunks for this doc (idempotent re-ingest)
@@ -1027,15 +1149,18 @@ def make_doc_id(symbol: str, doc_type: str, url: str) -> str:
 
 
 def get_openai_client(log: logging.Logger) -> OpenAI:
-    key = os.environ.get("OPENAI_API_KEY", "")
+    key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not key:
         # Try .env file in ERA/ parent dir
         env_file = BASE_DIR.parent / ".env"
         if env_file.exists():
             for line in env_file.read_text().splitlines():
                 if line.startswith("OPENAI_API_KEY="):
-                    key = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    key = line.split("=", 1)[1].strip()
                     break
+    # Normalise whichever source: drop surrounding quotes + an inline '# comment'
+    # (e.g. '...#Dev'). OpenAI keys never contain '#'; an unstripped marker → 401.
+    key = key.strip().strip('"').strip("'").split("#", 1)[0].strip()
     if not key:
         log.error("OPENAI_API_KEY not set. Export it or add to ERA/.env")
         sys.exit(1)
@@ -1054,6 +1179,9 @@ def main():
                         help="Skip concall PDFs (faster test)")
     parser.add_argument("--db-path", type=str, default=None,
                         help="Override DB path (used by parallel bulk ingest)")
+    parser.add_argument("--force-live-write", action="store_true",
+                        help="Override the live-DB write guard (NOT recommended — "
+                             "writes should go through the queue / trigger_job).")
     args   = parser.parse_args()
     symbol = args.symbol.strip().upper()
 
@@ -1063,6 +1191,18 @@ def main():
         DB_PATH = Path(args.db_path)
 
     log    = setup_logging(symbol)
+
+    # Guard: refuse a direct write to a LIVE DB (the worker/copy-swap owns it).
+    # No-op when --db-path is a per-symbol temp / copy-swap scratch (not a live file).
+    if not args.dry_run:
+        try:
+            import db_lock  # repo root on sys.path (added at module import)
+            if db_lock.acquire_live_write_or_refuse(str(DB_PATH), force=args.force_live_write):
+                log.info(f"  [lock] holding write lock on live DB {DB_PATH}")
+        except Exception as e:  # noqa: BLE001 — LockBusy (refuse) or import issue
+            log.error(str(e))
+            sys.exit(2)
+
     client = None if args.dry_run else get_openai_client(log)
     conn   = None if args.dry_run else init_db(log)
 
@@ -1174,10 +1314,19 @@ def main():
         chunks = chunk_text(text, doc_id, log)
         log.info(f"  Chunks: {len(chunks)}")
 
-        # 4. Embed
+        # 4. Embed — on total failure embed_chunks RAISES (never zero-vectors);
+        #    mark the doc failed (no chunks written) instead of corrupting the store.
         log.info(f"  Embedding {len(chunks)} chunks via {EMBED_MODEL} ({EMBED_DIM}d)...")
         t0 = time.time()
-        chunks = embed_chunks(chunks, client, log)
+        try:
+            chunks = embed_chunks(chunks, client, log)
+        except Exception as exc:                 # noqa: BLE001
+            log.error(f"  FAILED: embedding — {exc}")
+            if conn:
+                mark_failed(conn, doc_id, symbol, doc, pdf_paths[0], f"embed: {exc}", log)
+            results.append({"doc_type": doc["doc_type"], "status": "failed",
+                            "chunks": 0, "raw_tokens": raw_tokens, "pages": pages})
+            continue
         embed_secs = time.time() - t0
         chunk_tokens = sum(c["tokens"] for c in chunks)
         embed_cost   = chunk_tokens * EMBED_PRICE

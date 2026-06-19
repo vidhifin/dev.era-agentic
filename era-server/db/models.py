@@ -628,6 +628,16 @@ class DataRun(Base):
     finished_at:        Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     cancel_requested:   Mapped[Optional[bool]] = mapped_column(Boolean, default=False)
     worker_pid:         Mapped[Optional[int]] = mapped_column(Integer)
+    # Higher = more urgent. The single per-env worker claims the highest-priority
+    # queued row first, then FIFO (queued_at) within a priority. It only reorders
+    # QUEUED jobs — a running job is never preempted. Convention:
+    #   interactive / cron = 100 (default), bulk backfills = 10, urgent ad-hoc = 200.
+    priority:           Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="100", default=100, index=True)
+    # Concurrency lane: 'india_write' | 'docs_write' | 'compute'. The worker runs one
+    # in-flight job per WRITE lane (single writer per DuckDB file) but lanes run
+    # concurrently. Set at enqueue from the job spec's effective_lane.
+    lane:               Mapped[Optional[str]] = mapped_column(String, index=True)
 
 
 # Append-only audit of every admin action on the Data-Ops / changelog surface
@@ -646,4 +656,38 @@ class AdminAudit(Base):
     ip:          Mapped[Optional[str]] = mapped_column(String)
     user_agent:  Mapped[Optional[str]] = mapped_column(String)
     ts:          Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+# Per-source token bucket for the distributed rate governor (rate_governor.py).
+# Shared across the EC2 box + Lambda so the AGGREGATE request rate to each source
+# (nse/bse/screener/…) stays within the configured limit. One row per source.
+class RateBucket(Base):
+    __tablename__ = "rate_buckets"
+    source:     Mapped[str] = mapped_column(String, primary_key=True)
+    tokens:     Mapped[float] = mapped_column(Float, nullable=False, server_default="0")
+    rate:       Mapped[float] = mapped_column(Float, nullable=False)   # tokens (req) per second
+    burst:      Mapped[float] = mapped_column(Float, nullable=False)   # max accrued tokens
+    updated_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), server_default=func.now())
+
+
+# Manifest of versioned DuckDB backups stored in S3 (Admin DB & Backup console,
+# Step 13). One row per snapshot. The actual file lives at
+# s3://<bucket>/backups/<db>/<db>_<ts>.duckdb; this table is the browsable +
+# restorable index. `db` is the logical DB name (india_market | era_docs);
+# `env` is the source env (dev | prod) the snapshot was taken from.
+class DbBackup(Base):
+    __tablename__ = "db_backups"
+    id:         Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    db:         Mapped[str] = mapped_column(String, nullable=False, index=True)
+    env:        Mapped[str] = mapped_column(String, nullable=False, index=True)
+    s3_bucket:  Mapped[str] = mapped_column(String, nullable=False)
+    s3_key:     Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    size_bytes: Mapped[Optional[int]] = mapped_column(BigInteger)
+    sha256:     Mapped[Optional[str]] = mapped_column(String)
+    note:       Mapped[Optional[str]] = mapped_column(Text)
+    created_by: Mapped[Optional[str]] = mapped_column(String)
+    run_id:     Mapped[Optional[str]] = mapped_column(String, index=True)
+    created_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True)

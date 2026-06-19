@@ -28,16 +28,19 @@ import argparse
 import logging
 import os
 import queue
+import shutil
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 
 import duckdb
 
 sys.path.insert(0, str(Path(__file__).parent))
+
+from rate_governor import RateGovernor   # noqa: E402 — repo root on sys.path above
 
 from ingest_company import (
     DB_PATH,
@@ -58,6 +61,7 @@ from ingest_company import (
     make_doc_id,
     make_nse_session,
     mark_failed,
+    process_doc,
     setup_logging,
     store_document,
 )
@@ -68,6 +72,7 @@ INDIA_DB_PATH   = Path(__file__).parent.parent / "india_market.duckdb"   # symbo
 NSE_CONCURRENCY = 4          # max simultaneous NSE HTTP requests
 BATCH_SIZE      = 100        # symbols per cost-report window
 DEFAULT_WORKERS = 10
+_RUN_ID = None               # data_runs id (provenance); set in main() from --run-id
 S3_BUCKET       = "era-market-db"
 S3_KEY          = "era_docs.duckdb"
 
@@ -129,15 +134,29 @@ def already_ingested_symbols(log: logging.Logger, db_path: Path = DB_PATH) -> se
 
 def select_symbols(scope: str, sector: str | None, exchange: str | None,
                    explicit: list[str] | None, symbols_file: str | None,
-                   india_db: Path, log: logging.Logger) -> list[str]:
-    """Resolve the symbol list from scope (company|sector|all) + optional sector/exchange.
-    Explicit --symbols or --symbols-file always win (treated as scope=company)."""
+                   india_db: Path, log: logging.Logger, docs_db: Path | None = None) -> list[str]:
+    """Resolve the symbol list from scope (company|sector|all|retry_failed) + optional
+    sector/exchange. Explicit --symbols or --symbols-file always win (scope=company)."""
     if symbols_file and Path(symbols_file).exists():
         syms = [l.strip().upper() for l in Path(symbols_file).read_text().splitlines() if l.strip()]
         log.info("Loaded %d symbols from %s", len(syms), symbols_file)
         return syms
     if explicit:
         return [s.strip().upper() for s in explicit]
+    if scope == "retry_failed":
+        # P2: re-attempt symbols that have any non-ingested doc (download/extract/embed
+        # failures incl. embed_failed). Read from the docs DB (the copy-swap scratch is
+        # a copy of live, so it carries the failed rows). The failed doc_ids aren't in
+        # the 'ingested' set → they get reprocessed; already-good docs are skipped.
+        if not docs_db or not Path(docs_db).exists():
+            log.warning("retry_failed: docs DB not found at %s", docs_db); return []
+        dconn = duckdb.connect(str(docs_db), read_only=True)
+        ex = (" AND exchange = ?" if exchange else "")
+        q = f"SELECT DISTINCT symbol FROM doc_registry WHERE status <> 'ingested'{ex} ORDER BY symbol"
+        rows = dconn.execute(q, ([exchange.upper()] if exchange else [])).fetchall()
+        dconn.close()
+        log.info("retry_failed: %d symbols with non-ingested docs (exchange=%s)", len(rows), exchange)
+        return [r[0] for r in rows]
     if not Path(india_db).exists():
         log.warning("india DB not found at %s — falling back to era_docs symbols", india_db)
         return load_symbols(log)
@@ -287,6 +306,12 @@ def _upload_pdf_to_s3(bucket: str, local_path: Path, exchange: str,
 
 # ── Per-company worker ────────────────────────────────────────────────────────
 
+def _pool_warmup(_):
+    """No-op to force-spawn the ProcessPool workers while the main process is still
+    single-threaded (forking from a multithreaded process is unsafe)."""
+    return True
+
+
 def _ingest_symbol(
     symbol:         str,
     force:          bool,
@@ -297,6 +322,8 @@ def _ingest_symbol(
     s3_pdf_bucket:  str | None = None,   # P1: archive originals here before delete
     exchange:       str = "NSE",
     bse_code:       str | None = None,   # P3: required when exchange == "BSE"
+    governor=None,                       # rate governor (acquire before each fetch)
+    extract_pool=None,                   # ProcessPoolExecutor for CPU-bound extraction
 ) -> dict:
     """
     Worker function — runs in a thread pool.
@@ -351,49 +378,32 @@ def _ingest_symbol(
             result["docs_skipped"] += 1
             continue
 
-        # Download
-        with _nse_semaphore:
-            pdf_paths = download_document(session, doc["url"], doc_id, sym_dir, log)
-            time.sleep(0.3)
-
-        if not pdf_paths:
-            log.warning("  [%s] Download failed", doc_id)
+        # Per-doc pipeline: governed fetch → download → ProcessPool extract → embed.
+        # Rate governor caps the aggregate request rate to the source; extraction
+        # runs in the (nice'd) process pool to use both cores without the GIL wall.
+        source = "bse" if exchange == "BSE" else "nse"
+        bundle = process_doc(session, source, symbol, doc,
+                             governor=governor, client=openai_client,
+                             dest_dir=sym_dir, log=log, extract_executor=extract_pool)
+        if bundle["status"] != "ok":
+            log.warning("  [%s] %s", doc_id, bundle.get("error"))
             write_q.put({"type": "fail", "doc_id": doc_id, "symbol": symbol,
-                         "doc_meta": doc, "pdf_path": None, "error": "download failed"})
+                         "doc_meta": doc, "pdf_path": None, "error": bundle.get("error")})
             result["docs_failed"] += 1
+            for f in sym_dir.glob(f"{doc_id}*"):     # sweep this doc's partial files
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
             continue
 
-        # Extract
-        combined, total_pages = [], 0
-        for pp in pdf_paths:
-            t, p = extract_text(pp, log)
-            combined.append(t)
-            total_pages += p
-        text       = "\n\n".join(combined)
-        raw_tokens = sum(len(t.split()) for t in combined)   # approx; real count in ingest_company
-
-        if not text.strip():
-            log.warning("  [%s] No text extracted", doc_id)
-            write_q.put({"type": "fail", "doc_id": doc_id, "symbol": symbol,
-                         "doc_meta": doc, "pdf_path": pdf_paths[0], "error": "no text extracted"})
-            result["docs_failed"] += 1
-            continue
-
-        # Chunk
-        chunks = chunk_text(text, doc_id, log)
-
-        # Embed
-        try:
-            chunks      = embed_chunks(chunks, openai_client, log)
-            chunk_toks  = sum(c["tokens"] for c in chunks)
-            result["embed_tokens"] += chunk_toks
-            result["embed_cost"]   += chunk_toks * EMBED_PRICE
-        except Exception as exc:
-            log.error("  [%s] Embed failed: %s", doc_id, exc)
-            write_q.put({"type": "fail", "doc_id": doc_id, "symbol": symbol,
-                         "doc_meta": doc, "pdf_path": pdf_paths[0], "error": f"embed: {exc}"})
-            result["docs_failed"] += 1
-            continue
+        pdf_paths   = [Path(p) for p in bundle["pdf_paths"]]
+        total_pages = bundle["pages"]
+        raw_tokens  = bundle["raw_tokens"]
+        chunks      = bundle["chunks"]
+        chunk_toks  = sum(c["tokens"] for c in chunks)
+        result["embed_tokens"] += chunk_toks
+        result["embed_cost"]   += chunk_toks * EMBED_PRICE
 
         # P1: archive the original PDF to S3 BEFORE deleting it locally.
         doc_s3_path = None
@@ -415,17 +425,24 @@ def _ingest_symbol(
                            "source": exchange.lower(),
                            "doc_s3_path": doc_s3_path,
                            "doc_bytes": (pdf_paths[0].stat().st_size
-                                         if pdf_paths and pdf_paths[0].exists() else None)},
+                                         if pdf_paths and pdf_paths[0].exists() else None),
+                           "run_id": _RUN_ID,            # provenance: producing job
+                           **bundle.get("prov", {})},    # fetched_at, sha256, extractor, embed_*, …
         })
         result["docs_ok"] += 1
 
-        # Delete PDFs after embedding + S3 archival — no point keeping them on disk
-        for pp in pdf_paths:
+        # Delete this doc's local files after embed + S3 archival — glob {doc_id}*
+        # so the .zip (download_document leaves it) and extracted _p*.pdf go too.
+        for f in sym_dir.glob(f"{doc_id}*"):
             try:
-                pp.unlink(missing_ok=True)
-            except Exception:
+                f.unlink()
+            except OSError:
                 pass
 
+    # Sweep this symbol's scratch dir: success docs are embedded + in S3; failed
+    # docs re-download on retry. Stops the docs/ PDF-cache leak (failure paths
+    # above don't delete per-doc, and the writer only needs the file *name*).
+    shutil.rmtree(sym_dir, ignore_errors=True)
     result["elapsed_s"] = time.time() - t0
     return result
 
@@ -483,7 +500,9 @@ def main() -> None:
     parser.add_argument("--symbols",      nargs="+", help="Override: specific symbols only")
     parser.add_argument("--limit",        type=int,  help="Process first N symbols only")
     parser.add_argument("--workers",      type=int,  default=DEFAULT_WORKERS,
-                        help=f"Parallel worker threads (default {DEFAULT_WORKERS})")
+                        help=f"Parallel worker threads for I/O stages (default {DEFAULT_WORKERS})")
+    parser.add_argument("--extract-procs", type=int, default=int(os.getenv("ERA_EXTRACT_PROCS", "2")),
+                        help="ProcessPool workers for CPU-bound PDF extraction (default 2 = vCPUs)")
     parser.add_argument("--batch-size",   type=int,  default=BATCH_SIZE,
                         help=f"Symbols per cost report (default {BATCH_SIZE})")
     parser.add_argument("--force",        action="store_true",
@@ -503,7 +522,7 @@ def main() -> None:
                         help="Override india_market DB path (symbol source; role-correct on dev/prod)")
     parser.add_argument("--symbols-file", type=str, default=None,
                         help="Newline-delimited symbols to ingest (worker writes this)")
-    parser.add_argument("--scope",        choices=["company", "sector", "all"], default="company",
+    parser.add_argument("--scope",        choices=["company", "sector", "all", "retry_failed"], default="company",
                         help="company (use --symbols/-file) | sector (--sector) | all (whole universe)")
     parser.add_argument("--sector",       type=str, default=None, help="Sector name for --scope sector (NSE only)")
     parser.add_argument("--exchange",     type=str, default="NSE", choices=["NSE", "BSE"],
@@ -515,8 +534,12 @@ def main() -> None:
     parser.add_argument("--run-id",       type=str, default=None, help="Data-Ops run id (for result-json)")
     parser.add_argument("--result-json",  type=str, default=None,
                         help="Write {rows_fetched, rows_affected, ...} job stats here on exit")
+    parser.add_argument("--force-live-write", action="store_true",
+                        help="Override the live-DB write guard (NOT recommended — use the queue).")
     args = parser.parse_args()
 
+    global _RUN_ID
+    _RUN_ID = args.run_id            # provenance: stamp the producing job on each row
     s3_bucket   = None if args.no_s3 else args.s3_bucket
     s3_pdf_bkt  = None if args.no_s3_pdfs else args.s3_pdf_bucket
     db_path     = Path(args.db_path) if args.db_path else DB_PATH
@@ -524,12 +547,23 @@ def main() -> None:
     exchange    = (args.exchange or "NSE").upper()
 
     log = _make_batch_logger()
+
+    # Guard: refuse a direct write to a LIVE era_docs DB. The worker passes a
+    # copy-swap scratch (<db>.new) which is NOT a live path → no-op there; this only
+    # bites a manual `batch_ingest --db-path <live era_docs>` (the incident shape).
+    try:
+        import db_lock  # repo root on sys.path (line 41)
+        if db_lock.acquire_live_write_or_refuse(str(db_path), force=args.force_live_write):
+            log.info("  [lock] holding write lock on live DB %s", db_path)
+    except Exception as e:  # noqa: BLE001 — LockBusy (refuse) or import issue
+        log.error(str(e))
+        sys.exit(2)
     log.info("ERA Batch Ingest — %d workers, scope=%s exchange=%s db=%s s3-pdfs=%s",
              args.workers, args.scope, exchange, db_path, s3_pdf_bkt or "disabled")
 
     # ── Symbol list (scope-aware) ─────────────────────────────────────────────
     symbols = select_symbols(args.scope, args.sector, exchange,
-                             args.symbols, args.symbols_file, india_db, log)
+                             args.symbols, args.symbols_file, india_db, log, docs_db=db_path)
 
     if args.limit:
         symbols = symbols[:args.limit]
@@ -571,6 +605,25 @@ def main() -> None:
     # ── OpenAI client (shared; thread-safe) ──────────────────────────────────
     openai_client = get_openai_client(log)
 
+    # ── Low OS priority so live API/web traffic always preempts us; rate governor
+    #    (aggregate per-source cap) + ProcessPool for CPU-bound extraction (2 vCPUs).
+    try:
+        os.nice(int(os.getenv("ERA_INGEST_NICE", "10")))   # raising niceness is always permitted
+    except Exception:  # noqa: BLE001
+        pass
+    n_extract = max(1, args.extract_procs)
+    extract_pool = ProcessPoolExecutor(max_workers=n_extract)
+    # Force-spawn the workers now, while single-threaded (fork-in-threaded = unsafe).
+    list(extract_pool.map(_pool_warmup, range(n_extract)))
+    try:
+        governor = RateGovernor()
+        governor.ensure("nse"); governor.ensure("bse")
+        log.info("Rate governor + extraction pool ready (procs=%d, nice=%s)",
+                 n_extract, os.getenv("ERA_INGEST_NICE", "10"))
+    except Exception as e:  # noqa: BLE001 — degrade gracefully if the governor store is unreachable
+        governor = None
+        log.warning("Rate governor unavailable (%s) — proceeding without aggregate rate cap", e)
+
     # ── Writer thread ─────────────────────────────────────────────────────────
     write_q = queue.Queue()
     wt      = threading.Thread(target=writer_thread, args=(write_q, log, db_path), daemon=True)
@@ -609,6 +662,8 @@ def main() -> None:
                     s3_pdf_bkt,
                     exchange,
                     code_map.get(sym),
+                    governor,
+                    extract_pool,
                 ): sym
                 for sym in batch
             }
@@ -642,9 +697,20 @@ def main() -> None:
             s3_bucket  = s3_bucket,
         )
 
-    # ── Shutdown writer ───────────────────────────────────────────────────────
+    # ── Shutdown writer + extraction pool ─────────────────────────────────────
     write_q.put(_SENTINEL)
     wt.join()
+    extract_pool.shutdown(wait=True)
+
+    # End-of-run backstop: sweep any symbol scratch dirs a crashed worker left
+    # behind (per-symbol cleanup is skipped if _ingest_symbol raised). Keeps the
+    # docs/ PDF cache from accumulating (the 48 GB leak).
+    try:
+        for d in DOCS_DIR.iterdir():
+            if d.is_dir():
+                shutil.rmtree(d, ignore_errors=True)
+    except (OSError, FileNotFoundError):
+        pass
 
     total_secs = time.time() - total_start
     log.info("All batches complete.  Total time: %.0fs (%.1f min)", total_secs, total_secs / 60)

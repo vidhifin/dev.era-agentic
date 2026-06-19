@@ -34,6 +34,8 @@ try:
 except Exception:  # noqa: BLE001
     _req = None
 
+import db_lock  # cross-process per-file write lock (held for the whole copy→swap)
+
 
 def _checkpoint(db_path: Path) -> None:
     """Fold any WAL into the file so the swapped-in DB is self-contained."""
@@ -77,44 +79,68 @@ def copy_swap(job_argv: list[str], *, live_db: str, env_extra: dict | None = Non
     scratch = Path(str(live) + ".new")
     prev = Path(str(live) + ".prev")
 
-    # 1) fresh scratch copy
-    for stale in (scratch, Path(str(scratch) + ".wal")):
-        if stale.exists():
-            stale.unlink()
-    print(f"[swap] copying {live} → {scratch} ({live.stat().st_size/1e6:.0f} MB)…", flush=True)
-    shutil.copy2(live, scratch)
+    # 0) disk pre-flight — the scratch copy transiently ~doubles the DB on disk, so
+    #    refuse the swap if free space < ratio × live size (default 1.3×). Prevents a
+    #    swap from filling the disk (which would corrupt the copy and hang the box —
+    #    the era_docs corpus is ~10 GB). Override the ratio with ERA_SWAP_MIN_FREE_RATIO.
+    ratio = float(os.getenv("ERA_SWAP_MIN_FREE_RATIO", "1.3"))
+    live_size = live.stat().st_size
+    free = shutil.disk_usage(live.parent).free
+    if free < live_size * ratio:
+        msg = (f"insufficient disk for swap: free {free/1e9:.1f} GB < {ratio}× live "
+               f"{live_size/1e9:.1f} GB — refusing (clean up disk or raise EBS)")
+        print(f"[swap] {msg}", file=sys.stderr, flush=True)
+        return {"ok": False, "rc": None, "swapped": False, "error": msg}
 
-    # 2) run the job against the scratch (API keeps serving the live file)
-    env = os.environ.copy()
-    env["LOCAL_DB_PATH"] = str(scratch)
-    env["DB_MODE"] = "local"                      # never accidentally hit MotherDuck
-    if env_extra:
-        env.update(env_extra)
-    print(f"[swap] running: {' '.join(job_argv)}", flush=True)
-    with (open(log_path, "a") if log_path else nullcontext()) as lf:
-        rc = subprocess.run(
-            job_argv, env=env,
-            stdout=(lf or None), stderr=(subprocess.STDOUT if lf else None),
-        ).returncode
-
-    if rc not in ok_codes:
-        scratch.unlink(missing_ok=True)
-        print(f"[swap] job rc={rc} not in {ok_codes} — discarded scratch, live untouched", flush=True)
-        return {"ok": False, "rc": rc, "swapped": False}
-
-    # 3) checkpoint + atomic swap (keep prev as a rollback)
-    _checkpoint(scratch)
-    prev.unlink(missing_ok=True)
+    # Hold the per-file write lock for the WHOLE copy→write→swap so a direct
+    # writer (or a same-file job) can't clobber the live DB mid-swap. Compute the
+    # job runs in a subprocess against the scratch (not a live path) — it is never
+    # gated by this lock. Lanes run different files → different locks → concurrent.
+    lock_timeout = float(os.getenv("ERA_SWAP_LOCK_TIMEOUT", "21600"))   # 6h
     try:
-        os.link(live, prev)                       # prev → current inode (rollback)
-    except OSError as e:                          # cross-device etc. — skip rollback copy
-        print(f"[swap] could not hardlink prev ({e}); proceeding without rollback copy", flush=True)
-    os.replace(scratch, live)                     # ATOMIC: new file is now live
-    print(f"[swap] swapped in new {live} (prev kept at {prev})", flush=True)
+        with db_lock.live_db_lock(str(live), blocking=True, timeout=lock_timeout):
+            # 1) fresh scratch copy
+            for stale in (scratch, Path(str(scratch) + ".wal")):
+                if stale.exists():
+                    stale.unlink()
+            print(f"[swap] copying {live} → {scratch} ({live.stat().st_size/1e6:.0f} MB)…", flush=True)
+            shutil.copy2(live, scratch)
 
-    # 4) reopen the API (no restart)
-    _reopen_api(reopen_urls or [], token)
-    return {"ok": True, "rc": rc, "swapped": True, "scratch": str(scratch), "prev": str(prev)}
+            # 2) run the job against the scratch (API keeps serving the live file)
+            env = os.environ.copy()
+            env["LOCAL_DB_PATH"] = str(scratch)
+            env["DB_MODE"] = "local"                      # never accidentally hit MotherDuck
+            if env_extra:
+                env.update(env_extra)
+            print(f"[swap] running: {' '.join(job_argv)}", flush=True)
+            with (open(log_path, "a") if log_path else nullcontext()) as lf:
+                rc = subprocess.run(
+                    job_argv, env=env,
+                    stdout=(lf or None), stderr=(subprocess.STDOUT if lf else None),
+                ).returncode
+
+            if rc not in ok_codes:
+                scratch.unlink(missing_ok=True)
+                print(f"[swap] job rc={rc} not in {ok_codes} — discarded scratch, live untouched", flush=True)
+                return {"ok": False, "rc": rc, "swapped": False}
+
+            # 3) checkpoint + atomic swap (keep prev as a rollback)
+            _checkpoint(scratch)
+            prev.unlink(missing_ok=True)
+            try:
+                os.link(live, prev)                       # prev → current inode (rollback)
+            except OSError as e:                          # cross-device etc. — skip rollback copy
+                print(f"[swap] could not hardlink prev ({e}); proceeding without rollback copy", flush=True)
+            os.replace(scratch, live)                     # ATOMIC: new file is now live
+            print(f"[swap] swapped in new {live} (prev kept at {prev})", flush=True)
+
+            # 4) reopen the API (no restart)
+            _reopen_api(reopen_urls or [], token)
+            return {"ok": True, "rc": rc, "swapped": True, "scratch": str(scratch), "prev": str(prev)}
+    except db_lock.LockBusy as e:
+        msg = f"could not acquire write lock for {live}: {e}"
+        print(f"[swap] {msg}", file=sys.stderr, flush=True)
+        return {"ok": False, "rc": None, "swapped": False, "error": msg}
 
 
 def rollback(live_db: str, reopen_urls: list[str] | None = None, token: str | None = None) -> dict:
