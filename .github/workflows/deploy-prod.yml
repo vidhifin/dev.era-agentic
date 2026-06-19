@@ -19,6 +19,19 @@ on:
       - 'scripts/**'
       - 'ecosystem.config.cjs'
       - '.github/workflows/deploy-prod.yml'
+      # pipeline (worker/job) code — triggers the deploy so the conditional graceful
+      # worker restart picks it up. Web procs reload regardless.
+      - 'swap_writer.py'
+      - 'db_lock.py'
+      - 'db_config.py'
+      - 'rate_governor.py'
+      - 'batch_ingest.py'
+      - 'ingest_company.py'
+      - 'ingest_bulk.py'
+      - 'db_admin.py'
+      - 'apply_edit.py'
+      - 'cap_refresh.py'
+      - 'build_macro_data.py'
   workflow_dispatch:
 
 concurrency:
@@ -80,12 +93,22 @@ jobs:
             ( cd frontend && export npm_config_cache="$HOME/.npm-prod" && rm -rf node_modules package-lock.json && npm cache clean --force && npm install && npm run build )
 
             # ecosystem.config.cjs infers role=prod from the ~/era-agentic path.
-            # Phase 1 (pipeline isolation): a WEB deploy reloads ONLY api+web — it does
-            # NOT touch the data worker, so a frontend/backend push can never interrupt
-            # an in-flight data job (e.g. a multi-hour ingest). The worker is redeployed
-            # separately by deploy-worker.yml (graceful drain), and in-flight jobs run
-            # from a version-pinned git worktree so this checkout reset can't change
-            # their code mid-run.
+            # Phase 1 (pipeline isolation): the WEB procs reload every deploy, but the
+            # data WORKER is restarted ONLY when PIPELINE code actually changed — so a
+            # frontend/backend-only push never interrupts an in-flight data job (e.g. a
+            # multi-hour ingest). When it IS restarted it drains gracefully
+            # (data_worker._on_signal: stop claiming, let in-flight finish up to 60s,
+            # then exit). In-flight jobs also run from a version-pinned git worktree, so
+            # this checkout reset can't change their code mid-run — new code only applies
+            # to the NEXT run.
             pm2 startOrReload ecosystem.config.cjs --only era-api-prod,era-web-prod --update-env
+
+            PIPELINE_RE='^(era-server/data_worker\.py|era-server/db/(job_types|models|engine)\.py|swap_writer\.py|db_lock\.py|db_config\.py|rate_governor\.py|batch_ingest\.py|ingest_company\.py|ingest_bulk\.py|india_market\.py|db_admin\.py|apply_edit\.py|load_bse_companies\.py|cap_refresh\.py|build_macro_data\.py|data_quality\.py|ecosystem\.config\.cjs)$'
+            if git diff --name-only "$BEFORE" "$AFTER" | grep -qE "$PIPELINE_RE"; then
+              echo "pipeline code changed → graceful worker restart"
+              pm2 restart era-data-worker-prod --update-env
+            else
+              echo "no pipeline code change → worker left running (in-flight jobs undisturbed)"
+            fi
             pm2 save
-            echo "Prod deploy complete (worker untouched — see deploy-worker.yml)."
+            echo "Prod deploy complete."
