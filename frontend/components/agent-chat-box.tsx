@@ -320,7 +320,7 @@ export function AgentChatBox({
             <Bot className="h-5 w-5" />
           </div>
           <div>
-            <h3 className="font-semibold flex items-center gap-2">AI Research Analyst<Sparkles className="h-4 w-4 text-accent" /></h3>
+            <h3 className="font-semibold flex items-center gap-2">ERA Research<Sparkles className="h-4 w-4 text-accent" /></h3>
             <p className="text-xs text-muted-foreground">RAG-powered research assistant</p>
           </div>
           {!withHistory && (

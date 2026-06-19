@@ -48,7 +48,7 @@ const PAGE_CONTEXTS: Record<string, string> = {
   '/market-signals': 'the Market Signals page — momentum indicators, trend strength, and breadth signals for Indian markets',
   '/portfolio':      'the Portfolio tracker — personal holdings, P&L, allocation percentages, and risk attribution',
   '/sector-hub':     'the Sector Hub — sector rotation analysis, benchmark comparisons, and peer group rankings',
-  '/ai-research':    'the AI Research page — autonomous equity research reports generated from Annual Reports and Earnings Calls',
+  '/ai-research':    'the ERA Research page — autonomous equity research reports generated from Annual Reports and Earnings Calls',
   '/macro':          'the Macro Dashboard — India macroeconomic indicators: FII/DII flows, GDP growth, Repo Rate, CPI inflation, USD/INR',
   '/learn':          'the Knowledge Base — educational resources on investing, fundamental analysis, and using Intrynsic tools',
   '/news':           'the News page — latest Indian market news, earnings updates, and corporate announcements',

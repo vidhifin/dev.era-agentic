@@ -6,7 +6,7 @@
 
 - Intrinsic value, explained: every company is classified (growth, mature, cyclical, financial), the right valuation models are selected, each is run step-by-step with visible assumptions, and a weighted consensus produces a fair-value range — not just one number.
 - "Why the gap?" analysis: explains the difference between a stock's market price and its intrinsic value, including value the historical DCF cannot capture (new businesses, e.g. semiconductor/OSAT optionality).
-- AI Research Analyst: answers plain-English questions about any covered company, grounded in that company's own annual reports, concalls, investor presentations and corporate announcements, with inline source citations.
+- ERA Research (AI research analyst): answers plain-English questions about any covered company, grounded in that company's own annual reports, concalls, investor presentations and corporate announcements, with inline source citations.
 - Screening, portfolio analysis, macro and sector context, and an Excel export of the full valuation trace.
 
 ## Key pages

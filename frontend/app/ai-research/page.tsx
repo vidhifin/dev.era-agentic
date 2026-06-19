@@ -23,7 +23,7 @@ export default function AIResearchPage() {
   return (
     <DashboardLayout
       pageIcon={<Bot className="h-4 w-4" />}
-      pageTitle="AI Research Agent"
+      pageTitle="ERA Research"
       showTicker={false}
     >
       <div className="space-y-4">
@@ -35,7 +35,7 @@ export default function AIResearchPage() {
             </div>
             <div>
               <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2">
-                AI Research Agent
+                ERA Research
                 <Sparkles className="h-5 w-5 text-accent" />
               </h1>
               <p className="text-sm text-muted-foreground mt-0.5">
