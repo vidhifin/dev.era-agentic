@@ -670,3 +670,24 @@ class RateBucket(Base):
     burst:      Mapped[float] = mapped_column(Float, nullable=False)   # max accrued tokens
     updated_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), server_default=func.now())
+
+
+# Manifest of versioned DuckDB backups stored in S3 (Admin DB & Backup console,
+# Step 13). One row per snapshot. The actual file lives at
+# s3://<bucket>/backups/<db>/<db>_<ts>.duckdb; this table is the browsable +
+# restorable index. `db` is the logical DB name (india_market | era_docs);
+# `env` is the source env (dev | prod) the snapshot was taken from.
+class DbBackup(Base):
+    __tablename__ = "db_backups"
+    id:         Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    db:         Mapped[str] = mapped_column(String, nullable=False, index=True)
+    env:        Mapped[str] = mapped_column(String, nullable=False, index=True)
+    s3_bucket:  Mapped[str] = mapped_column(String, nullable=False)
+    s3_key:     Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    size_bytes: Mapped[Optional[int]] = mapped_column(BigInteger)
+    sha256:     Mapped[Optional[str]] = mapped_column(String)
+    note:       Mapped[Optional[str]] = mapped_column(Text)
+    created_by: Mapped[Optional[str]] = mapped_column(String)
+    run_id:     Mapped[Optional[str]] = mapped_column(String, index=True)
+    created_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True)

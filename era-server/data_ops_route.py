@@ -140,6 +140,147 @@ def doc_coverage(_admin: dict = Depends(require_data_admin)):
     }
 
 
+# ── Admin DB & Backup console (Step 13) ───────────────────────────────────────
+def _live_paths() -> dict[str, str]:
+    """The two writable live DuckDB files for THIS env (Admin DB console targets)."""
+    import db_config  # repo root on sys.path
+    return {
+        "india_market": db_config.resolve_live_db(_API_ENV),
+        "era_docs":     db_config.resolve_docs_db(_API_ENV, for_write=True),
+    }
+
+
+@router.get("/disk")
+def disk(_admin: dict = Depends(require_data_admin)):
+    """Live server-disk usage for the analytics-DB volume + each live DB's size.
+    Always shown in the console so an admin can see headroom before a swap/restore."""
+    import shutil  # noqa: PLC0415
+    paths = _live_paths()
+    anchor = os.path.dirname(paths["india_market"])
+    du = shutil.disk_usage(anchor)
+    dbs = []
+    for name, p in paths.items():
+        sz = os.path.getsize(p) if os.path.exists(p) else None
+        dbs.append({"db": name, "path": p, "exists": sz is not None, "size_bytes": sz})
+    return {
+        "env": _API_ENV, "mount": anchor,
+        "total_bytes": du.total, "used_bytes": du.used, "free_bytes": du.free,
+        "used_pct": round(du.used / du.total * 100, 1) if du.total else None,
+        "databases": dbs,
+    }
+
+
+@router.get("/backups")
+def list_backups(db: Optional[str] = Query(None, description="filter: india_market|era_docs"),
+                 limit: int = Query(50, le=200),
+                 _admin: dict = Depends(require_data_admin)):
+    """Versioned S3 backup manifest (newest first), optionally filtered by DB.
+    Restorable in any env (a prod snapshot can seed dev and vice-versa)."""
+    from db.models import DbBackup  # noqa: PLC0415
+    out = []
+    with CacheSessionLocal() as s:
+        q = select(DbBackup).order_by(DbBackup.created_at.desc()).limit(limit)
+        if db:
+            q = select(DbBackup).where(DbBackup.db == db).order_by(
+                DbBackup.created_at.desc()).limit(limit)
+        for b in s.execute(q).scalars().all():
+            out.append({
+                "id": b.id, "db": b.db, "env": b.env,
+                "s3_bucket": b.s3_bucket, "s3_key": b.s3_key,
+                "size_bytes": b.size_bytes, "sha256": b.sha256,
+                "note": b.note, "created_by": b.created_by, "run_id": b.run_id,
+                "created_at": b.created_at.isoformat() if b.created_at else None,
+            })
+    return {"backups": out, "env": _API_ENV}
+
+
+def _enqueue(job_type: str, params: dict, admin: dict, request: Request,
+             *, lane: str) -> dict:
+    """Insert a queued DataRun for this env's worker and audit it."""
+    run_id = uuid.uuid4().hex
+    with CacheSessionLocal() as s:
+        s.add(DataRun(
+            id=run_id, job_type=job_type, status="queued", trigger="manual",
+            env=_API_ENV, triggered_by=(admin or {}).get("id"),
+            triggered_by_email=(admin or {}).get("email"),
+            params=params or None, priority=params.get("priority", 100), lane=lane,
+            queued_at=datetime.now(timezone.utc)))
+        s.commit()
+    audit_log(admin, f"data.{job_type}", request=request,
+              params={"run_id": run_id, **{k: params.get(k) for k in ("db", "s3_key")}})
+    return {"id": run_id, "status": "queued", "env": _API_ENV}
+
+
+class BackupRequest(BaseModel):
+    db: str                                   # india_market | era_docs
+    note: Optional[str] = None
+
+
+@router.post("/db/backup")
+def db_backup(req: BackupRequest, request: Request,
+              _admin: dict = Depends(require_data_admin)):
+    """Snapshot a live DB to versioned S3 (read-only, no downtime)."""
+    if req.db not in ("india_market", "era_docs"):
+        raise HTTPException(422, "db must be india_market | era_docs")
+    params = {"db": req.db, "actor": (_admin or {}).get("email")}
+    if req.note:
+        params["note"] = req.note
+    return _enqueue("db_backup", params, _admin, request, lane="compute")
+
+
+class RestoreRequest(BaseModel):
+    db: str                                   # india_market | era_docs
+    s3_key: str
+    expect_sha256: Optional[str] = None
+    confirm_prod_write: bool = False
+
+
+@router.post("/db/restore")
+def db_restore(req: RestoreRequest, request: Request,
+               _admin: dict = Depends(require_step_up)):   # destructive → step-up
+    """Restore a versioned S3 snapshot over the live DB (atomic swap, .prev rollback).
+    Destructive: step-up token required; prod also needs confirm_prod_write; refuses
+    if the volume lacks headroom for the copy-swap + download."""
+    if req.db not in ("india_market", "era_docs"):
+        raise HTTPException(422, "db must be india_market | era_docs")
+    if _API_ENV == "prod" and not req.confirm_prod_write:
+        raise HTTPException(422, "restore overwrites the PRODUCTION DB — set confirm_prod_write=true")
+    # disk pre-flight: copy-swap copies live→scratch and db_admin downloads the
+    # snapshot — peak ~ (1 copy + 1 download) on top of live. Refuse early if tight.
+    import shutil  # noqa: PLC0415
+    target = _live_paths()[req.db]
+    ratio = float(os.getenv("ERA_RESTORE_MIN_FREE_RATIO", "2.4"))
+    if os.path.exists(target):
+        live_sz = os.path.getsize(target)
+        free = shutil.disk_usage(os.path.dirname(target)).free
+        if free < live_sz * ratio:
+            raise HTTPException(409,
+                f"insufficient disk for restore: free {free/1e9:.1f} GB < "
+                f"{ratio}× live {live_sz/1e9:.1f} GB")
+    lane = "docs_write" if req.db == "era_docs" else "india_write"
+    params = {"db": req.db, "s3_key": req.s3_key, "priority": 100}
+    if req.expect_sha256:
+        params["expect_sha256"] = req.expect_sha256
+    return _enqueue("db_restore", params, _admin, request, lane=lane)
+
+
+class ResetEmptyRequest(BaseModel):
+    db: str                                   # india_market | era_docs
+
+
+@router.post("/db/reset-empty")
+def db_reset_empty(req: ResetEmptyRequest, request: Request,
+                   _admin: dict = Depends(require_step_up)):   # destructive → step-up
+    """Replace a live DB with a fresh schema-only shell. DEV-ONLY."""
+    if _API_ENV == "prod":
+        raise HTTPException(403, "reset-to-empty is DEV-ONLY — refused on prod")
+    if req.db not in ("india_market", "era_docs"):
+        raise HTTPException(422, "db must be india_market | era_docs")
+    lane = "docs_write" if req.db == "era_docs" else "india_write"
+    return _enqueue("db_reset_empty", {"db": req.db, "priority": 100},
+                    _admin, request, lane=lane)
+
+
 @router.get("/runs")
 def list_runs(
     job_type: Optional[str] = Query(None),

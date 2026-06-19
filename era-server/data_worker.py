@@ -84,6 +84,14 @@ def _ensure_docs_db(path: str) -> None:
         print(f"[worker:{ROLE}] could not init empty docs DB {path}: {e}", flush=True)
 
 
+def _logical_db_path(db_name: str) -> str:
+    """Resolve the writable live path for a logical DB name (Admin DB console).
+    india_market → role-aware analytics file; era_docs → role-aware writable corpus
+    (prod: shared era_docs.duckdb, dev: era_docs_dev.duckdb). Symmetric with the
+    copy-swap target so backup snapshots exactly what restore would replace."""
+    return _docs_db() if db_name == "era_docs" else _live_db()
+
+
 def _docs_reopen_urls() -> list[str]:
     # No reopen needed for era_docs: every API consumer opens it per-request
     # read-only (no persistent/cached handle), so the atomic copy-swap rename is
@@ -125,6 +133,39 @@ def _build_argv(spec, params: dict | None, run_id: str):
         argv += ["--spec", spec_path, "--result-json", result_path]
         if params.get("review"):
             argv += ["--dry-run"]          # compute the diff read-only; don't apply
+        return argv, {}, (0,), result_path
+
+    if spec.key == "db_backup":
+        # read-only: snapshot the live DB to versioned S3 + manifest. Worker mints
+        # the timestamped key (datetime is fine here — this is the worker process).
+        result_path = f"/tmp/dataops_{run_id}.result.json"
+        db_name = str(params.get("db") or "india_market")
+        ts = _now().strftime("%Y%m%d_%H%M%S")
+        s3_key = f"backups/{db_name}/{db_name}_{ROLE}_{ts}.duckdb"
+        argv += ["--db", _logical_db_path(db_name), "--logical", db_name,
+                 "--env", ROLE, "--s3-key", s3_key, "--run-id", run_id,
+                 "--result-json", result_path]
+        if params.get("actor"):
+            argv += ["--created-by", str(params["actor"])]
+        if params.get("note"):
+            argv += ["--note", str(params["note"])]
+        return argv, {}, (0,), result_path
+
+    if spec.key == "db_restore":
+        # write via copy-swap: db_admin downloads the snapshot over the scratch
+        # (LOCAL_DB_PATH, set by copy_swap), then the engine swaps it in.
+        result_path = f"/tmp/dataops_{run_id}.result.json"
+        argv += ["--s3-key", str(params.get("s3_key") or ""),
+                 "--result-json", result_path]
+        if params.get("expect_sha256"):
+            argv += ["--expect-sha256", str(params["expect_sha256"])]
+        return argv, {}, (0,), result_path
+
+    if spec.key == "db_reset_empty":
+        result_path = f"/tmp/dataops_{run_id}.result.json"
+        db_name = str(params.get("db") or "era_docs")
+        schema = "docs" if db_name == "era_docs" else "india"
+        argv += ["--schema", schema, "--result-json", result_path]
         return argv, {}, (0,), result_path
 
     if spec.key == "doc_ingest":
@@ -240,7 +281,16 @@ def _run_job(run_id: str, job_type: str, params: dict | None) -> dict:
 
     # write job — copy-swap (no API downtime). Target the DB this job writes:
     # era_docs (DocRAG store) for doc_ingest, else the india_market analytics DB.
-    if getattr(spec, "target_db", "india_market") == "era_docs":
+    # db_restore / db_reset_empty choose their target per-run from params["db"].
+    if spec.key in ("db_restore", "db_reset_empty"):
+        db_name = str(params.get("db") or ("era_docs" if spec.key == "db_reset_empty"
+                                           else "india_market"))
+        if db_name == "era_docs":
+            live_db, reopen_urls = _docs_db(), _docs_reopen_urls()
+            _ensure_docs_db(live_db)
+        else:
+            live_db, reopen_urls = _live_db(), _reopen_urls()
+    elif getattr(spec, "target_db", "india_market") == "era_docs":
         live_db, reopen_urls = _docs_db(), _docs_reopen_urls()
         _ensure_docs_db(live_db)   # dev starts empty (no 7.7GB copy)
     else:
