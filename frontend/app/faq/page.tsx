@@ -439,6 +439,25 @@ export default function FAQPage() {
 
   return (
     <main className="relative min-h-screen overflow-x-hidden bg-background text-foreground">
+      {/* FAQ structured data — lets Google/AI answer engines lift Q&As directly
+          into AI Overviews and rich results. Built from the same CATEGORIES the
+          page renders, so the markup always matches the visible content. */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "FAQPage",
+            mainEntity: CATEGORIES.flatMap((c) =>
+              c.items.map((qa) => ({
+                "@type": "Question",
+                name: qa.q,
+                acceptedAnswer: { "@type": "Answer", text: qa.a },
+              })),
+            ),
+          }),
+        }}
+      />
       <style>{`
         @keyframes faq-breathe {
           0%, 100% { opacity: 0.45; transform: scale(1); }

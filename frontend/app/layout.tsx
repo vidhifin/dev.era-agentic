@@ -6,6 +6,7 @@ import { ViewModeProvider } from '@/components/view-mode-provider'
 import { VoiceAgent } from '@/components/voice-agent'
 import { DisclaimerBar } from '@/components/disclaimer-bar'
 import { GuestBanner } from '@/components/guest-banner'
+import { StructuredData } from '@/components/structured-data'
 import './globals.css'
 
 // Jost = open-source geometric sans modelled on Futura (free; Futura itself is
@@ -76,19 +77,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body className={`${jost.variable} ${geistMono.variable} font-sans antialiased bg-background`}>
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify({
-              "@context": "https://schema.org",
-              "@type": "Organization",
-              name: "Intrynsic",
-              url: SITE_URL,
-              description: SITE_DESC,
-              applicationCategory: "FinanceApplication",
-            }),
-          }}
-        />
+        <StructuredData />
         <ThemeProvider
           attribute="class"
           defaultTheme="dark"
