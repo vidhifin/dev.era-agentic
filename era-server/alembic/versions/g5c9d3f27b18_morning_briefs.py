@@ -3,14 +3,9 @@
 Revision ID: g5c9d3f27b18
 Revises: f4b8c2e16a07
 Create Date: 2026-06-19
-
-Stores every morning brief sent (or dry-run'd), keyed by user_id + sent_at.
-Used to exclude recently-recommended tickers from future picks and for audit.
 """
 from typing import Sequence, Union
 
-import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = 'g5c9d3f27b18'
