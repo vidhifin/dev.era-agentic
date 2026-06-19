@@ -303,6 +303,17 @@ class SessionManager:
             return None
         return self._load_messages(session_id)
 
+    def get_session_ticker(self, session_id: str, user_id: str) -> str:
+        """Return the ticker a session belongs to (verified to user), or ''."""
+        with SessionLocal() as s:
+            row = s.execute(
+                select(ChatSession.user_id, ChatSession.ticker)
+                .where(ChatSession.session_id == session_id)
+            ).first()
+        if not row or row.user_id != user_id:
+            return ""
+        return row.ticker or ""
+
     def get_or_reactivate_session(self, session_id: str, user_id: str) -> dict | None:
         """Load a specific session by ID (verified to belong to user). Reactivates if closed."""
         with SessionLocal() as s:

@@ -16,6 +16,9 @@ import { AgentChatBox } from "@/components/agent-chat-box";
 export function FloatingChat() {
   const [open, setOpen] = useState(false);
   const [ticker, setTicker] = useState("");
+  // The company the open conversation is actually about — may differ from the
+  // page URL ticker when a past chat for another stock is loaded.
+  const [activeTicker, setActiveTicker] = useState("");
 
   // Pick up the ticker currently in the URL so the chat is context-aware.
   const syncTicker = useCallback(() => {
@@ -73,7 +76,7 @@ export function FloatingChat() {
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/20 text-accent">
             <Sparkles className="h-4 w-4" />
           </div>
-          <p className="font-semibold text-sm">AI Research {ticker && <span className="text-muted-foreground font-normal">· {ticker}</span>}</p>
+          <p className="font-semibold text-sm">AI Research {activeTicker && <span className="text-muted-foreground font-normal">· {activeTicker}</span>}</p>
           <button
             onClick={() => setOpen(false)}
             className="ml-auto flex h-8 w-8 items-center justify-center rounded-lg hover:bg-muted/50 transition-colors"
@@ -84,7 +87,7 @@ export function FloatingChat() {
         </div>
         <div className="flex-1 min-h-0 p-3 sm:p-4">
           {/* Only mount the chat when open so it doesn't run while hidden. `fill` makes it span the panel. */}
-          {open && <AgentChatBox ticker={ticker} fill withHistory />}
+          {open && <AgentChatBox ticker={ticker} fill withHistory onTickerChange={setActiveTicker} />}
         </div>
       </aside>
     </>
