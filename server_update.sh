@@ -49,12 +49,12 @@ export LOCAL_DB_PATH="$REAL_DB"
 "$PY" "$REPO/sync_to_motherduck.py" 2>&1
 MD_CODE=$?
 
-# ── Step 4: upload DB → S3 ──
-S3_CODE="skip"
-if command -v aws >/dev/null 2>&1; then
-    aws s3 cp "$REAL_DB" "$S3_BUCKET/india_market.duckdb" --storage-class STANDARD_IA 2>&1
-    S3_CODE=$?
-fi
+# ── Step 4: versioned DB backup → S3 (worker db_backup job) ──
+#    Replaces the old single-file `aws s3 cp india_market.duckdb` overwrite with a
+#    timestamped, restorable backup + manifest row (keep last 7), audited in
+#    data_runs. The worker posts its own Slack summary for this job.
+run_job db_backup --param db=india_market --param keep=7
+S3_CODE=$?
 
 # ── Step 5: data-quality validation (read-only worker job) ──
 run_job data_quality

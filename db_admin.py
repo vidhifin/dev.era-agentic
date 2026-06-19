@@ -106,13 +106,47 @@ def do_backup(args) -> int:
     except Exception as e:  # noqa: BLE001
         print(f"[db_admin] manifest insert warning: {e}", file=sys.stderr)
 
+    pruned = _prune_old_backups(args.logical, args.env, args.keep) if args.keep and args.keep > 0 else 0
+
     payload = {"ok": True, "action": "backup", "db": args.logical, "env": args.env,
                "s3_key": args.s3_key.lstrip("/"), "s3_uri": s3_uri,
-               "size_bytes": size, "sha256": sha,
+               "size_bytes": size, "sha256": sha, "pruned": pruned,
                "backup_id": (row[0] if row else None)}
     _write_result(args.result_json, payload)
-    print(f"[db_admin] backup ok: {size/1e6:.0f} MB, sha {sha[:12]}", flush=True)
+    print(f"[db_admin] backup ok: {size/1e6:.0f} MB, sha {sha[:12]}"
+          + (f", pruned {pruned} old" if pruned else ""), flush=True)
     return 0
+
+
+def _prune_old_backups(db: str, env: str, keep: int) -> int:
+    """Retention: keep the newest `keep` backups for (db, env); delete older S3
+    objects + their manifest rows. Best-effort (a failed delete is logged, not fatal).
+    Returns the count pruned."""
+    try:
+        from sqlalchemy import text
+        eng = _cache_engine()
+        with eng.begin() as cx:
+            old = cx.execute(text("""
+                SELECT id, s3_bucket, s3_key FROM db_backups
+                WHERE db=:db AND env=:env
+                ORDER BY created_at DESC OFFSET :keep
+            """), {"db": db, "env": env, "keep": keep}).fetchall()
+            n = 0
+            for bid, s3_bucket, s3_key in old:
+                uri = f"s3://{s3_bucket}/{s3_key}"
+                try:
+                    subprocess.run(["aws", "s3", "rm", uri], check=True,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                except Exception as e:  # noqa: BLE001 — keep the manifest row if S3 rm failed
+                    print(f"[db_admin] prune: S3 rm failed for {uri}: {e}", file=sys.stderr)
+                    continue
+                cx.execute(text("DELETE FROM db_backups WHERE id=:id"), {"id": bid})
+                n += 1
+                print(f"[db_admin] pruned old backup {uri}", flush=True)
+        return n
+    except Exception as e:  # noqa: BLE001
+        print(f"[db_admin] prune warning: {e}", file=sys.stderr)
+        return 0
 
 
 # ── restore ─────────────────────────────────────────────────────────────────
@@ -200,6 +234,8 @@ def main() -> int:
     b.add_argument("--note", default=None)
     b.add_argument("--created-by", default=None)
     b.add_argument("--run-id", default=None)
+    b.add_argument("--keep", type=int, default=0,
+                   help="retention: keep newest N backups for this db+env, prune older (0=keep all)")
     b.add_argument("--result-json", default=None)
 
     r = sub.add_parser("restore")
