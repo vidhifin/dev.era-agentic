@@ -6,8 +6,11 @@ Reads all credentials from environment variables (loaded from .env).
 import os
 from dotenv import load_dotenv
 
-# Load .env from era-server directory
-_ENV_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".env")
+# Load .env — check era-server/ first, then fall back to repo root (era-agentic/)
+_SERVER_DIR = os.path.dirname(os.path.dirname(__file__))
+_ENV_PATH = os.path.join(_SERVER_DIR, ".env")
+if not os.path.exists(_ENV_PATH):
+    _ENV_PATH = os.path.join(os.path.dirname(_SERVER_DIR), ".env")
 load_dotenv(_ENV_PATH)
 
 RESEND_API_KEY      = os.getenv("RESEND_API_KEY", "")
@@ -50,12 +53,13 @@ def send_email(subject: str, html: str, text: str = "") -> bool:
 
 # ── WhatsApp via Plivo ────────────────────────────────────────────────
 
-def send_whatsapp(message: str) -> bool:
+def send_whatsapp(message: str, to: str = None) -> bool:
     """Send a WhatsApp text message via Plivo. Returns True on success."""
     if not (PLIVO_AUTH_ID and PLIVO_AUTH_TOKEN and PLIVO_WA_FROM):
         print("[notifier] Plivo credentials not set — skipping WhatsApp")
         return False
-    if not ALERT_WHATSAPP_TO:
+    dst = to or ALERT_WHATSAPP_TO
+    if not dst:
         print("[notifier] ALERT_WHATSAPP_TO not set — skipping WhatsApp")
         return False
     try:
@@ -63,7 +67,7 @@ def send_whatsapp(message: str) -> bool:
         client = plivo.RestClient(PLIVO_AUTH_ID, PLIVO_AUTH_TOKEN)
         response = client.messages.create(
             src   = PLIVO_WA_FROM,
-            dst   = ALERT_WHATSAPP_TO,
+            dst   = dst,
             text  = message,
             type_ = "whatsapp",
         )

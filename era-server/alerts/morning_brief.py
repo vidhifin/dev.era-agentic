@@ -90,6 +90,134 @@ def _log_picks_to_db(qarp, momentum, dips):
 _CFG_PATH = os.path.join(os.path.dirname(__file__), "config.yaml")
 
 
+def _log_brief_to_db(user_id, narrative, wa_text, qarp, momentum, dips, status="sent"):
+    try:
+        from db.engine import SessionLocal
+        from sqlalchemy import text
+        picks = {
+            "qarp":     [s.get("symbol") for s in (qarp or [])],
+            "momentum": [s.get("symbol") for s in (momentum or [])],
+            "dips":     [s.get("symbol") for s in (dips or [])],
+        }
+        with SessionLocal() as s:
+            s.execute(text("""
+                INSERT INTO morning_briefs (user_id, dna_label, whatsapp_text, picks, channel, status)
+                VALUES (:uid, :label, :wa, CAST(:picks AS jsonb), 'whatsapp', :status)
+            """), {
+                "uid":    user_id,
+                "label":  (narrative or {}).get("dna_label"),
+                "wa":     wa_text,
+                "picks":  json.dumps(picks),
+                "status": status,
+            })
+            s.commit()
+        print(f"[morning_brief] Brief logged to DB for user={user_id[:8]}", flush=True)
+    except Exception as e:
+        print(f"[morning_brief] Warning: could not log brief to DB: {e}", flush=True)
+
+
+def _bias_by_sectors(stocks: list, primary_sectors: list, secondary_sectors: list, count: int) -> list:
+    """
+    Re-order stocks with sector weighting.
+    - With secondary_sectors: ~60% from primary, ~40% from secondary, rest fill.
+    - Without secondary_sectors: simple primary-first ordering.
+    """
+    if not primary_sectors and not secondary_sectors:
+        return stocks[:count]
+
+    primary_set   = set(primary_sectors)
+    secondary_set = set(secondary_sectors)
+
+    if not secondary_sectors:
+        preferred = [s for s in stocks if s.get("sector") in primary_set]
+        others    = [s for s in stocks if s.get("sector") not in primary_set]
+        return (preferred + others)[:count]
+
+    # 60/40 split
+    primary_cap   = max(1, round(count * 0.6))
+    secondary_cap = count - primary_cap
+
+    primary_picks   = [s for s in stocks if s.get("sector") in primary_set][:primary_cap]
+    secondary_picks = [s for s in stocks if s.get("sector") in secondary_set][:secondary_cap]
+    others          = [s for s in stocks if s.get("sector") not in primary_set
+                       and s.get("sector") not in secondary_set]
+
+    return (primary_picks + secondary_picks + others)[:count]
+
+
+def _compute_sector_bias(dna: dict) -> tuple:
+    """
+    Returns (primary_sectors, secondary_sectors) based on signal overlap and recency.
+
+    - Overlap between view sectors and chat sectors → overlap = primary, rest = secondary
+    - No overlap → more recent signal (view vs chat) = primary (60%), other = secondary (40%)
+    - No engagement data → fall back to holdings-based sectors
+    """
+    view_sectors = dna.get("view_sectors", [])
+    chat_sectors = dna.get("chat_sectors", [])
+
+    if not view_sectors and not chat_sectors:
+        # Fall back to holdings-derived sectors
+        holdings = [s for s in (dna.get("top_sectors") or [])]
+        return holdings, []
+
+    view_set = set(view_sectors)
+    chat_set = set(chat_sectors)
+    overlap  = view_set & chat_set
+
+    if overlap:
+        # Both signals agree → overlapping sectors are the strongest signal
+        primary   = [s for s in view_sectors if s in overlap]
+        _seen_primary = set(primary)
+        secondary = (
+            [s for s in view_sectors if s not in overlap] +
+            [s for s in chat_sectors if s not in overlap and s not in _seen_primary]
+        )
+        return primary, secondary
+
+    # No overlap — compare recency to decide which signal gets 60%
+    last_view_at = dna.get("last_view_at")   # float epoch or None
+    last_chat_at = dna.get("last_chat_at")   # float epoch or None
+
+    if last_view_at is not None and last_chat_at is not None:
+        view_is_primary = last_view_at >= last_chat_at
+    elif last_view_at is None:
+        view_is_primary = False   # only chat data exists
+    else:
+        view_is_primary = True    # only view data, or chat timestamp missing
+
+    if view_is_primary:
+        return view_sectors, chat_sectors
+    else:
+        return chat_sectors, view_sectors
+
+
+def _get_recently_recommended(user_id: str, days: int = 7) -> set:
+    """Return all tickers recommended to this user in the last N days (excludes dry_run)."""
+    try:
+        from db.engine import SessionLocal
+        from sqlalchemy import text
+        with SessionLocal() as s:
+            rows = s.execute(text(f"""
+                SELECT picks FROM morning_briefs
+                WHERE user_id = :uid
+                  AND sent_at >= NOW() - INTERVAL '{days} days'
+            """), {"uid": user_id}).fetchall()
+        excluded = set()
+        for row in rows:
+            p = row[0] or {}
+            for section in ("qarp", "momentum", "dips"):
+                for sym in (p.get(section) or []):
+                    if sym:
+                        excluded.add(sym)
+        if excluded:
+            print(f"[morning_brief] Excluding {len(excluded)} recently recommended tickers: {sorted(excluded)}", flush=True)
+        return excluded
+    except Exception as e:
+        print(f"[morning_brief] Warning: could not fetch recent recommendations: {e}", flush=True)
+        return set()
+
+
 def load_cfg() -> dict:
     with open(_CFG_PATH) as f:
         return yaml.safe_load(f)
@@ -99,79 +227,226 @@ def load_cfg() -> dict:
 
 def _get_user_name(cfg: dict, user_id: str = "default") -> str:
     """
-    Try to read user's name from Postgres user_profiles (Google sign-in sets this).
-    Falls back to config.yaml user.name.
+    Look up user's name from Postgres — UserProfile first (Google/email),
+    then users.name (phone signup). Falls back to config.yaml user.name.
     """
-    try:
-        from sqlalchemy import select
-        from db.engine import SessionLocal
-        from db.models import UserProfile
+    if user_id and user_id != "default":
+        try:
+            from sqlalchemy import text
+            from db.engine import SessionLocal
 
-        with SessionLocal() as s:
-            row = s.execute(
-                select(UserProfile.name)
-                .where(UserProfile.user_id == user_id)
-                .limit(1)
-            ).first()
-        if row and row[0]:
-            return row[0].split()[0]  # first name only
-    except Exception as e:
-        print(f"[brief] user name DB lookup failed: {e}")
+            with SessionLocal() as s:
+                # Try user_profiles first (Google/email sign-in)
+                row = s.execute(text(
+                    "SELECT name FROM user_profiles WHERE user_id = :uid LIMIT 1"
+                ), {"uid": user_id}).fetchone()
+                if row and row[0]:
+                    return row[0].split()[0]
+
+                # Fall back to users.name (phone sign-up)
+                row = s.execute(text(
+                    "SELECT name FROM users WHERE id = :uid LIMIT 1"
+                ), {"uid": user_id}).fetchone()
+                if row and row[0]:
+                    return row[0].split()[0]
+        except Exception as e:
+            print(f"[brief] user name DB lookup failed: {e}")
 
     return cfg.get("user", {}).get("name", "there")
+
+
+# ── Interest pattern detection ───────────────────────────────────────────────
+
+def _detect_interest_pattern(clicked: list, searched: list, chatbot_discussed: list) -> dict:
+    """
+    Cross-reference clicked stocks, search history, and chatbot-discussed stocks
+    to detect a dominant sector/theme.
+
+    Weighting: clicks = 3x (strongest purchase-intent signal),
+               searches + chatbot = 2x each.
+    Returns a pattern dict for the Claude prompt.
+    """
+    all_tickers = list(set(clicked + searched + chatbot_discussed))
+    if not all_tickers:
+        return {"has_pattern": False, "dominant_sector": None, "confidence": "low"}
+
+    try:
+        from db_connection import get_db
+        db  = get_db()
+        ph  = ",".join(["?" for _ in all_tickers])
+        rows = db.execute(
+            f"SELECT symbol, sector FROM companies WHERE symbol IN ({ph})",
+            all_tickers,
+        ).fetchall()
+    except Exception as e:
+        print(f"[brief] pattern-detect DB error: {e}")
+        return {"has_pattern": False, "dominant_sector": None, "confidence": "low"}
+
+    sym_to_sector = {r[0]: r[1] for r in rows if r[1]}
+
+    sector_scores: dict = {}
+    for t in clicked:
+        s = sym_to_sector.get(t)
+        if s:
+            sector_scores[s] = sector_scores.get(s, 0) + 3
+    for t in searched + chatbot_discussed:
+        s = sym_to_sector.get(t)
+        if s:
+            sector_scores[s] = sector_scores.get(s, 0) + 2
+
+    if not sector_scores:
+        return {"has_pattern": False, "dominant_sector": None, "confidence": "low"}
+
+    total    = sum(sector_scores.values())
+    top      = sorted(sector_scores.items(), key=lambda x: x[1], reverse=True)[:3]
+    top_sec, top_cnt = top[0]
+    top_pct  = top_cnt / total
+
+    has_pattern = top_pct >= 0.40   # 40 %+ in one sector = clear pattern
+    return {
+        "has_pattern":       has_pattern,
+        "dominant_sector":   top_sec if has_pattern else None,
+        "top_sector_pct":    round(top_pct * 100, 1),
+        "confidence":        "high" if top_pct >= 0.60 else ("medium" if top_pct >= 0.40 else "low"),
+        "top_sectors":       [{"sector": s, "score": c} for s, c in top],
+        "all_interest_tickers": all_tickers,
+    }
 
 
 # ── Investor DNA derivation ───────────────────────────────────────────────────
 
 def _get_investor_dna(user_id: str = "default") -> dict:
     """
-    Read user_context DB to derive investor personality traits.
+    Read Postgres era_behavioral_traits (NEW) + user_stock_context for investor DNA.
+    Extracts: investment themes, behavioral traits, sector preferences, time horizon.
     Returns a rich dict for use in narrative generation.
     """
     try:
-        from user_context import get_user_context
-        ctx         = get_user_context(user_id)
-        all_ctxs    = ctx.get_all_contexts()
-        top_searched = ctx.get_top_searched(days=30, limit=20)
+        # ── NEW: Fetch from Postgres era_behavioral_traits ────────────────────
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+        from db.engine import get_engine
+        from db.models import EraBehavioralTraits, UserStockContext, EraStockView, UserSearchHistory
 
-        if not all_ctxs and not top_searched:
+        engine = get_engine()
+        Session = sessionmaker(bind=engine)
+        session = Session()
+
+        # Get behavioral traits (long-term memory from chat analysis)
+        traits = session.query(EraBehavioralTraits).filter_by(user_id=user_id).first()
+
+        # Get user's stock context (holdings, watchlist, thesis)
+        contexts = session.query(UserStockContext).filter_by(user_id=user_id).all()
+
+        # ── Recent engagement signals (last 30 days) ──────────────────────────
+        import time as _t
+        from datetime import datetime as _dtnow, timedelta as _td
+        _thirty_ago  = _t.time() - 30 * 86400
+        _cutoff_date = (_dtnow.now() - _td(days=30)).strftime("%Y-%m-%d")
+
+        # Stocks the user actually clicked/viewed (era_stock_views)
+        click_views = session.query(EraStockView).filter(
+            EraStockView.user_id   == user_id,
+            EraStockView.viewed_at >= _thirty_ago,
+        ).order_by(EraStockView.viewed_at.desc()).all()
+
+        # Search history (user_search_history)
+        search_hist = session.query(UserSearchHistory).filter(
+            UserSearchHistory.user_id      == user_id,
+            UserSearchHistory.session_date >= _cutoff_date,
+        ).all()
+
+        session.close()
+
+        if not traits and not contexts:
             return {"has_data": False}
 
-        holding  = [c for c in all_ctxs if c.get("holding_status") == "holding"]
-        watching = [c for c in all_ctxs if c.get("holding_status") == "watchlist"]
+        # ── Extract from behavioral traits ────────────────────────────────────
+        theme = None
+        related_sectors = []
+        risk_tolerance = None
+        investment_style_scores = {}
+        sector_preferences = {}
 
-        # ── Sector distribution ───────────────────────────────────────────────
-        tickers_of_interest = list({
-            c["ticker"] for c in all_ctxs[:20]
-        } | {
-            t["ticker"] for t in top_searched[:15]
-        })
-        sectors = []
-        if tickers_of_interest:
+        if traits:  # noqa — theme/related_sectors set inside the block below
+            risk_tolerance = traits.risk_tolerance
+
+            # Parse diversification_preference — may be JSON (new: contains theme)
+            # or a plain string (old format: "low/medium/high")
+            div_raw = traits.diversification_preference or ""
+            try:
+                import json as _json
+                div_data = _json.loads(div_raw)
+                theme           = div_data.get("primary_theme") or None
+                related_raw     = div_data.get("related_sectors") or ""
+                related_sectors = [s.strip() for s in related_raw.split(",") if s.strip()]
+            except (ValueError, TypeError):
+                theme           = None  # old plain-string value — no theme info yet
+                related_sectors = []
+
+            # Extract top investment styles
+            investment_style_scores = {
+                "value": traits.value_investor or 0,
+                "growth": traits.growth_investor or 0,
+                "quality": traits.quality_investor or 0,
+                "dividend": traits.dividend_investor or 0,
+                "momentum": traits.momentum_investor or 0,
+                "turnaround": traits.turnaround_investor or 0,
+            }
+
+            # Extract sector preferences
+            sector_preferences = {
+                "banking": traits.sector_banking or 0,
+                "it": traits.sector_it or 0,
+                "pharma": traits.sector_pharma or 0,
+                "defence": traits.sector_defence or 0,
+                "psu": traits.sector_psu or 0,
+            }
+
+        # ── Extract from stock context (holdings, watchlist) ─────────────────
+        holding = [c for c in contexts if c.holding_status == "holding"]
+        watching = [c for c in contexts if c.holding_status == "watchlist"]
+
+        # ── Click / search signal processing ─────────────────────────────────
+        clicked_not_held = [v.ticker for v in click_views if not v.held][:15]
+        held_from_clicks  = [v.ticker for v in click_views if v.held]
+        searched_tickers  = list({h.ticker for h in search_hist if h.ticker})[:15]
+        chatbot_tickers   = [c.ticker for c in contexts]
+
+        interest_pattern = _detect_interest_pattern(
+            clicked           = clicked_not_held,
+            searched          = searched_tickers,
+            chatbot_discussed = chatbot_tickers,
+        )
+
+        # Combined held list — these are EXCLUDED from WhatsApp recommendations
+        all_held_tickers = list(set([c.ticker for c in holding] + held_from_clicks))
+
+        # Top sectors from their holdings
+        holding_tickers = [c.ticker for c in holding]
+        top_sectors_from_holdings = []
+        if holding_tickers:
             try:
                 from db_connection import get_db
-                db  = get_db()
-                ph  = ",".join(["?" for _ in tickers_of_interest])
+                db = get_db()
+                ph = ",".join(["?" for _ in holding_tickers])
                 rows = db.execute(
                     f"SELECT symbol, sector FROM companies WHERE symbol IN ({ph})",
-                    tickers_of_interest
+                    holding_tickers
                 ).fetchall()
-                db.close()
                 sectors = [r[1] for r in rows if r[1]]
+                sector_counts = Counter(sectors)
+                top_sectors_from_holdings = [s for s, _ in sector_counts.most_common(3)]
             except Exception:
                 pass
 
-        sector_counts = Counter(sectors)
-        top_sectors   = [s for s, _ in sector_counts.most_common(3)]
+        # Time horizon from holdings
+        horizons = [c.time_horizon for c in holding if c.time_horizon]
+        dominant_horizon = Counter(horizons).most_common(1)[0][0] if horizons else None
 
-        # ── Time horizon ──────────────────────────────────────────────────────
-        horizons = [c.get("time_horizon") for c in all_ctxs if c.get("time_horizon")]
-        horizon_counts    = Counter(horizons)
-        dominant_horizon  = horizon_counts.most_common(1)[0][0] if horizon_counts else None
-
-        # ── Thesis keyword mining ─────────────────────────────────────────────
-        all_thesis = " ".join(c.get("thesis", "") for c in all_ctxs if c.get("thesis"))
-        kw_list    = [
+        # Thesis keywords from holdings
+        all_thesis = " ".join(c.thesis or "" for c in contexts if c.thesis)
+        kw_list = [
             "growth", "value", "turnaround", "dividend", "moat", "technology",
             "banking", "infrastructure", "consumption", "export", "AI", "automation",
             "debt-free", "promoter buying", "re-rating", "margin expansion", "scalable",
@@ -179,28 +454,101 @@ def _get_investor_dna(user_id: str = "default") -> dict:
         ]
         thesis_keywords = [kw for kw in kw_list if kw.lower() in all_thesis.lower()][:6]
 
+        # ── Sector lookup for view + chat signals ────────────────────────────
+        all_interest_tickers = list(set(clicked_not_held + searched_tickers + chatbot_tickers))
+        _ticker_to_sector: dict = {}
+        if all_interest_tickers:
+            try:
+                from db_connection import get_db as _get_db2
+                _db2 = _get_db2()
+                _ph2 = ",".join(["?" for _ in all_interest_tickers])
+                _rows2 = _db2.execute(
+                    f"SELECT symbol, sector FROM companies WHERE symbol IN ({_ph2})",
+                    all_interest_tickers,
+                ).fetchall()
+                _ticker_to_sector = {r[0]: r[1] for r in _rows2 if r[1]}
+            except Exception as _e:
+                print(f"[brief] sector lookup for bias: {_e}")
+
+        _seen_vs: set = set()
+        view_sectors: list = []
+        for _t in (clicked_not_held + searched_tickers):
+            _s = _ticker_to_sector.get(_t)
+            if _s and _s not in _seen_vs:
+                _seen_vs.add(_s)
+                view_sectors.append(_s)
+
+        _seen_cs: set = set()
+        chat_sectors: list = []
+        for _t in chatbot_tickers:
+            _s = _ticker_to_sector.get(_t)
+            if _s and _s not in _seen_cs:
+                _seen_cs.add(_s)
+                chat_sectors.append(_s)
+
+        # ── Recency timestamps ────────────────────────────────────────────────
+        last_view_at = max(
+            (v.viewed_at for v in click_views if v.viewed_at is not None),
+            default=None,
+        )
+        _chat_ts_raw = max(
+            (c.updated_at for c in contexts if c.updated_at),
+            default=None,
+        )
+        last_chat_at: float | None = None
+        if _chat_ts_raw:
+            try:
+                from datetime import datetime as _dtc
+                if isinstance(_chat_ts_raw, str):
+                    for _fmt in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+                        try:
+                            last_chat_at = _dtc.strptime(_chat_ts_raw, _fmt).timestamp()
+                            break
+                        except ValueError:
+                            continue
+                else:
+                    last_chat_at = float(_chat_ts_raw)
+            except Exception:
+                pass
+
         return {
-            "has_data":         True,
-            "holding_count":    len(holding),
-            "watching_count":   len(watching),
-            "top_sectors":      top_sectors,
-            "dominant_horizon": dominant_horizon,
-            "thesis_keywords":  thesis_keywords,
-            "top_tickers":      [c["ticker"] for c in all_ctxs[:6]],
-            "held_stocks":      [
+            "has_data":                    True,
+            "holding_count":               len(holding),
+            "watching_count":              len(watching),
+            "top_sectors":                 top_sectors_from_holdings,
+            "dominant_horizon":            dominant_horizon,
+            "thesis_keywords":             thesis_keywords,
+            "held_stocks":                 [
                 {
-                    "ticker":       c["ticker"],
-                    "thesis":       c.get("thesis", ""),
-                    "time_horizon": c.get("time_horizon", ""),
-                    "buy_price":    c.get("buy_price"),
+                    "ticker":       c.ticker,
+                    "thesis":       c.thesis or "",
+                    "time_horizon": c.time_horizon or "",
+                    "buy_price":    c.buy_price,
                 }
                 for c in holding[:6]
             ],
-            "watched_stocks": [c["ticker"] for c in watching[:6]],
-            "raw_contexts":   all_ctxs[:10],
+            "watched_stocks":              [c.ticker for c in watching[:6]],
+            # Investment theme & related sectors from behavioral traits
+            "primary_investment_theme":    theme,
+            "related_sector_interests":    related_sectors,
+            "risk_tolerance":              risk_tolerance,
+            "investment_style_scores":     investment_style_scores,
+            "sector_preferences":          sector_preferences,
+            # Click / search engagement signals (last 30 days)
+            "recently_clicked_tickers":   clicked_not_held[:10],
+            "recently_searched_tickers":  searched_tickers[:10],
+            # Cross-signal pattern analysis
+            "interest_pattern":           interest_pattern,
+            # Held tickers to EXCLUDE from recommendations
+            "all_held_tickers":           all_held_tickers,
+            # Sector bias signals (new — used by _compute_sector_bias)
+            "view_sectors":               view_sectors,
+            "chat_sectors":               chat_sectors,
+            "last_view_at":               last_view_at,
+            "last_chat_at":               last_chat_at,
         }
     except Exception as e:
-        print(f"[brief] investor DNA error: {e}")
+        print(f"[brief] investor DNA error: {e}", flush=True)
         return {"has_data": False}
 
 
@@ -242,20 +590,22 @@ def _generate_personalised_content(
     Falls back to safe defaults if Claude is unavailable.
     """
     # ── Fallback defaults (used if Claude call fails) ─────────────────────────
+    primary_theme_label = dna.get("primary_investment_theme", "Equity Researcher").title()
     fallback = {
-        "dna_label":            "Equity Researcher",
+        "dna_label":            primary_theme_label,
         "dna_traits":           [
-            f"Tracks {', '.join(dna.get('top_sectors', ['equities'])[:2])}",
-            dna.get("dominant_horizon", "Long-term mindset").capitalize() if dna.get("dominant_horizon") else "Fundamentals-first approach",
+            f"Focuses on {dna.get('primary_investment_theme', ', '.join(dna.get('top_sectors', ['equities'])[:2]))}",
+            f"{dna.get('dominant_horizon', 'Medium-term').capitalize()} horizon investor" if dna.get("dominant_horizon") else "Fundamentals-driven approach",
+            f"Interested in {', '.join(dna.get('related_sector_interests', [])[:2]) or 'multiple sectors'}" if dna.get("related_sector_interests") else "Diversified investor",
         ],
         "intro":                (
-            f"Good morning, {user_name}! Here's your ERA brief for today. "
-            f"Markets opened with the following macro backdrop — "
-            f"scan through for ideas that match your current watchlist."
+            f"Good morning, {user_name}! Your {primary_theme_label.lower()} brief for today. "
+            f"Markets opened with tailwinds for {dna.get('primary_investment_theme', 'your portfolio')} — "
+            f"we've flagged ideas aligned to your theme below."
         ),
-        "qarp_rationale":       "These are quality businesses trading in their fair-value zone — solid fundamentals with room to grow.",
-        "momentum_rationale":   "Consistent EPS and revenue growers with healthy balance sheets, riding sector tailwinds.",
-        "dips_rationale":       "Quality names that slipped yesterday — potential entry opportunities if your thesis still holds.",
+        "qarp_rationale":       f"Quality businesses in your {dna.get('primary_investment_theme', 'target')} wheelhouse — solid fundamentals with room to grow.",
+        "momentum_rationale":   f"Consistent growers riding {', '.join(dna.get('related_sector_interests', [])[:2]) or 'sector'} tailwinds — your style.",
+        "dips_rationale":       f"Quality names matching your theme that slipped yesterday — entry opportunities if thesis still holds.",
         "whatsapp_bullets":     None,  # will be built separately
     }
 
@@ -276,6 +626,36 @@ def _generate_personalised_content(
     ) or "none"
 
     watched_summary = ", ".join(dna.get("watched_stocks", [])[:5]) or "none"
+
+    # NEW: Extract investment theme and related sectors
+    primary_theme = dna.get("primary_investment_theme") or "general equities"
+    related_sectors_str = ", ".join(dna.get("related_sector_interests", [])) or "none"
+    risk_tolerance = dna.get("risk_tolerance") or "moderate"
+
+    # ── Click / search signals for pattern-aware personalisation ─────────────
+    recently_clicked = dna.get("recently_clicked_tickers", [])
+    recently_searched = dna.get("recently_searched_tickers", [])
+    pattern          = dna.get("interest_pattern", {})
+    all_held         = dna.get("all_held_tickers", [])
+
+    click_str        = ", ".join(recently_clicked[:8]) or "none"
+    search_str       = ", ".join(recently_searched[:8]) or "none"
+    held_exclude_str = ", ".join(all_held[:15]) if all_held else "none"
+
+    if pattern.get("has_pattern"):
+        pattern_str = (
+            f"STRONG PATTERN ({pattern.get('confidence','').upper()}): User shows concentrated "
+            f"interest in {pattern['dominant_sector']} sector "
+            f"({pattern.get('top_sector_pct', '?')}% of weighted interactions across clicks + "
+            f"searches + chatbot). PRIORITIZE stocks from this sector and its ecosystem peers."
+        )
+    else:
+        pattern_str = (
+            f"NO DOMINANT SECTOR PATTERN yet — interests spread across sectors. "
+            f"Give equal weight to: clicked stocks ({click_str[:80]}) and "
+            f"chatbot-discussed stocks. Find a common investment angle (growth/value/dividend) "
+            f"across the user's varied interests."
+        )
 
     qarp_picks = ", ".join(
         f"{s['symbol']} ({s.get('sector','?')[:12]}, PE {s.get('pe','?')}x, ROE {s.get('roe','?')}%)"
@@ -299,12 +679,17 @@ def _generate_personalised_content(
     prompt = f"""You are writing a hyper-personalised morning investment brief for {user_name}.
 
 INVESTOR PROFILE:
+- Primary investment theme: {primary_theme}
+- Related sectors they're interested in: {related_sectors_str}
+- Risk tolerance: {risk_tolerance}
 - Sectors of interest: {', '.join(dna.get('top_sectors', [])) or 'general'}
 - Time horizon: {dna.get('dominant_horizon') or 'not specified'}
 - Thesis themes they care about: {', '.join(dna.get('thesis_keywords', [])) or 'fundamentals'}
 - Stocks currently held: {held_summary}
 - Stocks on watchlist: {watched_summary}
-- Recent searches: {', '.join(dna.get('top_tickers', [])) or 'none'}
+- Recently CLICKED/VIEWED stocks (last 30 days): {click_str}
+- Recently SEARCHED stocks (last 30 days): {search_str}
+- Cross-signal interest pattern: {pattern_str}
 
 TODAY'S DATA:
 - Macro: {macro_summary}
@@ -316,21 +701,32 @@ TODAY'S DATA:
 Write a JSON response (no markdown, no backticks) with these exact keys:
 
 {{
-  "dna_label": "3-5 word personality label e.g. 'Long-Term Quality Compounder' or 'GARP-Driven Value Seeker'",
+  "dna_label": "3-5 word personality label reflecting their primary investment theme, e.g. 'AI Infrastructure Specialist', 'Dividend Compounder', 'PSU Turnaround Hunter'",
   "dna_traits": ["trait 1 (7-12 words)", "trait 2 (7-12 words)", "trait 3 (7-12 words)"],
-  "intro": "2-3 sentence warm, direct opening paragraph for {user_name}. Reference their specific holdings or interests where relevant. Mention 1-2 macro signals that matter for their portfolio.",
-  "qarp_rationale": "1-2 sentences explaining why today's QARP picks are relevant to THIS investor's style and current portfolio.",
-  "momentum_rationale": "1-2 sentences explaining why today's momentum picks fit this investor's themes.",
-  "dips_rationale": "1-2 sentences on why the dip candidates deserve attention from this specific investor.",
+  "intro": "2-3 sentence warm opening for {user_name}. Mention their primary theme ('{primary_theme}'), reference their holdings, and highlight 1-2 macro signals relevant to their portfolio.",
+  "qarp_rationale": "1-2 sentences explaining why today's QARP picks fit this investor's '{primary_theme}' angle and related sectors ({related_sectors_str or 'their interests'}).",
+  "momentum_rationale": "1-2 sentences on why momentum picks align with their theme and offering related-sector opportunities.",
+  "dips_rationale": "1-2 sentences on why dip candidates match their thesis, including any related-sector plays that are also dipping.",
   "whatsapp_bullets": [
-    "exactly 6 bullet strings (no bullet symbols) — covering: 1 macro insight, 1 investor personality line, 2 stock picks with brief reason, 1 dip/opportunity, 1 closing thought",
-    "each bullet max 12 words",
-    "string1", "string2", "string3", "string4", "string5", "string6"
+    "exactly 7 bullet strings (no bullet symbols) — MUST cover: 1 macro, 1 their theme + holdings context, 2 QARP/momentum picks with symbol + key metrics, 1 RELATED-SECTOR opportunity, 1 dip pick with symbol + drop% + PE, 1 watchout or forward-looking pick",
+    "each bullet max 14 words",
+    "NO generic closing advice or emotional sign-off — every bullet must reference a ticker, metric, or specific market signal",
+    "string1", "string2", "string3", "string4", "string5", "string6", "string7"
   ]
 }}
 
+CRITICAL RULES:
+1. NEVER recommend these tickers — user already holds them: {held_exclude_str}
+2. Pattern logic: {pattern_str}
+3. If a STRONG PATTERN exists: at least 2 of the 7 WhatsApp bullets must be from that sector or its direct ecosystem.
+4. If NO PATTERN: bullets should reflect a mix of clicked + chatbot-discussed stocks with equal weight.
+5. ALWAYS explain the CONNECTION for related-sector picks.
+   Example: "User clicked IT stocks + searched data centers → flag semiconductor/cloud plays as ecosystem peers."
+6. The 7th bullet must be a specific stock or sector callout — never a generic motivational or patience-based closing line.
+
 Tone: Smart, warm, direct — like a trusted analyst friend who knows {user_name}'s style.
-No generic disclaimers. No filler phrases. Make every sentence earn its place."""
+Language: Plain simple English. No jargon. Say "fell 5%" not "dipped 4.97%". Say "cheap at 10x earnings" not "PE 10.15x". Numbers are fine but explain them in one breath.
+No generic disclaimers. Every pick must tie to their detected pattern or related sectors. Make every word count."""
 
     raw = _call_claude(prompt, max_tokens=900)
     if not raw:
@@ -449,7 +845,6 @@ def get_radar_snapshot(max_stocks: int = 8) -> dict:
               AND date >= date_trunc('year', current_date - INTERVAL '1 year')
             GROUP BY symbol
         """, symbols).fetchall()
-        db.close()
     except Exception as e:
         print(f"[radar] DB query failed: {e}")
         fin_rows, w52_rows = [], []
@@ -730,7 +1125,7 @@ def build_html(
 
     # ── Stock tables ──────────────────────────────────────────────────────────
     qarp_html = _stock_table(
-        qarp[:cfg["morning_brief"]["quality_ideas"]["count"]],
+        qarp[:cfg["morning_brief"].get("sector_picks", {}).get("count", 6)],
         [
             ("symbol",            "Symbol"),
             ("company_name",      "Company"),
@@ -745,7 +1140,7 @@ def build_html(
         ],
     )
     mom_html = _stock_table(
-        momentum[:cfg["morning_brief"]["momentum_ideas"]["count"]],
+        momentum[:cfg["morning_brief"].get("sector_picks", {}).get("count", 6)],
         [
             ("symbol",        "Symbol"),
             ("company_name",  "Company"),
@@ -865,20 +1260,17 @@ def build_whatsapp(
 
     # ── Use Claude-generated bullets if available ─────────────────────────────
     if bullets and len(bullets) >= 4:
-        dna_label   = n.get("dna_label", "")
-        dna_line    = f"You're a _{dna_label}_. Here's what matters for you today:\n" if dna_label else ""
         bullet_text = "\n".join(f"• {b}" for b in bullets[:7])
 
         return (
-            f"🌅 *ERA Morning Brief — {today_str}*\n"
+            f"🌅 *Instrynsic Morning Brief — {today_str}*\n"
             f"Good morning, {user_name}!\n\n"
-            f"{dna_line}"
             f"{bullet_text}\n\n"
-            f"_Full brief in your email. Not investment advice._"
+            f"_Not investment advice._"
         )
 
     # ── Fallback: rule-based compact brief ───────────────────────────────────
-    lines = [f"🌅 *ERA Morning Brief — {today_str}*", f"Good morning, {user_name}!", ""]
+    lines = [f"🌅 *Instrynsic Morning Brief — {today_str}*", f"Good morning, {user_name}!", ""]
 
     if macro:
         lines.append("*📊 Macro*")
@@ -914,21 +1306,23 @@ def build_whatsapp(
             lines.append(f"  • *{s['symbol']}* {chg}% · PE {s['pe']}x · ROE {s['roe']}%")
         lines.append("")
 
-    lines.append("_Full brief in your email. Not investment advice._")
+    lines.append("_Not investment advice._")
     return "\n".join(lines)
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
-def run():
+def run(user_id: str = None, whatsapp_to: str = None):
     cfg  = load_cfg()
     mb   = cfg["morning_brief"]
 
     print(f"[morning_brief] Starting — {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
 
-    # ── User name ─────────────────────────────────────────────────────────────
-    name = _get_user_name(cfg)
-    print(f"[morning_brief] User name: {name}")
+    # ── User name + ID ────────────────────────────────────────────────────────
+    if not user_id:
+        user_id = cfg.get("user", {}).get("email", "default")
+    name = _get_user_name(cfg, user_id)
+    print(f"[morning_brief] User name: {name}  (id={user_id[:8]})")
 
     # ── Macro ─────────────────────────────────────────────────────────────────
     macro = []
@@ -937,23 +1331,39 @@ def run():
         macro = get_macro_pulse(mb["macro"]["indices"])
         print(f"[morning_brief] Macro: {len(macro)} indices fetched")
 
-    # ── Stock picks ───────────────────────────────────────────────────────────
+    # ── Investor DNA (fetched early to inform stock picks) ───────────────────
+    print("[morning_brief] Deriving investor DNA…")
+    dna = _get_investor_dna(user_id)
+    primary_sectors, secondary_sectors = _compute_sector_bias(dna)
+    print(f"[morning_brief] DNA: has_data={dna.get('has_data')}, "
+          f"holding={dna.get('holding_count', 0)}")
+    print(f"[morning_brief] Sector bias: primary={primary_sectors[:4]}, "
+          f"secondary={secondary_sectors[:4]} "
+          f"(view_at={dna.get('last_view_at')}, chat_at={dna.get('last_chat_at')})")
+
+    # ── Stock picks (sector-biased by view/chat overlap + recency) ────────────
+    recently_seen = _get_recently_recommended(user_id, days=mb.get("exclude_recent_days", 7))
+    sector_cfg = mb.get("sector_picks", {})
+
     qarp = []
-    if mb["quality_ideas"]["enabled"]:
+    if sector_cfg.get("enabled", True):
         print("[morning_brief] Fetching QARP ideas…")
-        qarp = quality_at_reasonable_price(mb["quality_ideas"]["criteria"])
+        qarp = quality_at_reasonable_price(sector_cfg, symbol_exclude=recently_seen or None)
+        qarp = _bias_by_sectors(qarp, primary_sectors, secondary_sectors, sector_cfg.get("count", 6))
         print(f"[morning_brief] QARP: {len(qarp)} candidates")
 
     momentum = []
-    if mb["momentum_ideas"]["enabled"]:
+    if sector_cfg.get("enabled", True):
         print("[morning_brief] Fetching momentum compounders…")
-        momentum = momentum_compounders(mb["momentum_ideas"]["criteria"])
+        momentum = momentum_compounders(sector_cfg, symbol_exclude=recently_seen or None)
+        momentum = _bias_by_sectors(momentum, primary_sectors, secondary_sectors, sector_cfg.get("count", 6))
         print(f"[morning_brief] Momentum: {len(momentum)} candidates")
 
     dips = []
-    if mb["yesterday_dips"]["enabled"]:
+    if mb.get("yesterday_dips", {}).get("enabled", True):
         print("[morning_brief] Fetching yesterday's dips…")
-        dips = yesterday_dip_candidates(mb["yesterday_dips"])
+        dips = yesterday_dip_candidates(mb["yesterday_dips"], symbol_exclude=recently_seen or None)
+        dips = _bias_by_sectors(dips, primary_sectors, secondary_sectors, mb["yesterday_dips"].get("count", 4))
         print(f"[morning_brief] Dips: {len(dips)} candidates")
 
     # ── Log picks to recommendations DB ──────────────────────────────────────
@@ -964,14 +1374,6 @@ def run():
     print("[morning_brief] Building personalised radar…")
     radar = get_radar_snapshot(max_stocks=8)
     print(f"[morning_brief] Radar: source={radar['source']} | {len(radar['stocks'])} stocks")
-
-    # ── Investor DNA ──────────────────────────────────────────────────────────
-    print("[morning_brief] Deriving investor DNA…")
-    user_id = cfg.get("user", {}).get("email", "default")
-    dna = _get_investor_dna(user_id)
-    print(f"[morning_brief] DNA: has_data={dna['has_data']}, "
-          f"holding={dna.get('holding_count', 0)}, "
-          f"sectors={dna.get('top_sectors', [])}")
 
     # ── Claude narrative ──────────────────────────────────────────────────────
     print("[morning_brief] Generating personalised narrative with Claude…")
@@ -1012,9 +1414,11 @@ def run():
         print("[morning_brief] Sending email…")
         send_email(subject, html)
 
+    wa_status = "skipped"
     if mb["delivery"]["whatsapp"]:
         print("[morning_brief] Sending WhatsApp…")
-        ok = send_whatsapp(wa_text)
+        ok = send_whatsapp(wa_text, to=whatsapp_to)
+        wa_status = "sent" if ok else "failed"
         if not ok:
             print(
                 "[morning_brief] ⚠️  WhatsApp FAILED — common causes:\n"
@@ -1024,8 +1428,14 @@ def run():
                 "  3. Verify PLIVO_AUTH_ID, PLIVO_AUTH_TOKEN, PLIVO_WHATSAPP_FROM in .env\n"
             )
 
+    _log_brief_to_db(user_id, narrative, wa_text, qarp, momentum, dips, wa_status)
     print(f"[morning_brief] Done — {datetime.now().strftime('%H:%M:%S')}")
 
 
 if __name__ == "__main__":
-    run()
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--user-id", default=None, help="Postgres user UUID")
+    ap.add_argument("--phone",   default=None, help="WhatsApp recipient e.g. +919148942902")
+    a = ap.parse_args()
+    run(user_id=a.user_id, whatsapp_to=a.phone)

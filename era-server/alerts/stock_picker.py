@@ -472,7 +472,7 @@ def _reason(s):
     return label + " | ".join(parts)
 
 
-def sector_quality_picks(cfg, symbol_filter=None):
+def sector_quality_picks(cfg, symbol_filter=None, symbol_exclude=None):
     """
     Sector-aware 5-pillar composite scoring.
 
@@ -500,6 +500,10 @@ def sector_quality_picks(cfg, symbol_filter=None):
         "AND symbol IN ({})".format(",".join("'{}'".format(s) for s in symbol_filter))
         if symbol_filter else ""
     )
+    excl_clause = (
+        "AND symbol NOT IN ({})".format(",".join("'{}'".format(s) for s in symbol_exclude))
+        if symbol_exclude else ""
+    )
 
     sql = (
         _CTE
@@ -507,6 +511,7 @@ def sector_quality_picks(cfg, symbol_filter=None):
         + "WHERE net_profit > 0\n"
         + "  AND market_cap_cr >= {}\n".format(min_mcap)
         + "  {}\n".format(sym_clause)
+        + "  {}\n".format(excl_clause)
         + "ORDER BY market_cap_cr DESC\n"
     )
 
@@ -611,12 +616,16 @@ _DIP_CTE = (
 )
 
 
-def yesterday_dip_candidates(cfg, symbol_filter=None):
+def yesterday_dip_candidates(cfg, symbol_filter=None, symbol_exclude=None):
     """Quality stocks that fell yesterday -- potential snap-back plays."""
     c = cfg
     sym_clause = (
         "AND s.symbol IN ({})".format(",".join("'{}'".format(s) for s in symbol_filter))
         if symbol_filter else ""
+    )
+    excl_clause = (
+        "AND s.symbol NOT IN ({})".format(",".join("'{}'".format(s) for s in symbol_exclude))
+        if symbol_exclude else ""
     )
     sql = (
         _DIP_CTE
@@ -642,11 +651,24 @@ def yesterday_dip_candidates(cfg, symbol_filter=None):
         + "  AND ROUND((s.price - prev_close.prev_close) / NULLIF(prev_close.prev_close, 0) * 100, 2)\n"
         + "      <= -{}\n".format(c.get("min_drop_pct", 3.0))
         + "  {}\n".format(sym_clause)
+        + "  {}\n".format(excl_clause)
         + "ORDER BY day_change_pct ASC\n"
         + "LIMIT {}\n".format(c.get("count", 4))
     )
     conn = get_db()
     return _rows_to_dicts(conn.execute(sql))
+
+
+def quality_at_reasonable_price(cfg, symbol_filter=None, symbol_exclude=None):
+    """Alias for sector_quality_picks — used by morning_brief.py."""
+    return sector_quality_picks(cfg, symbol_filter=symbol_filter, symbol_exclude=symbol_exclude)
+
+
+def momentum_compounders(cfg, symbol_filter=None, symbol_exclude=None):
+    """Growth-style sector picks (eps_growth + revenue momentum weighted higher)."""
+    growth_cfg = dict(cfg)
+    growth_cfg["style"] = "growth"
+    return sector_quality_picks(growth_cfg, symbol_filter=symbol_filter, symbol_exclude=symbol_exclude)
 
 
 def quality_universe(cfg):

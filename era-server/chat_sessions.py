@@ -500,7 +500,7 @@ def extract_behavior_from_messages(messages: list, ticker: str) -> dict | None:
         ticker_line = f"Stock discussed: {ticker}\n" if ticker else ""
         prompt = (
             f"{ticker_line}"
-            f"Analyze this investor's behavior from the conversation below. "
+            f"Analyze this investor's behavior and investment themes from the conversation below. "
             f"Return ONLY a valid JSON object. Use null for any field where there is insufficient evidence.\n\n"
             f"Fields to extract:\n"
             f"- risk_tolerance: \"Conservative\" | \"Moderate\" | \"Aggressive\" | null\n"
@@ -516,7 +516,12 @@ def extract_behavior_from_messages(messages: list, ticker: str) -> dict | None:
             f"- portfolio_behavior: avg_holding_period_years (float), "
             f"portfolio_turnover (\"low\"|\"medium\"|\"high\"), "
             f"cash_preference (\"low\"|\"medium\"|\"high\"), "
-            f"diversification_preference (\"low\"|\"medium\"|\"high\")\n\n"
+            f"diversification_preference: a JSON object (not a plain string) with exactly these 3 keys: "
+            f"{{\"preference\": \"low|medium|high\", "
+            f"\"primary_theme\": \"their core investment angle e.g. AI infrastructure plays / "
+            f"dividend aristocrats / PSU turnarounds / high-growth tech / valuation arbitrage — or null\", "
+            f"\"related_sectors\": \"comma-separated sectors they'd also be interested in based on their theme "
+            f"e.g. data_centers,semiconductors,cloud_infra — or null\"}}\n\n"
             f"Return flat JSON with keys matching the DB column names exactly:\n"
             f"risk_tolerance, panic_sell_score, fomo_score, conviction_score, patience_score, "
             f"averaging_down_score, profit_booking_score, concentration_preference, "
@@ -575,7 +580,12 @@ def extract_behavior_from_messages(messages: list, ticker: str) -> dict | None:
             "avg_holding_period_years":   result.get("avg_holding_period_years"),
             "portfolio_turnover":         result.get("portfolio_turnover"),
             "cash_preference":            result.get("cash_preference"),
-            "diversification_preference": result.get("diversification_preference"),
+            # Stored as JSON string — packs diversification level + primary_theme + related_sectors
+            "diversification_preference": (
+                json.dumps(result["diversification_preference"])
+                if isinstance(result.get("diversification_preference"), dict)
+                else result.get("diversification_preference")
+            ),
         }
     except json.JSONDecodeError as e:
         print(f"[Sessions] extract_behavior JSON error: {e}", flush=True)

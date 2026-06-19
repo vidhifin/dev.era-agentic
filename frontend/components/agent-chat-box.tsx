@@ -101,6 +101,33 @@ export function AgentChatBox({
     }
   }, [messages, isLoading]);
 
+  // Fire-and-forget: close the active session so memory extraction runs.
+  // Uses sendBeacon so it survives tab close (browser queues it even during unload).
+  function endSession() {
+    const sid = sessionIdRef.current;
+    if (!sid) return;
+    const body = JSON.stringify({ session_id: sid, ticker, anon_id: getAnonId() });
+    const sent = typeof navigator !== "undefined" && navigator.sendBeacon
+      ? navigator.sendBeacon("/api/era/chat/end_session", new Blob([body], { type: "application/json" }))
+      : false;
+    // Fallback for browsers that block sendBeacon (e.g. Firefox with strict tracking protection)
+    if (!sent) {
+      fetch("/api/era/chat/end_session", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body, keepalive: true, credentials: "include",
+      }).catch(() => {});
+    }
+  }
+
+  // End session when the browser tab is closed or the page is refreshed.
+  useEffect(() => {
+    const handler = () => endSession();
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ticker]);
+
+
   // Recent-chats list (server-persisted).
   const loadHistory = useCallback(async () => {
     if (!withHistory) return;
