@@ -72,8 +72,8 @@ function getAnonId(): string {
 const activeKey = (t: string) => `era_chat_active_${t || "GLOBAL"}`;
 
 export function AgentChatBox({
-  ticker = "", initialQuestion = "", fill = false, withHistory = false,
-}: { ticker?: string; initialQuestion?: string; fill?: boolean; withHistory?: boolean }) {
+  ticker = "", initialQuestion = "", fill = false, withHistory = false, onTickerChange,
+}: { ticker?: string; initialQuestion?: string; fill?: boolean; withHistory?: boolean; onTickerChange?: (t: string) => void }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [sources, setSources] = useState<string[]>([]);
   // The company the *conversation* is about. Defaults to the page ticker, but a
@@ -87,10 +87,19 @@ export function AgentChatBox({
   const sessionIdRef = useRef<string>("");
   const newChatRef = useRef<boolean>(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const lastAnswerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [messages]);
+    const last = messages[messages.length - 1];
+    // When an answer finishes, bring the *top* of that answer into view so the
+    // reader starts at the beginning of it — not pinned to the end. While the
+    // user is sending / the assistant is thinking, keep following the bottom.
+    if (last && last.role === "assistant" && !isLoading && lastAnswerRef.current) {
+      lastAnswerRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messages, isLoading]);
 
   // Recent-chats list (server-persisted).
   const loadHistory = useCallback(async () => {
@@ -105,23 +114,29 @@ export function AgentChatBox({
 
   // Restore the active conversation for this ticker (survives close / navigation).
   useEffect(() => {
-    setChatTicker(ticker);   // new page ticker → conversation is about it again
     try {
       const raw = localStorage.getItem(activeKey(ticker));
       if (raw) {
         const s = JSON.parse(raw);
         setMessages(Array.isArray(s.messages) ? s.messages : []);
         setSources(Array.isArray(s.sources) ? s.sources : []);
+        // A restored conversation keeps the company it was actually about.
+        setChatTicker((s.chatTicker || ticker || "").toUpperCase());
         sessionIdRef.current = s.sessionId || "";
         newChatRef.current = !(s.messages && s.messages.length);
         setSuggestions([]);
         return;
       }
     } catch { /* ignore */ }
+    setChatTicker(ticker);   // fresh page → conversation is about the page ticker
     setMessages([]); setSources([]); setSuggestions([]);
     sessionIdRef.current = ""; newChatRef.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ticker]);
+
+  // Surface the active conversation's company to the parent (e.g. the floating
+  // chat header) so it never shows a stale page ticker.
+  useEffect(() => { onTickerChange?.(chatTicker); }, [chatTicker, onTickerChange]);
 
   // Persist the active conversation as it changes.
   useEffect(() => {
@@ -129,10 +144,10 @@ export function AgentChatBox({
       if (messages.length === 0 && !sessionIdRef.current) {
         localStorage.removeItem(activeKey(ticker));
       } else {
-        localStorage.setItem(activeKey(ticker), JSON.stringify({ messages, sources, sessionId: sessionIdRef.current }));
+        localStorage.setItem(activeKey(ticker), JSON.stringify({ messages, sources, sessionId: sessionIdRef.current, chatTicker }));
       }
     } catch { /* ignore */ }
-  }, [messages, sources, ticker]);
+  }, [messages, sources, ticker, chatTicker]);
 
   useEffect(() => { loadHistory(); }, [loadHistory]);
 
@@ -152,25 +167,31 @@ export function AgentChatBox({
     if (isLoading) return;
     setIsLoading(true);
     try {
-      const r = await api.get<{ session_id?: string; messages?: { role: string; content: string }[] }>(
+      const r = await api.get<{ session_id?: string; ticker?: string; messages?: { role: string; content: string }[] }>(
         `/api/era/session/${encodeURIComponent(id)}?anon_id=${encodeURIComponent(getAnonId())}`,
       );
       const msgs: Message[] = (r.messages || []).map((m) => ({
         role: m.role === "user" ? "user" : "assistant",
         message: m.content,
       }));
+      // The server's stored ticker is authoritative; fall back to the list hint
+      // or the page ticker only if it's missing.
+      const convoTicker = (r.ticker || sessTicker || ticker || "").toUpperCase();
       setMessages(msgs);
       setSources([]); setSuggestions([]);
-      setChatTicker(sessTicker || ticker);
+      setChatTicker(convoTicker);
       sessionIdRef.current = r.session_id || id;
       newChatRef.current = false;
+      // Refresh follow-up suggestions against THIS conversation's company.
+      if (convoTicker) fetchSuggestions(convoTicker);
     } catch { /* non-fatal */ } finally { setIsLoading(false); }
   };
 
-  const fetchSuggestions = async () => {
+  const fetchSuggestions = async (forTicker?: string) => {
+    const t = forTicker ?? chatTicker;
     try {
       const r = await api.get<{ questions?: string[] }>(
-        `/api/era/suggested_questions?ticker=${encodeURIComponent(chatTicker)}&anon_id=${encodeURIComponent(getAnonId())}`,
+        `/api/era/suggested_questions?ticker=${encodeURIComponent(t)}&anon_id=${encodeURIComponent(getAnonId())}`,
       );
       setSuggestions(Array.isArray(r.questions) ? r.questions.slice(0, 4) : []);
     } catch { /* non-fatal */ }
@@ -301,7 +322,11 @@ export function AgentChatBox({
               </div>
             )}
             {messages.map((msg, index) => (
-              <div key={index} className={cn("flex gap-3", msg.role === "user" ? "justify-end" : "justify-start")}>
+              <div
+                key={index}
+                ref={msg.role === "assistant" && index === messages.length - 1 ? lastAnswerRef : undefined}
+                className={cn("flex gap-3 scroll-mt-4", msg.role === "user" ? "justify-end" : "justify-start")}
+              >
                 {msg.role === "assistant" && (
                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/20 text-accent"><Bot className="h-4 w-4" /></div>
                 )}

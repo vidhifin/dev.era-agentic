@@ -40,4 +40,14 @@ run_job() {
 # Run from $REPO so `import db_config` resolves regardless of the cron's cwd.
 live_db() { ( cd "$REPO" && "$PY" -c "import db_config; print(db_config.resolve_live_db())" ); }
 
-notify() { bash "$REPO/notify_slack.sh" "$@" 2>/dev/null || true; }
+# The Data-Ops WORKER is now the SINGLE Slack notifier for every data_runs job
+# completion (data_worker._notify_slack → #era-data-quality), so cron .sh wrappers
+# that enqueue via run_job no longer post their own summary — that would
+# double-post. notify() is therefore a no-op unless ERA_CRON_SLACK=1 (kept as an
+# escape hatch for a wrapper that wants to add extra context, e.g. an S3 path).
+# NOTE: cron_notify.sh is a SEPARATE path for non-data-run python crons
+# (calendar/macro/picks/portfolios) the worker never sees — it still notifies.
+notify() {
+  [ "${ERA_CRON_SLACK:-0}" = "1" ] || return 0
+  bash "$REPO/notify_slack.sh" "$@" 2>/dev/null || true
+}

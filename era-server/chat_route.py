@@ -1878,7 +1878,7 @@ def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str], list[di
             JOIN doc_registry dr ON dc.doc_id = dr.doc_id
             WHERE dc.symbol = ? AND dr.status = 'ingested'
             ORDER BY score DESC
-            LIMIT 8
+            LIMIT 12
         """, [embedding, ticker.upper()]).fetchall()
 
         relevant = [r for r in rows if r[5] >= 0.28]
@@ -1897,8 +1897,8 @@ def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str], list[di
                 FROM doc_chunks dc JOIN doc_registry dr ON dc.doc_id = dr.doc_id
                 WHERE dc.symbol = ? AND dr.status = 'ingested'
                   AND regexp_matches(dc.text, ?)
-                ORDER BY (dr.doc_type = 'annual_report') DESC, dc.chunk_idx
-                LIMIT 4
+                ORDER BY dr.doc_date DESC NULLS LAST, dc.chunk_idx
+                LIMIT 6
             """, [ticker.upper(), _KW]).fetchall()
         except Exception:
             kw_rows = []
@@ -2337,11 +2337,19 @@ async def era_chat(req: ChatRequest, request: Request):
     inferred_ticker = ""
     effective_ticker = ticker  # ticker from URL/context
 
-    if not effective_ticker and db_available():
-        inferred_ticker  = _extract_stock_from_message(message)
-        effective_ticker = inferred_ticker
-        if inferred_ticker:
-            print(f"[Chat] Inferred ticker '{inferred_ticker}' from message", flush=True)
+    # The conversation's true subject must drive ALL context (valuation, financials,
+    # documents). A company explicitly named in THIS message overrides a stale URL
+    # ticker — e.g. the user opened a CG Power conversation while the page URL still
+    # reads PIDILITIND. Without this, docs/financials target the wrong company.
+    if db_available():
+        _named = _extract_stock_from_message(message)
+        if _named and _named != (effective_ticker or "").upper():
+            if effective_ticker:
+                print(f"[Chat] Ticker override: message names {_named} (URL was {ticker})", flush=True)
+            else:
+                inferred_ticker = _named
+                print(f"[Chat] Inferred ticker '{_named}' from message", flush=True)
+            effective_ticker = _named
 
     if effective_ticker and db_available():
         try:
@@ -2537,24 +2545,24 @@ async def era_chat(req: ChatRequest, request: Request):
     }
     _is_fin_query = any(kw in message.lower() for kw in _FIN_KEYWORDS)
 
-    if _is_fin_query and ticker and db_available():
+    if _is_fin_query and effective_ticker and db_available():
         try:
             fin_row = qry(
                 "SELECT year, revenue, net_profit, ebitda, eps "
                 "FROM financials WHERE symbol=? AND period='annual' "
                 "ORDER BY year DESC LIMIT 1",
-                [ticker]
+                [effective_ticker]
             )
             if fin_row:
                 r = fin_row[0]
-                lines = [f"\n=== {ticker} FINANCIALS FROM DATABASE ==="]
+                lines = [f"\n=== {effective_ticker} FINANCIALS FROM DATABASE ==="]
                 lines.append(f"FY{r[0]}: Revenue ₹{r[1]:,.0f} Cr | PAT ₹{r[2]:,.0f} Cr | "
                              f"EBITDA ₹{r[3]:,.0f} Cr | EPS ₹{r[4]:.2f}")
                 prior_rows = qry(
                     "SELECT year, revenue, net_profit FROM financials "
                     "WHERE symbol=? AND period='annual' AND year < ? "
                     "ORDER BY year DESC LIMIT 2",
-                    [ticker, r[0]]
+                    [effective_ticker, r[0]]
                 )
                 for prev in (prior_rows or []):
                     yoy_rev = ((r[1] - prev[1]) / prev[1] * 100) if prev[1] else 0
@@ -2562,7 +2570,7 @@ async def era_chat(req: ChatRequest, request: Request):
                     lines.append(f"FY{prev[0]}: Revenue ₹{prev[1]:,.0f} Cr ({yoy_rev:+.1f}% YoY) | "
                                  f"PAT ₹{prev[2]:,.0f} Cr ({yoy_pat:+.1f}% YoY)")
                 lines.append(
-                    f"\n⚠️ STRICT RULE: Use ONLY the numbers above for {ticker}. "
+                    f"\n⚠️ STRICT RULE: Use ONLY the numbers above for {effective_ticker}. "
                     "Do NOT use web search or training knowledge for financial figures. "
                     "SOURCE PRIORITY: VALUATION ENGINE > Database financials > Annual report docs. "
                     "For intrinsic value, fair value, DCF, or 'what is this stock worth' questions — "
@@ -2571,16 +2579,16 @@ async def era_chat(req: ChatRequest, request: Request):
                 )
                 lines.append("=== END FINANCIALS ===\n")
                 system_prompt += "\n".join(lines)
-                print(f"[DB] Financials injected for {ticker} (FY{r[0]})", flush=True)
+                print(f"[DB] Financials injected for {effective_ticker} (FY{r[0]})", flush=True)
             else:
-                print(f"[DB] No financials found for {ticker}", flush=True)
+                print(f"[DB] No financials found for {effective_ticker}", flush=True)
         except Exception as e:
-            print(f"[DB] Financials error for {ticker}: {e}", flush=True)
+            print(f"[DB] Financials error for {effective_ticker}: {e}", flush=True)
 
     # ── Annual report / concall RAG — runs BEFORE web search so doc queries don't hit the web ──
     doc_sources: list[str] = []
     doc_citations: list[dict] = []
-    doc_ticker  = _resolve_doc_ticker(message, ticker)
+    doc_ticker  = _resolve_doc_ticker(message, effective_ticker)
     if doc_ticker:
         doc_ctx, doc_sources, doc_citations = _doc_rag_context(doc_ticker, message)
         if doc_ctx:
@@ -2589,8 +2597,8 @@ async def era_chat(req: ChatRequest, request: Request):
         else:
             print(f"[DocRAG] {doc_ticker}: no relevant chunks found", flush=True)
     else:
-        if ticker:
-            print(f"[DocRAG] {ticker}: no indexed docs in era_docs.duckdb", flush=True)
+        if effective_ticker:
+            print(f"[DocRAG] {effective_ticker}: no indexed docs in era_docs.duckdb", flush=True)
 
     # ── Sector / Macro RAG — macro_sector_analysis + macro_outlook + macro_doc_chunks ──
     macro_sources: list[str] = []
@@ -3121,7 +3129,14 @@ async def get_session_detail(session_id: str, anon_id: str = "", request: Reques
         messages = sm.get_session_messages(session_id, user_id)
         if messages is None:
             return JSONResponse(status_code=404, content={"error": "session not found"})
-        return {"session_id": session_id, "messages": messages}
+        # Return the conversation's own ticker so the client targets the right
+        # company's docs/valuation/suggestions — not whatever stock the page URL
+        # happens to show.
+        try:
+            sess_ticker = sm.get_session_ticker(session_id, user_id)
+        except Exception:
+            sess_ticker = ""
+        return {"session_id": session_id, "ticker": sess_ticker, "messages": messages}
     except Exception as e:
         return JSONResponse(status_code=500, content={"error": str(e)[:100]})
 
