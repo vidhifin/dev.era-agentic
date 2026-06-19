@@ -1149,18 +1149,18 @@ def make_doc_id(symbol: str, doc_type: str, url: str) -> str:
 
 
 def get_openai_client(log: logging.Logger) -> OpenAI:
-    key = os.environ.get("OPENAI_API_KEY", "")
+    key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not key:
         # Try .env file in ERA/ parent dir
         env_file = BASE_DIR.parent / ".env"
         if env_file.exists():
             for line in env_file.read_text().splitlines():
                 if line.startswith("OPENAI_API_KEY="):
-                    key = line.split("=", 1)[1].strip().strip('"').strip("'")
-                    # Strip an inline '# comment' (e.g. '...#Dev') — OpenAI keys never
-                    # contain '#', and an unstripped marker yields a 401 invalid_api_key.
-                    key = key.split("#", 1)[0].strip()
+                    key = line.split("=", 1)[1].strip()
                     break
+    # Normalise whichever source: drop surrounding quotes + an inline '# comment'
+    # (e.g. '...#Dev'). OpenAI keys never contain '#'; an unstripped marker → 401.
+    key = key.strip().strip('"').strip("'").split("#", 1)[0].strip()
     if not key:
         log.error("OPENAI_API_KEY not set. Export it or add to ERA/.env")
         sys.exit(1)
