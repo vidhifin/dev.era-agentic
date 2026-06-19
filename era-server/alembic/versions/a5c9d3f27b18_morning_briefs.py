@@ -1,6 +1,6 @@
 """morning_briefs — log of WhatsApp morning brief sends per user
 
-Revision ID: g5c9d3f27b18
+Revision ID: a5c9d3f27b18
 Revises: f4b8c2e16a07
 Create Date: 2026-06-19
 
@@ -9,11 +9,9 @@ Used to exclude recently-recommended tickers from future picks and for audit.
 """
 from typing import Sequence, Union
 
-import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
 from alembic import op
 
-revision: str = 'g5c9d3f27b18'
+revision: str = 'a5c9d3f27b18'
 down_revision: Union[str, None] = 'f4b8c2e16a07'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
