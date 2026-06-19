@@ -395,20 +395,28 @@ def _notify_slack(label: str, status: str, env: str, job_type: str, run_id: str,
         return
     icon = {"success": ":white_check_mark:", "failed": ":x:",
             "needs_review": ":memo:"}.get(status, ":information_source:")
-    parts = [f"{icon} *ERA data run — {label}* `{status}` ({env})",
-             f"job=`{job_type}` id=`{run_id[:8]}`"]
+    # Blocks are joined with BLANK LINES (double newline) for readability in Slack.
+    blocks = [f"{icon} *ERA data run — {label}*   `{status}`  ·  {env}"]
+    meta = f"job `{job_type}`  ·  id `{run_id[:8]}`"
     if dur_s is not None:
-        parts[-1] += f" dur={dur_s:.0f}s"
+        meta += f"  ·  {dur_s:.0f}s"
+    blocks.append(meta)
     extra = []
     if rows_fetched is not None:
-        extra.append(f"fetched={rows_fetched}")
+        extra.append(f"fetched *{rows_fetched}*")
     if rows_affected is not None:
-        extra.append(f"affected={rows_affected}")
+        extra.append(f"affected *{rows_affected}*")
     if extra:
-        parts.append(" ".join(extra))
-    if error:
-        parts.append(f"error: {error[:300]}")
-    text = "\n".join(parts)
+        blocks.append("results: " + "  ·  ".join(extra))
+    # Critical outcomes are highlighted, not buried in a trailing line.
+    if status == "failed":
+        blocks.append(f":rotating_light: *FAILED* — {error[:400]}" if error
+                      else ":rotating_light: *FAILED* — see run log")
+    elif status == "needs_review":
+        blocks.append(":warning: *Needs review* — approve/reject in Admin → Data Ops")
+    elif error:
+        blocks.append(f"note: {error[:300]}")
+    text = "\n\n".join(blocks)
     try:
         import json as _j
         import requests as _rq
