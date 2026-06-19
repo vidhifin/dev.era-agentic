@@ -31,6 +31,7 @@ on:
       - 'apply_edit.py'
       - 'cap_refresh.py'
       - 'build_macro_data.py'
+      - 'ecosystem.worker.cjs'
   workflow_dispatch:
 
 concurrency:
@@ -55,7 +56,6 @@ jobs:
           port: 22
           command_timeout: 30m
           script_stop: true
-          debug: true
           script: |
             set -e
             export PYENV_ROOT="$HOME/.pyenv"
@@ -92,26 +92,21 @@ jobs:
             # missing EXIT/SKIP), breaking the build non-deterministically.
             ( cd frontend && export npm_config_cache="$HOME/.npm-dev" && rm -rf node_modules package-lock.json && npm cache clean --force && npm install && npm run build )
 
-            # ecosystem.config.cjs infers role=dev from the ~/era-dev path.
-            # Phase 1 (pipeline isolation): the WEB procs reload every deploy, but the
-            # data WORKER is restarted ONLY when PIPELINE code actually changed — so a
-            # frontend/backend-only push never interrupts an in-flight data job. When it
-            # IS restarted it drains gracefully (data_worker._on_signal: stop claiming,
-            # let in-flight finish up to 60s, then exit). In-flight jobs also run from a
-            # version-pinned git worktree, so this checkout reset can't change their code
-            # mid-run — new code only applies to the NEXT run.
-            # NOTE: pm2 reload/restart return a NON-ZERO exit code even after a
-            # successful reload, and the ssh-action's script_stop aborts on it — so
-            # every pm2 command is `|| true`'d (the real success gate is `pm2 jlist`
-            # below). The build above is still guarded by script_stop.
-            pm2 startOrReload ecosystem.config.cjs --only era-api-dev,era-web-dev --update-env || true
-            PIPELINE_RE='^(era-server/data_worker\.py|era-server/db/(job_types|models|engine)\.py|swap_writer\.py|db_lock\.py|db_config\.py|rate_governor\.py|batch_ingest\.py|ingest_company\.py|ingest_bulk\.py|india_market\.py|db_admin\.py|apply_edit\.py|load_bse_companies\.py|cap_refresh\.py|build_macro_data\.py|data_quality\.py|ecosystem\.config\.cjs)$'
+            # Phase 1 (pipeline isolation): the WEBSITE procs (api+web) reload every
+            # deploy via ecosystem.config.cjs (worker is NOT in that file anymore). The
+            # data WORKER lives in ecosystem.worker.cjs and is restarted ONLY when
+            # pipeline code changed — so a frontend/backend push never interrupts an
+            # in-flight data job. On restart the worker drains gracefully, and in-flight
+            # jobs run from a version-pinned git worktree (code frozen → new code only
+            # applies to the NEXT run).
+            pm2 startOrReload ecosystem.config.cjs --update-env
+            PIPELINE_RE='^(era-server/data_worker\.py|era-server/db/(job_types|models|engine)\.py|swap_writer\.py|db_lock\.py|db_config\.py|rate_governor\.py|batch_ingest\.py|ingest_company\.py|ingest_bulk\.py|india_market\.py|db_admin\.py|apply_edit\.py|load_bse_companies\.py|cap_refresh\.py|build_macro_data\.py|data_quality\.py|ecosystem\.worker\.cjs)$'
             CHANGED=$(git diff --name-only "$BEFORE" "$AFTER" | grep -E "$PIPELINE_RE" || true)
             if [ -n "$CHANGED" ]; then
-              echo "pipeline code changed → graceful worker restart"
-              pm2 restart era-data-worker-dev --update-env || true
+              echo "pipeline code changed → graceful worker (re)start"
+              pm2 startOrReload ecosystem.worker.cjs --update-env
             else
               echo "no pipeline code change → worker left running (in-flight jobs undisturbed)"
             fi
-            pm2 save || true
-            pm2 jlist > /dev/null 2>&1 && echo "Dev deploy complete." || { echo "ERROR: pm2 not responding"; exit 1; }
+            pm2 save
+            echo "Dev deploy complete."

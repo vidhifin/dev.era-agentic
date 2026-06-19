@@ -29,29 +29,11 @@ const LIVE_DB = process.env.ERA_LIVE_DB
   || (role === "dev" ? "/home/ubuntu/india_market_dev.duckdb"
                      : "/home/ubuntu/india_market.duckdb");
 
-// Data-Ops job worker — ONE per env (instances:1). Drains the data_runs queue
-// for its env and runs write jobs via copy-swap (no API downtime). Reads the
-// queue from the shared-cache Postgres; reopens its own API after a swap.
-const worker = (port) => ({
-  name: `era-data-worker-${role}`,
-  script: "data_worker.py",
-  interpreter: PY,
-  cwd: API_CWD,
-  instances: 1,
-  env: {
-    ERA_ROLE: role,
-    DB_TARGET: role,
-    LOCAL_DB_PATH: LIVE_DB,
-    ERA_REOPEN_URLS: `http://127.0.0.1:${port}/internal/db/reopen`,
-  },
-  autorestart: true,
-  max_restarts: 10,
-  // On restart pm2 sends SIGINT then SIGKILLs after kill_timeout. The worker now
-  // GRACEFULLY DRAINS on that signal (stops claiming, lets in-flight jobs finish up
-  // to ERA_WORKER_DRAIN_TIMEOUT=60s, then exits) — so kill_timeout must exceed the
-  // drain window or pm2 would hard-kill mid-drain. 75s = 60s drain + buffer.
-  kill_timeout: 75000,
-});
+// NOTE: the Data-Ops job worker lives in a SEPARATE file (ecosystem.worker.cjs) so
+// it has its OWN deploy lifecycle (Phase 1 — pipeline isolation). A website deploy
+// runs `pm2 startOrReload ecosystem.config.cjs` (api+web ONLY) and never touches the
+// worker, so a frontend/backend push can't interrupt an in-flight data job. The
+// worker is (re)started from ecosystem.worker.cjs only when pipeline code changes.
 
 const apps = role === "dev"
   ? [
@@ -72,7 +54,6 @@ const apps = role === "dev"
         env: { NODE_ENV: "production" },
         autorestart: true,
       },
-      worker("5051"),
     ]
   : [
       {
@@ -92,7 +73,6 @@ const apps = role === "dev"
         env: { NODE_ENV: "production" },
         autorestart: true,
       },
-      worker("5050"),
     ];
 
 module.exports = { apps };
