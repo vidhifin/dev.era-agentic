@@ -60,6 +60,15 @@ concern lives:
   console runs are now indistinguishable in the audit except by `trigger`/`triggered_by`,
   and both surface in `/admin/data-ops`. A write job in the **prod** env refuses to enqueue
   without `--confirm-prod-write`.
+- **Lock-out of direct writes** → `db_lock.py` is the enforcement. Every direct-writer
+  entrypoint (`ingest_company.py`, `batch_ingest.py`, `ingest_bulk.py`) calls
+  `acquire_live_write_or_refuse(path)` before opening DuckDB: if `path` is a live analytics/
+  docs DB it takes an `fcntl.flock` on `<realpath>.lock` (the same lock `copy_swap` holds for
+  its whole copy→write→swap). A second writer is **refused fast** with a "use the queue"
+  message pointing at `trigger_job.py` / Admin → Data Ops. This is what stops the
+  concurrent-manual-write corruption that took down a prod run. The lock is *advisory* (only
+  binds callers that go through the guard); scratch/`.new`/test paths are not live so they take
+  no lock; `--force-live-write` is the deliberate (discouraged) override.
 
 ---
 

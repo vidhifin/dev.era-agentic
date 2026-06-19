@@ -124,12 +124,25 @@ def is_live_db(path: str) -> bool:
 
 
 _USE_QUEUE_MSG = (
-    "Refusing a direct write to the LIVE database '{path}'.\n"
-    "It is being written by the Data-Ops worker (or another writer), or must go "
-    "through the single write path. Enqueue this instead:\n"
-    "  trigger_job.py <job_type> ...      (CLI)\n"
-    "  POST /api/admin/data/run           (admin console)\n"
-    "To override anyway (NOT recommended), pass --force / force=True."
+    "\n"
+    "==============================================================\n"
+    " REFUSED: direct write to the LIVE database\n"
+    "   {path}\n"
+    "==============================================================\n"
+    "Another writer holds the lock (the Data-Ops worker is mid copy-swap), or\n"
+    "this entrypoint must not write the live file directly. Two processes writing\n"
+    "the live DB at once is what CORRUPTED a prod run before — so every data\n"
+    "change now goes THROUGH THE QUEUE, which serialises writes safely\n"
+    "(copy -> write -> atomic swap, zero downtime):\n"
+    "\n"
+    "   * CLI:     python3 trigger_job.py <job_type> [--symbols ... | --scope ...]\n"
+    "              (e.g. trigger_job.py doc_ingest --scope all --exchange BSE)\n"
+    "   * Console: Admin -> Data Ops -> Run a job   (POST /api/admin/data/run)\n"
+    "\n"
+    "Your run is NOT lost -- just enqueue it and the worker will execute it.\n"
+    "Override anyway (NOT recommended; can corrupt the DB if the worker is\n"
+    "running): pass --force-live-write  (CLI)  /  guarded_connect(..., force=True).\n"
+    "=============================================================="
 )
 
 
