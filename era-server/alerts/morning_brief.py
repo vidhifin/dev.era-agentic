@@ -1263,14 +1263,14 @@ def build_whatsapp(
         bullet_text = "\n".join(f"• {b}" for b in bullets[:7])
 
         return (
-            f"🌅 *Instrynsic Morning Brief — {today_str}*\n"
+            f"🌅 *Intrynsic Morning Brief — {today_str}*\n"
             f"Good morning, {user_name}!\n\n"
             f"{bullet_text}\n\n"
             f"_Not investment advice._"
         )
 
     # ── Fallback: rule-based compact brief ───────────────────────────────────
-    lines = [f"🌅 *Instrynsic Morning Brief — {today_str}*", f"Good morning, {user_name}!", ""]
+    lines = [f"🌅 *Intrynsic Morning Brief — {today_str}*", f"Good morning, {user_name}!", ""]
 
     if macro:
         lines.append("*📊 Macro*")
