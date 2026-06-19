@@ -266,6 +266,103 @@ BENCHMARKS = {
     "Gold":        "GC=F",
 }
 
+# ── Official NSE sectoral indices (the right way to show "sector performance":
+#    market-cap weighted, split/bonus-adjusted — not an average of constituents).
+#    Keyed by NORMALISED sector name (see _norm_sector). Sectors with no
+#    investable NIFTY index (Chemicals, Textiles, Telecom, Power, etc.) are
+#    intentionally absent and fall back to the median-of-constituents proxy.
+_SECTOR_INDEX_TICKERS = {
+    "realty":                          "^CNXREALTY",
+    "automobile and auto components":  "^CNXAUTO",
+    "banks":                           "^NSEBANK",
+    "financial services":             "^CNXFINANCE",
+    "information technology":          "^CNXIT",
+    "fast moving consumer goods":      "^CNXFMCG",
+    "metals and mining":               "^CNXMETAL",
+    "healthcare":                      "^CNXPHARMA",   # Pharma index as the proxy
+    "media entertainment and publication": "^CNXMEDIA",
+    "oil gas and consumable fuels":    "^CNXENERGY",
+    "consumer durables":               "NIFTY_CONSR_DURBL.NS",
+    # common aliases / short names in case the DB uses them
+    "fmcg":                            "^CNXFMCG",
+    "it":                              "^CNXIT",
+    "auto":                            "^CNXAUTO",
+    "pharma":                          "^CNXPHARMA",
+    "energy":                          "^CNXENERGY",
+    "oil & gas":                       "^CNXENERGY",
+    "media & entertainment":           "^CNXMEDIA",
+    "metals & mining":                 "^CNXMETAL",
+}
+
+
+def _norm_sector(s: str) -> str:
+    """Normalise a sector label for matching: lowercase, & → and, alnum+space."""
+    s = (s or "").lower().replace("&", "and")
+    s = re.sub(r"[^a-z0-9 ]", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _get_sector_index_returns() -> dict:
+    """
+    1-year % return for each NSE sectoral index we can map, via yfinance.
+    Returns {normalised_sector: {"ret": pct, "ticker": t}}. Cached 6h.
+
+    Graceful by design: a ticker that returns no data is simply omitted, so the
+    caller falls back to the median-of-constituents proxy for that sector. This
+    is why partial/incorrect tickers degrade rather than break the heatmap.
+    """
+    cache_key = "sector_index_returns_1y"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    out: dict = {}
+    try:
+        import yfinance as yf
+        import datetime
+
+        end   = datetime.date.today()
+        start = end - datetime.timedelta(days=420)
+
+        # de-dup tickers (several aliases point at the same index)
+        seen_keys: dict = {}
+        for norm_sector, ticker in _SECTOR_INDEX_TICKERS.items():
+            try:
+                if ticker in seen_keys:
+                    out[norm_sector] = dict(seen_keys[ticker])
+                    continue
+                df = yf.download(ticker, start=str(start), end=str(end),
+                                 progress=False, auto_adjust=True)
+                if df is None or df.empty:
+                    continue
+                if hasattr(df.columns, "nlevels") and df.columns.nlevels > 1:
+                    df.columns = [c[0] if isinstance(c, tuple) else c for c in df.columns]
+                closes = (df["Close"] if "Close" in df.columns else df.iloc[:, 0]).dropna()
+                if len(closes) < 30:
+                    continue
+                last_dt = closes.index[-1]
+                cutoff  = last_dt - datetime.timedelta(days=365)
+                prior   = closes[closes.index <= cutoff]
+                base    = float(prior.iloc[-1]) if len(prior) else float(closes.iloc[0])
+                last    = float(closes.iloc[-1])
+                if base > 0:
+                    rec = {"ret": round((last / base - 1) * 100, 1), "ticker": ticker}
+                    out[norm_sector] = rec
+                    seen_keys[ticker] = rec
+                    print(f"[sector-hub] sector-index {norm_sector} ({ticker}): {rec['ret']:+.1f}%", flush=True)
+            except Exception as ex:
+                print(f"[sector-hub] sector-index {ticker}: {ex}", flush=True)
+
+        _cache_set(cache_key, out, ttl=21600)  # 6h
+        return out
+    except ImportError:
+        _cache_set(cache_key, {}, ttl=600)
+        return {}
+    except Exception as e:
+        print(f"[sector-hub] _get_sector_index_returns error: {e}", flush=True)
+        _cache_set(cache_key, {}, ttl=300)
+        return {}
+
 def _get_benchmark_returns() -> dict:
     """
     Fetch and cache 1-yr daily returns for NIFTY50/VIX/Crude/USD-INR/Gold.
@@ -680,21 +777,35 @@ def list_sectors():
                 SELECT p.symbol, p.close AS ago_close
                 FROM prices p
                 INNER JOIN (
-                    SELECT symbol, MAX(date) AS mdate 
-                    FROM prices 
-                    WHERE date <= CURRENT_DATE - INTERVAL '365 days' 
+                    SELECT symbol, MAX(date) AS mdate
+                    FROM prices
+                    WHERE date <= CURRENT_DATE - INTERVAL '365 days'
                     GROUP BY symbol
                 ) y ON p.symbol = y.symbol AND p.date = y.mdate
+            ),
+            -- Per-stock 1-year return + P/E, so we can aggregate with a MEDIAN
+            -- (robust) instead of a MEAN (which a single corrupted price series —
+            -- e.g. an unadjusted split or a re-listed penny stock — can drag to
+            -- absurd values like a +679% "sector" return). ago_close > 1 drops
+            -- penny/relisting division artifacts before they reach the median.
+            stock_perf AS (
+                SELECT c.sector AS sector,
+                       lp.price / NULLIF(lf.eps, 0)                          AS pe,
+                       (lp.price - yp.ago_close) / NULLIF(yp.ago_close, 0) * 100 AS ret_1y
+                FROM companies c
+                LEFT JOIN latest_fin   lf ON lf.symbol = c.symbol
+                INNER JOIN latest_price lp ON lp.symbol = c.symbol
+                INNER JOIN yr_ago_price yp ON yp.symbol = c.symbol
+                WHERE c.sector IS NOT NULL AND yp.ago_close > 1
             )
-            SELECT c.sector, COUNT(c.symbol) as cnt, 
-                   AVG(lp.price / NULLIF(lf.eps, 0)) as avg_pe,
-                   AVG((lp.price - yp.ago_close) / NULLIF(yp.ago_close, 0)) * 100 as ytd_return
-            FROM companies c
-            LEFT JOIN latest_fin lf ON lf.symbol = c.symbol
-            LEFT JOIN latest_price lp ON lp.symbol = c.symbol
-            LEFT JOIN yr_ago_price yp ON yp.symbol = c.symbol
-            WHERE c.sector IS NOT NULL
-            GROUP BY c.sector
+            SELECT sector,
+                   COUNT(*) AS cnt,
+                   -- MEDIAN ignores NULLs, so out-of-range per-stock values are
+                   -- excluded from the aggregate (matches the sector-analysis panel).
+                   MEDIAN(CASE WHEN pe > 0 AND pe < 500 THEN pe END)              AS med_pe,
+                   MEDIAN(CASE WHEN ret_1y > -99 AND ret_1y < 500 THEN ret_1y END) AS med_return
+            FROM stock_perf
+            GROUP BY sector
             ORDER BY cnt DESC
         """)
         sectors = []
@@ -712,12 +823,32 @@ def list_sectors():
                 ytd_return = 0
 
             sectors.append({
-                "sector": sector_name, 
-                "slug": _sector_slug(sector_name), 
+                "sector": sector_name,
+                "slug": _sector_slug(sector_name),
                 "company_count": company_count,
                 "avgPE": avg_pe,
-                "ytdReturn": ytd_return
+                "ytdReturn": ytd_return,
+                "returnSource": "stocks",   # median-of-constituents (default)
             })
+
+        # ── Overlay official NSE sectoral-index returns where one exists ─────────
+        # The index return (market-cap weighted, split-adjusted) is the correct
+        # "sector performance" figure; the median-of-constituents above is the
+        # fallback for sectors with no investable NIFTY index.
+        try:
+            idx_returns = _get_sector_index_returns()
+            for s in sectors:
+                hit = idx_returns.get(_norm_sector(s["sector"]))
+                if hit and hit.get("ret") is not None:
+                    s["ytdReturn"]    = hit["ret"]
+                    s["returnSource"] = "index"
+                    s["indexTicker"]  = hit.get("ticker")
+        except Exception as _ie:
+            print(f"[sector-hub] sector-index overlay skipped: {_ie}", flush=True)
+
+        # Rank best → worst on the figure we'll actually display.
+        sectors.sort(key=lambda x: (x.get("ytdReturn") if x.get("ytdReturn") is not None else -999), reverse=True)
+
         result = {"sectors": sectors, "total": len(sectors)}
         _cache_set("sectors_list", result, ttl=_TTL_FAST)
         return JSONResponse(result)

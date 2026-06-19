@@ -3,18 +3,7 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
-import {
-  Bar,
-  BarChart,
-  ResponsiveContainer,
-  XAxis,
-  YAxis,
-  Tooltip,
-  Cell,
-  CartesianGrid,
-  LabelList,
-} from "recharts";
-import { TrendingUp, TrendingDown, Building2, ArrowRight, Library, Activity, Sparkles } from "lucide-react";
+import { TrendingUp, Building2, ArrowRight, Library, Activity, Sparkles } from "lucide-react";
 import { useEffect, useState, useRef } from "react";
 import { SectorDetailView } from "@/components/sector-detail-view";
 import { motion, AnimatePresence, useMotionTemplate, useMotionValue } from "framer-motion";
@@ -25,6 +14,18 @@ interface SectorData {
   company_count: number;
   avgPE: number;
   ytdReturn: number;
+  returnSource?: "index" | "stocks";
+  indexTicker?: string;
+}
+
+// Diverging red→green fill for the heatmap, by 1-year return %. Fixed hex so it
+// renders identically in light and dark mode (light tiles, dark text).
+function heatColor(v: number): { bg: string; text: string } {
+  if (v >= 15)  return { bg: "#97C459", text: "#173404" };
+  if (v >= 5)   return { bg: "#C0DD97", text: "#27500A" };
+  if (v >= 0)   return { bg: "#EAF3DE", text: "#27500A" };
+  if (v > -10)  return { bg: "#FCEBEB", text: "#791F1F" };
+  return { bg: "#F09595", text: "#501313" };
 }
 
 // ─── Animation Variants ──────────────────────────────────────────────────
@@ -96,25 +97,6 @@ function SpotlightCard({
   );
 }
 
-// ─── Custom Tooltip ──────────────────────────────────────────────────────
-const CustomTooltip = ({ active, payload, label }: any) => {
-  if (active && payload && payload.length) {
-    const val = payload[0].value;
-    const isPositive = val >= 0;
-    return (
-      <div className="rounded-xl border border-border bg-card/80 p-4 shadow-float backdrop-blur-xl">
-        <p className="mb-2 text-sm font-bold text-muted-foreground uppercase tracking-wider">{label}</p>
-        <div className="flex items-center gap-2">
-          <span className={cn("text-2xl font-black font-mono", isPositive ? "text-emerald-500" : "text-rose-500")}>
-            {isPositive ? "+" : ""}{val}%
-          </span>
-          <span className="text-xs font-semibold text-muted-foreground uppercase">YTD</span>
-        </div>
-      </div>
-    );
-  }
-  return null;
-};
 
 // ─── Main View Component ─────────────────────────────────────────────────
 export function SectorHubView() {
@@ -193,65 +175,69 @@ export function SectorHubView() {
               <TrendingUp className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="text-xl font-bold">YTD Performance Heatmap</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">Ranked by Year-to-Date Returns</p>
+              <h3 className="text-xl font-bold">1-Year Performance Heatmap</h3>
+              <p className="text-xs text-muted-foreground mt-0.5">NIFTY sectoral index return where available, else median of constituents</p>
             </div>
           </div>
         </div>
         
-        <div className="h-[600px] w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={sectors.slice(0, 15)} layout="vertical" margin={{ left: 10, right: 30, top: 0, bottom: 0 }}>
-              <defs>
-                <linearGradient id="chartGlowPos" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stopColor="#10b981" stopOpacity={0.6} />
-                  <stop offset="100%" stopColor="#34d399" stopOpacity={1} />
-                </linearGradient>
-                <linearGradient id="chartGlowNeg" x1="1" y1="0" x2="0" y2="0">
-                  <stop offset="0%" stopColor="#f43f5e" stopOpacity={0.6} />
-                  <stop offset="100%" stopColor="#fb7185" stopOpacity={1} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid horizontal={false} stroke="var(--border)" strokeDasharray="4 4" opacity={0.5} />
-              <XAxis
-                type="number"
-                axisLine={false}
-                tickLine={false}
-                tick={{ fill: "var(--muted-foreground)", fontSize: 11, fontFamily: "var(--font-mono)", fontWeight: 600 }}
-                tickFormatter={(value) => `${value}%`}
-              />
-              <YAxis
-                dataKey="sector"
-                type="category"
-                axisLine={false}
-                tickLine={false}
-                tick={{ fill: "var(--foreground)", fontSize: 12, fontWeight: 600 }}
-                width={200}
-              />
-              <Tooltip cursor={{ fill: "var(--muted)", opacity: 0.15 }} content={<CustomTooltip />} />
-              <Bar 
-                dataKey="ytdReturn" 
-                radius={[0, 8, 8, 0]} 
-                barSize={20}
-                animationDuration={1500}
-                animationEasing="ease-out"
-              >
-                {sectors.map((entry, index) => (
-                  <Cell
-                    key={`cell-${index}`}
-                    fill={entry.ytdReturn >= 0 ? "url(#chartGlowPos)" : "url(#chartGlowNeg)"}
-                    className="drop-shadow-[0_4px_12px_rgba(0,0,0,0.15)] hover:opacity-80 transition-opacity"
-                  />
-                ))}
-                <LabelList
-                  dataKey="ytdReturn"
-                  position="right"
-                  formatter={(v: number) => `${v >= 0 ? "+" : ""}${Number(v).toFixed(1)}%`}
-                  style={{ fill: "var(--foreground)", fontSize: 11, fontWeight: 700, fontFamily: "var(--font-mono)" }}
-                />
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
+        {/* Colour legend */}
+        <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] text-muted-foreground">
+          {[
+            { bg: "#97C459", l: "≥ +15%" },
+            { bg: "#C0DD97", l: "+5 to 15%" },
+            { bg: "#EAF3DE", l: "0 to +5%" },
+            { bg: "#FCEBEB", l: "0 to −10%" },
+            { bg: "#F09595", l: "< −10%" },
+          ].map((x) => (
+            <span key={x.l} className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-[3px] border border-border" style={{ background: x.bg }} />
+              {x.l}
+            </span>
+          ))}
+          <span className="sm:ml-auto">
+            <span className="font-semibold text-foreground">IDX</span> = NIFTY sectoral index ·{" "}
+            <span className="font-semibold text-foreground">EST</span> = median of constituents
+          </span>
+        </div>
+
+        {/* Heatmap grid — colour = 1-year return, tag = data source */}
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+          {[...sectors]
+            .sort((a, b) => b.ytdReturn - a.ytdReturn)
+            .map((sector) => {
+              const c = heatColor(sector.ytdReturn);
+              const tag = sector.returnSource === "index" ? "IDX" : "EST";
+              return (
+                <button
+                  key={sector.slug}
+                  onClick={() => {
+                    setSelectedSector(sector.slug);
+                    setTimeout(() => {
+                      detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }, 150);
+                  }}
+                  className="flex min-h-[76px] flex-col justify-between rounded-xl p-3 text-left transition-transform hover:-translate-y-0.5 focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  style={{ background: c.bg }}
+                  title={`${sector.sector} · ${sector.company_count} cos`}
+                >
+                  <div className="flex items-start justify-between gap-1.5">
+                    <span className="text-xs leading-tight line-clamp-2" style={{ color: c.text }}>
+                      {sector.sector}
+                    </span>
+                    <span
+                      className="shrink-0 rounded-[3px] border px-1 text-[9px] font-semibold leading-tight opacity-70"
+                      style={{ color: c.text, borderColor: c.text }}
+                    >
+                      {tag}
+                    </span>
+                  </div>
+                  <span className="font-mono text-lg font-semibold" style={{ color: c.text }}>
+                    {sector.ytdReturn >= 0 ? "+" : ""}{sector.ytdReturn.toFixed(1)}%
+                  </span>
+                </button>
+              );
+            })}
         </div>
       </motion.div>
 
@@ -312,8 +298,13 @@ export function SectorHubView() {
               </Badge>
             </div>
             
-            <h3 className="text-lg font-bold text-foreground mb-4 line-clamp-1">{sector.sector}</h3>
-            
+            <h3 className="text-lg font-bold text-foreground mb-1 line-clamp-1">{sector.sector}</h3>
+            <p className="mb-3 text-[10px] uppercase tracking-wide text-muted-foreground">
+              {sector.returnSource === "index"
+                ? "NIFTY sectoral index · 1Y"
+                : "Median of constituents · 1Y"}
+            </p>
+
             <div className="grid grid-cols-2 gap-4">
               <div className="rounded-xl border border-border/50 bg-background/50 p-3">
                 <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-bold mb-1">Stocks</p>
