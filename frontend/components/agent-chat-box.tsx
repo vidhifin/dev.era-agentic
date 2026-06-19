@@ -87,10 +87,19 @@ export function AgentChatBox({
   const sessionIdRef = useRef<string>("");
   const newChatRef = useRef<boolean>(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const lastAnswerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [messages]);
+    const last = messages[messages.length - 1];
+    // When an answer finishes, bring the *top* of that answer into view so the
+    // reader starts at the beginning of it — not pinned to the end. While the
+    // user is sending / the assistant is thinking, keep following the bottom.
+    if (last && last.role === "assistant" && !isLoading && lastAnswerRef.current) {
+      lastAnswerRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messages, isLoading]);
 
   // Recent-chats list (server-persisted).
   const loadHistory = useCallback(async () => {
@@ -301,7 +310,11 @@ export function AgentChatBox({
               </div>
             )}
             {messages.map((msg, index) => (
-              <div key={index} className={cn("flex gap-3", msg.role === "user" ? "justify-end" : "justify-start")}>
+              <div
+                key={index}
+                ref={msg.role === "assistant" && index === messages.length - 1 ? lastAnswerRef : undefined}
+                className={cn("flex gap-3 scroll-mt-4", msg.role === "user" ? "justify-end" : "justify-start")}
+              >
                 {msg.role === "assistant" && (
                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/20 text-accent"><Bot className="h-4 w-4" /></div>
                 )}
