@@ -46,10 +46,11 @@ const worker = (port) => ({
   },
   autorestart: true,
   max_restarts: 10,
-  // On reload/restart pm2 sends SIGINT then SIGKILLs after kill_timeout. Give the
-  // worker room to re-queue its in-flight job (data_worker._on_signal) before the
-  // hard kill, so a deploy never leaves a job stranded.
-  kill_timeout: 15000,
+  // On restart pm2 sends SIGINT then SIGKILLs after kill_timeout. The worker now
+  // GRACEFULLY DRAINS on that signal (stops claiming, lets in-flight jobs finish up
+  // to ERA_WORKER_DRAIN_TIMEOUT=60s, then exits) — so kill_timeout must exceed the
+  // drain window or pm2 would hard-kill mid-drain. 75s = 60s drain + buffer.
+  kill_timeout: 75000,
 });
 
 const apps = role === "dev"
