@@ -1815,14 +1815,21 @@ def _name_tokens(name: str) -> list[str]:
 
 def _resolve_doc_ticker(message: str, context_ticker: str) -> str:
     """
-    Best ticker for DocRAG:
-    - context_ticker if it has indexed docs.
-    - else the indexed company whose NAME tokens best match the message. Requires the
-      brand (first name token) or the ticker to appear as a whole word, so we don't
-      miss "Infosys"→INFY / "HDFC Bank"→HDFCBANK nor false-match "Bajaj Finance"→INA.
+    Best ticker for DocRAG.
+
+    If we already know which company the conversation is about (context_ticker),
+    we ONLY ever use that company's documents. If it has no indexed docs we return
+    "" — we never silently fall back to a *different* company's filings. Falling
+    back was producing convincing-but-wrong citations: e.g. a CG Power question
+    matched POWERGRID on the shared word "power" and cited Power Grid's annual
+    report. Better to cite nothing (and lean on the valuation engine + DB
+    financials) than to cite the wrong company.
+
+    Only when there is NO conversation ticker (e.g. a general chat) do we try to
+    identify the company from the message text by name-token match.
     """
-    if context_ticker and _ticker_has_docs(context_ticker):
-        return context_ticker
+    if context_ticker:
+        return context_ticker if _ticker_has_docs(context_ticker) else ""
     names = _indexed_symbol_names()
     if not names:
         return ""
