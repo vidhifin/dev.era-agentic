@@ -366,7 +366,60 @@ def _claim_for_lane(lane: str):
         return r.id, r.job_type, r.params
 
 
+def _slack_webhook() -> str:
+    """ERA_ALERT_WEBHOOK from the env or the repo/era-server .env (same source as
+    notify_slack.sh). Empty string if not configured → notify is a no-op."""
+    w = os.getenv("ERA_ALERT_WEBHOOK", "").strip()
+    if w:
+        return w
+    for env_path in (_REPO / ".env", _HERE / ".env"):
+        try:
+            with open(env_path) as fh:
+                for line in fh:
+                    if line.startswith("ERA_ALERT_WEBHOOK="):
+                        return line.partition("=")[2].strip().strip('"').strip("'")
+        except OSError:
+            continue
+    return ""
+
+
+def _notify_slack(label: str, status: str, env: str, job_type: str, run_id: str,
+                  dur_s: float | None, rows_fetched, rows_affected, error: str | None):
+    """Post a one-line run-completion summary to #era-data-quality. The worker is
+    the SINGLE notifier for every run (console, CLI, cron) — best-effort, never
+    raises, never fails the run. Disable with ERA_WORKER_SLACK=0."""
+    if os.getenv("ERA_WORKER_SLACK", "1").strip() not in ("1", "true", "yes", "on"):
+        return
+    hook = _slack_webhook()
+    if not hook:
+        return
+    icon = {"success": ":white_check_mark:", "failed": ":x:",
+            "needs_review": ":memo:"}.get(status, ":information_source:")
+    parts = [f"{icon} *ERA data run — {label}* `{status}` ({env})",
+             f"job=`{job_type}` id=`{run_id[:8]}`"]
+    if dur_s is not None:
+        parts[-1] += f" dur={dur_s:.0f}s"
+    extra = []
+    if rows_fetched is not None:
+        extra.append(f"fetched={rows_fetched}")
+    if rows_affected is not None:
+        extra.append(f"affected={rows_affected}")
+    if extra:
+        parts.append(" ".join(extra))
+    if error:
+        parts.append(f"error: {error[:300]}")
+    text = "\n".join(parts)
+    try:
+        import json as _j
+        import requests as _rq
+        _rq.post(hook, data=_j.dumps({"text": text}),
+                 headers={"Content-type": "application/json"}, timeout=10)
+    except Exception as e:  # noqa: BLE001 — Slack is best-effort
+        print(f"[worker:{ROLE}] slack notify failed for {run_id}: {e}", flush=True)
+
+
 def _finish(run_id: str, res: dict):
+    notify = None
     with CacheSessionLocal() as s:
         r = s.get(DataRun, run_id)
         if not r:
@@ -391,6 +444,14 @@ def _finish(run_id: str, res: dict):
             r.changelog_path = None
             r.log_excerpt = _pg_safe(_j.dumps({"review_diff": rj["diff"]})[:8000])
         s.commit()
+        # Capture fields for the Slack summary AFTER commit (worker = single notifier).
+        spec = get_spec(r.job_type)
+        dur = ((r.finished_at - r.started_at).total_seconds()
+               if r.started_at and r.finished_at else None)
+        notify = ((spec.label if spec else r.job_type), r.status, r.env, r.job_type,
+                  r.id, dur, r.rows_fetched, r.rows_affected, r.error)
+    if notify:
+        _notify_slack(*notify)
 
 
 # Runs currently executing (run_id → lane). A shutdown signal re-queues them all.
