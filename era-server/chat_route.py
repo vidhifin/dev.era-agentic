@@ -803,19 +803,30 @@ def _extract_stock_from_message(message: str) -> str:
         if rows:
             return rows[0][0]  # return first match
 
-    # 2. Company-name fuzzy match — check first significant word of company names
-    msg_lower = message.lower()
-    name_rows = qry(
-        "SELECT symbol, LOWER(company_name) FROM companies LIMIT 3000"
-    )
+    # 2. Company-name match — look for a company's distinctive brand phrase (its
+    #    first two name tokens, e.g. "cg power", "hdfc bank", "tata steel") as a
+    #    contiguous substring of the message. This resolves names the exact-symbol
+    #    check misses — users type "CG Power" but the DB symbol is "CGPOWER" — and
+    #    short first tokens like "CG" that the old word-token filter dropped. It also
+    #    avoids the old single-word trap (matching "power" → POWERGRID), because the
+    #    full two-word phrase "power grid" won't appear in a "CG Power" question.
+    msg_norm = re.sub(r"\s+", " ", " " + re.sub(r"[^a-z0-9 ]", " ", message.lower()) + " ")
+    _GEN = {"the", "limited", "ltd", "india", "indian", "co", "company",
+            "corporation", "corp", "and", "of"}
+    name_rows = qry("SELECT symbol, LOWER(company_name) FROM companies LIMIT 6000")
+    best_sym, best_len = "", 0
     if name_rows:
         for sym, name in name_rows:
-            # Match if 2+ consecutive words of the company name appear in the message
-            parts = [p for p in name.replace(" limited", "").replace(" ltd", "").split() if len(p) > 2]
-            if len(parts) >= 1 and parts[0] in msg_lower:
-                # Confirm with second word if available
-                if len(parts) < 2 or parts[1] in msg_lower:
-                    return sym
+            toks = [t for t in re.sub(r"[^a-z0-9 ]", " ", name or "").split() if t and t not in _GEN]
+            if not toks:
+                continue
+            phrase = " ".join(toks[:2])          # distinctive 2-word brand phrase
+            if len(phrase) < 5:                  # too short/ambiguous → leave to symbol match
+                continue
+            if f" {phrase} " in msg_norm and len(phrase) > best_len:
+                best_sym, best_len = sym, len(phrase)
+        if best_sym:
+            return best_sym
     return ""
 
 
