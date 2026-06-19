@@ -29,10 +29,22 @@ interface Coverage {
   total_chunks: number; db: string; error?: string;
 }
 
+interface Run {
+  id: string; job_type: string; status: string; env: string;
+  params: { db?: string } | null;
+  started_at: string | null; finished_at: string | null; error?: string | null;
+}
+
 const DBS: { key: DbName; label: string }[] = [
   { key: "india_market", label: "Analytics (india_market)" },
   { key: "era_docs", label: "DocRAG corpus (era_docs)" },
 ];
+
+const DB_JOBS = ["db_backup", "db_restore", "db_reset_empty"];
+const DB_JOB_LABEL: Record<string, string> = {
+  db_backup: "Backup → S3", db_restore: "Restore from S3", db_reset_empty: "Reset to empty",
+};
+const IN_FLIGHT = ["queued", "running"];
 
 function fmtBytes(n: number | null | undefined): string {
   if (n == null) return "—";
@@ -51,6 +63,7 @@ export function DatabaseView() {
   const [disk, setDisk] = useState<Disk | null>(null);
   const [backups, setBackups] = useState<Backup[]>([]);
   const [coverage, setCoverage] = useState<Coverage | null>(null);
+  const [dbRuns, setDbRuns] = useState<Run[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string>("");      // action-in-flight label
   const [msg, setMsg] = useState<string>("");
@@ -62,14 +75,18 @@ export function DatabaseView() {
     if (spin) setLoading(true);
     setErr("");
     try {
-      const [d, b, c] = await Promise.all([
+      const [d, b, c, r] = await Promise.all([
         api.get<Disk>("/api/admin/data/disk"),
         api.get<{ backups: Backup[] }>("/api/admin/data/backups"),
         api.get<Coverage>("/api/admin/data/doc-coverage"),
+        // recent DB-console runs (backup/restore/reset) so the running state shows
+        // HERE, in the matching section — not only on the Data Ops page.
+        api.get<{ items: Run[] }>("/api/admin/data/runs?limit=50").catch(() => ({ items: [] })),
       ]);
       setDisk(d);
       setBackups(b.backups || []);
       setCoverage(c);
+      setDbRuns((r.items || []).filter((x) => DB_JOBS.includes(x.job_type)));
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "Failed to load database console");
     } finally {
@@ -79,6 +96,15 @@ export function DatabaseView() {
 
   useEffect(() => { load(); }, [load]);
 
+  // Poll while any backup/restore/reset is in flight, so the section updates live
+  // and the new backup + freed disk appear the moment it completes.
+  const anyInFlight = dbRuns.some((r) => IN_FLIGHT.includes(r.status));
+  useEffect(() => {
+    if (!anyInFlight) return;
+    const t = setInterval(() => load(false), 4000);
+    return () => clearInterval(t);
+  }, [anyInFlight, load]);
+
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(""), 6000); };
 
   const createBackup = async (db: DbName) => {
@@ -86,8 +112,8 @@ export function DatabaseView() {
     setBusy(`backup:${db}`); setErr("");
     try {
       const r = await api.post<{ id: string }>("/api/admin/data/db/backup", { db, note });
-      flash(`Backup of ${db} queued (run ${r.id.slice(0, 8)}). It will appear below when complete.`);
-      setTimeout(() => load(false), 1500);
+      flash(`Backup of ${db} queued (run ${r.id.slice(0, 8)}) — progress shows below.`);
+      load(false);
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "Backup failed to enqueue");
     } finally { setBusy(""); }
@@ -103,7 +129,8 @@ export function DatabaseView() {
         db: b.db, s3_key: b.s3_key, expect_sha256: b.sha256 || undefined,
         confirm_prod_write: isProd,
       }, init));
-      flash(`Restore of ${b.db} queued. Watch Data Ops for completion.`);
+      flash(`Restore of ${b.db} queued — progress shows below.`);
+      load(false);
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "Restore failed to enqueue");
     } finally { setBusy(""); }
@@ -117,7 +144,8 @@ export function DatabaseView() {
     setBusy(`reset:${db}`); setErr("");
     try {
       await withStepUp((init) => api.post("/api/admin/data/db/reset-empty", { db }, init));
-      flash(`Reset-to-empty of dev ${db} queued.`);
+      flash(`Reset-to-empty of dev ${db} queued — progress shows below.`);
+      load(false);
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "Reset failed to enqueue");
     } finally { setBusy(""); }
@@ -207,6 +235,32 @@ export function DatabaseView() {
                 )}
               </div>
             </div>
+
+            {/* Live backup/restore/reset activity for THIS db — shown here, not only on Data Ops */}
+            {(() => {
+              const mine = dbRuns.filter((r) => r.params?.db === key);
+              const live = mine.filter((r) => IN_FLIGHT.includes(r.status));
+              const latest = mine[0];
+              return (
+                <>
+                  {live.map((r) => (
+                    <div key={r.id} className="mb-2 flex items-center gap-2 rounded-lg bg-primary/5 border border-primary/20 px-3 py-2 text-sm">
+                      <RefreshCw className="h-4 w-4 text-primary animate-spin shrink-0" />
+                      <span className="font-medium">{DB_JOB_LABEL[r.job_type] || r.job_type}</span>
+                      <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">{r.status}</span>
+                      <span className="ml-auto text-xs text-muted-foreground">{r.started_at ? `started ${fmtTime(r.started_at)}` : "queued"}</span>
+                    </div>
+                  ))}
+                  {!live.length && latest?.status === "failed" && (
+                    <div className="mb-2 flex items-center gap-2 rounded-lg bg-destructive/10 border border-destructive/20 px-3 py-2 text-sm text-destructive">
+                      <AlertTriangle className="h-4 w-4 shrink-0" />
+                      <span className="font-medium">{DB_JOB_LABEL[latest.job_type] || latest.job_type} failed</span>
+                      <span className="ml-auto text-xs truncate max-w-[260px]" title={latest.error || ""}>{latest.error || "see Data Ops"}</span>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
 
             {rows.length === 0 ? (
               <p className="text-sm text-muted-foreground">No backups yet for this DB.</p>
