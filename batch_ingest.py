@@ -134,15 +134,29 @@ def already_ingested_symbols(log: logging.Logger, db_path: Path = DB_PATH) -> se
 
 def select_symbols(scope: str, sector: str | None, exchange: str | None,
                    explicit: list[str] | None, symbols_file: str | None,
-                   india_db: Path, log: logging.Logger) -> list[str]:
-    """Resolve the symbol list from scope (company|sector|all) + optional sector/exchange.
-    Explicit --symbols or --symbols-file always win (treated as scope=company)."""
+                   india_db: Path, log: logging.Logger, docs_db: Path | None = None) -> list[str]:
+    """Resolve the symbol list from scope (company|sector|all|retry_failed) + optional
+    sector/exchange. Explicit --symbols or --symbols-file always win (scope=company)."""
     if symbols_file and Path(symbols_file).exists():
         syms = [l.strip().upper() for l in Path(symbols_file).read_text().splitlines() if l.strip()]
         log.info("Loaded %d symbols from %s", len(syms), symbols_file)
         return syms
     if explicit:
         return [s.strip().upper() for s in explicit]
+    if scope == "retry_failed":
+        # P2: re-attempt symbols that have any non-ingested doc (download/extract/embed
+        # failures incl. embed_failed). Read from the docs DB (the copy-swap scratch is
+        # a copy of live, so it carries the failed rows). The failed doc_ids aren't in
+        # the 'ingested' set → they get reprocessed; already-good docs are skipped.
+        if not docs_db or not Path(docs_db).exists():
+            log.warning("retry_failed: docs DB not found at %s", docs_db); return []
+        dconn = duckdb.connect(str(docs_db), read_only=True)
+        ex = (" AND exchange = ?" if exchange else "")
+        q = f"SELECT DISTINCT symbol FROM doc_registry WHERE status <> 'ingested'{ex} ORDER BY symbol"
+        rows = dconn.execute(q, ([exchange.upper()] if exchange else [])).fetchall()
+        dconn.close()
+        log.info("retry_failed: %d symbols with non-ingested docs (exchange=%s)", len(rows), exchange)
+        return [r[0] for r in rows]
     if not Path(india_db).exists():
         log.warning("india DB not found at %s — falling back to era_docs symbols", india_db)
         return load_symbols(log)
@@ -508,7 +522,7 @@ def main() -> None:
                         help="Override india_market DB path (symbol source; role-correct on dev/prod)")
     parser.add_argument("--symbols-file", type=str, default=None,
                         help="Newline-delimited symbols to ingest (worker writes this)")
-    parser.add_argument("--scope",        choices=["company", "sector", "all"], default="company",
+    parser.add_argument("--scope",        choices=["company", "sector", "all", "retry_failed"], default="company",
                         help="company (use --symbols/-file) | sector (--sector) | all (whole universe)")
     parser.add_argument("--sector",       type=str, default=None, help="Sector name for --scope sector (NSE only)")
     parser.add_argument("--exchange",     type=str, default="NSE", choices=["NSE", "BSE"],
@@ -549,7 +563,7 @@ def main() -> None:
 
     # ── Symbol list (scope-aware) ─────────────────────────────────────────────
     symbols = select_symbols(args.scope, args.sector, exchange,
-                             args.symbols, args.symbols_file, india_db, log)
+                             args.symbols, args.symbols_file, india_db, log, docs_db=db_path)
 
     if args.limit:
         symbols = symbols[:args.limit]

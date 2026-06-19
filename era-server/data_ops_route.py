@@ -104,6 +104,42 @@ def sections(_admin: dict = Depends(require_data_admin)):
     return {"sections": out}
 
 
+@router.get("/doc-coverage")
+def doc_coverage(_admin: dict = Depends(require_data_admin)):
+    """DocRAG coverage from era_docs (read-only): per exchange + doc_type the counts
+    by status, distinct symbols, latest doc_date; plus per-exchange ingested/failed
+    totals and total chunks. Feeds the admin coverage view + the retry-failed job."""
+    import duckdb  # noqa: PLC0415
+    import db_config  # noqa: PLC0415 — repo root on sys.path (above)
+    path = db_config.resolve_docs_db(for_write=False)
+    if not os.path.exists(path):
+        return {"error": "era_docs not found", "db": path}
+    con = duckdb.connect(path, read_only=True)
+    try:
+        by = con.execute("""
+            SELECT COALESCE(exchange,'?') AS exchange, doc_type, status,
+                   COUNT(*) AS docs, COUNT(DISTINCT symbol) AS symbols, MAX(doc_date) AS latest
+            FROM doc_registry GROUP BY 1,2,3 ORDER BY 1,2,3
+        """).fetchall()
+        totals = con.execute("""
+            SELECT COALESCE(exchange,'?') AS exchange,
+                   COUNT(*) FILTER (WHERE status='ingested')  AS ingested,
+                   COUNT(*) FILTER (WHERE status<>'ingested') AS failed,
+                   COUNT(DISTINCT symbol) AS symbols
+            FROM doc_registry GROUP BY 1 ORDER BY 1
+        """).fetchall()
+        chunks = con.execute("SELECT COUNT(*) FROM doc_chunks").fetchone()[0]
+    finally:
+        con.close()
+    bc = ["exchange", "doc_type", "status", "docs", "symbols", "latest"]
+    tc = ["exchange", "ingested", "failed", "symbols"]
+    return {
+        "by_exchange_type":  [dict(zip(bc, r)) for r in by],
+        "totals_by_exchange": [dict(zip(tc, r)) for r in totals],
+        "total_chunks": chunks, "db": path,
+    }
+
+
 @router.get("/runs")
 def list_runs(
     job_type: Optional[str] = Query(None),
