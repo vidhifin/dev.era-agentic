@@ -1889,6 +1889,15 @@ def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str], list[di
         )
         embedding = resp.data[0].embedding
 
+        # Junk filter — the BSE corporate-announcements feed carries every filer's
+        # notices, so batches of unrelated mutual-fund / ETF daily-NAV disclosures
+        # sometimes get mis-tagged to a company's symbol during ingestion. These are
+        # never relevant to a company question and have no usable source URL, so we
+        # exclude them at the SQL level before they can rank or be cited.
+        _DOC_JUNK = (r"(?i)(nav date|name of the scheme|isin code|mutual fund|"
+                     r"asset management comp|scheme[- ]?plans?\s*/?\s*options|"
+                     r"liquid etf|\bETF\b|index fund)")
+
         conn = _duckdb.connect(str(_ERA_DOCS_DB_PATH), read_only=True)
         rows = conn.execute("""
             SELECT
@@ -1902,9 +1911,10 @@ def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str], list[di
             FROM doc_chunks dc
             JOIN doc_registry dr ON dc.doc_id = dr.doc_id
             WHERE dc.symbol = ? AND dr.status = 'ingested'
+              AND NOT regexp_matches(dc.text, ?)
             ORDER BY score DESC
             LIMIT 12
-        """, [embedding, ticker.upper()]).fetchall()
+        """, [embedding, ticker.upper(), _DOC_JUNK]).fetchall()
 
         relevant = [r for r in rows if r[5] >= 0.28]
 
@@ -1922,9 +1932,10 @@ def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str], list[di
                 FROM doc_chunks dc JOIN doc_registry dr ON dc.doc_id = dr.doc_id
                 WHERE dc.symbol = ? AND dr.status = 'ingested'
                   AND regexp_matches(dc.text, ?)
+                  AND NOT regexp_matches(dc.text, ?)
                 ORDER BY dr.doc_date DESC NULLS LAST, dc.chunk_idx
                 LIMIT 6
-            """, [ticker.upper(), _KW]).fetchall()
+            """, [ticker.upper(), _KW, _DOC_JUNK]).fetchall()
         except Exception:
             kw_rows = []
         conn.close()
