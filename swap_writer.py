@@ -55,6 +55,29 @@ def _checkpoint(db_path: Path) -> None:
             pass
 
 
+def _post_swap_ok(db_path: Path) -> bool:
+    """Cheap structural validation of the freshly-swapped DB: it must open read-only
+    and every base table must be queryable (catches a truncated/half-written/corrupt
+    swap). Returns True if healthy. Disable with ERA_SWAP_VERIFY=0 (then always True)."""
+    if os.getenv("ERA_SWAP_VERIFY", "1").strip().lower() not in ("1", "true", "yes", "on"):
+        return True
+    try:
+        import duckdb
+        c = duckdb.connect(str(db_path), read_only=True)
+        try:
+            tables = [r[0] for r in c.execute("SHOW TABLES").fetchall()]
+            if not tables:
+                return False
+            for t in tables:                              # touch each table — O(1) per
+                c.execute(f'SELECT * FROM "{t}" LIMIT 1').fetchone()
+        finally:
+            c.close()
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"[swap] post-swap verify error: {e}", file=sys.stderr, flush=True)
+        return False
+
+
 def _reopen_api(urls: list[str], token: str | None) -> None:
     """Best-effort: tell each API process to reopen its read-only handle."""
     if not urls or _req is None:
@@ -132,11 +155,31 @@ def copy_swap(job_argv: list[str], *, live_db: str, env_extra: dict | None = Non
             except OSError as e:                          # cross-device etc. — skip rollback copy
                 print(f"[swap] could not hardlink prev ({e}); proceeding without rollback copy", flush=True)
             os.replace(scratch, live)                     # ATOMIC: new file is now live
-            print(f"[swap] swapped in new {live} (prev kept at {prev})", flush=True)
+            print(f"[swap] swapped in new {live}", flush=True)
 
             # 4) reopen the API (no restart)
             _reopen_api(reopen_urls or [], token)
-            return {"ok": True, "rc": rc, "swapped": True, "scratch": str(scratch), "prev": str(prev)}
+
+            # 5) post-swap test → drop the .prev rollback by default. .prev is ONLY
+            #    the rollback for THIS swap; once the new live DB opens + reads cleanly
+            #    it is redundant, so reclaim the disk (era_docs .prev is ~22 GB). On a
+            #    FAILED check we KEEP .prev so the swap is still revertible. Durable DR
+            #    is the separate versioned S3 backup (db_backup), not .prev.
+            #    Opt out with ERA_SWAP_DELETE_PREV=0.
+            verified = _post_swap_ok(live)
+            prev_kept = True
+            if verified:
+                if os.getenv("ERA_SWAP_DELETE_PREV", "1").strip().lower() in ("1", "true", "yes", "on"):
+                    prev.unlink(missing_ok=True)
+                    prev_kept = False
+                    print(f"[swap] post-swap check OK → dropped {prev} (reclaimed rollback disk)", flush=True)
+                else:
+                    print(f"[swap] post-swap check OK; kept {prev} (ERA_SWAP_DELETE_PREV=0)", flush=True)
+            else:
+                print(f"[swap] WARNING: post-swap check FAILED on {live} — KEEPING {prev} "
+                      f"(revert with: swap_writer.py --live {live} --rollback)", file=sys.stderr, flush=True)
+            return {"ok": True, "rc": rc, "swapped": True, "scratch": str(scratch),
+                    "prev": (str(prev) if prev_kept else None), "verified": verified}
     except db_lock.LockBusy as e:
         msg = f"could not acquire write lock for {live}: {e}"
         print(f"[swap] {msg}", file=sys.stderr, flush=True)

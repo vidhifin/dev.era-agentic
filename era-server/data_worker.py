@@ -145,6 +145,8 @@ def _build_argv(spec, params: dict | None, run_id: str):
         argv += ["--db", _logical_db_path(db_name), "--logical", db_name,
                  "--env", ROLE, "--s3-key", s3_key, "--run-id", run_id,
                  "--result-json", result_path]
+        if params.get("keep"):
+            argv += ["--keep", str(int(params["keep"]))]
         if params.get("actor"):
             argv += ["--created-by", str(params["actor"])]
         if params.get("note"):
@@ -428,6 +430,7 @@ def _notify_slack(label: str, status: str, env: str, job_type: str, run_id: str,
 
 def _finish(run_id: str, res: dict):
     notify = None
+    post = None
     with CacheSessionLocal() as s:
         r = s.get(DataRun, run_id)
         if not r:
@@ -458,8 +461,39 @@ def _finish(run_id: str, res: dict):
                if r.started_at and r.finished_at else None)
         notify = ((spec.label if spec else r.job_type), r.status, r.env, r.job_type,
                   r.id, dur, r.rows_fetched, r.rows_affected, r.error)
+        post = (r.job_type, r.status, r.env, r.rows_affected, r.id)
     if notify:
         _notify_slack(*notify)
+    if post:
+        _auto_backup_after_ingest(*post)
+
+
+def _auto_backup_after_ingest(job_type: str, status: str, env: str,
+                              rows_affected, parent_run_id: str) -> None:
+    """After a successful doc_ingest, enqueue a versioned era_docs S3 backup so the
+    off-box copy stays current (cadence: 'after each ingest'). Skips no-op ingests
+    (0 docs changed) to avoid pointless ~23GB uploads. Disable with ERA_AUTO_DOCS_BACKUP=0.
+    Retention via ERA_DOCS_BACKUP_KEEP (default 4)."""
+    if job_type != "doc_ingest" or status != "success":
+        return
+    if os.getenv("ERA_AUTO_DOCS_BACKUP", "1").strip().lower() not in ("1", "true", "yes", "on"):
+        return
+    if rows_affected is not None and rows_affected <= 0:
+        return                                            # nothing changed → no backup
+    keep = int(os.getenv("ERA_DOCS_BACKUP_KEEP", "4"))
+    try:
+        import uuid
+        with CacheSessionLocal() as s:
+            s.add(DataRun(
+                id=uuid.uuid4().hex, job_type="db_backup", status="queued", trigger="auto",
+                triggered_by=f"auto:doc_ingest:{parent_run_id[:8]}", env=env,
+                params={"db": "era_docs", "keep": keep, "actor": "auto",
+                        "note": f"auto after doc_ingest {parent_run_id[:8]}"},
+                priority=50, lane="compute", queued_at=_now()))
+            s.commit()
+        print(f"[worker:{ROLE}] auto-enqueued era_docs S3 backup after doc_ingest {parent_run_id[:8]}", flush=True)
+    except Exception as e:  # noqa: BLE001 — auto-backup is best-effort, never fail the ingest
+        print(f"[worker:{ROLE}] auto-backup enqueue failed: {e}", flush=True)
 
 
 # Runs currently executing (run_id → lane). A shutdown signal re-queues them all.
