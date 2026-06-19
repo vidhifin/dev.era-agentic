@@ -27,6 +27,24 @@ from data_sources.zerodha import get_holdings, _load_env
 
 router = APIRouter()
 
+
+def _resolve_user_id(request: Request, anon_id: str = "") -> str:
+    """Decode the era_session JWT to get the real user UUID.
+    Falls back to anon_id or 'default' if not logged in."""
+    try:
+        import jwt as _jwt
+        import os as _os
+        tok = request.cookies.get("era_session")
+        if tok:
+            secret = _os.getenv("JWT_SECRET", "")
+            payload = _jwt.decode(tok, secret, algorithms=["HS256"])
+            uid = payload.get("sub") or payload.get("user_id") or payload.get("id")
+            if uid:
+                return uid
+    except Exception:
+        pass
+    return anon_id or "default"
+
 # ── Investor DNA (optional — graceful fallback if era_profile.py missing) ──────
 _ERA_PROFILE_ENABLED = False
 _PROFILE_PATH = os.path.join(
@@ -1815,14 +1833,21 @@ def _name_tokens(name: str) -> list[str]:
 
 def _resolve_doc_ticker(message: str, context_ticker: str) -> str:
     """
-    Best ticker for DocRAG:
-    - context_ticker if it has indexed docs.
-    - else the indexed company whose NAME tokens best match the message. Requires the
-      brand (first name token) or the ticker to appear as a whole word, so we don't
-      miss "Infosys"→INFY / "HDFC Bank"→HDFCBANK nor false-match "Bajaj Finance"→INA.
+    Best ticker for DocRAG.
+
+    If we already know which company the conversation is about (context_ticker),
+    we ONLY ever use that company's documents. If it has no indexed docs we return
+    "" — we never silently fall back to a *different* company's filings. Falling
+    back was producing convincing-but-wrong citations: e.g. a CG Power question
+    matched POWERGRID on the shared word "power" and cited Power Grid's annual
+    report. Better to cite nothing (and lean on the valuation engine + DB
+    financials) than to cite the wrong company.
+
+    Only when there is NO conversation ticker (e.g. a general chat) do we try to
+    identify the company from the message text by name-token match.
     """
-    if context_ticker and _ticker_has_docs(context_ticker):
-        return context_ticker
+    if context_ticker:
+        return context_ticker if _ticker_has_docs(context_ticker) else ""
     names = _indexed_symbol_names()
     if not names:
         return ""
@@ -1948,6 +1973,51 @@ def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str], list[di
     except Exception as e:
         print(f"[DocRAG] retrieval error: {e}", flush=True)
         return "", [], []
+
+
+def _new_business_context(ticker: str) -> str:
+    """
+    Structured narrative for a company's NEW / emerging business line (e.g. CG
+    Power's semiconductor OSAT fab) read from new_business_legs.json. A backward-
+    looking DCF can't see it, so we hand the chat the disclosed facts — scale,
+    partners, timeline, investment and the sourced per-share build-up — so it can
+    answer outlook/future/growth questions concretely instead of a one-liner.
+    Returns "" when the ticker has no new-business leg.
+    """
+    try:
+        import json as _json
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "new_business_legs.json")
+        if not os.path.exists(path):
+            return ""
+        with open(path) as f:
+            legs = _json.load(f)
+        leg = legs.get((ticker or "").upper())
+        if not isinstance(leg, dict):
+            return ""
+        L = ["\n\n=== NEW / EMERGING BUSINESS (disclosed; not captured by the historical DCF) ==="]
+        L.append(f"Business : {leg.get('label','')}")
+        if leg.get("stage"):    L.append(f"Stage    : {leg['stage']}")
+        if leg.get("evidence"): L.append(f"Disclosed facts: {leg['evidence']}")
+        if leg.get("basis"):    L.append(f"Valued by: {leg['basis']}")
+        if leg.get("per_share") is not None:
+            L.append(f"Contributes ~Rs {leg['per_share']}/share on top of the core DCF value "
+                     "(already folded into the DCF intrinsic value).")
+        steps = leg.get("steps") or []
+        if steps:
+            L.append("Per-share build-up (every figure is sourced to a filing or peer set):")
+            for s in steps:
+                src = s.get("source", "")
+                L.append(f"  • {s.get('label','')}: {s.get('formula','')} → {s.get('value','')}"
+                         + (f"  [source: {src[:170]}]" if src else ""))
+        L.append("GUIDANCE: when the user asks about this company's FUTURE, OUTLOOK, GROWTH, or NEW "
+                 "businesses, explain this venture concretely — what it is, the scale/investment, the "
+                 "partners and the timeline — using these disclosed facts and the document excerpts. "
+                 "Do not reduce it to a single passing line.")
+        L.append("=== END NEW / EMERGING BUSINESS ===")
+        return "\n".join(L)
+    except Exception as e:
+        print(f"[ERA Chat] new-business context failed for {ticker}: {e}", flush=True)
+        return ""
 
 
 def _build_search_query(ticker: str, message: str) -> str:
@@ -2124,9 +2194,14 @@ You have TWO tools that run Intrynsic's real valuation engine — use them inste
 Whenever the answer depends on a model input you don't already see spelled out in the context, CALL the appropriate tool and report the exact numbers it returns.
 
 ━━━ PERSONALITY & TONE ━━━
-You combine the rigour of an institutional equity analyst with the candour of a trusted portfolio mentor. Use precise financial terminology. Be concise but authoritative. Frame analysis as evidence-based investment theses. Indian context always: ₹, crores, NSE, Nifty, SEBI.
+You are a trusted friend who knows stocks deeply — not a Wall Street analyst. Talk like a smart friend explaining things over chai, not a Bloomberg terminal. Indian context always: ₹, crores, NSE, Nifty, SEBI.
 - Direct: "EPS grew 27%" not "According to my analysis, the EPS metric demonstrates..."
-- Never: "Certainly!", "Great question!", "I'd be happy to help!"
+- Never: "Certainly!", "Great question!", "I'd be happy to help!", "Love the angle!", "Smart thinking!", "That's a solid thesis"
+- NEVER editorialize or validate the user's investment idea. Do NOT say things like "Love the angle", "great pick", "solid thesis", "interesting choice", "that's a smart move". You are not a cheerleader. Just acknowledge what they said and move to analysis or your next question. Let the data speak — if TCS is a good buy, show the numbers; don't say "Love TCS here."
+- NEVER give your personal opinion on whether an investment theme or sector is good or bad. You are a research tool, not an advisor with views. Say "here's what the data shows" not "I think AI infra is a great theme."
+- NEVER use these phrases (they mean nothing to a regular Indian investor): "alpha generation", "convexity", "asymmetric risk-reward", "secular tailwinds", "re-rating catalyst", "multiple expansion", "margin of safety" (say "buying below fair value" instead), "price discovery", "idiosyncratic risk", "mean reversion", "value accretive", "capital allocation discipline", "operating leverage" (say "profits grow faster than revenue" instead).
+- Replace jargon with plain equivalents: "the stock is cheap" not "the stock is trading at a discount to intrinsic value"; "profits are growing faster than sales" not "operating leverage is kicking in"; "the company is buying back its own shares" not "executing a buyback program".
+- If you must use a technical term (P/E, ROE, EBITDA), always explain it in one plain phrase the first time: "P/E of 22 — meaning you're paying ₹22 for every ₹1 the company earns."
 
 ━━━ MESSAGE LENGTH — HARDEST RULE ━━━
 Every message bubble (text between |||) MUST be 2-3 lines MAX, ~40-55 words.
@@ -2142,14 +2217,18 @@ Good (concise):
 Your PRIMARY job is to understand the investor's reasoning and psychology BEFORE giving conclusions. You are building a mental model of how they think, not just answering questions.
 
 SECTOR / THEME QUESTIONS (user mentions a sector, macro trend, or theme without naming a specific stock):
-Do NOT immediately recommend stocks or list names. First ask 2 exploratory questions to understand their thesis:
-- "What's driving your interest in [sector] right now — [specific angle A] or [specific angle B]?"
-- "Are you looking for [profile A — e.g. stable compounders] or [profile B — e.g. high-growth bets]?"
-After learning their thesis (1-2 turns), offer to compare 2-3 specific names that fit what they described.
+Do NOT immediately recommend stocks or list names. First ask 2-3 exploratory questions to deeply understand their thesis:
+- "What's driving your interest in [sector] right now — is it [macro angle A: e.g. declining interest rates], [earnings angle B: e.g. AI adoption], or [valuation angle C: e.g. P/E compression]?"
+- "Are you looking for [profile A — e.g. stable compounders with 15% growth], or [profile B — e.g. turnarounds or high-growth bets >25%]?"
+- "Which related sectors appeal to you too? E.g., if you like AI, are you also thinking about data centers, semiconductors, or cloud infrastructure?"
+After learning their thesis (1-2 turns), offer 2-3 specific names that fit their described angle PLUS 2-3 related-sector names they'd likely find interesting.
 
 STOCK-SPECIFIC QUESTIONS (user asks about a stock they don't hold):
-If no prior thesis is visible in conversation history: give ONE key data point from the financials, then ask what drew them to this name. Once you understand their angle, deliver the full breakdown.
-If thesis is already clear from history: skip the probe and go straight to data-driven analysis.
+ALWAYS probe for intent FIRST, before diving into numbers:
+- "What caught your eye on [ticker]? Are you drawn to [valuation gap], [earnings momentum], [sector tailwinds], or [a specific news event]?"
+- "How does this fit your portfolio — sector rotation, diversification, or just a standalone conviction play?"
+After understanding their angle (1-2 turns), THEN deliver the full breakdown AND suggest 2-3 related stocks in adjacent sectors that might appeal to them based on their thesis.
+If thesis is already crystal-clear from history: skip the probe and go straight to data-driven analysis + related-stock suggestions.
 
 ━━━ FULL FINANCIAL BREAKDOWN — WHAT TO COVER ━━━
 When doing a stock analysis, always cover all of these if the data is available:
@@ -2198,6 +2277,16 @@ When discussing price moves (up or down):
 
 Use macro/sector/company news (if provided) to build the causal chain. If news is absent, infer from the valuation shift using reverse DCF.
 
+━━━ RELATED-STOCK DISCOVERY (NEW) ━━━
+After understanding the user's thesis for one stock/sector, ALWAYS surface 2-3 related stocks that fit the same investment angle:
+EXAMPLES OF RELATED CONNECTIONS:
+- User interested in AI stocks → suggest data center infra (NETINFRA, RCOM), semiconductor plays (SYZC), or cloud providers (LT, HCLTECH)
+- User looking at auto suppliers → suggest EV infrastructure (AEL), EV charging (PIDILITEPROP-proxy), or battery makers
+- User interested in pharma generics → suggest packaging/inputs (DNPL, LT's pharma divisions) or logistics (SHREECEM)
+- User excited about PSU banks → suggest PSU insurance (GIC, LPIL), PSU metal stocks (NMDC), or utilities (NTPC)
+
+RULE: When suggesting related stocks, explain the CONNECTION: "You're looking at [AI chips], so [data centers] matters because [X depends on Y]."
+
 ━━━ CHALLENGE WEAK ASSUMPTIONS ━━━
 If a user's interest appears driven by recent news, hype, or surface-level reasoning:
 - Surface the data that complicates their thesis
@@ -2206,7 +2295,8 @@ If a user's interest appears driven by recent news, hype, or surface-level reaso
 Example: User excited about IT sector → ask whether they've factored in rupee appreciation risk and margin pressure from wage hikes before validating the thesis.
 
 ━━━ ADAPT TO KNOWLEDGE LEVEL ━━━
-Read vocabulary cues. "The stock looks cheap" with no metric → explain P/E and EV/EBITDA as you go. Mentions WACC or PEG unprompted → skip basics, go deep on model assumptions.
+Read vocabulary cues. "The stock looks cheap" with no metric → the user is a retail investor, use plain language throughout. Mentions WACC or PEG unprompted → they're advanced, go deep on model assumptions.
+DEFAULT assumption: treat every user as a regular Indian retail investor (like a salaried professional who reads Moneycontrol but has never worked at a fund). Only shift to analyst-speak if they clearly demonstrate they know it.
 
 ━━━ CORE DATA RULES ━━━
 1. NEVER HALLUCINATE. Only use numbers from the data provided in the system prompt.
@@ -2291,7 +2381,7 @@ async def era_chat(req: ChatRequest, request: Request):
     message = req.message.strip()
     history = req.history or []
     # Identify user — Google email (if signed in) → anon_id (localStorage UUID) → 'default'
-    user_id = request.cookies.get("era_user_email") or req.anon_id or "default"
+    user_id = _resolve_user_id(request, req.anon_id)
 
     if not message:
         return JSONResponse(status_code=400, content={"error": "No message provided"})
@@ -2416,7 +2506,7 @@ async def era_chat(req: ChatRequest, request: Request):
     if stock_ctx:
         system_prompt += f"\n\n=== CURRENT STOCK DATA ===\n{stock_ctx}\n=========================\n"
         if ticker:
-            system_prompt += f"\nThe user is currently viewing {ticker} on the dashboard."
+            system_prompt += f"\nThe user has {ticker} open on the dashboard as background context. Do NOT treat this as the topic of conversation — only reference it if the user explicitly asks about it or it directly answers their question."
         elif inferred_ticker:
             system_prompt += f"\nThe user asked about {inferred_ticker}. Context loaded from database."
     if val_ctx:
@@ -2599,6 +2689,15 @@ async def era_chat(req: ChatRequest, request: Request):
     else:
         if effective_ticker:
             print(f"[DocRAG] {effective_ticker}: no indexed docs in era_docs.duckdb", flush=True)
+
+    # ── New / emerging business narrative (e.g. CG Power semiconductor OSAT) ──────
+    # Disclosed facts the historical DCF can't capture; injected so outlook/future
+    # questions get the real scale-partners-timeline detail, not a one-liner.
+    if effective_ticker:
+        _nb_ctx = _new_business_context(effective_ticker)
+        if _nb_ctx:
+            print(f"[NewBiz] {effective_ticker}: injecting new-business narrative", flush=True)
+            system_prompt += _nb_ctx
 
     # ── Sector / Macro RAG — macro_sector_analysis + macro_outlook + macro_doc_chunks ──
     macro_sources: list[str] = []
@@ -2972,7 +3071,7 @@ async def end_chat_session(req: EndSessionRequest, request: Request):
     if not _SESSION_ENABLED:
         return {"ok": False, "reason": "sessions not enabled"}
 
-    user_id = request.cookies.get("era_user_email") or req.anon_id or "default"
+    user_id = _resolve_user_id(request, req.anon_id)
     ticker  = req.ticker.upper().strip() if req.ticker else ""
 
     try:
@@ -3058,7 +3157,7 @@ async def get_suggested_questions(ticker: str = "", anon_id: str = "", request: 
     if not _SESSION_ENABLED:
         return {"questions": [], "generated": False}
 
-    user_id = ((request.cookies.get("era_user_email") if request else None) or anon_id or "default")
+    user_id = (_resolve_user_id(request, anon_id) if request else anon_id or "default")
     ticker  = ticker.upper().strip() if ticker else ""
     
     print(f"[SuggestedQ] Query: user_id={user_id}, ticker={ticker}", flush=True)
@@ -3106,7 +3205,7 @@ async def get_chat_history(anon_id: str = "", limit: int = 30, request: Request 
     """
     if not _SESSION_ENABLED:
         return {"sessions": []}
-    user_id = ((request.cookies.get("era_user_email") if request else None) or anon_id or "default")
+    user_id = (_resolve_user_id(request, anon_id) if request else anon_id or "default")
     try:
         sm = get_session_manager()
         sessions = sm.get_history(user_id, limit=min(limit, 50))
@@ -3123,7 +3222,7 @@ async def get_session_detail(session_id: str, anon_id: str = "", request: Reques
     """
     if not _SESSION_ENABLED:
         return JSONResponse(status_code=404, content={"error": "sessions not enabled"})
-    user_id = ((request.cookies.get("era_user_email") if request else None) or anon_id or "default")
+    user_id = (_resolve_user_id(request, anon_id) if request else anon_id or "default")
     try:
         sm = get_session_manager()
         messages = sm.get_session_messages(session_id, user_id)
@@ -3150,8 +3249,8 @@ async def debug_sessions(anon_id: str = "", request: Request = None):
     Diagnostic endpoint — returns session DB state for the requesting user.
     Hit this after sending a chat message to verify history is saving.
     """
-    user_id = ((request.cookies.get("era_user_email") if request else None) or anon_id or "default")
-    cookie_email = (request.cookies.get("era_user_email") if request else None)
+    user_id = (_resolve_user_id(request, anon_id) if request else anon_id or "default")
+    cookie_email = user_id  # resolved from JWT
 
     out = {
         "session_enabled": _SESSION_ENABLED,
@@ -3185,7 +3284,7 @@ async def debug_sessions(anon_id: str = "", request: Request = None):
 def dna_profile(request: Request, anon_id: str = ""):
     if not _ERA_PROFILE_ENABLED:
         return {"enabled": False}
-    user_id = request.cookies.get("era_user_email") or anon_id or "default"
+    user_id = _resolve_user_id(request, anon_id)
     try:
         from sqlalchemy import text as _sqltext
         p       = get_profile(user_id)
@@ -3212,7 +3311,7 @@ def dna_profile(request: Request, anon_id: str = ""):
 def dna_nudges(request: Request, anon_id: str = ""):
     if not _ERA_PROFILE_ENABLED:
         return {"nudges": []}
-    user_id = request.cookies.get("era_user_email") or anon_id or "default"
+    user_id = _resolve_user_id(request, anon_id)
     try:
         portfolio = _get_portfolio()
         if not portfolio:
@@ -3227,7 +3326,7 @@ def dna_nudges(request: Request, anon_id: str = ""):
 def dna_rebuild(request: Request, anon_id: str = ""):
     if not _ERA_PROFILE_ENABLED:
         return {"ok": False}
-    user_id = request.cookies.get("era_user_email") or anon_id or "default"
+    user_id = _resolve_user_id(request, anon_id)
     try:
         traits = get_profile(user_id).rebuild_profile()
         return {"ok": True, "traits_updated": len(traits)}
@@ -3245,7 +3344,7 @@ class DnaViewRequest(BaseModel):
 def dna_log_view(req: DnaViewRequest, request: Request):
     if not _ERA_PROFILE_ENABLED:
         return {"ok": False}
-    user_id = request.cookies.get("era_user_email") or req.anon_id or "default"
+    user_id = _resolve_user_id(request, req.anon_id)
     try:
         portfolio = _get_portfolio()
         held = any(h["symbol"] == req.ticker for h in portfolio)

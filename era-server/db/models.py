@@ -132,6 +132,7 @@ class EraBehavioralTraits(Base):
     avg_holding_period_years: Mapped[Optional[float]] = mapped_column(Float)
     portfolio_turnover: Mapped[Optional[str]] = mapped_column(String)
     cash_preference: Mapped[Optional[str]] = mapped_column(String)
+    # Packed JSON: {"preference": "low|medium|high", "primary_theme": "...", "related_sectors": "..."}
     diversification_preference: Mapped[Optional[str]] = mapped_column(String)
     updated_at: Mapped[float] = mapped_column(Float, nullable=False)
 
@@ -337,6 +338,19 @@ class AnalyticsEvent(Base):
     properties: Mapped[Optional[dict]] = mapped_column(JSONB)
     ip_hash: Mapped[Optional[str]] = mapped_column(String)
     created_at: Mapped[Optional[str]] = mapped_column(String, server_default=func.now(), index=True)
+
+
+# ── Morning briefs ──────────────────────────────────────────────────────────
+class MorningBrief(Base):
+    __tablename__ = "morning_briefs"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    sent_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
+    dna_label: Mapped[Optional[str]] = mapped_column(String)
+    whatsapp_text: Mapped[Optional[str]] = mapped_column(Text)
+    picks: Mapped[Optional[dict]] = mapped_column(JSONB)   # {qarp, momentum, dips} symbol lists
+    channel: Mapped[str] = mapped_column(String, default="whatsapp", server_default="whatsapp")
+    status: Mapped[str] = mapped_column(String, default="sent", server_default="sent")  # sent|failed|dry_run
 
 
 # ── NSE calendar ────────────────────────────────────────────────────────────

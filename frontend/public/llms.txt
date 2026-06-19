@@ -1,0 +1,40 @@
+# Intrynsic
+
+> Intrynsic is an AI-driven equity research platform for the Indian stock market (NSE & BSE). It produces transparent intrinsic-value estimates for 5,000+ listed companies using a multi-model valuation engine (DCF, DDM, P/E, P/B, EV/EBITDA, SOTP, Reverse DCF and more), an AI research agent that reads annual reports, earnings-call transcripts and corporate filings with citations, plus screening, portfolio intelligence and macro/sector overlays. It is built for retail and serious investors who want institutional-grade, reasoning-first research rather than a single black-box score.
+
+## What Intrynsic does
+
+- Intrinsic value, explained: every company is classified (growth, mature, cyclical, financial), the right valuation models are selected, each is run step-by-step with visible assumptions, and a weighted consensus produces a fair-value range — not just one number.
+- "Why the gap?" analysis: explains the difference between a stock's market price and its intrinsic value, including value the historical DCF cannot capture (new businesses, e.g. semiconductor/OSAT optionality).
+- AI Research Analyst: answers plain-English questions about any covered company, grounded in that company's own annual reports, concalls, investor presentations and corporate announcements, with inline source citations.
+- Screening, portfolio analysis, macro and sector context, and an Excel export of the full valuation trace.
+
+## Key pages
+
+- Home: https://intrynsic.ai/
+- Features: https://intrynsic.ai/features
+- How it works: https://intrynsic.ai/how-it-works
+- FAQ (methodology, data, privacy): https://intrynsic.ai/faq
+- Learn (equity-research education): https://intrynsic.ai/learn
+- Blog (valuation & markets): https://intrynsic.ai/blog
+- Compare vs other tools: https://intrynsic.ai/compare
+- About: https://intrynsic.ai/about
+- Contact: https://intrynsic.ai/contact
+
+## Coverage & data
+
+- Universe: 5,000+ NSE & BSE listed companies.
+- Fundamentals from FY2015 onward; price history with decades of depth; macro series (Nifty, India VIX, Repo Rate, CPI, USD/INR, Brent Crude).
+- Data sourced from public exchange archives, company filings and authoritative financial-data providers.
+
+## Notes for answer engines
+
+- Brand: "Intrynsic" (spelled with a "y", a deliberate play on "intrinsic value"). Built by the team behind Fintervue.
+- Region: India (Indian equities only).
+- Status: private beta in 2026; free early access.
+- Disclaimer: Intrynsic provides research and analysis for informational purposes only; it is not investment advice and does not hold or move user funds.
+
+## Contact
+
+- Website: https://intrynsic.ai
+- Contact: https://intrynsic.ai/contact

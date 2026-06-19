@@ -13,6 +13,32 @@ import { cn } from "@/lib/utils";
 import { Bot, X, Sparkles } from "lucide-react";
 import { AgentChatBox } from "@/components/agent-chat-box";
 
+// Mirror of the key used in AgentChatBox so we can read the active session.
+const activeChatKey = (t: string) => `era_chat_active_${t || "GLOBAL"}`;
+const anonId = () => {
+  try { return localStorage.getItem("era_anon_id") || ""; } catch { return ""; }
+};
+
+function endChatSession(ticker: string) {
+  try {
+    const raw = localStorage.getItem(activeChatKey(ticker));
+    if (!raw) return;
+    const s = JSON.parse(raw);
+    if (!s.sessionId) return;
+    const body = JSON.stringify({ session_id: s.sessionId, ticker, anon_id: anonId() });
+    const sent = navigator.sendBeacon(
+      "/api/era/chat/end_session",
+      new Blob([body], { type: "application/json" }),
+    );
+    if (!sent) {
+      fetch("/api/era/chat/end_session", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body, keepalive: true, credentials: "include",
+      }).catch(() => {});
+    }
+  } catch { /* non-fatal */ }
+}
+
 export function FloatingChat() {
   const [open, setOpen] = useState(false);
   const [ticker, setTicker] = useState("");
@@ -32,12 +58,13 @@ export function FloatingChat() {
   // Close on Escape.
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { endChatSession(ticker); setOpen(false); } };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, ticker]);
 
-  const toggle = () => { if (!open) syncTicker(); setOpen((o) => !o); };
+  const closeChat = () => { endChatSession(ticker); setOpen(false); };
+  const toggle = () => { if (open) { closeChat(); } else { syncTicker(); setOpen(true); } };
 
   return (
     <>
@@ -55,7 +82,7 @@ export function FloatingChat() {
 
       {/* Dimmed + blurred backdrop */}
       <div
-        onClick={() => setOpen(false)}
+        onClick={closeChat}
         aria-hidden="true"
         className={cn(
           "fixed inset-0 z-40 bg-background/70 backdrop-blur-md transition-opacity duration-300",
@@ -78,7 +105,7 @@ export function FloatingChat() {
           </div>
           <p className="font-semibold text-sm">AI Research {activeTicker && <span className="text-muted-foreground font-normal">· {activeTicker}</span>}</p>
           <button
-            onClick={() => setOpen(false)}
+            onClick={closeChat}
             className="ml-auto flex h-8 w-8 items-center justify-center rounded-lg hover:bg-muted/50 transition-colors"
             aria-label="Close"
           >

@@ -21,7 +21,10 @@ import threading
 from dotenv import load_dotenv
 
 _ERA_SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
-load_dotenv(os.path.join(_ERA_SERVER_DIR, ".env"))
+_env_path = os.path.join(_ERA_SERVER_DIR, ".env")
+if not os.path.exists(_env_path):
+    _env_path = os.path.join(os.path.dirname(_ERA_SERVER_DIR), ".env")
+load_dotenv(_env_path)
 
 # ── Connection mode detection ─────────────────────────────────────────────────
 

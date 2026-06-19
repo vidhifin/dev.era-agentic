@@ -175,6 +175,16 @@ function DashboardContent() {
   const { stockData, priceHistory, financialData, shareholding, isLoading, error } = useStockData(ticker);
   const { message: toastMessage, show: showToast } = useToast();
 
+  // Log stock view to era_stock_views for morning brief personalisation
+  useEffect(() => {
+    if (!ticker || !stockData) return;
+    api.post("/api/dna/view", {
+      ticker,
+      price: stockData.price ?? null,
+      anon_id: "",
+    }).catch(() => {});
+  }, [ticker, stockData]);
+
   const addToWatchlist = useCallback(async () => {
     const sym = ticker;
     try {

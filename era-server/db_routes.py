@@ -461,13 +461,18 @@ def stock(ticker: str):
         return JSONResponse(content=cached, headers=_CC_STOCK)
 
     try:
-        co_rows = qry("SELECT company_name, sector, industry, cap_category, exchange FROM companies WHERE symbol=?", [sym])
+        try:
+            co_rows = qry("SELECT company_name, sector, industry, cap_category, exchange FROM companies WHERE symbol=?", [sym])
+            _has_extra = True
+        except Exception:
+            co_rows = qry("SELECT company_name, sector, industry FROM companies WHERE symbol=?", [sym])
+            _has_extra = False
         if co_rows:
             company_name = co_rows[0][0] or sym
             sector       = co_rows[0][1]
             industry     = co_rows[0][2]
-            cap_category = co_rows[0][3]
-            exchange     = co_rows[0][4] or "NSE"
+            cap_category = co_rows[0][3] if _has_extra else None
+            exchange     = (co_rows[0][4] or "NSE") if _has_extra else "NSE"
         else:
             price_check = qry("SELECT COUNT(*) FROM prices WHERE symbol=?", [sym])
             if not price_check or price_check[0][0] == 0:
