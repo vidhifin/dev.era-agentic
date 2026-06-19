@@ -1957,6 +1957,51 @@ def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str], list[di
         return "", [], []
 
 
+def _new_business_context(ticker: str) -> str:
+    """
+    Structured narrative for a company's NEW / emerging business line (e.g. CG
+    Power's semiconductor OSAT fab) read from new_business_legs.json. A backward-
+    looking DCF can't see it, so we hand the chat the disclosed facts — scale,
+    partners, timeline, investment and the sourced per-share build-up — so it can
+    answer outlook/future/growth questions concretely instead of a one-liner.
+    Returns "" when the ticker has no new-business leg.
+    """
+    try:
+        import json as _json
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "new_business_legs.json")
+        if not os.path.exists(path):
+            return ""
+        with open(path) as f:
+            legs = _json.load(f)
+        leg = legs.get((ticker or "").upper())
+        if not isinstance(leg, dict):
+            return ""
+        L = ["\n\n=== NEW / EMERGING BUSINESS (disclosed; not captured by the historical DCF) ==="]
+        L.append(f"Business : {leg.get('label','')}")
+        if leg.get("stage"):    L.append(f"Stage    : {leg['stage']}")
+        if leg.get("evidence"): L.append(f"Disclosed facts: {leg['evidence']}")
+        if leg.get("basis"):    L.append(f"Valued by: {leg['basis']}")
+        if leg.get("per_share") is not None:
+            L.append(f"Contributes ~Rs {leg['per_share']}/share on top of the core DCF value "
+                     "(already folded into the DCF intrinsic value).")
+        steps = leg.get("steps") or []
+        if steps:
+            L.append("Per-share build-up (every figure is sourced to a filing or peer set):")
+            for s in steps:
+                src = s.get("source", "")
+                L.append(f"  • {s.get('label','')}: {s.get('formula','')} → {s.get('value','')}"
+                         + (f"  [source: {src[:170]}]" if src else ""))
+        L.append("GUIDANCE: when the user asks about this company's FUTURE, OUTLOOK, GROWTH, or NEW "
+                 "businesses, explain this venture concretely — what it is, the scale/investment, the "
+                 "partners and the timeline — using these disclosed facts and the document excerpts. "
+                 "Do not reduce it to a single passing line.")
+        L.append("=== END NEW / EMERGING BUSINESS ===")
+        return "\n".join(L)
+    except Exception as e:
+        print(f"[ERA Chat] new-business context failed for {ticker}: {e}", flush=True)
+        return ""
+
+
 def _build_search_query(ticker: str, message: str) -> str:
     """
     Construct a focused search query using the company's real name (not just
@@ -2606,6 +2651,15 @@ async def era_chat(req: ChatRequest, request: Request):
     else:
         if effective_ticker:
             print(f"[DocRAG] {effective_ticker}: no indexed docs in era_docs.duckdb", flush=True)
+
+    # ── New / emerging business narrative (e.g. CG Power semiconductor OSAT) ──────
+    # Disclosed facts the historical DCF can't capture; injected so outlook/future
+    # questions get the real scale-partners-timeline detail, not a one-liner.
+    if effective_ticker:
+        _nb_ctx = _new_business_context(effective_ticker)
+        if _nb_ctx:
+            print(f"[NewBiz] {effective_ticker}: injecting new-business narrative", flush=True)
+            system_prompt += _nb_ctx
 
     # ── Sector / Macro RAG — macro_sector_analysis + macro_outlook + macro_doc_chunks ──
     macro_sources: list[str] = []
