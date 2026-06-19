@@ -1,0 +1,98 @@
+name: Deploy data worker (era-data-worker)
+
+# Phase 1 — pipeline isolation. The data worker is deployed on its OWN lifecycle,
+# decoupled from the website deploy (deploy-{dev,prod}.yml reload only api+web). This
+# fires only when PIPELINE code changes, and restarts the worker via a GRACEFUL DRAIN
+# (data_worker._on_signal: stop claiming, let in-flight jobs finish up to
+# ERA_WORKER_DRAIN_TIMEOUT, then exit → pm2 starts new code). In-flight runs execute
+# from a version-pinned git worktree, so even this restart only changes the code that
+# the NEXT run uses.
+on:
+  push:
+    branches: [development, main]
+    paths:
+      - 'era-server/data_worker.py'
+      - 'era-server/db/job_types.py'
+      - 'era-server/db/models.py'
+      - 'era-server/db/engine.py'
+      - 'swap_writer.py'
+      - 'db_lock.py'
+      - 'db_config.py'
+      - 'rate_governor.py'
+      - 'batch_ingest.py'
+      - 'ingest_company.py'
+      - 'ingest_bulk.py'
+      - 'india_market.py'
+      - 'db_admin.py'
+      - 'apply_edit.py'
+      - 'load_bse_companies.py'
+      - 'cap_refresh.py'
+      - 'build_macro_data.py'
+      - 'data_quality.py'
+      - 'ecosystem.config.cjs'
+      - '.github/workflows/deploy-worker.yml'
+  workflow_dispatch:
+
+concurrency:
+  # SHARED with deploy-dev + deploy-prod (same constant): one deploy at a time on the
+  # shared box. The worker deploy queues behind / ahead of a web deploy, never races it.
+  group: era-r7g-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Redeploy data worker (graceful drain)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.R7G_HOST }}
+          username: ${{ secrets.R7G_USER }}
+          key: ${{ secrets.R7G_SSH_KEY }}
+          port: 22
+          command_timeout: 15m
+          script_stop: true
+          script: |
+            set -e
+            export PYENV_ROOT="$HOME/.pyenv"
+            export PATH="$PYENV_ROOT/bin:$PATH"
+            eval "$(pyenv init -)" || true
+            export GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=accept-new"
+
+            # Branch → env. development drives the dev worker (~/era-dev checkout),
+            # main drives the prod worker (~/era-agentic). workflow_dispatch defaults
+            # to the branch it was run from.
+            BRANCH="${{ github.ref_name }}"
+            if [ "$BRANCH" = "main" ]; then
+              DIR="$HOME/era-agentic"; BR=main; ROLE=prod; W=era-data-worker-prod
+            else
+              DIR="$HOME/era-dev";     BR=development; ROLE=dev; W=era-data-worker-dev
+            fi
+            echo "Worker deploy: branch=$BRANCH role=$ROLE dir=$DIR proc=$W"
+            cd "$DIR"
+
+            git fetch origin "$BR"
+            git checkout -f -B "$BR" "origin/$BR"
+            git reset --hard "origin/$BR"
+            echo "worker code now at $(git rev-parse --short HEAD)"
+
+            # Re-assert the shared read-only DuckDB symlinks (same as the web deploy).
+            ln -sf /home/ubuntu/era_docs.duckdb     era_docs.duckdb
+            ln -sf /home/ubuntu/india_market.duckdb india_market.duckdb
+            ln -sf /home/ubuntu/in_guidance.duckdb  in_guidance.duckdb
+
+            echo "pip install (idempotent — worker deps)"
+            ./venv/bin/pip install -r era-server/requirements.txt
+
+            echo "alembic upgrade head ($ROLE) — worker needs the latest schema"
+            ( cd era-server && DB_TARGET=$ROLE ../venv/bin/alembic -c alembic.ini upgrade head )
+
+            # Graceful restart: pm2 sends SIGINT; the worker drains (stops claiming,
+            # lets in-flight finish up to ERA_WORKER_DRAIN_TIMEOUT=60s, then exits) and
+            # pm2 starts the new code. kill_timeout=75s (ecosystem) covers the drain.
+            # A new worktree is materialized on startup at the new SHA.
+            pm2 restart "$W" --update-env
+            pm2 save
+            echo "Worker $W redeployed."
