@@ -72,6 +72,7 @@ INDIA_DB_PATH   = Path(__file__).parent.parent / "india_market.duckdb"   # symbo
 NSE_CONCURRENCY = 4          # max simultaneous NSE HTTP requests
 BATCH_SIZE      = 100        # symbols per cost-report window
 DEFAULT_WORKERS = 10
+_RUN_ID = None               # data_runs id (provenance); set in main() from --run-id
 S3_BUCKET       = "era-market-db"
 S3_KEY          = "era_docs.duckdb"
 
@@ -410,7 +411,9 @@ def _ingest_symbol(
                            "source": exchange.lower(),
                            "doc_s3_path": doc_s3_path,
                            "doc_bytes": (pdf_paths[0].stat().st_size
-                                         if pdf_paths and pdf_paths[0].exists() else None)},
+                                         if pdf_paths and pdf_paths[0].exists() else None),
+                           "run_id": _RUN_ID,            # provenance: producing job
+                           **bundle.get("prov", {})},    # fetched_at, sha256, extractor, embed_*, …
         })
         result["docs_ok"] += 1
 
@@ -521,6 +524,8 @@ def main() -> None:
                         help="Override the live-DB write guard (NOT recommended — use the queue).")
     args = parser.parse_args()
 
+    global _RUN_ID
+    _RUN_ID = args.run_id            # provenance: stamp the producing job on each row
     s3_bucket   = None if args.no_s3 else args.s3_bucket
     s3_pdf_bkt  = None if args.no_s3_pdfs else args.s3_pdf_bucket
     db_path     = Path(args.db_path) if args.db_path else DB_PATH

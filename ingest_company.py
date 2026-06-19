@@ -130,6 +130,7 @@ CHUNK_OVERLAP = 80     # token overlap between chunks
 EMBED_BATCH   = 100    # chunks per OpenAI API call
 EMBED_MAX_RETRIES = 4   # per-batch embedding attempts before giving up
 EMBED_RETRY_BASE  = 2.0 # exponential backoff base seconds (2,4,8…) for OpenAI 429/5xx
+PIPELINE_VERSION  = "2026.06-bse-docs"   # ingest code version marker (provenance)
 
 # ── Logging setup ─────────────────────────────────────────────────────────────
 
@@ -882,7 +883,18 @@ CREATE TABLE IF NOT EXISTS doc_registry (
     exchange     VARCHAR,   -- NSE | BSE (source exchange)
     source       VARCHAR,   -- 'nse' | 'bse' | 'upload' | 'url'
     doc_s3_path  VARCHAR,   -- s3://<bucket>/docs/<exchange>/<symbol>/<doc_id>.pdf (original PDF)
-    doc_bytes    BIGINT     -- original PDF size in bytes (for the S3 skip/size-match dedup)
+    doc_bytes    BIGINT,    -- original PDF size in bytes (for the S3 skip/size-match dedup)
+    -- Provenance (where/when/how each datum came from):
+    fetched_at        TIMESTAMP,  -- when the source doc was downloaded
+    content_sha256    VARCHAR,    -- sha256 of the original PDF bytes (integrity/dedup)
+    extractor         VARCHAR,    -- text extractor used (e.g. 'pypdf')
+    extractor_version VARCHAR,
+    embed_model       VARCHAR,    -- embedding model + dims at ingest time
+    embed_dim         INTEGER,
+    embedded_at       TIMESTAMP,
+    run_id            VARCHAR,    -- the data_runs job that produced this row
+    pipeline_version  VARCHAR,    -- ingest code version marker
+    quality_flag      VARCHAR     -- 'ok' | 'low_text' | … (retrieval-quality marker)
 );
 
 CREATE TABLE IF NOT EXISTS doc_chunks (
@@ -902,6 +914,16 @@ ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS exchange    VARCHAR;
 ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS source      VARCHAR;
 ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS doc_s3_path VARCHAR;
 ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS doc_bytes   BIGINT;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS fetched_at        TIMESTAMP;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS content_sha256    VARCHAR;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS extractor         VARCHAR;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS extractor_version VARCHAR;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS embed_model       VARCHAR;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS embed_dim         INTEGER;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS embedded_at       TIMESTAMP;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS run_id            VARCHAR;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS pipeline_version  VARCHAR;
+ALTER TABLE doc_registry ADD COLUMN IF NOT EXISTS quality_flag      VARCHAR;
 """
 
 
@@ -945,6 +967,11 @@ def process_doc(session, source: str, symbol: str, doc: dict, *,
         bundle.update(status="failed", error="download failed")
         return bundle
     bundle["pdf_paths"] = [str(p) for p in pdf_paths]
+    fetched_at = datetime.now()                  # provenance: when we pulled it
+    try:
+        content_sha256 = hashlib.sha256(pdf_paths[0].read_bytes()).hexdigest()
+    except Exception:  # noqa: BLE001
+        content_sha256 = None
 
     # 2) extract (CPU-bound) — offload to the ProcessPool (breaks the GIL wall) when
     #    an executor is given (on-box), else inline (Lambda runs one doc per invocation).
@@ -975,6 +1002,18 @@ def process_doc(session, source: str, symbol: str, doc: dict, *,
         bundle.update(status="failed", error=f"embed: {e}")
         return bundle
 
+    import pypdf  # for the extractor version (provenance)
+    bundle["prov"] = {
+        "fetched_at": fetched_at,
+        "content_sha256": content_sha256,
+        "extractor": "pypdf",
+        "extractor_version": getattr(pypdf, "__version__", None),
+        "embed_model": EMBED_MODEL,
+        "embed_dim": EMBED_DIM,
+        "embedded_at": datetime.now(),
+        "pipeline_version": PIPELINE_VERSION,
+        "quality_flag": "ok" if bundle.get("raw_tokens", 0) >= 50 else "low_text",
+    }
     bundle.update(status="ok", chunks=chunks)
     return bundle
 
@@ -998,14 +1037,20 @@ def store_document(conn, doc_id: str, symbol: str, doc_meta: dict,
         INSERT OR REPLACE INTO doc_registry
             (doc_id, symbol, doc_type, fiscal_year, doc_date, label, url,
              filename, pages, raw_tokens, chunks, status, error_msg, ingested_at,
-             exchange, source, doc_s3_path, doc_bytes)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+             exchange, source, doc_s3_path, doc_bytes,
+             fetched_at, content_sha256, extractor, extractor_version,
+             embed_model, embed_dim, embedded_at, run_id, pipeline_version, quality_flag)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     """, [
         doc_id, symbol, doc_meta["doc_type"], doc_meta.get("fiscal_year"),
         doc_meta.get("doc_date"), doc_meta.get("label"), doc_meta.get("url"),
         pdf_path.name, pages, raw_tokens, len(chunks), "ingested", None, now,
         extra.get("exchange"), extra.get("source"), extra.get("doc_s3_path"),
         extra.get("doc_bytes"),
+        extra.get("fetched_at"), extra.get("content_sha256"), extra.get("extractor"),
+        extra.get("extractor_version"), extra.get("embed_model"), extra.get("embed_dim"),
+        extra.get("embedded_at"), extra.get("run_id"), extra.get("pipeline_version"),
+        extra.get("quality_flag"),
     ])
 
     # Delete any existing chunks for this doc (idempotent re-ingest)
