@@ -36,9 +36,12 @@ export function DisclaimerBar() {
           Disclaimer
         </span>
         <p className="flex-1">
-          This platform is for informational purposes only and does not constitute an offer to sell
-          securities, investment advice, or a recommendation to buy, sell, or hold any security.
-          Intrynsic is not a SEBI-registered investment adviser. Investments are subject to market risks.{" "}
+          Intrynsic is a research and information platform for educational and informational purposes only.
+          It is <strong className="font-semibold">not</strong> a SEBI-registered Research Analyst (RA) or
+          Investment Adviser (RIA), and nothing here constitutes investment advice or a recommendation to
+          buy, sell, or hold any security. Please consult a SEBI-registered investment adviser before making
+          any investment decision. Investments are subject to market risks; past performance is not indicative
+          of future results.{" "}
           <a href="/terms" className="underline underline-offset-2 hover:text-foreground transition-colors">
             Read full disclaimer
           </a>.

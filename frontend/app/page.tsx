@@ -1535,6 +1535,7 @@ export function Footer() {
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-border/50 pt-8 sm:flex-row">
           <p className="text-sm text-muted-foreground">
             © 2025–2026 Intrynsic. All rights reserved.<br />
+            Intrynsic is a product of FINTERVUE.IO Private Limited.<br />
             For informational purposes only. Not investment advice.
           </p>
           <div className="flex gap-6">
