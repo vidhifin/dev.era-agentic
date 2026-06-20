@@ -343,9 +343,9 @@ function TypewriterText({ text, className }: { text: string; className?: string 
 // Live Candlestick Chart Component
 // Animated, streaming AI chat flow for the hero (replaces the old dashboard chart).
 const HERO_QA = [
-  { q: "Is RELIANCE a buy at today's price?", a: "RELIANCE trades near ₹1,432 — about 19% below our blended fair value of ₹1,705. Strong free cash flow and a debt-light balance sheet support the gap. Verdict: accumulate on dips." },
-  { q: "What's HDFC Bank worth on intrinsics?", a: "Our DCF + P/E blend pegs HDFC Bank around ₹1,980 vs ₹1,640 today — roughly 21% upside, with a 16% ROE and stable asset quality." },
-  { q: "Recompute CGPOWER's IV at 27% growth", a: "Re-running our DCF at 27% growth lifts the intrinsic value to about ₹612/share, well above the ₹193 base case — the market is pricing aggressive execution." },
+  { q: "Why is RELIANCE rising even though recent results looked soft?", a: "RELIANCE trades near ₹1,432 — about 19% below our models' fair-value estimate of ₹1,705. The move tracks strong free cash flow and a debt-light balance sheet more than the latest quarter. Information only, not advice." },
+  { q: "What does HDFC Bank look like on our valuation models?", a: "Our DCF + P/E blend puts HDFC Bank's fair-value estimate near ₹1,980 vs ₹1,640 in the market — about a 21% gap, with a 16% ROE and stable asset quality." },
+  { q: "Recompute CGPOWER's intrinsic value at 27% growth", a: "Re-running our DCF at 27% growth lifts the model value to about ₹612/share vs the ₹193 base case — the gap reflects how much future growth the price already implies." },
 ];
 
 function LiveChatFlow() {
@@ -797,8 +797,8 @@ function HeroSection() {
                       <Brain className="h-5 w-5 text-primary" />
                     </motion.div>
                     <div>
-                      <p className="text-sm font-semibold text-foreground">AI Signal</p>
-                      <p className="text-xs text-primary">Strong Buy - RELIANCE</p>
+                      <p className="text-sm font-semibold text-foreground">AI Insight</p>
+                      <p className="text-xs text-primary">RELIANCE · 19% below fair-value est.</p>
                     </div>
                   </div>
                 </motion.div>
@@ -872,21 +872,9 @@ function HeroSection() {
 // Problem Section - Show the Pain
 function ProblemSection() {
   const painPoints = [
-    {
-      icon: FileText,
-      title: "Reading Reports",
-      description: "Hours spent parsing through complex financial documents and SEC filings",
-    },
-    {
-      icon: Search,
-      title: "Tracking News",
-      description: "Constantly monitoring multiple sources for market-moving information",
-    },
-    {
-      icon: BarChart3,
-      title: "Comparing Companies",
-      description: "Manual analysis across dozens of metrics and industry benchmarks",
-    },
+    { icon: FileText,  stat: "200+", unit: "pages per annual report",   title: "Reading reports" },
+    { icon: Search,    stat: "10+",  unit: "sources to watch, daily",   title: "Tracking news" },
+    { icon: BarChart3, stat: "30+",  unit: "metrics, compared by hand", title: "Comparing companies" },
   ];
 
   return (
@@ -922,18 +910,13 @@ function ProblemSection() {
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ duration: 0.5, delay: index * 0.1 }}
-              className="glass rounded-2xl p-8 text-center group hover:border-destructive/30 transition-colors"
+              className="glass rounded-2xl p-8 group hover:border-destructive/30 transition-colors"
             >
-              <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-destructive/10">
-                <XCircle className="h-8 w-8 text-destructive" />
-              </div>
-              <point.icon className="mx-auto mb-4 h-8 w-8 text-muted-foreground" />
-              <h3 className="mb-2 text-xl font-semibold text-foreground">
+              <div className="text-4xl font-bold tracking-tight text-foreground sm:text-5xl">{point.stat}</div>
+              <p className="mt-1 text-sm text-muted-foreground">{point.unit}</p>
+              <div className="mt-6 flex items-center gap-2 text-base font-semibold text-foreground">
+                <point.icon className="h-5 w-5 text-muted-foreground" />
                 {point.title}
-              </h3>
-              <p className="text-muted-foreground">{point.description}</p>
-              <div className="mt-4 text-sm font-medium text-destructive">
-                Time wasted: 3-5 hours/day
               </div>
             </motion.div>
           ))}
@@ -954,7 +937,7 @@ export function SolutionSection() {
     {
       icon: Brain,
       title: "AI Analyzes Filings",
-      description: "Our AI processes SEC filings, earnings calls & reports",
+      description: "Our AI processes annual reports, earnings calls & exchange filings",
     },
     {
       icon: Globe,
@@ -963,8 +946,8 @@ export function SolutionSection() {
     },
     {
       icon: Target,
-      title: "Investment Recommendation",
-      description: "Get actionable insights with confidence scores",
+      title: "Data-Driven Intelligence",
+      description: "Get clear, evidence-backed insights with confidence scores",
     },
   ];
 
@@ -989,7 +972,7 @@ export function SolutionSection() {
             From Upload to Insight in Seconds
           </h2>
           <p className="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground">
-            Our AI-powered platform transforms complex financial analysis into simple, actionable recommendations.
+            Our AI-powered platform turns complex financial analysis into clear, data-driven intelligence.
           </p>
         </motion.div>
 
