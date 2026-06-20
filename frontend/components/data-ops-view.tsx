@@ -71,7 +71,12 @@ const RESULT_LABELS: Record<string, string> = {
   target: "Targeted", eligible: "Eligible", done: "Completed", pending: "Pending",
   merge_mode: "Merge mode", size_bytes: "Size (bytes)", s3_key: "S3 key", sha256: "SHA-256",
 };
-const RESULT_HIDE = new Set(["run_id", "diff", "symbols", "ok", "action"]);
+const RESULT_HIDE = new Set(["run_id", "diff", "symbols", "ok", "action", "companies", "companies_capped"]);
+
+const COMPANY_STATUS_STYLE: Record<string, string> = {
+  ok: "text-green-500", failed: "text-destructive", none: "text-muted-foreground",
+  skipped: "text-muted-foreground",
+};
 
 function resultEntries(result: Record<string, any> | null | undefined): [string, string][] {
   if (!result) return [];
@@ -638,6 +643,37 @@ export function DataOpsView() {
                     </div>
                   </div>
                 )}
+                {/* Per-company outcomes — which companies succeeded / failed / had no new data */}
+                {Array.isArray(detail.result?.companies) && detail.result!.companies.length > 0 && (() => {
+                  const cos = detail.result!.companies as Array<{ symbol: string; status: string; rows?: number; error?: string }>;
+                  const n = (s: string) => cos.filter((c) => c.status === s).length;
+                  const ordered = [...cos].sort((a, b) =>
+                    (a.status === "failed" ? 0 : a.status === "ok" ? 1 : 2) - (b.status === "failed" ? 0 : b.status === "ok" ? 1 : 2));
+                  return (
+                    <div>
+                      <div className="text-xs uppercase text-muted-foreground mb-1">
+                        Companies — {cos.length}{detail.result!.companies_capped ? "+" : ""}
+                        <span className="ml-2 normal-case">
+                          <span className="text-green-500">{n("ok")} ok</span> · <span className="text-destructive">{n("failed")} failed</span> · <span className="text-muted-foreground">{n("none") + n("skipped")} no-new-data</span>
+                        </span>
+                      </div>
+                      <div className="rounded-lg bg-secondary/40 max-h-60 overflow-y-auto">
+                        <table className="w-full text-xs">
+                          <tbody>
+                            {ordered.map((c, i) => (
+                              <tr key={i} className="border-b border-border/30 last:border-0">
+                                <td className="px-3 py-1 font-medium">{c.symbol}</td>
+                                <td className={cn("px-3 py-1 uppercase text-[10px] font-bold", COMPANY_STATUS_STYLE[c.status] || "")}>{c.status}</td>
+                                <td className="px-3 py-1 text-right text-muted-foreground">{c.rows != null ? `${c.rows} rows` : ""}</td>
+                                <td className="px-3 py-1 text-muted-foreground truncate max-w-[16rem]" title={c.error || ""}>{c.error || ""}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  );
+                })()}
                 {detail.s3_path && <Field label="S3" value={detail.s3_path} />}
                 {detail.changelog_path && <Field label="Change-log" value={detail.changelog_path} />}
                 {detail.status === "needs_review" && (() => {
