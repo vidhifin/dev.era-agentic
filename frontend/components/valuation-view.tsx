@@ -34,6 +34,18 @@ function getVerdictColor(verdict = "") {
   return "bg-yellow-500/10 text-yellow-500 border-yellow-500/20";
 }
 
+// Neutral, factual label for display — Intrynsic is not a SEBI-registered RA/RIA,
+// so we never show "overvalued/undervalued". We state the price's relationship to
+// the model fair-value estimate as a fact; the colour still encodes direction.
+function neutralVerdict(verdict = "") {
+  const v = verdict.toUpperCase();
+  if (v.includes("UNDER")) return "Below fair-value est.";
+  if (v.includes("OVER")) return "Above fair-value est.";
+  if (v.includes("FAIR")) return "Near fair-value est.";
+  if (v.includes("INSUFFICIENT")) return "Insufficient data";
+  return verdict;
+}
+
 // Short tab label for a model method
 function shortMethod(method = "") {
   return method
@@ -258,7 +270,7 @@ function MethodReceipts({ models, onPick }: { models: any[]; onPick: (i: number)
           <div className="flex items-start justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold">{m.plain?.[0] || m.method}</span>
-              {m.verdict && <span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider", getVerdictColor(m.verdict))}>{m.verdict}</span>}
+              {m.verdict && <span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider", getVerdictColor(m.verdict))}>{neutralVerdict(m.verdict)}</span>}
             </div>
             <span className={cn("whitespace-nowrap font-mono font-bold", m.upside >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive")}>{m.upside >= 0 ? "+" : ""}{fmt(m.upside)}%</span>
           </div>
@@ -811,7 +823,7 @@ function DcfSteps({ t, projections, verdict }: { t: any; projections: any[]; ver
       <StepBlock n={t.new_business ? 9 : 8} title="Verdict">
         <Row label="Intrinsic value / share" value={`₹${fmt(t.new_business ? t.total_iv : t.iv)}`} />
         <Row label="Current market price" value={`₹${fmt(t.px)}`} />
-        <Row label="Upside / (downside)" value={(() => {
+        <Row label="Gap to fair-value est." value={(() => {
           const u = t.new_business && typeof t.total_upside === "number" ? t.total_upside : t.upside;
           return (
             <span className={cn(typeof u === "number" && u >= 0 ? "text-green-500" : "text-destructive")}>
@@ -820,7 +832,7 @@ function DcfSteps({ t, projections, verdict }: { t: any; projections: any[]; ver
           );
         })()} />
         <div className="pt-2">
-          <span className={cn("px-2.5 py-1 rounded-full text-xs font-semibold border", getVerdictColor(verdict))}>{verdict}</span>
+          <span className={cn("px-2.5 py-1 rounded-full text-xs font-semibold border", getVerdictColor(verdict))}>{neutralVerdict(verdict)}</span>
         </div>
       </StepBlock>
     </div>
@@ -871,7 +883,7 @@ function EvEbitdaSteps({ t, iv, px, verdict }: { t: any; iv: number; px: number;
         <Row l="Intrinsic Value / Share" v={rs(iv)} />
         <Row l="Margin of Safety" v={`${mos >= 0 ? "+" : ""}${fmt(mos)}%`} />
         <div className="pt-2">
-          <span className={cn("px-2.5 py-1 rounded-full text-xs font-semibold border", getVerdictColor(verdict))}>{verdict}</span>
+          <span className={cn("px-2.5 py-1 rounded-full text-xs font-semibold border", getVerdictColor(verdict))}>{neutralVerdict(verdict)}</span>
         </div>
       </StepBlock>
       <div className="rounded-lg border border-border/50 overflow-hidden">
@@ -941,7 +953,7 @@ function PeSteps({ t, details, iv, px, verdict }: { t: any; details: any; iv: nu
         <Row l="Current Market Price (CMP)" v={`₹${fmt(px)}`} />
         <Row l="Intrinsic Value / Share" v={`₹${fmt(iv)}`} />
         <Row l="Margin of Safety" v={`${mos >= 0 ? "+" : ""}${fmt(mos)}%`} />
-        <div className="pt-2"><span className={cn("px-2.5 py-1 rounded-full text-xs font-semibold border", getVerdictColor(verdict))}>{verdict}</span></div>
+        <div className="pt-2"><span className={cn("px-2.5 py-1 rounded-full text-xs font-semibold border", getVerdictColor(verdict))}>{neutralVerdict(verdict)}</span></div>
       </StepBlock>
       <div className="rounded-lg border border-border/50 overflow-hidden">
         <div className="px-4 py-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/40">Sensitivity — IV at different P/E multiples</div>
@@ -984,7 +996,7 @@ function ModelCard({ m }: { m: any }) {
         <div className="flex items-center gap-3 text-sm">
           <span className="font-mono">IV ₹{fmt(m.iv)}</span>
           <span className={cn("font-bold", m.upside >= 0 ? "text-green-500" : "text-destructive")}>{m.upside > 0 ? "+" : ""}{fmt(m.upside)}%</span>
-          <span className={cn("px-2 py-1 rounded-full text-xs font-semibold border", getVerdictColor(m.verdict))}>{m.verdict}</span>
+          <span className={cn("px-2 py-1 rounded-full text-xs font-semibold border", getVerdictColor(m.verdict))}>{neutralVerdict(m.verdict)}</span>
         </div>
       </div>
       {Array.isArray(m.plain) && m.plain[1] && <p className="text-sm text-muted-foreground mb-4">{m.plain[1]}</p>}
@@ -1037,7 +1049,7 @@ function SotpStakes({ d }: { d: any }) {
           <div className="flex items-start justify-between flex-wrap gap-2">
             <div>
               <p className={cn("text-xs font-bold uppercase tracking-wider", over ? "text-destructive" : "text-green-600")}>SOTP Verdict</p>
-              <p className={cn("text-xl font-extrabold", over ? "text-destructive" : "text-green-600")}>{over ? "Overvalued" : "Undervalued"}</p>
+              <p className={cn("text-xl font-extrabold", over ? "text-destructive" : "text-green-600")}>{over ? "Above fair-value est." : "Below fair-value est."}</p>
             </div>
             <div className="flex gap-1.5 text-xs items-center">
               <span className="text-muted-foreground">Methods averaged:</span>
@@ -1048,7 +1060,7 @@ function SotpStakes({ d }: { d: any }) {
           <div className="mt-3 grid grid-cols-3 gap-4">
             <div><p className="text-[10px] uppercase text-muted-foreground">SOTP Intrinsic Value</p><p className="text-lg font-bold font-mono">₹{fmt(iv)}/share</p></div>
             <div><p className="text-[10px] uppercase text-muted-foreground">Current Price</p><p className="text-lg font-bold font-mono">₹{fmt(px)}/share</p></div>
-            <div><p className="text-[10px] uppercase text-muted-foreground">Upside / (Downside)</p><p className={cn("text-lg font-bold font-mono", over ? "text-destructive" : "text-green-600")}>{upside > 0 ? "+" : ""}{upside.toFixed(1)}%</p></div>
+            <div><p className="text-[10px] uppercase text-muted-foreground">Gap to fair-value est.</p><p className={cn("text-lg font-bold font-mono", over ? "text-destructive" : "text-green-600")}>{upside > 0 ? "+" : ""}{upside.toFixed(1)}%</p></div>
           </div>
         </div>
       )}
@@ -1133,11 +1145,11 @@ function SegmentSotp({ d }: { d: any }) {
       {typeof v.iv_per_share === "number" && (
         <div className={cn("rounded-xl border p-5", good ? "border-green-500/30 bg-green-500/5" : "border-destructive/30 bg-destructive/5")}>
           <p className={cn("text-xs font-bold uppercase tracking-wider", good ? "text-green-600" : "text-destructive")}>Segment SOTP Verdict</p>
-          <p className={cn("text-xl font-extrabold", good ? "text-green-600" : "text-destructive")}>{v.verdict}</p>
+          <p className={cn("text-xl font-extrabold", good ? "text-green-600" : "text-destructive")}>{neutralVerdict(v.verdict)}</p>
           <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-4">
             <div><p className="text-[10px] uppercase text-muted-foreground">Segment SOTP Intrinsic Value</p><p className="text-lg font-bold font-mono">₹{fmt(v.iv_per_share)}/share</p></div>
             <div><p className="text-[10px] uppercase text-muted-foreground">Current Price</p><p className="text-lg font-bold font-mono">₹{fmt(v.current_price)}/share</p></div>
-            <div><p className="text-[10px] uppercase text-muted-foreground">Upside / (Downside)</p><p className={cn("text-lg font-bold font-mono", good ? "text-green-600" : "text-destructive")}>{typeof up === "number" ? `${up > 0 ? "+" : ""}${up.toFixed(1)}%` : "—"}</p></div>
+            <div><p className="text-[10px] uppercase text-muted-foreground">Gap to fair-value est.</p><p className={cn("text-lg font-bold font-mono", good ? "text-green-600" : "text-destructive")}>{typeof up === "number" ? `${up > 0 ? "+" : ""}${up.toFixed(1)}%` : "—"}</p></div>
             <div><p className="text-[10px] uppercase text-muted-foreground">Total Segment EV</p><p className="text-lg font-bold font-mono">₹{fmt(totalEv)} Cr</p></div>
           </div>
         </div>

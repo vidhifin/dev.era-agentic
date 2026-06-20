@@ -3915,15 +3915,22 @@ def generate_explanation(cname: str, ctype: str, results: List[ValuationResult],
 
     upside  = (avg_iv - px) / px * 100 if px else 0
 
-    if overall == 'UNDERVALUED':
-        headline = (f"🟢 UNDERVALUED — Our models suggest {cname} may be worth MORE than "
-                    f"the current market price. This could be a buying opportunity.")
-    elif overall == 'OVERVALUED':
-        headline = (f"🔴 OVERVALUED — Our models suggest {cname} appears to be priced ABOVE "
-                    f"its intrinsic worth. The market may be expecting too much growth.")
+    # Neutral, factual headline — we present the gap between the market price and the
+    # models' fair-value estimate as information only. We deliberately do NOT label a
+    # stock overvalued/undervalued or imply a buy/sell view: Intrynsic is not a SEBI-
+    # registered Research Analyst or Investment Adviser, and these are model estimates,
+    # not advice. (The internal `overall` verdict is retained for blend logic/colours.)
+    if overall == 'Insufficient Data':
+        headline = (f"There isn't enough reliable data to estimate a fair value for {cname} "
+                    f"with confidence.")
+    elif px and round(abs(upside)) == 0:
+        headline = (f"{cname}'s market price (₹{px:,.0f}) is broadly in line with our models' "
+                    f"fair-value estimate of ₹{avg_iv:,.0f}.")
     else:
-        headline = (f"🟡 FAIRLY PRICED — {cname} appears to be trading close to its fair "
-                    f"value. You're paying a reasonable price for the business.")
+        _dir = "below" if upside > 0 else "above"
+        headline = (f"{cname}'s market price (₹{px:,.0f}) is {abs(upside):.0f}% {_dir} our models' "
+                    f"fair-value estimate of ₹{avg_iv:,.0f}. This is a model output for information "
+                    f"only — not a recommendation to buy, sell, or hold.")
 
     plain_results = []
     for r in results:

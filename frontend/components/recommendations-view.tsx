@@ -276,7 +276,7 @@ export function RecommendationsView() {
                       <SortHeader label="Price Now" k="price_now" />
                       <SortHeader label="Return" k="return_pct" />
                       <th className="px-4 py-3 font-semibold whitespace-nowrap">IV</th>
-                      <th className="px-4 py-3 font-semibold whitespace-nowrap" title="Margin of safety vs intrinsic value">MOS</th>
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap" title="Price gap vs our intrinsic-value estimate">vs IV</th>
                       <SortHeader label="Days" k="days_held" />
                       <th className="px-4 py-3 font-semibold min-w-[340px]">Reason</th>
                       <th className="px-2 py-3"></th>

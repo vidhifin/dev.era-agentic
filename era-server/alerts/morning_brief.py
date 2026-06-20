@@ -725,7 +725,7 @@ CRITICAL RULES:
 6. The 7th bullet must be a specific stock or sector callout — never a generic motivational or patience-based closing line.
 
 Tone: Smart, warm, direct — like a trusted analyst friend who knows {user_name}'s style.
-Language: Plain simple English. No jargon. Say "fell 5%" not "dipped 4.97%". Say "cheap at 10x earnings" not "PE 10.15x". Numbers are fine but explain them in one breath.
+Language: Plain simple English. No jargon. Say "fell 5%" not "dipped 4.97%". Say "trades at 10x earnings" not "PE 10.15x". Numbers are fine but explain them in one breath. Never call a stock overvalued/undervalued, cheap/expensive, or a buy/sell — state facts only.
 No generic disclaimers. Every pick must tie to their detected pattern or related sectors. Make every word count."""
 
     raw = _call_claude(prompt, max_tokens=900)
