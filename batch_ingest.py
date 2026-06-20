@@ -522,6 +522,17 @@ def _print_batch_report(
     cumulative["embed_tokens"] += tok
     cumulative["embed_cost"]   += cost
     cumulative["symbols"]      += len(results)
+    # Per-company outcomes for the Data-Ops detail (DH2): which symbols got new docs,
+    # which failed, which were already complete. Capped to keep the result JSON small.
+    comp = cumulative.setdefault("companies", [])
+    for r in results:
+        if len(comp) >= 2000:
+            break
+        st = "failed" if (r["docs_failed"] and not r["docs_ok"]) else ("ok" if r["docs_ok"] else "none")
+        e = {"symbol": r["symbol"], "status": st}
+        if r["docs_ok"]:
+            e["rows"] = r["docs_ok"]
+        comp.append(e)
 
     log.info("")
     log.info("═" * 65)
@@ -796,6 +807,7 @@ def main() -> None:
             "docs_skipped":  cumulative["docs_skipped"],
             "symbols":       cumulative["symbols"],
             "embed_cost":    round(cumulative["embed_cost"], 4),
+            "companies":     cumulative.get("companies", []),
             "run_id":        args.run_id,
         }))
         log.info("Wrote result JSON → %s", args.result_json)

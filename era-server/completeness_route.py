@@ -8,16 +8,57 @@ of the Data-Correctness Program. All endpoints are admin-gated.
 """
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, select, case, nullslast
+from sqlalchemy import func, select, case, nullslast, text
 
 from user_auth_route import require_admin
 from db.engine import CacheSessionLocal
 from db.models import StockCompleteness
 
 router = APIRouter(prefix="/api/admin/completeness", tags=["Completeness (admin)"])
+
+# Data Health (DH3): each missing-data group maps to the job that re-fetches it +
+# the source/API it comes from. The unified view shows these as fetchable rows.
+DATA_TYPE_JOB = {"financials": "financials_refresh", "shareholding": "shareholding",
+                 "prices": "price_fill_gap"}
+DATA_TYPE_SOURCE = {"financials": "Screener.in", "shareholding": "Screener.in",
+                    "prices": "yfinance"}
+_FY_RE = re.compile(r"FY(\d{4})")
+
+
+def _parse_issues(missing: list) -> list[dict]:
+    """Group a stock's flat missing-item strings into fetchable issues by data_type.
+    Financials items (FY####…) collapse into ONE group (the re-scrape fetches all
+    years at once); 'no shareholding' / 'no prices' become their own groups."""
+    fin_years: set[int] = set()
+    has_sh = has_px = False
+    for m in missing or []:
+        ml = str(m).lower()
+        if "shareholding" in ml:
+            has_sh = True
+        elif "no prices" in ml or "never loaded" in ml:
+            has_px = True
+        else:
+            ym = _FY_RE.search(str(m))
+            if ym:
+                fin_years.add(int(ym.group(1)))
+    issues: list[dict] = []
+    if fin_years:
+        ys = sorted(fin_years)
+        span = f"FY{ys[0]}" if len(ys) == 1 else f"FY{ys[0]}–FY{ys[-1]}"
+        issues.append({"data_type": "financials", "label": f"Financials {span}",
+                       "years": ys, "count": len(ys),
+                       "job_type": DATA_TYPE_JOB["financials"], "source": DATA_TYPE_SOURCE["financials"]})
+    if has_sh:
+        issues.append({"data_type": "shareholding", "label": "Shareholding", "count": 1,
+                       "job_type": DATA_TYPE_JOB["shareholding"], "source": DATA_TYPE_SOURCE["shareholding"]})
+    if has_px:
+        issues.append({"data_type": "prices", "label": "Price history", "count": 1,
+                       "job_type": DATA_TYPE_JOB["prices"], "source": DATA_TYPE_SOURCE["prices"]})
+    return issues
 
 
 def _row_dict(r: StockCompleteness) -> dict:
@@ -129,4 +170,27 @@ def completeness_stocks(
             stmt.order_by(ordering, StockCompleteness.symbol.asc())
             .limit(limit).offset(offset)).scalars().all()
 
-    return {"total": total, "items": [_row_dict(r) for r in rows]}
+        # Per-datum provenance (DH1) for the page's symbols: latest attempt per
+        # (symbol, data_type) → attached to each issue group as last_fetch.
+        syms = [r.symbol for r in rows]
+        prov: dict[tuple, dict] = {}
+        if syms:
+            pr = s.execute(text("""
+                SELECT symbol, data_type, status, source, api, attempted_at
+                FROM fetch_provenance WHERE symbol = ANY(:syms)
+                ORDER BY attempted_at DESC
+            """), {"syms": syms}).fetchall()
+            for sym, dt, st, src, api, at in pr:
+                prov.setdefault((sym, dt), {
+                    "status": st, "source": src, "api": api,
+                    "attempted_at": at.isoformat() if at else None})
+
+    items = []
+    for r in rows:
+        d = _row_dict(r)
+        issues = _parse_issues(d["missing"])
+        for it in issues:
+            it["last_fetch"] = prov.get((r.symbol, it["data_type"]))   # None if never attempted
+        d["issues"] = issues
+        items.append(d)
+    return {"total": total, "items": items}

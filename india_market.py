@@ -295,6 +295,11 @@ def db_stats() -> dict:
 
 
 def print_stats():
+    # Skip the global whole-DB stats dump for queue/worker runs (--result-json set):
+    # it's irrelevant to a single run and clutters the Data-Ops detail. The per-run
+    # Results + Companies table carry the per-run truth. Force with ERA_PRINT_DB_STATS=1.
+    if _RESULT_JSON_PATH and os.getenv("ERA_PRINT_DB_STATS", "0").strip() not in ("1", "true", "yes", "on"):
+        return
     s = db_stats()
     print("\n📊  Database Statistics")
     print("─" * 45)
@@ -1306,7 +1311,58 @@ import atexit as _atexit
 _MERGE_MODE = "coalesce"        # overwrite | append | coalesce (financials upsert)
 _SYMBOLS_FILE_LIST = None       # explicit symbol subset from --symbols-file (or None = all)
 _RESULT: dict = {}              # job stats → written to --result-json at exit
+_RESULT_COMPANIES: list = []    # per-symbol outcomes [{symbol,status,rows,error}] for the admin detail
+_RESULT_COMPANIES_CAP = 2000    # cap stored per-company rows (avoid huge result JSON)
 _RESULT_JSON_PATH = None
+
+
+def _record_company(symbol: str, status: str, rows: int = 0, error: str | None = None):
+    """Record one symbol's outcome for the Data-Ops run detail (Companies table).
+    status: 'ok' | 'none' (fetched, no data) | 'failed'. Capped to keep the result small."""
+    if len(_RESULT_COMPANIES) < _RESULT_COMPANIES_CAP:
+        e = {"symbol": symbol, "status": status}
+        if rows:
+            e["rows"] = rows
+        if error:
+            e["error"] = str(error)[:200]
+        _RESULT_COMPANIES.append(e)
+
+
+# ── Per-datum fetch provenance (Data Health DH1) ──────────────────────────────
+# Every per-(symbol, data_type, period) fetch ATTEMPT is recorded so the unified
+# completeness view can show "last tried <when> via <api>/<source>, status <…>".
+# Buffered in-process and bulk-UPSERTed to the shared-cache Postgres `fetch_provenance`
+# at exit (one connection, not one per symbol). Best-effort — never fails the data job.
+_PROV_BUFFER: list = []
+
+
+def _record_provenance(symbol: str, data_type: str, period: str,
+                       source: str, api: str, status: str, rows: int = 0):
+    _PROV_BUFFER.append({
+        "symbol": symbol, "data_type": data_type, "period": period,
+        "source": source, "api": api, "status": status, "rows": rows,
+        "run_id": _RUN_ID, "attempted_at": datetime.now(),
+    })
+
+
+def _flush_provenance():
+    if not _PROV_BUFFER or _get_cache_engine is None:
+        return
+    try:
+        from sqlalchemy import text   # type: ignore
+        eng = _get_cache_engine()
+        with eng.begin() as cx:
+            cx.execute(text("""
+                INSERT INTO fetch_provenance
+                    (symbol, data_type, period, source, api, status, rows, run_id, attempted_at)
+                VALUES (:symbol,:data_type,:period,:source,:api,:status,:rows,:run_id,:attempted_at)
+                ON CONFLICT (symbol, data_type, period) DO UPDATE SET
+                    source=EXCLUDED.source, api=EXCLUDED.api, status=EXCLUDED.status,
+                    rows=EXCLUDED.rows, run_id=EXCLUDED.run_id, attempted_at=EXCLUDED.attempted_at
+            """), _PROV_BUFFER)
+        print(f"🧬  provenance: recorded {len(_PROV_BUFFER)} fetch attempt(s)", flush=True)
+    except Exception as e:  # noqa: BLE001 — provenance is best-effort
+        print(f"   provenance flush skipped: {e}", flush=True)
 _RUN_ID = None                  # Data-Ops run id (--run-id) for batch change-logging
 _CL_BUFFER: list = []           # accumulated overwrite entries → flushed at exit
 
@@ -1314,6 +1370,15 @@ try:
     import changelog as _changelog   # repo-root sibling (S3 + Postgres change-log)
 except Exception:
     _changelog = None
+
+# Resolve the shared-cache engine at MODULE LOAD (when __file__ is valid) so the
+# atexit provenance flush never references __file__ during interpreter shutdown
+# (it gets cleared → NameError). Captured as a module global for _flush_provenance.
+try:
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "era-server"))
+    from db.engine import get_cache_engine as _get_cache_engine   # type: ignore
+except Exception:
+    _get_cache_engine = None
 
 
 def _flush_changelog():
@@ -1343,10 +1408,14 @@ def _resolve_universe(loader=load_companies):
 
 
 def _write_result():
-    if _RESULT_JSON_PATH and _RESULT:
+    if _RESULT_JSON_PATH and (_RESULT or _RESULT_COMPANIES):
         try:
+            out = dict(_RESULT)
+            if _RESULT_COMPANIES:
+                out["companies"] = _RESULT_COMPANIES
+                out["companies_capped"] = len(_RESULT_COMPANIES) >= _RESULT_COMPANIES_CAP
             with open(_RESULT_JSON_PATH, "w") as fh:
-                _json.dump(_RESULT, fh)
+                _json.dump(out, fh)
         except Exception:
             pass
 
@@ -1443,8 +1512,12 @@ def build_financials(symbols: list, batch_size: int = 50, force: bool = False,
             n = save_financials(sym, data)
             if n:
                 success += 1
+                _record_company(sym, "ok", rows=n)
+                _record_provenance(sym, "financials", "all", "screener", "screener.in", "ok", n)
             else:
                 fail += 1
+                _record_company(sym, "none")
+                _record_provenance(sym, "financials", "all", "screener", "screener.in", "empty", 0)
             # Backfill sector / industry into companies table if found
             if data.get("sector") or data.get("industry"):
                 con = get_db()
@@ -1457,8 +1530,10 @@ def build_financials(symbols: list, batch_size: int = 50, force: bool = False,
                 con.close()
                 sector_filled += 1
             pbar.set_postfix(ok=success, fail=fail, sec=sector_filled)
-        except Exception:
+        except Exception as e:  # noqa: BLE001
             fail += 1
+            _record_company(sym, "failed", error=str(e))
+            _record_provenance(sym, "financials", "all", "screener", "screener.in", "failed", 0)
         # Throttle: configurable delay + jitter (chunked refresh passes a larger
         # value to stay well under Screener's rate limit on bulk runs).
         _d = SCRAPE_DELAY if delay is None else delay
@@ -2801,11 +2876,17 @@ def build_shareholding(symbols: list):
                 con.close()
                 success += 1
                 rows += len(records)
+                _record_company(sym, "ok", rows=len(records))
+                _record_provenance(sym, "shareholding", "latest", "screener", "screener.in", "ok", len(records))
             else:
                 fail += 1
+                _record_company(sym, "none")
+                _record_provenance(sym, "shareholding", "latest", "screener", "screener.in", "empty", 0)
             pbar.set_postfix(ok=success, fail=fail)
-        except Exception:
+        except Exception as e:  # noqa: BLE001
             fail += 1
+            _record_company(sym, "failed", error=str(e))
+            _record_provenance(sym, "shareholding", "latest", "screener", "screener.in", "failed", 0)
         time.sleep(SCRAPE_DELAY)
 
     print(f"\n   ✅  Shareholding done — {success:,} companies.\n", flush=True)
@@ -2939,6 +3020,7 @@ def main():
     _RUN_ID = getattr(args, "run_id", None)
     if _RUN_ID:
         _atexit.register(_flush_changelog)
+        _atexit.register(_flush_provenance)   # DH1: persist per-datum fetch attempts
     _sf = getattr(args, "symbols_file", None)
     if _sf:
         try:
