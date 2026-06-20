@@ -1346,14 +1346,11 @@ def _record_provenance(symbol: str, data_type: str, period: str,
 
 
 def _flush_provenance():
-    if not _PROV_BUFFER:
+    if not _PROV_BUFFER or _get_cache_engine is None:
         return
     try:
-        import sys as _sys, os as _os
-        _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "era-server"))
         from sqlalchemy import text   # type: ignore
-        from db.engine import get_cache_engine   # type: ignore
-        eng = get_cache_engine()
+        eng = _get_cache_engine()
         with eng.begin() as cx:
             cx.execute(text("""
                 INSERT INTO fetch_provenance
@@ -1373,6 +1370,15 @@ try:
     import changelog as _changelog   # repo-root sibling (S3 + Postgres change-log)
 except Exception:
     _changelog = None
+
+# Resolve the shared-cache engine at MODULE LOAD (when __file__ is valid) so the
+# atexit provenance flush never references __file__ during interpreter shutdown
+# (it gets cleared → NameError). Captured as a module global for _flush_provenance.
+try:
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "era-server"))
+    from db.engine import get_cache_engine as _get_cache_engine   # type: ignore
+except Exception:
+    _get_cache_engine = None
 
 
 def _flush_changelog():
