@@ -125,18 +125,18 @@ def get_in_guidance(ticker: str):
             result["note"] = "analyst_estimates_unavailable"
             return JSONResponse(result)
 
-        # ── 1. Analyst consensus estimates (max 30 days old) ─────────────────
+        # ── 1. Analyst consensus estimates (max 60 days old) ─────────────────
         est_rows = gcon.execute("""
             SELECT metric, period, period_label, avg_estimate,
                    low_estimate, high_estimate, num_analysts, growth_pct,
                    fetched_at
             FROM   analyst_estimates
             WHERE  symbol = ?
-              AND  fetched_at >= NOW() - INTERVAL 30 DAY
+              AND  fetched_at >= NOW() - INTERVAL 60 DAY
             ORDER  BY metric, period
         """, [sym]).fetchall()
 
-        print(f"[guidance] {sym}: {len(est_rows)} estimate rows found (≤30 days old)", flush=True)
+        print(f"[guidance] {sym}: {len(est_rows)} estimate rows found (≤60 days old)", flush=True)
 
         # If nothing recent → treat as unavailable (stale data is misleading)
         if not est_rows:

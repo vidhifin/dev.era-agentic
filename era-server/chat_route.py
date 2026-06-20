@@ -450,7 +450,7 @@ def run_full_valuation(ticker: str) -> dict:
 def _broker_estimates_block(sym: str) -> str:
     """
     Real analyst/broker consensus from the same source the valuation page uses
-    (price_targets + analyst_estimates, ≤30 days old). Returns "" when none —
+    (price_targets + analyst_estimates, ≤60 days old). Returns "" when none —
     so the model knows to say "I don't have it" rather than invent a feed.
     """
     try:
@@ -470,7 +470,7 @@ def _broker_estimates_block(sym: str) -> str:
 
         rows = g.execute(
             "SELECT metric, period, period_label, avg_estimate, num_analysts, growth_pct "
-            "FROM analyst_estimates WHERE symbol = ? AND fetched_at >= NOW() - INTERVAL 30 DAY "
+            "FROM analyst_estimates WHERE symbol = ? AND fetched_at >= NOW() - INTERVAL 60 DAY "
             "ORDER BY metric, period", [sym]
         ).fetchall()
         for metric, period, label, avg, n, growth in (rows or []):
