@@ -1209,8 +1209,8 @@ function SimpleValuation({ result, gapStory, forward, intelNote, onSeeFull, onWh
 
   // Plain-English takeaway from the upside.
   const takeaway =
-    up >= 15 ? `In plain terms: ${name} looks cheap. The numbers say it's worth more than today's price, so there may be upside if it delivers.`
-    : up <= -15 ? `In plain terms: ${name} looks expensive. It trades well above what its fundamentals support today — you're paying mostly for future growth.`
+    up >= 15 ? `In plain terms: the models put ${name}'s fair value above today's price, so the market price sits below our estimate. These are model outputs, not advice.`
+    : up <= -15 ? `In plain terms: the models put ${name}'s fair value below today's price — the market price reflects more future growth than the fundamentals support today. These are model outputs, not advice.`
     : `In plain terms: ${name} looks about right — trading close to what the numbers say it's worth, with no big mispricing either way.`;
 
   // Fair-value bar domain (pad around the range + current price).
@@ -1323,9 +1323,9 @@ function SimpleValuation({ result, gapStory, forward, intelNote, onSeeFull, onWh
   return (
     <div className="space-y-5 max-w-2xl mx-auto">
       <div className="text-center">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">The verdict</p>
+        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Price vs fair-value estimate</p>
         <h2 className={cn("mt-1 text-3xl font-extrabold", up <= -15 ? "text-destructive" : up >= 15 ? "text-green-600 dark:text-green-500" : "text-primary")}>
-          {result.overall_verdict}
+          {neutralVerdict(result.overall_verdict)}
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {name} ({sym}) · {up >= 0 ? "+" : ""}{fmt(up)}% vs today's price{models.length ? ` · ${agree}/${models.length} methods agree` : ""}
@@ -1474,7 +1474,7 @@ function SimpleValuation({ result, gapStory, forward, intelNote, onSeeFull, onWh
 
       <div className="flex flex-wrap justify-center gap-3">
         <Button asChild className="gap-2"><a href={chatHref}><Sparkles className="h-4 w-4" /> Ask Intrynsic to explain</a></Button>
-        <Button variant="outline" onClick={onWhy} className="gap-2"><Calculator className="h-4 w-4" /> Why is it {(result.overall_verdict || "").toLowerCase()}?</Button>
+        <Button variant="outline" onClick={onWhy} className="gap-2"><Calculator className="h-4 w-4" /> Why the gap?</Button>
         <Button variant="ghost" onClick={onSeeFull}>See the full analysis →</Button>
       </div>
     </div>
@@ -1722,10 +1722,10 @@ export function ValuationView() {
           ) : (
           <>
           <div className={cn("rounded-xl border p-6 text-center", getVerdictColor(result.overall_verdict))}>
-            <h2 className="text-2xl font-bold mb-2">{result.overall_verdict} — {result.company_name} ({result.ticker})</h2>
+            <h2 className="text-2xl font-bold mb-2">{result.company_name} ({result.ticker}) — {neutralVerdict(result.overall_verdict)}</h2>
             <p className="opacity-80 text-sm">
               IV ₹{fmt(result.iv_low)} – ₹{fmt(result.iv_high)} · Avg ₹{fmt(result.iv_avg)} ·{" "}
-              {result.upside >= 0 ? "+" : ""}{fmt(result.upside)}% upside · CMP ₹{fmt(result.current_price)} ·{" "}
+              {result.upside >= 0 ? "+" : ""}{fmt(result.upside)}% vs fair-value est. · CMP ₹{fmt(result.current_price)} ·{" "}
               {result.company_type} · {result.sector}
             </p>
           </div>
