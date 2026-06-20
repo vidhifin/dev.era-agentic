@@ -61,6 +61,7 @@ def _run_dict(r: DataRun) -> dict:
         "symbols_count": r.symbols_count,
         "rows_fetched": r.rows_fetched,
         "rows_affected": r.rows_affected,
+        "result": r.result,
         "s3_uploaded": r.s3_uploaded,
         "s3_path": r.s3_path,
         "changelog_path": r.changelog_path,

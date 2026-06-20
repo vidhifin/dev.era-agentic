@@ -2786,7 +2786,7 @@ def build_shareholding(symbols: list):
 
     print(f"\n🏦  Scraping shareholding — {len(todo):,} companies…", flush=True)
 
-    success = fail = 0
+    success = fail = rows = 0
     pbar = tqdm(todo, unit="co", ncols=80)
     for sym in pbar:
         try:
@@ -2800,6 +2800,7 @@ def build_shareholding(symbols: list):
                 """, records)
                 con.close()
                 success += 1
+                rows += len(records)
             else:
                 fail += 1
             pbar.set_postfix(ok=success, fail=fail)
@@ -2808,6 +2809,11 @@ def build_shareholding(symbols: list):
         time.sleep(SCRAPE_DELAY)
 
     print(f"\n   ✅  Shareholding done — {success:,} companies.\n", flush=True)
+    # Per-run stats for the Data-Ops detail view (rows_affected = shareholding rows
+    # upserted this run; was previously blank → run showed "—").
+    _RESULT.update({"companies_ok": success, "companies_none": fail,
+                    "rows_affected": rows, "rows_fetched": rows,
+                    "symbols_requested": len(symbols), "symbols_scraped": len(todo)})
 
 
 # ══════════════════════════════════════════════════════════════════════════════
