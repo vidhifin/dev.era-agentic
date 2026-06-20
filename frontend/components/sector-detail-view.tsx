@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, Fragment } from "react";
-import { Building2, TrendingUp, TrendingDown, BookOpen, Activity, Calendar, ChevronDown, ChevronUp, ShieldCheck, Download } from "lucide-react";
+import { TrendingUp, TrendingDown, BookOpen, Activity, Calendar, ChevronDown, ChevronUp, ShieldCheck, Download } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -319,9 +319,6 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="text-4xl font-bold tracking-tight text-primary">{formattedSectorName}</h1>
-          <p className="text-muted-foreground mt-2 flex items-center gap-2">
-            <Building2 className="h-4 w-4" /> {companies?.companies?.length || 0} Companies Found
-          </p>
         </div>
       </div>
 
