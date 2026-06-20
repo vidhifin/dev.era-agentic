@@ -944,7 +944,7 @@ def doc_already_ingested(conn, doc_id: str) -> bool:
 
 def process_doc(session, source: str, symbol: str, doc: dict, *,
                 governor=None, client=None, dest_dir: Path, log: logging.Logger,
-                extract_executor=None) -> dict:
+                extract_executor=None, lambda_extract=None) -> dict:
     """The composable per-document pipeline — identical on-box or inside the Lambda:
         acquire rate token → download → extract → chunk → embed → return a BUNDLE.
 
@@ -972,6 +972,34 @@ def process_doc(session, source: str, symbol: str, doc: dict, *,
         content_sha256 = hashlib.sha256(pdf_paths[0].read_bytes()).hexdigest()
     except Exception:  # noqa: BLE001
         content_sha256 = None
+
+    # 2-4 ALT) off-box extract+embed via Lambda. The dispatcher's callback uploads the
+    #    PDF to S3, invokes the era-docs-extract Lambda (which runs the SAME
+    #    extract→chunk→embed code), and returns the embedded chunks. The on-box box
+    #    thus only fetches (governed, single egress) — the CPU/embedding work is off-box.
+    if lambda_extract is not None:
+        res = lambda_extract(pdf_paths, doc_id, doc, content_sha256)
+        if not res.get("ok"):
+            bundle.update(status="failed", error=f"lambda: {res.get('error')}")
+            return bundle
+        chunks = res.get("chunks") or []
+        bundle["pages"] = res.get("pages", 0)
+        bundle["raw_tokens"] = res.get("raw_tokens", sum(c.get("tokens", 0) for c in chunks))
+        if not chunks:
+            bundle.update(status="failed", error="lambda: no chunks")
+            return bundle
+        import pypdf
+        bundle["prov"] = {
+            "fetched_at": fetched_at, "content_sha256": content_sha256,
+            "extractor": res.get("extractor", "pypdf"),
+            "extractor_version": getattr(pypdf, "__version__", None),
+            "embed_model": EMBED_MODEL, "embed_dim": EMBED_DIM,
+            "embedded_at": datetime.now(),
+            "pipeline_version": res.get("pipeline_version", PIPELINE_VERSION),
+            "quality_flag": "ok" if bundle["raw_tokens"] >= 50 else "low_text",
+        }
+        bundle.update(status="ok", chunks=chunks)
+        return bundle
 
     # 2) extract (CPU-bound) — offload to the ProcessPool (breaks the GIL wall) when
     #    an executor is given (on-box), else inline (Lambda runs one doc per invocation).

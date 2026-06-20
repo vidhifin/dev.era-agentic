@@ -104,13 +104,68 @@ def _now():
     return datetime.now(timezone.utc)
 
 
+_JOB_ROOT = None   # immutable code dir job subprocesses run from (Phase 2: version-pin)
+
+
+def _job_root():
+    """Resolve an IMMUTABLE code dir for job subprocesses (Phase 2 version-pinning).
+
+    A deploy does `git reset --hard` on the live checkout; if jobs ran scripts
+    straight from there, a deploy mid-run would swap code under a running job (the
+    incident that started all this). Instead, at first use we materialize a DETACHED
+    git worktree at the worker's current HEAD SHA and run every job subprocess from
+    THERE. The live checkout can then move freely; an in-flight job's code is frozen.
+    New code applies only when the worker is redeployed (new process → new worktree).
+    Falls back to the live checkout if git/worktree is unavailable. Override the
+    location with ERA_WORKTREE_BASE; disable pinning with ERA_PIN_JOB_CODE=0."""
+    global _JOB_ROOT
+    if _JOB_ROOT is not None:
+        return _JOB_ROOT
+    import subprocess
+    if os.getenv("ERA_PIN_JOB_CODE", "1").strip().lower() not in ("1", "true", "yes", "on"):
+        _JOB_ROOT = _REPO
+        return _JOB_ROOT
+    try:
+        sha = subprocess.run(["git", "-C", str(_REPO), "rev-parse", "HEAD"],
+                             capture_output=True, text=True, check=True).stdout.strip()
+        base = Path(os.getenv("ERA_WORKTREE_BASE") or (_REPO.parent / "era-pipeline-wt"))
+        wt = base / f"{ROLE}-{sha[:12]}"
+        if not (wt / "batch_ingest.py").exists():
+            base.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["git", "-C", str(_REPO), "worktree", "add", "--detach",
+                            "--force", str(wt), sha], capture_output=True, text=True, check=True)
+        if (wt / "batch_ingest.py").exists():
+            _JOB_ROOT = wt
+            print(f"[worker:{ROLE}] job code pinned to worktree {wt} @ {sha[:12]}", flush=True)
+            _prune_worktrees(base, wt)
+            return _JOB_ROOT
+    except Exception as e:  # noqa: BLE001 — never block the worker on worktree issues
+        print(f"[worker:{ROLE}] worktree pin failed ({e}); jobs run from live checkout {_REPO}", flush=True)
+    _JOB_ROOT = _REPO
+    return _JOB_ROOT
+
+
+def _prune_worktrees(base, keep) -> None:
+    """Remove stale per-SHA worktrees for THIS role (keep the current one)."""
+    import subprocess
+    try:
+        subprocess.run(["git", "-C", str(_REPO), "worktree", "prune"],
+                       capture_output=True, text=True)
+        for d in base.glob(f"{ROLE}-*"):
+            if d != keep and d.is_dir():
+                subprocess.run(["git", "-C", str(_REPO), "worktree", "remove", "--force", str(d)],
+                               capture_output=True, text=True)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _build_argv(spec, params: dict | None, run_id: str):
     """Return (argv, env_extra, ok_codes, result_path). Threads the conditional
     params (symbols subset, date range, merge mode, chunk size) into india_market.py
     flags per the spec's supports_* gates."""
     params = params or {}
     script = spec.argv[0]
-    argv = [sys.executable, str(_REPO / script), *spec.argv[1:]]
+    argv = [sys.executable, str(_job_root() / script), *spec.argv[1:]]   # Phase 2: pinned code
     ok_codes = (0,)
     result_path = None
 
@@ -189,6 +244,13 @@ def _build_argv(spec, params: dict | None, run_id: str):
             with open(sym_path, "w") as fh:
                 fh.write("\n".join(str(s).strip() for s in params["symbols"] if str(s).strip()))
             argv += ["--symbols-file", sym_path]
+        # Off-box extract+embed (Phase 3): fetch on-box (governed) → invoke the
+        # era-docs-extract Lambda per doc. Default ON via env; per-run override via param.
+        use_lambda = params.get("extract_via_lambda")
+        if use_lambda is None:
+            use_lambda = os.getenv("ERA_DOC_EXTRACT_VIA_LAMBDA", "0").strip().lower() in ("1", "true", "yes", "on")
+        if use_lambda:
+            argv += ["--extract-via-lambda"]
         return argv, {}, (0,), result_path
 
     # Conditional flags only exist on india_market.py (other scripts would reject them).
@@ -529,15 +591,27 @@ def _run_and_finish(run_id: str, job_type: str, params, lane: str) -> None:
     print(f"[worker:{ROLE}] {job_type} ({run_id}) → {res.get('ok')}", flush=True)
 
 
+# Graceful-drain state (Phase 1): a deploy reload/SIGTERM stops claiming NEW jobs and
+# lets in-flight ones finish (up to ERA_WORKER_DRAIN_TIMEOUT), then exits. A second
+# signal forces immediate re-queue + exit. The main loop enforces this.
+_draining = False
+_drain_deadline = 0.0
+
+
 def _on_signal(signum, _frame):
-    # Re-queue EVERY in-flight run, then exit hard. os._exit avoids waiting on the
-    # lane worker threads (each blocked on a job subprocess); the requeued jobs
-    # re-run cleanly. pm2 kill_timeout gives this handler time to commit the UPDATEs.
+    global _draining, _drain_deadline
+    if _draining:                       # second signal → force now
+        with _inflight_lock:
+            rids = list(_inflight.keys())
+        for rid in rids:
+            _requeue_run(rid, f"signal {signum} (forced)")
+        os._exit(0)
+    _draining = True
+    _drain_deadline = time.monotonic() + float(os.getenv("ERA_WORKER_DRAIN_TIMEOUT", "60"))
     with _inflight_lock:
-        rids = list(_inflight.keys())
-    for rid in rids:
-        _requeue_run(rid, f"signal {signum}")
-    os._exit(0)
+        n = len(_inflight)
+    print(f"[worker:{ROLE}] drain (signal {signum}): no new claims; letting {n} in-flight "
+          f"job(s) finish (up to {os.getenv('ERA_WORKER_DRAIN_TIMEOUT', '60')}s)", flush=True)
 
 
 def main() -> int:
@@ -560,6 +634,19 @@ def main() -> int:
         pool.submit(_run_and_finish, run_id, job_type, params, lane)
 
     while True:
+        if _draining:
+            with _inflight_lock:
+                rids = list(_inflight.keys())
+            if not rids:
+                print(f"[worker:{ROLE}] drained cleanly — exiting for redeploy", flush=True)
+                os._exit(0)
+            if time.monotonic() >= _drain_deadline:
+                for rid in rids:
+                    _requeue_run(rid, "drain timeout")
+                print(f"[worker:{ROLE}] drain timeout — re-queued {len(rids)} in-flight, exiting", flush=True)
+                os._exit(0)
+            time.sleep(1)
+            continue
         with _inflight_lock:
             busy = list(_inflight.values())
         busy_write = {l for l in busy if l in WRITE_LANES}

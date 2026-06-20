@@ -304,6 +304,57 @@ def _upload_pdf_to_s3(bucket: str, local_path: Path, exchange: str,
         log.warning("  [%s] S3 PDF upload failed: %s", doc_id, exc)
         return None
 
+# ── Off-box extract+embed via Lambda (Phase 3 dispatcher) ──────────────────────
+# When enabled, the on-box box only FETCHES (governed, single egress); the CPU-bound
+# extract + embed runs in the era-docs-extract Lambda. Fetch → upload PDF to S3 →
+# invoke Lambda → it writes an embeddings bundle to S3 → we read it back as the
+# process_doc result and the single on-box writer batches it into era_docs.
+_LAMBDA = {"enabled": False, "fn": "era-docs-extract", "region": "ap-south-1"}
+_lambda_client = None
+_lambda_client_lock = threading.Lock()
+
+
+def _make_lambda_extract(bucket: str | None, exchange: str, symbol: str, log):
+    """Build a process_doc `lambda_extract` callback, or None if no S3 bucket
+    (the Lambda reads the PDF from S3, so archival must be on)."""
+    if not bucket:
+        return None
+
+    def _extract(pdf_paths, doc_id, doc, _sha):
+        global _lambda_client
+        import json as _json
+        try:
+            import boto3
+            uri = _upload_pdf_to_s3(bucket, pdf_paths[0], exchange, symbol, doc_id, log)
+            if not uri:
+                return {"ok": False, "error": "pdf S3 upload failed"}
+            key = uri.split(f"{bucket}/", 1)[1]
+            with _lambda_client_lock:
+                if _lambda_client is None:
+                    _lambda_client = boto3.client("lambda", region_name=_LAMBDA["region"])
+            resp = _lambda_client.invoke(
+                FunctionName=_LAMBDA["fn"],
+                Payload=_json.dumps({"pdf_s3_key": key, "doc_id": doc_id,
+                                     "symbol": symbol, "doc_type": doc.get("doc_type"),
+                                     "exchange": exchange}).encode())
+            out = _json.loads(resp["Payload"].read() or b"{}")
+            if resp.get("FunctionError") or not out.get("ok"):
+                return {"ok": False, "error": out.get("error") or resp.get("FunctionError") or "lambda error"}
+            bkey = out["bundle_s3_key"]
+            obj = _s3_pdf_client.get_object(Bucket=bucket, Key=bkey)
+            b = _json.loads(obj["Body"].read())
+            try:
+                _s3_pdf_client.delete_object(Bucket=bucket, Key=bkey)   # bundle consumed
+            except Exception:  # noqa: BLE001
+                pass
+            return {"ok": True, "pages": b.get("pages", 0), "chunks": b.get("chunks") or [],
+                    "extractor": b.get("extractor"), "pipeline_version": b.get("pipeline_version")}
+        except Exception as e:  # noqa: BLE001 — one bad doc never aborts the batch
+            return {"ok": False, "error": f"lambda invoke/read: {e}"}
+
+    return _extract
+
+
 # ── Per-company worker ────────────────────────────────────────────────────────
 
 def _pool_warmup(_):
@@ -382,9 +433,12 @@ def _ingest_symbol(
         # Rate governor caps the aggregate request rate to the source; extraction
         # runs in the (nice'd) process pool to use both cores without the GIL wall.
         source = "bse" if exchange == "BSE" else "nse"
+        lx = _make_lambda_extract(s3_pdf_bucket, exchange, symbol, log) if _LAMBDA["enabled"] else None
         bundle = process_doc(session, source, symbol, doc,
                              governor=governor, client=openai_client,
-                             dest_dir=sym_dir, log=log, extract_executor=extract_pool)
+                             dest_dir=sym_dir, log=log,
+                             extract_executor=(None if _LAMBDA["enabled"] else extract_pool),
+                             lambda_extract=lx)
         if bundle["status"] != "ok":
             log.warning("  [%s] %s", doc_id, bundle.get("error"))
             write_q.put({"type": "fail", "doc_id": doc_id, "symbol": symbol,
@@ -536,10 +590,24 @@ def main() -> None:
                         help="Write {rows_fetched, rows_affected, ...} job stats here on exit")
     parser.add_argument("--force-live-write", action="store_true",
                         help="Override the live-DB write guard (NOT recommended — use the queue).")
+    parser.add_argument("--extract-via-lambda", action="store_true",
+                        help="Off-box extract+embed: fetch on-box (governed) then invoke the "
+                             "era-docs-extract Lambda per doc. Requires S3 PDF archival.")
+    parser.add_argument("--lambda-function", type=str,
+                        default=os.getenv("ERA_EXTRACT_LAMBDA", "era-docs-extract"),
+                        help="Lambda function name for --extract-via-lambda")
+    parser.add_argument("--lambda-region", type=str,
+                        default=os.getenv("ERA_LAMBDA_REGION") or os.getenv("AWS_REGION") or "ap-south-1",
+                        help="AWS region of the extract Lambda")
     args = parser.parse_args()
 
     global _RUN_ID
     _RUN_ID = args.run_id            # provenance: stamp the producing job on each row
+    if args.extract_via_lambda:
+        if args.no_s3_pdfs:
+            parser.error("--extract-via-lambda requires S3 PDF archival (drop --no-s3-pdfs); "
+                         "the Lambda reads the PDF from S3")
+        _LAMBDA.update(enabled=True, fn=args.lambda_function, region=args.lambda_region)
     s3_bucket   = None if args.no_s3 else args.s3_bucket
     s3_pdf_bkt  = None if args.no_s3_pdfs else args.s3_pdf_bucket
     db_path     = Path(args.db_path) if args.db_path else DB_PATH
