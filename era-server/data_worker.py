@@ -244,6 +244,13 @@ def _build_argv(spec, params: dict | None, run_id: str):
             with open(sym_path, "w") as fh:
                 fh.write("\n".join(str(s).strip() for s in params["symbols"] if str(s).strip()))
             argv += ["--symbols-file", sym_path]
+        # Off-box extract+embed (Phase 3): fetch on-box (governed) → invoke the
+        # era-docs-extract Lambda per doc. Default ON via env; per-run override via param.
+        use_lambda = params.get("extract_via_lambda")
+        if use_lambda is None:
+            use_lambda = os.getenv("ERA_DOC_EXTRACT_VIA_LAMBDA", "0").strip().lower() in ("1", "true", "yes", "on")
+        if use_lambda:
+            argv += ["--extract-via-lambda"]
         return argv, {}, (0,), result_path
 
     # Conditional flags only exist on india_market.py (other scripts would reject them).
