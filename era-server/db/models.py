@@ -652,6 +652,11 @@ class DataRun(Base):
     # in-flight job per WRITE lane (single writer per DuckDB file) but lanes run
     # concurrently. Set at enqueue from the job spec's effective_lane.
     lane:               Mapped[Optional[str]] = mapped_column(String, index=True)
+    # Full per-run result the job wrote to --result-json (rows, docs_ok/failed,
+    # embed_cost, symbols, …) — persisted so the admin detail view shows WHAT this
+    # specific run did, not just global DB stats. (rows_fetched/affected above are a
+    # convenience mirror of the common fields for the list table.)
+    result:             Mapped[Optional[dict]] = mapped_column(JSONB)
 
 
 # Append-only audit of every admin action on the Data-Ops / changelog surface

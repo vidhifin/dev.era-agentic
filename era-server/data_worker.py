@@ -507,6 +507,8 @@ def _finish(run_id: str, res: dict):
             r.rows_fetched = rj["rows_fetched"]
         if rj.get("rows_affected") is not None:
             r.rows_affected = rj["rows_affected"]
+        if rj:
+            r.result = {k: v for k, v in rj.items() if k != "diff"}   # full per-run stats for the admin detail
         lp = res.get("log_path")
         if lp:
             r.log_path = lp
