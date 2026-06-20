@@ -3,8 +3,18 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { RefreshCw, ClipboardCheck, ChevronDown, ChevronRight } from "lucide-react";
+import { RefreshCw, ClipboardCheck, ChevronDown, ChevronRight, Play, CheckCircle2, XCircle } from "lucide-react";
 
+interface FetchProv { status: string | null; source: string | null; api: string | null; attempted_at: string | null; }
+interface Issue {
+  data_type: string;          // financials | shareholding | prices
+  label: string;              // e.g. "Financials FY2021–FY2023"
+  count: number;
+  years?: number[];
+  job_type: string;           // the Data-Ops job that re-fetches it
+  source: string;             // Screener.in | yfinance
+  last_fetch?: FetchProv | null;
+}
 interface StockRow {
   symbol: string;
   score: number | null;
@@ -12,6 +22,7 @@ interface StockRow {
   present: number;
   missing_count: number;
   missing: string[];
+  issues?: Issue[];
   first_fy: number | null;
   last_active_fy: number | null;
   is_dead: boolean;
@@ -19,6 +30,9 @@ interface StockRow {
   cap_category: string | null;
   computed_at: string | null;
 }
+
+// In-flight / completed re-fetch state, keyed `${symbol}:${data_type}`.
+interface FetchRun { status: "running" | "done" | "error"; ok?: boolean; outcome?: any; runStatus?: string; error?: string; timeout?: boolean; }
 
 interface Summary {
   total: number;
@@ -92,6 +106,32 @@ export function CompletenessView() {
   }, [status, exchange, cap, hasMissing, symbol]);
 
   useEffect(() => { load(); }, [load]);
+
+  // DH3: re-fetch a company's missing data INLINE — enqueue the targeted job for
+  // this one symbol, poll the run, and show its per-company outcome right here.
+  const [fetchState, setFetchState] = useState<Record<string, FetchRun>>({});
+  const triggerFetch = async (sym: string, issue: Issue) => {
+    const key = `${sym}:${issue.data_type}`;
+    setFetchState((s) => ({ ...s, [key]: { status: "running" } }));
+    try {
+      const r = await api.post<{ id: string }>("/api/admin/data/run", {
+        job_type: issue.job_type, symbols: [sym], confirm_prod_write: true,
+      });
+      for (let i = 0; i < 80; i++) {
+        await new Promise((res) => setTimeout(res, 3000));
+        const d = await api.get<any>(`/api/admin/data/runs/${r.id}`);
+        if (["success", "failed", "needs_review", "cancelled"].includes(d.status)) {
+          const outcome = (d.result?.companies || []).find((c: any) => c.symbol === sym);
+          setFetchState((s) => ({ ...s, [key]: { status: "done", ok: d.status === "success", runStatus: d.status, outcome } }));
+          load();   // refresh coverage/provenance
+          return;
+        }
+      }
+      setFetchState((s) => ({ ...s, [key]: { status: "done", timeout: true } }));
+    } catch (e: any) {
+      setFetchState((s) => ({ ...s, [key]: { status: "error", error: e?.message || "fetch failed" } }));
+    }
+  };
 
   const recheck = async () => {
     setRechecking(true); setErr(null);
@@ -276,17 +316,52 @@ export function CompletenessView() {
                     {open && (
                       <tr key={`${r.symbol}-detail`} className="bg-secondary/20">
                         <td colSpan={8} className="px-4 py-3">
-                          <div className="flex flex-wrap gap-1.5">
-                            {r.missing.map((m, i) => (
-                              <span key={i} className="text-xs font-mono bg-destructive/10 text-destructive rounded px-2 py-0.5">
-                                {m}
-                              </span>
-                            ))}
-                            {r.missing_count > r.missing.length && (
-                              <span className="text-xs text-muted-foreground self-center">
-                                +{r.missing_count - r.missing.length} more
-                              </span>
-                            )}
+                          {/* Unified: each missing-data group → provenance + inline Fetch + result */}
+                          <div className="space-y-2">
+                            {(r.issues || []).map((issue) => {
+                              const key = `${r.symbol}:${issue.data_type}`;
+                              const fs = fetchState[key];
+                              return (
+                                <div key={issue.data_type} className="flex items-center gap-3 flex-wrap rounded-lg bg-background/40 border border-border/40 px-3 py-2">
+                                  <span className="font-medium">{issue.label}</span>
+                                  <span className="text-xs text-muted-foreground">via {issue.source}</span>
+                                  <span className="text-xs text-muted-foreground">
+                                    last tried: {issue.last_fetch
+                                      ? <>{fmtTs(issue.last_fetch.attempted_at)} <span className={cn(issue.last_fetch.status === "ok" ? "text-green-500" : "text-yellow-500")}>({issue.last_fetch.status})</span></>
+                                      : "never"}
+                                  </span>
+                                  <button
+                                    onClick={(e) => { e.stopPropagation(); triggerFetch(r.symbol, issue); }}
+                                    disabled={fs?.status === "running"}
+                                    className="ml-auto inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground disabled:opacity-60"
+                                  >
+                                    {fs?.status === "running"
+                                      ? <><RefreshCw className="h-3 w-3 animate-spin" /> Fetching…</>
+                                      : <><Play className="h-3 w-3" /> Fetch</>}
+                                  </button>
+                                  {fs?.status === "done" && (
+                                    fs.ok && fs.outcome?.status === "ok"
+                                      ? <span className="inline-flex items-center gap-1 text-xs text-green-500"><CheckCircle2 className="h-3.5 w-3.5" /> fetched{fs.outcome.rows ? ` (${fs.outcome.rows} rows)` : ""}</span>
+                                      : fs.outcome?.status === "failed"
+                                        ? <span className="inline-flex items-center gap-1 text-xs text-destructive" title={fs.outcome.error || ""}><XCircle className="h-3.5 w-3.5" /> failed</span>
+                                        : <span className="text-xs text-muted-foreground">{fs.timeout ? "still running — check Data Ops" : "no new data found"}</span>
+                                  )}
+                                  {fs?.status === "error" && <span className="text-xs text-destructive">{fs.error}</span>}
+                                </div>
+                              );
+                            })}
+                            {/* Raw missing items (collapsible reference) */}
+                            <details className="text-xs">
+                              <summary className="text-muted-foreground cursor-pointer select-none">raw missing items ({r.missing_count})</summary>
+                              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                {r.missing.map((m, i) => (
+                                  <span key={i} className="font-mono bg-destructive/10 text-destructive rounded px-2 py-0.5">{m}</span>
+                                ))}
+                                {r.missing_count > r.missing.length && (
+                                  <span className="text-muted-foreground self-center">+{r.missing_count - r.missing.length} more</span>
+                                )}
+                              </div>
+                            </details>
                           </div>
                         </td>
                       </tr>
