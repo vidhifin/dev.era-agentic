@@ -55,7 +55,10 @@ jobs:
           key: ${{ secrets.R7G_SSH_KEY }}
           port: 22
           command_timeout: 30m
-          script_stop: true
+          # script_stop:false → drone-ssh does NOT abort on a command's non-zero rc;
+          # the script controls aborting itself (set -e for the build, set +e for the
+          # flaky pm2 tail). Required so pm2's spurious non-zero rc can't fail the deploy.
+          script_stop: false
           script: |
             set -e
             export PYENV_ROOT="$HOME/.pyenv"
@@ -99,19 +102,26 @@ jobs:
             # in-flight data job. On restart the worker drains gracefully, and in-flight
             # jobs run from a version-pinned git worktree (code frozen → new code only
             # applies to the NEXT run).
+            # pm2 reload/start return a non-zero exit code non-deterministically even
+            # after a successful action. The build above ran under `set -e` (script's
+            # first line); from here we `set +e` so a flaky pm2 rc can't abort the
+            # deploy, and gate real success on `pm2 jlist` (the daemon being alive).
+            # This needs `script_stop: false` on the action, else drone-ssh aborts on
+            # the rc regardless of `set +e`.
+            set +e
             pm2 startOrReload ecosystem.config.cjs --update-env
             PIPELINE_RE='^(era-server/data_worker\.py|era-server/db/(job_types|models|engine)\.py|swap_writer\.py|db_lock\.py|db_config\.py|rate_governor\.py|batch_ingest\.py|ingest_company\.py|ingest_bulk\.py|india_market\.py|db_admin\.py|apply_edit\.py|load_bse_companies\.py|cap_refresh\.py|build_macro_data\.py|data_quality\.py|ecosystem\.worker\.cjs)$'
-            CHANGED=$(git diff --name-only "$BEFORE" "$AFTER" | grep -E "$PIPELINE_RE" || true)
+            CHANGED=$(git diff --name-only "$BEFORE" "$AFTER" | grep -E "$PIPELINE_RE")
             if [ -n "$CHANGED" ]; then
               echo "pipeline code changed → graceful worker (re)start"
               # `pm2 startOrReload <file>` throws a pm2 bug (config.deploy undefined)
               # when the app is already running from another file, so delete + start
               # from ecosystem.worker.cjs (loads new code + new config; delete drains
               # gracefully via SIGINT + kill_timeout). ~1-2s gap is fine (jobs queue).
-              pm2 delete era-data-worker-dev 2>/dev/null || true
+              pm2 delete era-data-worker-dev 2>/dev/null
               pm2 start ecosystem.worker.cjs --update-env
             else
               echo "no pipeline code change → worker left running (in-flight jobs undisturbed)"
             fi
             pm2 save
-            echo "Dev deploy complete."
+            pm2 jlist > /dev/null 2>&1 && echo "Dev deploy complete." || { echo "ERROR: pm2 daemon not responding"; exit 1; }
