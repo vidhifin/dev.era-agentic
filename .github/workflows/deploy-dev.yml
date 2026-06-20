@@ -104,7 +104,12 @@ jobs:
             CHANGED=$(git diff --name-only "$BEFORE" "$AFTER" | grep -E "$PIPELINE_RE" || true)
             if [ -n "$CHANGED" ]; then
               echo "pipeline code changed → graceful worker (re)start"
-              pm2 startOrReload ecosystem.worker.cjs --update-env
+              # `pm2 startOrReload <file>` throws a pm2 bug (config.deploy undefined)
+              # when the app is already running from another file, so delete + start
+              # from ecosystem.worker.cjs (loads new code + new config; delete drains
+              # gracefully via SIGINT + kill_timeout). ~1-2s gap is fine (jobs queue).
+              pm2 delete era-data-worker-dev 2>/dev/null || true
+              pm2 start ecosystem.worker.cjs --update-env
             else
               echo "no pipeline code change → worker left running (in-flight jobs undisturbed)"
             fi
