@@ -32,7 +32,7 @@ on:
       - 'apply_edit.py'
       - 'cap_refresh.py'
       - 'build_macro_data.py'
-      - 'ecosystem.worker.cjs'
+      - 'ecosystem.worker.config.cjs'
   workflow_dispatch:
 
 concurrency:
@@ -98,7 +98,7 @@ jobs:
 
             # Phase 1 (pipeline isolation): the WEBSITE procs (api+web) reload every
             # deploy via ecosystem.config.cjs (worker is NOT in that file anymore). The
-            # data WORKER lives in ecosystem.worker.cjs and is restarted ONLY when
+            # data WORKER lives in ecosystem.worker.config.cjs and is restarted ONLY when
             # pipeline code changed — so a frontend/backend push never interrupts an
             # in-flight data job (e.g. a multi-hour ingest). On restart the worker drains
             # gracefully, and in-flight jobs run from a version-pinned git worktree (code
@@ -111,16 +111,16 @@ jobs:
             # the rc regardless of `set +e`.
             set +e
             pm2 startOrReload ecosystem.config.cjs --update-env
-            PIPELINE_RE='^(era-server/data_worker\.py|era-server/db/(job_types|models|engine)\.py|swap_writer\.py|db_lock\.py|db_config\.py|rate_governor\.py|batch_ingest\.py|ingest_company\.py|ingest_bulk\.py|india_market\.py|db_admin\.py|apply_edit\.py|load_bse_companies\.py|cap_refresh\.py|build_macro_data\.py|data_quality\.py|ecosystem\.worker\.cjs)$'
+            PIPELINE_RE='^(era-server/data_worker\.py|era-server/db/(job_types|models|engine)\.py|swap_writer\.py|db_lock\.py|db_config\.py|rate_governor\.py|batch_ingest\.py|ingest_company\.py|ingest_bulk\.py|india_market\.py|db_admin\.py|apply_edit\.py|load_bse_companies\.py|cap_refresh\.py|build_macro_data\.py|data_quality\.py|ecosystem\.worker\.config\.cjs)$'
             CHANGED=$(git diff --name-only "$BEFORE" "$AFTER" | grep -E "$PIPELINE_RE")
             if [ -n "$CHANGED" ]; then
               echo "pipeline code changed → graceful worker (re)start"
               # `pm2 startOrReload <file>` throws a pm2 bug (config.deploy undefined)
               # when the app is already running from another file, so delete + start
-              # from ecosystem.worker.cjs (loads new code + new config; delete drains
+              # from ecosystem.worker.config.cjs (loads new code + new config; delete drains
               # gracefully via SIGINT + kill_timeout). ~1-2s gap is fine (jobs queue).
               pm2 delete era-data-worker-prod 2>/dev/null
-              pm2 start ecosystem.worker.cjs --update-env
+              pm2 start ecosystem.worker.config.cjs --update-env
             else
               echo "no pipeline code change → worker left running (in-flight jobs undisturbed)"
             fi
