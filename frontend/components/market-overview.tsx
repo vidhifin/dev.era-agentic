@@ -28,8 +28,8 @@ const RANGES = [
 ] as const;
 
 const CHARTS = [
-  { metric: "nifty50", name: "Nifty 50", color: "#6366f1" },
-  { metric: "bse_sensex", name: "Sensex", color: "#10b981" },
+  { metric: "nifty50", name: "Nifty 50" },
+  { metric: "bse_sensex", name: "Sensex" },
 ] as const;
 
 function fromDate(years: number): string {
@@ -38,39 +38,42 @@ function fromDate(years: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function IndexChart({ name, color, series }: { name: string; color: string; series: { date: string; value: number }[] }) {
+function IndexChart({ name, series }: { name: string; series: { date: string; value: number }[] }) {
   const last = series[series.length - 1]?.value;
   const first = series[0]?.value;
   const chg = first && last ? ((last - first) / first) * 100 : null;
+  const up = (chg ?? 0) >= 0;
+  const accent = up ? "var(--chart-2)" : "var(--chart-3)"; // green up / red down
+  const gid = `g-${name.replace(/\s+/g, "")}-${up ? "u" : "d"}`;
   return (
-    <div className="glass-card rounded-2xl p-5 shadow-soft">
+    <div className="glass-card rounded-2xl p-4 sm:p-5 shadow-soft">
       <div className="flex items-baseline justify-between mb-3">
         <h3 className="text-base font-semibold">{name}</h3>
         <div className="text-right">
           <div className="font-mono font-semibold">{last != null ? last.toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "—"}</div>
           {chg != null && (
-            <div className={"text-xs font-medium " + (chg >= 0 ? "text-green-500" : "text-destructive")}>
+            <div className="text-xs font-medium" style={{ color: accent }}>
               {chg >= 0 ? "+" : ""}{chg.toFixed(1)}% over range
             </div>
           )}
         </div>
       </div>
-      <ResponsiveContainer width="100%" height={240}>
+      <ResponsiveContainer width="100%" height={220}>
         <AreaChart data={series} margin={{ top: 4, right: 8, left: -6, bottom: 0 }}>
           <defs>
-            <linearGradient id={`g-${name}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={color} stopOpacity={0.25} />
-              <stop offset="100%" stopColor={color} stopOpacity={0} />
+            <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={accent} stopOpacity={0.22} />
+              <stop offset="100%" stopColor={accent} stopOpacity={0} />
             </linearGradient>
           </defs>
-          <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.3} />
-          <XAxis dataKey="date" tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" minTickGap={48} tickFormatter={(d: string) => (d || "").slice(0, 7)} />
-          <YAxis tick={{ fontSize: 11 }} stroke="hsl(var(--muted-foreground))" width={52} domain={["auto", "auto"]} tickFormatter={(v: number) => v.toLocaleString("en-IN")} />
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" strokeOpacity={0.4} />
+          <XAxis dataKey="date" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} stroke="var(--border)" minTickGap={48} tickFormatter={(d: string) => (d || "").slice(0, 7)} />
+          <YAxis tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} stroke="var(--border)" width={52} domain={["auto", "auto"]} tickFormatter={(v: number) => v.toLocaleString("en-IN")} />
           <Tooltip
             contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 10, fontSize: 12, color: "var(--popover-foreground)" }}
             formatter={(v: number) => [Number(v).toLocaleString("en-IN", { maximumFractionDigits: 2 }), name]}
           />
-          <Area type="monotone" dataKey="value" stroke={color} strokeWidth={2} fill={`url(#g-${name})`} dot={false} />
+          <Area type="monotone" dataKey="value" stroke={accent} strokeWidth={2} fill={`url(#${gid})`} dot={false} isAnimationActive={false} />
         </AreaChart>
       </ResponsiveContainer>
     </div>
