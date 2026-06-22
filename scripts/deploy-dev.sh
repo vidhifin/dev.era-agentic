@@ -50,21 +50,33 @@ if [ "$MODE" != "backend" ]; then
   echo "▶ Frontend build — stopping $WEB first (prevents node_modules corruption)…"
   pm2 stop "$WEB" || true
   CACHE="/tmp/npm-$ENVNAME-cache"
-  if [ "$CLEAN" -eq 1 ] || [ ! -x node_modules/next/dist/bin/next ]; then
-    echo "  clean install (missing next or --clean)…"
+  # Deep integrity check — bin AND an internal dir Turbopack requires (a partial
+  # extract leaves bin/next present but inner dirs missing → Turbopack panic).
+  next_ok() {
+    [ -x node_modules/next/dist/bin/next ] && \
+    [ -d node_modules/next/dist/server/route-modules/pages/vendored/contexts ]
+  }
+  if [ "$CLEAN" -eq 1 ] || ! next_ok; then
+    echo "  clean install (corrupt/missing next or --clean)…"
     rm -rf node_modules .next
     npm install --no-audit --no-fund --cache "$CACHE"
   else
     npm install --no-audit --no-fund
   fi
-  if [ ! -x node_modules/next/dist/bin/next ]; then
-    echo "  ✖ next still missing — wiping caches and retrying clean…"
+  if ! next_ok; then
+    echo "  ✖ next still incomplete — wiping caches and retrying clean…"
     rm -rf node_modules .next ~/.npm/_cacache
     npm install --no-audit --no-fund --cache "/tmp/npm-$ENVNAME-fresh-$$"
   fi
-  [ -x node_modules/next/dist/bin/next ] || { echo "  ✖ next binary absent after reinstall — aborting."; exit 1; }
+  next_ok || { echo "  ✖ next package still corrupt after reinstall — aborting."; exit 1; }
   echo "  next OK — building…"
-  npm run build
+  rm -rf .next
+  if ! npm run build; then
+    echo "  ✖ build failed — one full clean-reinstall retry…"
+    rm -rf node_modules .next ~/.npm/_cacache
+    npm install --no-audit --no-fund --cache "/tmp/npm-$ENVNAME-retry-$$"
+    npm run build
+  fi
   pm2 restart "$WEB"
 fi
 
