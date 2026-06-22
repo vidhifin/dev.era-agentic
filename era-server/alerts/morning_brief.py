@@ -1401,12 +1401,37 @@ def _already_sent_today(user_id: str) -> bool:
         return False
 
 
+def _last_reengagement_date(user_id: str) -> date | None:
+    """Return the sent_at date of the most recent re-engagement brief for this user."""
+    try:
+        from db.engine import SessionLocal
+        from sqlalchemy import text
+        with SessionLocal() as s:
+            row = s.execute(text("""
+                SELECT sent_at FROM morning_briefs
+                WHERE user_id = :uid
+                  AND dna_label = 're-engagement'
+                  AND status != 'dry_run'
+                ORDER BY sent_at DESC LIMIT 1
+            """), {"uid": user_id}).fetchone()
+        if row:
+            sent = row[0]
+            return sent.date() if hasattr(sent, "date") else date.fromisoformat(str(sent)[:10])
+        return None
+    except Exception as e:
+        print(f"[morning_brief] Last re-engagement check error: {e}", flush=True)
+        return None
+
+
 def _should_send_brief(user_id: str) -> str:
     """
     Returns one of:
       'send'     — user was active on the last working day; proceed with regular brief
       'reengage' — user has been away 5+ working days; send performance recap
       'skip'     — no activity ever, or already sent today, or inactive 2-4 days
+
+    Re-engagement cadence: once every 5 working days while the user stays away.
+    If the user returns between sends, their next brief is a normal 'send'.
     """
     if _already_sent_today(user_id):
         print("[morning_brief] Already sent today — skip", flush=True)
@@ -1421,10 +1446,23 @@ def _should_send_brief(user_id: str) -> str:
     print(f"[morning_brief] Last activity: {last_active} ({days_away} working days ago)", flush=True)
 
     if days_away >= 5:
+        # Throttle: only re-engage every 5 working days within the same absence streak.
+        # last_reeng > last_active means it was sent after the user's last visit (still away).
+        last_reeng = _last_reengagement_date(user_id)
+        if last_reeng and last_reeng > last_active:
+            days_since_reeng = _working_days_since(last_reeng)
+            if days_since_reeng < 5:
+                remaining = 5 - days_since_reeng
+                print(
+                    f"[morning_brief] Re-engagement sent {days_since_reeng} working days ago "
+                    f"— skip ({remaining} more to go)", flush=True
+                )
+                return "skip"
         return "reengage"
-    if days_away <= 1:   # active today or yesterday
+
+    if days_away <= 1:   # active today or yesterday — user returned, send normal brief
         return "send"
-    return "skip"        # 2-4 days — wait until they return
+    return "skip"        # 2-4 days away — wait for them to come back
 
 
 # ── Re-engagement brief ────────────────────────────────────────────────────────
@@ -1437,7 +1475,11 @@ def _get_last_brief_picks(user_id: str) -> dict:
         with SessionLocal() as s:
             row = s.execute(text("""
                 SELECT picks, sent_at FROM morning_briefs
-                WHERE user_id = :uid AND status != 'dry_run'
+                WHERE user_id = :uid
+                  AND status != 'dry_run'
+                  AND dna_label != 're-engagement'
+                  AND picks IS NOT NULL
+                  AND picks::text != '{"qarp": [], "momentum": [], "dips": []}'
                 ORDER BY sent_at DESC LIMIT 1
             """), {"uid": user_id}).fetchone()
         if row:
@@ -1447,10 +1489,11 @@ def _get_last_brief_picks(user_id: str) -> dict:
     return {}
 
 
-def _build_reengagement_bullets(user_id: str) -> list[str]:
+def _build_reengagement_bullets(user_id: str, since_date: date = None) -> list[str]:
     """
     Compare the stocks from the last brief against today's price.
     Returns up to 5 performance strings for the template.
+    Pass since_date to override the sent_at date (e.g. for dry-run testing).
     """
     last = _get_last_brief_picks(user_id)
     if not last:
@@ -1463,13 +1506,16 @@ def _build_reengagement_bullets(user_id: str) -> list[str]:
         all_symbols += [s for s in (picks.get(section) or []) if s]
     all_symbols = list(dict.fromkeys(all_symbols))[:6]  # dedup, keep order
 
-    if not all_symbols or sent_at is None:
+    if not all_symbols or (sent_at is None and since_date is None):
         return ["Markets kept moving — here's what's new today"]
 
-    try:
-        sent_date = sent_at.date() if hasattr(sent_at, "date") else date.fromisoformat(str(sent_at)[:10])
-    except Exception:
-        return ["Markets kept moving — here's what's new today"]
+    if since_date:
+        sent_date = since_date
+    else:
+        try:
+            sent_date = sent_at.date() if hasattr(sent_at, "date") else date.fromisoformat(str(sent_at)[:10])
+        except Exception:
+            return ["Markets kept moving — here's what's new today"]
 
     try:
         from db_connection import get_db
@@ -1500,15 +1546,39 @@ def _build_reengagement_bullets(user_id: str) -> list[str]:
     then_price = {r[0]: float(r[1]) for r in then_rows if r[1]}
     now_price  = {r[0]: float(r[1]) for r in now_rows if r[1]}
 
+    # fetch sectors for context
+    try:
+        ph2 = ",".join(["?" for _ in all_symbols])
+        sector_rows = db.execute(
+            f"SELECT symbol, sector FROM companies WHERE symbol IN ({ph2})",
+            all_symbols
+        ).fetchall()
+        sectors = {r[0]: r[1] for r in sector_rows if r[1]}
+    except Exception:
+        sectors = {}
+
+    def _move_label(chg: float) -> str:
+        a = abs(chg)
+        if a < 1:
+            return "held steady"
+        if chg > 0:
+            if a >= 15: return f"up +{chg}% — strong rally"
+            if a >= 5:  return f"up +{chg}% — solid gain"
+            return f"up +{chg}% — modest gain"
+        else:
+            if a >= 15: return f"down {chg}% — sharp drop"
+            if a >= 5:  return f"down {chg}% — notable pullback"
+            return f"down {chg}% — minor dip"
+
     bullets: list[str] = []
     for sym in all_symbols:
         t = then_price.get(sym)
         n = now_price.get(sym)
         if t and n and t > 0:
             chg = round((n - t) / t * 100, 1)
-            sign = "+" if chg >= 0 else ""
-            direction = "up" if chg >= 0 else "down"
-            bullets.append(f"{sym} {direction} {sign}{chg}% since last brief")
+            sector = sectors.get(sym, "")
+            sector_tag = f" ({sector})" if sector else ""
+            bullets.append(f"{sym}{sector_tag} {_move_label(chg)}")
         if len(bullets) >= 4:
             break
 
@@ -1721,11 +1791,44 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--user-id", default=None, help="Single Postgres user UUID (omit for all users)")
     ap.add_argument("--phone",   default=None, help="Override WhatsApp recipient (single-user mode only)")
-    ap.add_argument("--force",   action="store_true", help="Bypass activity gate and dedup check")
-    ap.add_argument("--all",     action="store_true", help="Send to all users with a phone number")
+    ap.add_argument("--force",    action="store_true", help="Bypass activity gate and dedup check")
+    ap.add_argument("--all",      action="store_true", help="Send to all users with a phone number")
+    ap.add_argument("--reengage", action="store_true", help="Force-send re-engagement brief (skips dedup, bypasses gate)")
+    ap.add_argument("--dry-run",  action="store_true", help="Print WhatsApp content without sending")
+    ap.add_argument("--since",    default=None, help="Override sent_at date for dry-run (YYYY-MM-DD), e.g. 2026-06-17")
     a = ap.parse_args()
 
-    if a.all:
+    if a.dry_run:
+        uid = a.user_id
+        if not uid:
+            cfg      = load_cfg()
+            user_cfg = cfg.get("user", {})
+            uid      = user_cfg.get("user_id") or user_cfg.get("email") or "default"
+        cfg  = load_cfg()
+        name = _get_user_name(cfg, uid)
+        since = date.fromisoformat(a.since) if a.since else None
+        if a.reengage:
+            bullets = _build_reengagement_bullets(uid, since_date=since)
+        else:
+            bullets = ["(run without --dry-run to generate Claude bullets)"] * 5
+        today_str = date.today().strftime("%d %b %Y")
+        print("\n--- DRY RUN: WhatsApp template params ---")
+        print(f"  {{1}} date : {today_str}")
+        print(f"  {{2}} name : {name}")
+        for i, b in enumerate(bullets[:5], start=3):
+            print(f"  {{{{{i}}}}} bullet: {b}")
+        print("-----------------------------------------\n")
+    elif a.reengage:
+        uid  = a.user_id
+        if not uid:
+            cfg     = load_cfg()
+            user_cfg = cfg.get("user", {})
+            uid      = user_cfg.get("user_id") or user_cfg.get("email") or "default"
+        cfg  = load_cfg()
+        name = _get_user_name(cfg, uid)
+        print(f"[morning_brief] --reengage mode: user={uid[:8]} ({name})")
+        _send_reengagement(uid, name, a.phone, cfg)
+    elif a.all:
         run_all(force=a.force)
     else:
         run(user_id=a.user_id, whatsapp_to=a.phone, force=a.force)

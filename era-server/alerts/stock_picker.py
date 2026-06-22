@@ -263,7 +263,7 @@ _CTE = (
     "    WHERE pl.current_price > 0\n"
     "      AND fl.equity > 0\n"
     "      AND fc.annual_count >= 2\n"
-    "      AND pl.price_date >= CURRENT_DATE - INTERVAL '30' DAY\n"
+    "      AND pl.price_date >= CURRENT_DATE - INTERVAL '60' DAY\n"
     ")\n"
 )
 
@@ -272,14 +272,15 @@ _GROUP_MIN_SIZE = 3
 
 def _zscore(vals):
     """Population z-score. None values preserved as None (RULE 4)."""
-    clean = [v for v in vals if v is not None and v == v]
+    import math
+    clean = [float(v) for v in vals if v is not None and v == v]
     if len(clean) < 2:
         return [0.0 if v is not None else None for v in vals]
-    mu  = statistics.mean(clean)
-    sig = statistics.pstdev(clean)
+    mu  = sum(clean) / len(clean)
+    sig = math.sqrt(sum((x - mu) ** 2 for x in clean) / len(clean))
     if sig == 0:
         return [0.0 if v is not None else None for v in vals]
-    return [(v - mu) / sig if (v is not None and v == v) else None for v in vals]
+    return [(float(v) - mu) / sig if (v is not None and v == v) else None for v in vals]
 
 
 def _pct_rank(vals):

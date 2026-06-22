@@ -37,6 +37,8 @@ morning_brief:
   #   - A bank is never penalised for high D/E (structural leverage)
   #   - A metals stock is valued on EV/EBITDA, not trailing PE (cyclical trap)
   # The only hard rules are universal hygiene excludes (see below).
+  exclude_recent_days: 3      # don't repeat a pick seen in last N days (default 7 is too aggressive)
+
   sector_picks:
     enabled: true
     count: 6                  # total picks across all sectors
