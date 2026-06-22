@@ -88,7 +88,7 @@ function ChartTooltip({ active, payload }: any) {
       {p.eps != null && <Row label="EPS" value={`₹${p.eps}`} />}
       {p.action && (
         <div className="mt-1 border-t border-border pt-1">
-          <Row label={p.action.type === "bonus" ? "Bonus" : "Split"} value={p.action.label} accent />
+          <Row label="Action" value={p.action.label} accent />
         </div>
       )}
     </div>

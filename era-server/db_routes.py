@@ -18,6 +18,7 @@ import os
 import math
 import time
 import datetime
+from fractions import Fraction
 
 try:
     import yfinance as _yf
@@ -589,10 +590,13 @@ def stock(ticker: str):
             ORDER  BY date
         """, [sym])
 
-        def _ca_meta(remarks):
-            """Readable (type, label) for a corporate action from its remarks.
-            Bonuses are often stored under action_type='split' with remarks like
-            '1:1 bonus'; true splits read 'split ratio 1.5000'."""
+        def _ca_meta(remarks, value):
+            """Readable (type, label) for a corporate action, e.g. '1:1 bonus' / '5:1 split'.
+            Prefer an explicit 'a:b bonus/split' in the remarks; otherwise derive a ratio
+            from the numeric adjustment factor (value = new shares per old share). The
+            feed records both bonuses and splits as a bare factor and can't always tell
+            them apart, so we infer: factor of exactly 2 → 1:1 bonus (the common large-cap
+            case), other integers → n:1 split, fractional → a:b split."""
             r = (remarks or "").strip()
             low = r.lower()
             token = ""
@@ -600,13 +604,29 @@ def stock(ticker: str):
                 parts = w.split(":")
                 if len(parts) == 2 and all(p.isdigit() for p in parts):
                     token = w; break
-            if "bonus" in low:
-                return "bonus", (f"{token} bonus" if token else "Bonus")
-            return "split", (f"{token} split" if token else "Split")
+            is_bonus = "bonus" in low
+            is_split = ("split" in low) and not is_bonus
+            # 1) descriptive remark carrying an explicit ratio → trust it verbatim
+            if token and (is_bonus or is_split):
+                word = "bonus" if is_bonus else "split"
+                return word, f"{token} {word}"
+            # 2) derive a ratio from the numeric factor
+            try:
+                f = float(value)
+            except (TypeError, ValueError):
+                f = 0.0
+            if f and f > 0 and abs(f - 1.0) > 1e-6:
+                if abs(f - round(f)) < 1e-6:                       # whole-number factor
+                    n = int(round(f))
+                    return ("bonus", "1:1 bonus") if n == 2 else ("split", f"{n}:1 split")
+                frac = Fraction(f).limit_denominator(20)
+                return "split", f"{frac.numerator}:{frac.denominator} split"
+            # 3) fall back to the remark's hint
+            return ("bonus", "Bonus") if is_bonus else ("split", "Split")
 
         splits = []
         for r in split_rows:
-            _t, _l = _ca_meta(r[2])
+            _t, _l = _ca_meta(r[2], r[1])
             splits.append({"date": r[0], "ratio": r[1], "remarks": r[2], "type": _t, "label": _l})
 
         # If yfinance adjclose failed, fall back to DB-split back-adjustment

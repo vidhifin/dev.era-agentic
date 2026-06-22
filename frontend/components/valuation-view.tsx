@@ -477,7 +477,7 @@ function AnalystEstimates({ est, asOf }: { est: Record<string, any>; asOf?: stri
   return (
     <Card title="What analysts expect">
       <p className="-mt-2 mb-4 text-xs text-muted-foreground">
-        Consensus of up to {maxAnalysts} analyst{maxAnalysts === 1 ? "" : "s"} · via yfinance{asOf ? ` · as of ${asOf}` : ""}
+        Consensus of up to {maxAnalysts} analyst{maxAnalysts === 1 ? "" : "s"}{asOf ? ` · as of ${asOf}` : ""}
       </p>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
@@ -679,7 +679,7 @@ function AssumptionsCards({ a, ctype, methods }: { a: Record<string, any>; ctype
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <StatCard label="Risk-free rate" value={_pctR(a.risk_free_rate)} sub="10-yr G-Sec yield" />
           <StatCard label="Equity risk premium" value={_pctR(a.equity_risk_prem)} sub="India market premium" />
-          <StatCard label="Beta" value={typeof a.beta === "number" ? a.beta.toFixed(2) : "—"} sub={a.beta_source ? `Source: ${humanize(String(a.beta_source))}` : undefined} />
+          <StatCard label="Beta" value={typeof a.beta === "number" ? a.beta.toFixed(2) : "—"} sub="Levered, 5-yr" />
           <StatCard label="Cost of equity (Ke)" value={_pctR(a.ke)} sub="Rf + β × ERP" />
           <StatCard label="Terminal growth" value={_pctR(a.terminal_growth)} sub="Long-run nominal GDP" />
           <StatCard label="Corporate tax rate" value={_pctR(a.corporate_tax)} sub="India statutory rate" />
@@ -934,7 +934,7 @@ function PeSteps({ t, details, iv, px, verdict }: { t: any; details: any; iv: nu
   return (
     <div className="space-y-3">
       <StepBlock n={1} title="Earnings Base">
-        <Row l="Latest Screener EPS (TTM)" v={screenerEps} />
+        <Row l="Latest EPS (TTM)" v={screenerEps} />
         <Row l="★ Normalized EPS (3-yr avg, excl one-offs)" v={`₹${fmt(t.eps)}`} bold />
         <Row l="Current Market P/E" v={curPe} />
       </StepBlock>
@@ -1041,7 +1041,7 @@ function SotpStakes({ d }: { d: any }) {
     <div className="space-y-5">
       <div>
         <h3 className="text-lg font-semibold">🏛 Sum-of-the-Parts — {d.company_name || d.symbol}</h3>
-        {asOf && <p className="text-xs text-muted-foreground">Promoter stakes data from NSE disclosures · As of {asOf}</p>}
+        {asOf && <p className="text-xs text-muted-foreground">Promoter holdings · As of {asOf}</p>}
       </div>
 
       {typeof upside === "number" && (
