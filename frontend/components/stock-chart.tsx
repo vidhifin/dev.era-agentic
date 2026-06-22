@@ -22,6 +22,7 @@ type Range = (typeof TIME_RANGES)[number];
 const UP = "var(--chart-2)"; // green
 const DOWN = "var(--chart-3)"; // red
 const PE_COLOR = "#9b8cff"; // violet — P/E overlay (dashboard only)
+const CA_COLOR = "#EAC15A"; // gold — corporate-action markers (splits / bonuses)
 
 function downsample<T>(arr: T[], max = 700): T[] {
   if (arr.length <= max) return arr;
@@ -85,6 +86,11 @@ function ChartTooltip({ active, payload }: any) {
       <Row label="Volume" value={fmtVolume(p.volume)} />
       {p.pe != null && <Row label="P/E" value={`${p.pe}x`} />}
       {p.eps != null && <Row label="EPS" value={`₹${p.eps}`} />}
+      {p.action && (
+        <div className="mt-1 border-t border-border pt-1">
+          <Row label={p.action.type === "bonus" ? "Bonus" : "Split"} value={p.action.label} accent />
+        </div>
+      )}
     </div>
   );
 }
@@ -98,7 +104,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function StockChart({ data, name = "Price", showPE = false, marketCap, beta }: { data?: any[]; name?: string; showPE?: boolean; marketCap?: string | number | null; beta?: string | number | null }) {
+export function StockChart({ data, name = "Price", showPE = false, marketCap, beta, actions }: { data?: any[]; name?: string; showPE?: boolean; marketCap?: string | number | null; beta?: string | number | null; actions?: { date: string; type?: string; label?: string; ratio?: number }[] }) {
   const [activeRange, setActiveRange] = useState<Range>("1Y");
 
   const { chartData, ticks, fmtTick, priceDomain, stats, trendUp, change, changePct, lastPrice } = useMemo(() => {
@@ -124,7 +130,26 @@ export function StockChart({ data, name = "Price", showPE = false, marketCap, be
     }
     let filtered = sorted.filter((d) => new Date(d.date) >= from);
     if (filtered.length < 2 && sorted.length >= 2) filtered = sorted.slice(-10);
-    const sampled = downsample(filtered);
+    // Clone rows so attaching corporate-action markers doesn't mutate the source data
+    // (downsample returns the same object refs, which persist across range switches).
+    const sampled = downsample(filtered).map((d: any) => ({ ...d }));
+
+    // Attach each split/bonus to the nearest visible candle (Option 3 — dot on the line).
+    const acts = (actions || []).filter((a) => a && a.date);
+    if (acts.length && sampled.length) {
+      const firstT = new Date(sampled[0].date).getTime();
+      const lastT = new Date(sampled[sampled.length - 1].date).getTime();
+      for (const a of acts) {
+        const at = new Date(a.date).getTime();
+        if (isNaN(at) || at < firstT || at > lastT) continue; // only mark in-window actions
+        let bestIdx = 0, bestDiff = Infinity;
+        for (let i = 0; i < sampled.length; i++) {
+          const diff = Math.abs(new Date(sampled[i].date).getTime() - at);
+          if (diff < bestDiff) { bestDiff = diff; bestIdx = i; }
+        }
+        sampled[bestIdx].action = { type: a.type || "split", label: a.label || "Corporate action" };
+      }
+    }
 
     const fmt = (val: string) => {
       const dt = new Date(val);
@@ -162,7 +187,7 @@ export function StockChart({ data, name = "Price", showPE = false, marketCap, be
     ];
 
     return { chartData: sampled, ticks: computeTicks(sampled, activeRange), fmtTick: fmt, priceDomain, stats, trendUp, change, changePct, lastPrice };
-  }, [data, activeRange, marketCap, beta]);
+  }, [data, activeRange, marketCap, beta, actions]);
 
   const accent = trendUp ? UP : DOWN;
   const axisTick = (color: string, size = 11) => ({ fill: color, fontSize: size, fontFamily: "var(--font-geist-mono)" });
@@ -174,6 +199,19 @@ export function StockChart({ data, name = "Price", showPE = false, marketCap, be
   const peDomain = hasPe
     ? (() => { const lo = Math.min(...peVals), hi = Math.max(...peVals); const p = Math.max((hi - lo) * 0.15, 0.5); return [Math.floor(lo - p), Math.ceil(hi + p)]; })()
     : null;
+
+  // Corporate-action markers (Option 3 — ringed dot riding the price line).
+  const hasActions = chartData.some((d: any) => d.action);
+  const renderActionDot = (props: any) => {
+    const { cx, cy, payload, index } = props;
+    if (cx == null || cy == null || !payload?.action) return <g key={`ad-${index}`} />;
+    return (
+      <g key={`ad-${index}`}>
+        <circle cx={cx} cy={cy} r={5.5} fill="var(--background)" stroke={CA_COLOR} strokeWidth={2} />
+        <circle cx={cx} cy={cy} r={2} fill={CA_COLOR} />
+      </g>
+    );
+  };
 
   return (
     <div className="glass-card rounded-xl p-4 sm:p-6 animate-fade-in-delay-1">
@@ -209,17 +247,27 @@ export function StockChart({ data, name = "Price", showPE = false, marketCap, be
         ))}
       </div>
 
-      {/* Legend (only when P/E overlay is on) */}
-      {showPE && hasPe && (
-        <div className="mb-2 flex items-center gap-4 text-xs">
-          <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full" style={{ background: accent }} />
-            <span className="text-muted-foreground">Price (₹, right)</span>
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full" style={{ background: PE_COLOR }} />
-            <span className="text-muted-foreground">P/E (×, left)</span>
-          </span>
+      {/* Legend — P/E overlay keys and/or the corporate-action marker key */}
+      {((showPE && hasPe) || hasActions) && (
+        <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+          {showPE && hasPe && (
+            <>
+              <span className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full" style={{ background: accent }} />
+                <span className="text-muted-foreground">Price (₹, right)</span>
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full" style={{ background: PE_COLOR }} />
+                <span className="text-muted-foreground">P/E (×, left)</span>
+              </span>
+            </>
+          )}
+          {hasActions && (
+            <span className="flex items-center gap-1.5">
+              <span className="inline-block h-2.5 w-2.5 rounded-full border-2 bg-background" style={{ borderColor: CA_COLOR }} />
+              <span className="text-muted-foreground">Split / bonus</span>
+            </span>
+          )}
         </div>
       )}
 
@@ -257,6 +305,7 @@ export function StockChart({ data, name = "Price", showPE = false, marketCap, be
               yAxisId="price" type="monotone" dataKey="price" stroke={accent} strokeWidth={2}
               strokeLinecap="round" strokeLinejoin="round" fill="url(#priceFill)"
               isAnimationActive={false}
+              dot={hasActions ? renderActionDot : false}
               activeDot={{ r: 4, fill: accent, stroke: "var(--background)", strokeWidth: 1.5 }}
             />
             {showPE && hasPe && (

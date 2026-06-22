@@ -172,7 +172,7 @@ function DashboardContent() {
     router.push("/dashboard");
   }, [router]);
 
-  const { stockData, priceHistory, financialData, shareholding, isLoading, error } = useStockData(ticker);
+  const { stockData, priceHistory, financialData, shareholding, corporateActions, isLoading, error } = useStockData(ticker);
   const { message: toastMessage, show: showToast } = useToast();
 
   // Log stock view to era_stock_views for morning brief personalisation
@@ -291,7 +291,7 @@ function DashboardContent() {
                   </div>
 
                   {/* Charts stacked: price & fundamentals, shareholding, then index comparison */}
-                  <StockChart data={priceHistory} name={ticker} showPE marketCap={stockData?.marketCap} beta={stockData?.beta} />
+                  <StockChart data={priceHistory} name={ticker} showPE marketCap={stockData?.marketCap} beta={stockData?.beta} actions={corporateActions} />
                   <ShareholdingChart data={shareholding} />
                   <IndexComparisonChart ticker={ticker} />
 

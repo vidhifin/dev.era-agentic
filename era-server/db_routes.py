@@ -584,14 +584,30 @@ def stock(ticker: str):
             SELECT CAST(date AS TEXT), value, remarks
             FROM   corporate_actions
             WHERE  symbol      = ?
-              AND  action_type = 'split'
+              AND  action_type IN ('split', 'bonus')
               AND  value       > 0
             ORDER  BY date
         """, [sym])
-        splits = [
-            {"date": r[0], "ratio": r[1], "remarks": r[2]}
-            for r in split_rows
-        ]
+
+        def _ca_meta(remarks):
+            """Readable (type, label) for a corporate action from its remarks.
+            Bonuses are often stored under action_type='split' with remarks like
+            '1:1 bonus'; true splits read 'split ratio 1.5000'."""
+            r = (remarks or "").strip()
+            low = r.lower()
+            token = ""
+            for w in r.replace(",", " ").split():
+                parts = w.split(":")
+                if len(parts) == 2 and all(p.isdigit() for p in parts):
+                    token = w; break
+            if "bonus" in low:
+                return "bonus", (f"{token} bonus" if token else "Bonus")
+            return "split", (f"{token} split" if token else "Split")
+
+        splits = []
+        for r in split_rows:
+            _t, _l = _ca_meta(r[2])
+            splits.append({"date": r[0], "ratio": r[1], "remarks": r[2], "type": _t, "label": _l})
 
         # If yfinance adjclose failed, fall back to DB-split back-adjustment
         if adjclose is None and splits:
@@ -669,7 +685,7 @@ def stock(ticker: str):
             "low":          lows,
             "close":        closes,
             "adjclose":     adjclose,   # split/bonus-adjusted; None if unavailable
-            "splits":       splits,     # [{date, ratio, remarks}] for chart markers
+            "splits":       splits,     # [{date, ratio, remarks, type, label}] for chart markers
             "volume":       volumes,
             "earnings":     earnings,
             "annual_data":  annual_data,

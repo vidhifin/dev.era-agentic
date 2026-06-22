@@ -15,6 +15,7 @@ export function useStockData(ticker: string = "RELIANCE") {
     priceHistory: EMPTY_PRICE,
     financialData: EMPTY_FIN,
     shareholding: EMPTY_SH,
+    corporateActions: [] as any[],
     isLoading: true,
     error: null as string | null
   });
@@ -24,7 +25,7 @@ export function useStockData(ticker: string = "RELIANCE") {
     async function fetchData() {
       if (!ticker) {
         // No stock selected → market-overview view handles the UI; idle the hook.
-        setData({ stockData: EMPTY_STOCK, priceHistory: EMPTY_PRICE, financialData: EMPTY_FIN, shareholding: EMPTY_SH, isLoading: false, error: null });
+        setData({ stockData: EMPTY_STOCK, priceHistory: EMPTY_PRICE, financialData: EMPTY_FIN, shareholding: EMPTY_SH, corporateActions: [], isLoading: false, error: null });
         return;
       }
       setData(prev => ({ ...prev, isLoading: true, error: null }));
@@ -39,6 +40,7 @@ export function useStockData(ticker: string = "RELIANCE") {
               priceHistory: EMPTY_PRICE,
               financialData: EMPTY_FIN,
               shareholding: EMPTY_SH,
+              corporateActions: [],
               isLoading: false,
               error: result.error || `No data available for ${ticker}`
             });
@@ -192,12 +194,25 @@ export function useStockData(ticker: string = "RELIANCE") {
           quarterly: quarterlyRows
         };
 
+        // Corporate actions (splits / bonuses) for chart markers — date + readable label.
+        const corporateActions = Array.isArray(result.splits)
+          ? result.splits
+              .filter((s: any) => s && s.date)
+              .map((s: any) => ({
+                date: String(s.date).slice(0, 10),
+                type: s.type || "split",
+                label: s.label || s.remarks || "Corporate action",
+                ratio: s.ratio,
+              }))
+          : [];
+
         if (isMounted) {
           setData({
             stockData: newStockData as any,
             priceHistory: newPriceHistory,
             financialData: newFinData,
             shareholding: Array.isArray(result.shareholding) ? result.shareholding : EMPTY_SH,
+            corporateActions,
             isLoading: false,
             error: null
           });
