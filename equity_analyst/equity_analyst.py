@@ -163,7 +163,7 @@ def fetch_beta_moneycontrol(symbol: str) -> Optional[float]:
 # ════════════════════════════════════════════════════════════════════════════
 
 INDIA_RISK_FREE_RATE   = 0.070   # 10-yr G-Sec yield (update as needed)
-INDIA_MARKET_PREMIUM   = 0.055   # Equity Risk Premium for India (2026 calibrated)
+INDIA_MARKET_PREMIUM   = 0.050   # Equity Risk Premium for India (2026 calibrated)
 INDIA_TERMINAL_GROWTH  = 0.060   # Long-run sustainable nominal growth for India (developing
                                  # economy → above US ~4%; kept below the ~7% risk-free ceiling,
                                  # NOT the current ~8.9% nominal GDP which won't persist forever)
