@@ -3,14 +3,15 @@
 import { useState, useMemo } from "react";
 import {
   Area,
-  AreaChart,
   Bar,
   BarChart,
+  CartesianGrid,
+  ComposedChart,
+  Line,
   ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  Tooltip,
-  CartesianGrid,
 } from "recharts";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ type Range = (typeof TIME_RANGES)[number];
 
 const UP = "var(--chart-2)"; // green
 const DOWN = "var(--chart-3)"; // red
+const PE_COLOR = "#9b8cff"; // violet — P/E overlay (dashboard only)
 
 function downsample<T>(arr: T[], max = 700): T[] {
   if (arr.length <= max) return arr;
@@ -96,7 +98,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function StockChart({ data, name = "Price" }: { data?: any[]; name?: string }) {
+export function StockChart({ data, name = "Price", showPE = false }: { data?: any[]; name?: string; showPE?: boolean }) {
   const [activeRange, setActiveRange] = useState<Range>("1Y");
 
   const { chartData, ticks, fmtTick, priceDomain, stats, trendUp, change, changePct, lastPrice } = useMemo(() => {
@@ -165,6 +167,14 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
   const accent = trendUp ? UP : DOWN;
   const axisTick = (color: string, size = 11) => ({ fill: color, fontSize: size, fontFamily: "var(--font-geist-mono)" });
 
+  // P/E overlay (dashboard only). Visual-only — uses the per-row `pe` exactly as the
+  // backend serves it (same split/bonus-adjusted basis as price), so no phantom peaks.
+  const peVals = showPE ? chartData.map((d: any) => d.pe).filter((n: any) => typeof n === "number" && n > 0) : [];
+  const hasPe = peVals.length > 1;
+  const peDomain = hasPe
+    ? (() => { const lo = Math.min(...peVals), hi = Math.max(...peVals); const p = Math.max((hi - lo) * 0.15, 0.5); return [Math.floor(lo - p), Math.ceil(hi + p)]; })()
+    : null;
+
   return (
     <div className="glass-card rounded-xl p-4 sm:p-6 animate-fade-in-delay-1">
       {/* Header: name + price/change */}
@@ -199,10 +209,24 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
         ))}
       </div>
 
-      {/* Price area */}
+      {/* Legend (only when P/E overlay is on) */}
+      {showPE && hasPe && (
+        <div className="mb-2 flex items-center gap-4 text-xs">
+          <span className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full" style={{ background: accent }} />
+            <span className="text-muted-foreground">Price (₹, right)</span>
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full" style={{ background: PE_COLOR }} />
+            <span className="text-muted-foreground">P/E (×, left)</span>
+          </span>
+        </div>
+      )}
+
+      {/* Price area (+ optional P/E line) */}
       <div className="h-[230px] sm:h-[280px] w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={chartData} margin={{ top: 6, right: 0, left: 0, bottom: 0 }}>
+          <ComposedChart data={chartData} margin={{ top: 6, right: 0, left: 0, bottom: 0 }}>
             <defs>
               <linearGradient id="priceFill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor={accent} stopOpacity={0.26} />
@@ -215,20 +239,33 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
               axisLine={false} tickLine={false} tick={axisTick("var(--muted-foreground)")}
               interval="preserveStartEnd" minTickGap={20}
             />
+            {showPE && hasPe && (
+              <YAxis
+                yAxisId="pe" orientation="left" width={42} axisLine={false} tickLine={false}
+                tick={axisTick(PE_COLOR)} tickFormatter={(v) => `${Math.round(Number(v))}x`}
+                domain={peDomain as any} allowDecimals={false}
+              />
+            )}
             <YAxis
-              orientation="right" width={58} axisLine={false} tickLine={false}
+              yAxisId="price" orientation="right" width={58} axisLine={false} tickLine={false}
               tick={axisTick("var(--muted-foreground)")}
               tickFormatter={(v) => `₹${Number(v).toLocaleString("en-IN")}`}
               domain={priceDomain} tickCount={4}
             />
             <Tooltip content={<ChartTooltip />} cursor={{ stroke: accent, strokeWidth: 1, strokeOpacity: 0.5, strokeDasharray: "3 3" }} />
             <Area
-              type="monotone" dataKey="price" stroke={accent} strokeWidth={2}
+              yAxisId="price" type="monotone" dataKey="price" stroke={accent} strokeWidth={2}
               strokeLinecap="round" strokeLinejoin="round" fill="url(#priceFill)"
               isAnimationActive={false}
               activeDot={{ r: 4, fill: accent, stroke: "var(--background)", strokeWidth: 1.5 }}
             />
-          </AreaChart>
+            {showPE && hasPe && (
+              <Line
+                yAxisId="pe" type="monotone" dataKey="pe" stroke={PE_COLOR} strokeWidth={1.6}
+                strokeOpacity={0.9} dot={false} connectNulls isAnimationActive={false}
+              />
+            )}
+          </ComposedChart>
         </ResponsiveContainer>
       </div>
 
@@ -242,6 +279,13 @@ export function StockChart({ data, name = "Price" }: { data?: any[]; name?: stri
           </BarChart>
         </ResponsiveContainer>
       </div>
+
+      {/* P/E read — only with the overlay */}
+      {showPE && hasPe && (
+        <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
+          Where price and P/E track together, the stock is keeping pace with earnings; where they pull apart, price is re-rating relative to EPS. Shown on a split/bonus-adjusted basis.
+        </p>
+      )}
 
       {/* Stats grid — keeps P/E, EPS, volume, 52W range, etc. */}
       {stats && (
