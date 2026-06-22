@@ -243,7 +243,7 @@ export function ReportAnalysisView() {
           )}
 
           {isScoring && !scoreResult && (
-            <div className="glass-card rounded-xl p-10 flex flex-col items-center justify-center gap-3 text-center">
+            <div className="glass-card rounded-xl p-5 sm:p-10 flex flex-col items-center justify-center gap-3 text-center">
               <Loader2 className="h-8 w-8 animate-spin text-primary" />
               <p className="text-sm text-muted-foreground">
                 Extracting promises and scoring delivery — this can take a little while on a
@@ -253,7 +253,7 @@ export function ReportAnalysisView() {
           )}
 
           {!isScoring && !scoreResult && !scoreErr && (
-            <div className="glass-card rounded-xl p-10 flex flex-col items-center justify-center gap-3 text-center">
+            <div className="glass-card rounded-xl p-5 sm:p-10 flex flex-col items-center justify-center gap-3 text-center">
               <FileQuestion className="h-10 w-10 text-muted-foreground" />
               <p className="text-sm text-muted-foreground max-w-md">
                 Enter an NSE/BSE ticker to see how the company performed against its own stated
@@ -534,7 +534,7 @@ export function DocumentQA({ ticker }: { ticker: string }) {
 
   if (!sym) {
     return (
-      <div className="glass-card rounded-xl p-10 flex flex-col items-center justify-center gap-3 text-center">
+      <div className="glass-card rounded-xl p-5 sm:p-10 flex flex-col items-center justify-center gap-3 text-center">
         <FileText className="h-10 w-10 text-muted-foreground" />
         <p className="text-sm text-muted-foreground max-w-md">
           Enter an NSE/BSE ticker above to chat with that company&rsquo;s annual reports, concall

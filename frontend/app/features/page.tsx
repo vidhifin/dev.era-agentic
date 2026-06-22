@@ -350,7 +350,7 @@ function HeroSection() {
 
         <motion.h1
           variants={fadeUp}
-          className="mb-7 text-5xl font-bold leading-[1.08] tracking-tight sm:text-6xl lg:text-7xl"
+          className="mb-7 text-3xl font-bold leading-[1.08] tracking-tight sm:text-6xl lg:text-7xl"
         >
           The Unfair
           <br />
@@ -760,7 +760,7 @@ function ComparisonStrip() {
           className="overflow-hidden rounded-2xl border border-foreground/10 bg-foreground/[0.02] backdrop-blur-xl shadow-soft"
         >
           {/* Header */}
-          <div className="grid grid-cols-3 border-b border-foreground/10 px-6 py-3 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+          <div className="grid grid-cols-3 border-b border-foreground/10 px-3 sm:px-6 py-3 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
             <span>Capability</span>
             <span className="text-center text-primary">Intrynsic</span>
             <span className="text-right">Legacy Platforms</span>
@@ -771,7 +771,7 @@ function ComparisonStrip() {
               key={row.label}
               variants={fadeUp}
               className={cn(
-                "grid grid-cols-3 items-center px-6 py-4 text-sm",
+                "grid grid-cols-3 items-center px-3 sm:px-6 py-4 text-sm",
                 i < rows.length - 1 && "border-b border-foreground/6"
               )}
             >

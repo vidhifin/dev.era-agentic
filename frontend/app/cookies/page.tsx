@@ -127,11 +127,11 @@ export default function CookiesPage() {
 
                 {/* Cookie table */}
                 <div className="border-t border-border">
-                  <div className="grid grid-cols-3 bg-foreground/[0.02] px-6 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <div className="grid grid-cols-3 bg-foreground/[0.02] px-3 sm:px-6 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                     <span>Name</span><span>Purpose</span><span>Expiry</span>
                   </div>
                   {ct.examples.map((ex, i) => (
-                    <div key={ex.name} className={cn("grid grid-cols-3 items-start gap-4 px-6 py-3 text-xs", i % 2 === 0 ? "bg-transparent" : "bg-foreground/[0.015]")}>
+                    <div key={ex.name} className={cn("grid grid-cols-3 items-start gap-4 px-3 sm:px-6 py-3 text-xs", i % 2 === 0 ? "bg-transparent" : "bg-foreground/[0.015]")}>
                       <span className="font-mono text-[11px] text-primary">{ex.name}</span>
                       <span className="text-muted-foreground">{ex.purpose}</span>
                       <span className="text-muted-foreground">{ex.expiry}</span>

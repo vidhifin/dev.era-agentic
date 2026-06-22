@@ -13,6 +13,7 @@ import { NewsView } from "@/components/news-view";
 import { api, ApiError } from "@/lib/api";
 import { fmtCrore } from "@/lib/format";
 import { useStockData } from "@/hooks/useStockData";
+import { useViewMode } from "@/components/view-mode-provider";
 import { cn } from "@/lib/utils";
 import {
   Wallet, TrendingUp, PiggyBank, CircleDollarSign, Percent, Scale,
@@ -79,7 +80,7 @@ function LoadingSkeleton() {
 function ErrorState({ error }: { error: string }) {
   return (
     <div className="flex items-center justify-center min-h-[60vh]">
-      <div className="glass-card rounded-xl p-10 flex flex-col items-center gap-4 max-w-sm text-center">
+      <div className="glass-card rounded-xl p-5 sm:p-10 flex flex-col items-center gap-4 max-w-sm text-center">
         <div className="flex h-14 w-14 items-center justify-center rounded-full bg-destructive/10">
           <AlertTriangle className="h-7 w-7 text-destructive" />
         </div>
@@ -173,6 +174,7 @@ function DashboardContent() {
   }, [router]);
 
   const { stockData, priceHistory, financialData, shareholding, corporateActions, isLoading, error } = useStockData(ticker);
+  const { isPro } = useViewMode();   // Pro adds the P/E overlay; Simple (and all phones) = clean price chart
   const { message: toastMessage, show: showToast } = useToast();
 
   // Log stock view to era_stock_views for morning brief personalisation
@@ -291,7 +293,7 @@ function DashboardContent() {
                   </div>
 
                   {/* Charts stacked: price & fundamentals, shareholding, then index comparison */}
-                  <StockChart data={priceHistory} name={ticker} showPE marketCap={stockData?.marketCap} beta={stockData?.beta} actions={corporateActions} />
+                  <StockChart data={priceHistory} name={ticker} showPE={isPro} marketCap={stockData?.marketCap} beta={stockData?.beta} actions={corporateActions} />
                   <ShareholdingChart data={shareholding} />
                   <IndexComparisonChart ticker={ticker} />
 

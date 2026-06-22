@@ -124,7 +124,7 @@ export function BrokerView() {
           <p className="text-muted-foreground">Checking broker connection...</p>
         </div>
       ) : !isConnected ? (
-        <div className="glass-card rounded-xl p-12 text-center flex flex-col items-center justify-center min-h-[400px] border-dashed border-2">
+        <div className="glass-card rounded-xl p-5 sm:p-12 text-center flex flex-col items-center justify-center min-h-[400px] border-dashed border-2">
           <div className="h-20 w-20 bg-secondary rounded-full flex items-center justify-center mb-6">
             <LinkIcon className="h-10 w-10 text-muted-foreground" />
           </div>

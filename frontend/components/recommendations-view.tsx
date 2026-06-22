@@ -215,7 +215,7 @@ export function RecommendationsView() {
       </div>
 
       {error ? (
-        <div className="glass-card rounded-xl p-8 text-center text-sm text-muted-foreground">
+        <div className="glass-card rounded-xl p-4 sm:p-8 text-center text-sm text-muted-foreground">
           {error}
         </div>
       ) : (
@@ -261,7 +261,7 @@ export function RecommendationsView() {
                 ))}
               </div>
             ) : rows.length === 0 ? (
-              <div className="rounded-lg border border-border/50 bg-secondary/20 p-8 text-center text-sm text-muted-foreground">
+              <div className="rounded-lg border border-border/50 bg-secondary/20 p-4 sm:p-8 text-center text-sm text-muted-foreground">
                 No recommendations logged yet.
               </div>
             ) : (

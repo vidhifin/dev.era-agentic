@@ -1365,7 +1365,7 @@ function FinalCTASection() {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ duration: 0.6 }}
-          className="glass glow-emerald rounded-3xl p-12 sm:p-16"
+          className="glass glow-emerald rounded-3xl p-5 sm:p-16"
         >
           <Sparkles className="mx-auto mb-6 h-12 w-12 text-primary" />
           <h2 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl lg:text-5xl text-balance">

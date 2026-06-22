@@ -529,7 +529,7 @@ function PricingHero() {
 
         <motion.h1
           variants={fadeUp}
-          className="max-w-3xl text-5xl font-extrabold tracking-tight text-foreground sm:text-6xl"
+          className="max-w-3xl text-3xl font-extrabold tracking-tight text-foreground sm:text-6xl"
         >
           Full access.{" "}
           <span

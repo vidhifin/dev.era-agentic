@@ -217,7 +217,7 @@ export function MarketSignalsView() {
         </div>
 
         {breadthErr ? (
-          <div className="rounded-lg border border-border/50 bg-secondary/20 p-8 text-center text-sm text-muted-foreground">
+          <div className="rounded-lg border border-border/50 bg-secondary/20 p-4 sm:p-8 text-center text-sm text-muted-foreground">
             {breadthErr}
           </div>
         ) : loading ? (
@@ -233,7 +233,7 @@ export function MarketSignalsView() {
                   Stocks above 200-DMA
                 </p>
                 <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-4xl font-bold font-mono">
+                  <span className="text-3xl sm:text-4xl font-bold font-mono">
                     {current?.pct_above.toFixed(1)}%
                   </span>
                   {headline && (
@@ -372,13 +372,13 @@ export function MarketSignalsView() {
         )}
 
         {eyErr ? (
-          <div className="rounded-lg border border-border/50 bg-secondary/20 p-8 text-center text-sm text-muted-foreground">
+          <div className="rounded-lg border border-border/50 bg-secondary/20 p-4 sm:p-8 text-center text-sm text-muted-foreground">
             {eyErr}
           </div>
         ) : loading ? (
           <div className="h-[300px] w-full animate-pulse rounded-lg bg-muted/40" />
         ) : eyData.length === 0 ? (
-          <div className="rounded-lg border border-border/50 bg-secondary/20 p-8 text-center text-sm text-muted-foreground">
+          <div className="rounded-lg border border-border/50 bg-secondary/20 p-4 sm:p-8 text-center text-sm text-muted-foreground">
             No earnings-yield spread data available.
           </div>
         ) : (

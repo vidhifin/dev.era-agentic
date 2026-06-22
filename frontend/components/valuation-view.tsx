@@ -1057,7 +1057,7 @@ function SotpStakes({ d }: { d: any }) {
               {typeof fairPe === "number" && <span className="px-2 py-1 rounded-full border border-border/50 bg-card/60">Peer P/E ₹{fmt(fairPe)}</span>}
             </div>
           </div>
-          <div className="mt-3 grid grid-cols-3 gap-4">
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-4">
             <div><p className="text-[10px] uppercase text-muted-foreground">SOTP Intrinsic Value</p><p className="text-lg font-bold font-mono">₹{fmt(iv)}/share</p></div>
             <div><p className="text-[10px] uppercase text-muted-foreground">Current Price</p><p className="text-lg font-bold font-mono">₹{fmt(px)}/share</p></div>
             <div><p className="text-[10px] uppercase text-muted-foreground">Gap to fair-value est.</p><p className={cn("text-lg font-bold font-mono", over ? "text-destructive" : "text-green-600")}>{upside > 0 ? "+" : ""}{upside.toFixed(1)}%</p></div>
@@ -1347,7 +1347,7 @@ function SimpleValuation({ result, gapStory, forward, intelNote, onSeeFull, onWh
         </div>
       </Card>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <StatCard label="Today's price" value={`₹${fmt(cmp)}`} />
         <StatCard label="Looks worth" value={`₹${fmt(avg)}`} sub={`₹${fmt(lo)}–₹${fmt(hi)}`} />
         <StatCard label="Upside" value={<span className={up >= 0 ? "text-green-600 dark:text-green-500" : "text-destructive"}>{up >= 0 ? "+" : ""}{fmt(up)}%</span>} />
@@ -1703,7 +1703,7 @@ export function ValuationView() {
       )}
 
       {isSubmitting && !result && (
-        <div className="flex p-10 justify-center">
+        <div className="flex p-5 sm:p-10 justify-center">
           <ScanLoader codename={sym || "SUBJECT"} states={["LOCATING SUBJECT", "PULLING FINANCIALS", "MODELLING CASH FLOWS", "RUNNING VALUATION"]} />
         </div>
       )}

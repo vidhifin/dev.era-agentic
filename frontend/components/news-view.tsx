@@ -181,7 +181,7 @@ export function NewsView() {
 
     if (newsData.error) {
       return (
-        <div className="glass-card rounded-xl p-8 flex flex-col items-center justify-center text-center">
+        <div className="glass-card rounded-xl p-4 sm:p-8 flex flex-col items-center justify-center text-center">
           <AlertCircle className="h-12 w-12 text-destructive mb-4 opacity-80" />
           <h3 className="text-lg font-semibold text-foreground mb-2">Failed to load news</h3>
           <p className="text-muted-foreground mb-6 max-w-md">{newsData.error}</p>
@@ -194,7 +194,7 @@ export function NewsView() {
 
     if (!newsData.items || newsData.items.length === 0) {
       return (
-        <div className="glass-card rounded-xl p-8 text-center">
+        <div className="glass-card rounded-xl p-4 sm:p-8 text-center">
           <p className="text-muted-foreground">No news articles found right now.</p>
         </div>
       );

@@ -88,7 +88,7 @@ export function StockHeader({
 
         {/* Center section - Price */}
         <div className="flex items-baseline gap-4">
-          <span className="text-4xl font-bold tracking-tight font-mono">
+          <span className="text-3xl sm:text-4xl font-bold tracking-tight font-mono">
             ₹{animatedPrice.toLocaleString("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
           </span>
           <div
