@@ -66,11 +66,11 @@ API_HEADERS = {
 # These ensure the feature is never completely empty even when all scrapes fail
 FALLBACK_INDICATORS = {
     "rbi_rates": {
-        "repo_rate":        {"label": "Repo Rate",              "value": 6.00, "unit": "%",        "period": "Apr 2025", "direction": "down",   "notes": "RBI MPC cut 25 bps Apr 2025"},
-        "sdf_rate":         {"label": "SDF Rate",               "value": 5.75, "unit": "%",        "period": "Apr 2025", "direction": "down",   "notes": "25 bps below repo"},
-        "msf_rate":         {"label": "MSF Rate",               "value": 6.25, "unit": "%",        "period": "Apr 2025", "direction": "down",   "notes": "25 bps above repo"},
-        "crr":              {"label": "CRR",                    "value": 4.00, "unit": "%",        "period": "Dec 2024", "direction": "down",   "notes": "Cut 50 bps in Dec 2024"},
-        "slr":              {"label": "SLR",                    "value": 18.0, "unit": "%",        "period": "FY2025",   "direction": "stable", "notes": "Unchanged"},
+        "repo_rate":        {"label": "Repo Rate",              "value": 5.25, "unit": "%",        "period": "Jun 2026", "direction": "down",   "notes": "RBI MPC, neutral stance (Jun 2026)"},
+        "sdf_rate":         {"label": "SDF Rate",               "value": 5.00, "unit": "%",        "period": "Jun 2026", "direction": "down",   "notes": "25 bps below repo (policy corridor floor)"},
+        "msf_rate":         {"label": "MSF Rate",               "value": 5.50, "unit": "%",        "period": "Jun 2026", "direction": "down",   "notes": "25 bps above repo (policy corridor ceiling)"},
+        "crr":              {"label": "CRR",                    "value": 3.00, "unit": "%",        "period": "Jun 2026", "direction": "down",   "notes": "Cut to 3.0% over 2025"},
+        "slr":              {"label": "SLR",                    "value": 18.0, "unit": "%",        "period": "Jun 2026", "direction": "stable", "notes": "Unchanged at 18%"},
     },
     "imf_api": {
         "gdp_growth":       {"label": "GDP Growth Rate",        "value": 6.5,  "unit": "%",        "period": "FY2025",   "direction": "stable", "notes": "IMF WEO Apr 2025"},
@@ -228,26 +228,31 @@ def _scrape_imf_api() -> dict:
             years   = data.get("values", {}).get(imf_code, {}).get("IND", {})
             if not years:
                 continue
-            # Pick latest year with a value; also grab prior year for direction
+            # IMF WEO publishes the current-year ESTIMATE plus ~5 years of
+            # PROJECTIONS, so "latest year with a value" is the 2030/2031 forecast
+            # horizon — not what we want to headline. Prefer the current-year value
+            # (the most recent estimate); only fall back to the nearest projection
+            # if the current year isn't in the series yet.
+            import datetime as _dt
+            cur_year = _dt.date.today().year
             sorted_y = sorted(years.keys(), reverse=True)
-            val, period, direction = None, None, None
-            for y in sorted_y:
-                if years[y] is not None:
-                    val    = years[y]
-                    period = y
-                    # direction vs prior year
-                    prev_y = str(int(y) - 1)
-                    if years.get(prev_y) is not None:
-                        direction = "up" if val > years[prev_y] else (
-                                    "down" if val < years[prev_y] else "stable")
-                    break
-            if val is None:
+            avail    = [y for y in sorted_y if years.get(y) is not None]
+            le_now   = [y for y in avail if int(y) <= cur_year]
+            period   = le_now[0] if le_now else (sorted(avail)[0] if avail else None)
+            if period is None:
                 continue
+            val        = years[period]
+            is_proj    = int(period) > cur_year
+            prev_y     = str(int(period) - 1)
+            direction  = None
+            if years.get(prev_y) is not None:
+                direction = "up" if val > years[prev_y] else (
+                            "down" if val < years[prev_y] else "stable")
             indicators[metric_key] = {
                 "label":     label,
                 "value":     round(val, 2),
                 "unit":      unit,
-                "period":    f"{period} (IMF WEO forecast)",
+                "period":    f"{period} (IMF WEO {'projection' if is_proj else 'estimate'})",
                 "direction": direction,
                 "notes":     "IMF World Economic Outlook",
             }

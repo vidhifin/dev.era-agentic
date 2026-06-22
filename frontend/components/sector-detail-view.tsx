@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, Fragment } from "react";
-import { Building2, TrendingUp, TrendingDown, BookOpen, Activity, Calendar, ChevronDown, ChevronUp, ShieldCheck, Download } from "lucide-react";
+import { TrendingUp, TrendingDown, BookOpen, Activity, Calendar, ChevronDown, ChevronUp, ShieldCheck, Download } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -263,7 +263,7 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
 
   if (error || !data) {
     return (
-      <div className="text-center p-12 border border-destructive/20 rounded-xl bg-destructive/5 text-destructive mt-8">
+      <div className="text-center p-5 sm:p-12 border border-destructive/20 rounded-xl bg-destructive/5 text-destructive mt-8">
         <p>{error || "No data available."}</p>
       </div>
     );
@@ -318,20 +318,17 @@ export function SectorDetailView({ sectorSlug }: SectorDetailProps) {
     <div className="space-y-6 animate-fade-in pb-12 mt-8 border-t border-primary/10 pt-8">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h1 className="text-4xl font-bold tracking-tight text-primary">{formattedSectorName}</h1>
-          <p className="text-muted-foreground mt-2 flex items-center gap-2">
-            <Building2 className="h-4 w-4" /> {companies?.companies?.length || 0} Companies Found
-          </p>
+          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-primary">{formattedSectorName}</h1>
         </div>
       </div>
 
       <Tabs defaultValue="overview" className="space-y-6">
         <TabsList className="bg-primary/5 p-1 rounded-xl h-auto w-full flex overflow-x-auto no-scrollbar">
-          <TabsTrigger value="overview" className="rounded-lg flex-1 whitespace-nowrap">Overview</TabsTrigger>
-          <TabsTrigger value="companies" className="rounded-lg flex-1 whitespace-nowrap">Top Companies</TabsTrigger>
-          <TabsTrigger value="compare" className="rounded-lg flex-1 whitespace-nowrap pro-only">Compare</TabsTrigger>
-          <TabsTrigger value="macro" className="rounded-lg flex-1 whitespace-nowrap pro-only">Macro Correlations</TabsTrigger>
-          <TabsTrigger value="calendar" className="rounded-lg flex-1 whitespace-nowrap pro-only">Calendar</TabsTrigger>
+          <TabsTrigger value="overview" className="rounded-lg flex-none shrink-0 whitespace-nowrap">Overview</TabsTrigger>
+          <TabsTrigger value="companies" className="rounded-lg flex-none shrink-0 whitespace-nowrap">Top Companies</TabsTrigger>
+          <TabsTrigger value="compare" className="rounded-lg flex-none shrink-0 whitespace-nowrap pro-only">Compare</TabsTrigger>
+          <TabsTrigger value="macro" className="rounded-lg flex-none shrink-0 whitespace-nowrap pro-only">Macro Correlations</TabsTrigger>
+          <TabsTrigger value="calendar" className="rounded-lg flex-none shrink-0 whitespace-nowrap pro-only">Calendar</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="space-y-6">

@@ -590,6 +590,25 @@ class ChangelogEntry(Base):
 # financials + price/shareholding presence, dead-date-aware. Full-replaced each
 # DQ run by check_stock_completeness in data_quality.py; read by the admin
 # Completeness report (/admin/completeness). score=NULL means never-loaded.
+# Per-datum fetch provenance (Data Health DH1): the last fetch ATTEMPT for each
+# (symbol, data_type, period) — when, via which api/source, outcome. Lets the unified
+# completeness view show "last tried <when> via <api>, status <…>" + an informed
+# re-fetch. Written by the data jobs (india_market.py/_record_provenance, batch_ingest).
+# period: a fiscal year ("FY2023"), "latest", "all", or a date-range for prices.
+class FetchProvenance(Base):
+    __tablename__ = "fetch_provenance"
+    symbol:       Mapped[str] = mapped_column(String, primary_key=True)
+    data_type:    Mapped[str] = mapped_column(String, primary_key=True)   # financials|shareholding|prices|docs|corp_actions
+    period:       Mapped[str] = mapped_column(String, primary_key=True)
+    source:       Mapped[Optional[str]] = mapped_column(String)           # screener|yfinance|nse|bse|amfi
+    api:          Mapped[Optional[str]] = mapped_column(String)           # endpoint/host
+    status:       Mapped[Optional[str]] = mapped_column(String, index=True)  # ok|empty|failed
+    rows:         Mapped[Optional[int]] = mapped_column(Integer)
+    run_id:       Mapped[Optional[str]] = mapped_column(String, index=True)
+    attempted_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True)
+
+
 class StockCompleteness(Base):
     __tablename__ = "stock_completeness"
     symbol:         Mapped[str] = mapped_column(String, primary_key=True)
@@ -652,6 +671,11 @@ class DataRun(Base):
     # in-flight job per WRITE lane (single writer per DuckDB file) but lanes run
     # concurrently. Set at enqueue from the job spec's effective_lane.
     lane:               Mapped[Optional[str]] = mapped_column(String, index=True)
+    # Full per-run result the job wrote to --result-json (rows, docs_ok/failed,
+    # embed_cost, symbols, …) — persisted so the admin detail view shows WHAT this
+    # specific run did, not just global DB stats. (rows_fetched/affected above are a
+    # convenience mirror of the common fields for the list table.)
+    result:             Mapped[Optional[dict]] = mapped_column(JSONB)
 
 
 # Append-only audit of every admin action on the Data-Ops / changelog surface

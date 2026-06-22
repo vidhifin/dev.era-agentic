@@ -1922,6 +1922,20 @@ def verdict(iv: float, px: float) -> str:
     return 'FAIRLY PRICED'
 
 
+def neutral_verdict(v: str = "") -> str:
+    """Neutral, factual label for anything shown to a user (Excel/PDF exports).
+    Intrynsic is not a SEBI-registered RA/RIA, so we never print overvalued /
+    undervalued — only the price's factual relationship to the model estimate.
+    The internal `verdict` strings are kept for colours/logic; this maps them
+    for display only."""
+    u = (v or "").upper()
+    if 'UNDER' in u:        return 'Below fair-value est.'
+    if 'OVER' in u:         return 'Above fair-value est.'
+    if 'FAIR' in u:         return 'Near fair-value est.'
+    if 'INSUFFICIENT' in u: return 'Insufficient data'
+    return v
+
+
 class ValuationResult:
     def __init__(self, method: str, iv: float, px: float, details: Dict):
         self.method  = method
@@ -3915,15 +3929,22 @@ def generate_explanation(cname: str, ctype: str, results: List[ValuationResult],
 
     upside  = (avg_iv - px) / px * 100 if px else 0
 
-    if overall == 'UNDERVALUED':
-        headline = (f"🟢 UNDERVALUED — Our models suggest {cname} may be worth MORE than "
-                    f"the current market price. This could be a buying opportunity.")
-    elif overall == 'OVERVALUED':
-        headline = (f"🔴 OVERVALUED — Our models suggest {cname} appears to be priced ABOVE "
-                    f"its intrinsic worth. The market may be expecting too much growth.")
+    # Neutral, factual headline — we present the gap between the market price and the
+    # models' fair-value estimate as information only. We deliberately do NOT label a
+    # stock overvalued/undervalued or imply a buy/sell view: Intrynsic is not a SEBI-
+    # registered Research Analyst or Investment Adviser, and these are model estimates,
+    # not advice. (The internal `overall` verdict is retained for blend logic/colours.)
+    if overall == 'Insufficient Data':
+        headline = (f"There isn't enough reliable data to estimate a fair value for {cname} "
+                    f"with confidence.")
+    elif px and round(abs(upside)) == 0:
+        headline = (f"{cname}'s market price (₹{px:,.0f}) is broadly in line with our models' "
+                    f"fair-value estimate of ₹{avg_iv:,.0f}.")
     else:
-        headline = (f"🟡 FAIRLY PRICED — {cname} appears to be trading close to its fair "
-                    f"value. You're paying a reasonable price for the business.")
+        _dir = "below" if upside > 0 else "above"
+        headline = (f"{cname}'s market price (₹{px:,.0f}) is {abs(upside):.0f}% {_dir} our models' "
+                    f"fair-value estimate of ₹{avg_iv:,.0f}. This is a model output for information "
+                    f"only — not a recommendation to buy, sell, or hold.")
 
     plain_results = []
     for r in results:
@@ -4118,7 +4139,7 @@ def build_dashboard(wb, raw: Dict, ctype: str, results: List[ValuationResult],
 
     ws.merge_cells('B13:G13')
     vc_cell = ws['B13']
-    vc_cell.value     = f"VALUATION VERDICT:  {ovr}"
+    vc_cell.value     = f"MARKET PRICE VS MODEL FAIR VALUE:  {neutral_verdict(ovr)}"
     vc_cell.font      = Font(name='Arial', bold=True, size=20, color=vfont)
     vc_cell.fill      = _fill(vfill)
     vc_cell.alignment = _align('center', 'center')
@@ -4163,7 +4184,7 @@ def build_dashboard(wb, raw: Dict, ctype: str, results: List[ValuationResult],
         _rc(4, round(r.px, 0), num_fmt='₹#,##0')
         upd = f"{r.upside:+.1f}%"
         _rc(5, upd, color="375623" if r.upside >= 0 else "9C0006", bold=True)
-        vc2 = ws.cell(row=ri, column=6, value=r.verdict)
+        vc2 = ws.cell(row=ri, column=6, value=neutral_verdict(r.verdict))
         vc2.font      = Font(name='Arial', bold=True, size=10, color=vfc)
         vc2.fill      = _fill(vf)
         vc2.alignment = _align('center', 'center')
@@ -4444,7 +4465,7 @@ def _sheet_title(ws, title, subtitle, result: ValuationResult):
     vf, vfc = VERDICT_COLORS.get(result.verdict, (GREY_FILL, BLACK))
     ws.merge_cells('A4:C4')
     vr = ws['A4']
-    vr.value     = (f"VERDICT: {result.verdict}   |   "
+    vr.value     = (f"VS FAIR VALUE: {neutral_verdict(result.verdict)}   |   "
                     f"Intrinsic Value: ₹{result.iv:,.0f}   |   "
                     f"Current Price: ₹{result.px:,.0f}   |   "
                     f"Upside/(Downside): {result.upside:+.1f}%")
@@ -6076,7 +6097,7 @@ def build_explanation(wb, expl: Dict, cname: str):
 
         rc = ws.cell(row=row, column=2,
                      value=(f"Result: ₹{pr['iv']:,.0f}/share  |  "
-                            f"Upside: {pr['upside']:+.1f}%  |  Verdict: {pr['verdict']}"))
+                            f"Gap to fair value: {pr['upside']:+.1f}%  |  {neutral_verdict(pr['verdict'])}"))
         prf, prc = VERDICT_COLORS.get(pr['verdict'], (GREY_FILL, BLACK))
         rc.font      = Font(name='Arial', bold=True, size=10, color=prc)
         rc.fill      = _fill(prf)

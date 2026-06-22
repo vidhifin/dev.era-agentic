@@ -14,6 +14,8 @@ interface Run {
   host: string | null;
   env: string | null;
   triggered_by_email: string | null;
+  params: Record<string, any> | null;
+  result: Record<string, any> | null;
   symbols_count: number | null;
   rows_fetched: number | null;
   rows_affected: number | null;
@@ -39,6 +41,48 @@ interface Section {
 interface RunDetail extends Run {
   log_excerpt: string | null;
   log_path: string | null;
+}
+
+// Short "what was this run for" summary from the trigger params (company/symbols,
+// or scope/sector/exchange/db) — shown in the list row + detail so a run is
+// identifiable without opening the log.
+function targetSummary(p: Record<string, any> | null | undefined): string {
+  if (!p) return "";
+  const syms = p.symbols;
+  if (Array.isArray(syms) && syms.length) {
+    return syms.length <= 4 ? syms.join(", ") : `${syms.slice(0, 4).join(", ")} +${syms.length - 4} more`;
+  }
+  const bits: string[] = [];
+  if (p.scope && p.scope !== "company") bits.push(`scope: ${p.scope}`);
+  if (p.exchange) bits.push(String(p.exchange));
+  if (p.sector) bits.push(String(p.sector));
+  if (p.db) bits.push(`db: ${p.db}`);
+  if (p.date_from || p.date_to) bits.push(`${p.date_from || "…"}→${p.date_to || "…"}`);
+  return bits.join(" · ");
+}
+
+// Friendly labels for the per-run result keys (the job's --result-json).
+const RESULT_LABELS: Record<string, string> = {
+  rows_fetched: "Rows fetched", rows_affected: "Rows affected",
+  docs_ok: "Docs ingested", docs_failed: "Docs failed", docs_skipped: "Docs skipped (already had)",
+  embed_cost: "Embedding cost ($)", companies_ok: "Companies updated",
+  companies_none: "Companies with no data", symbols_scraped: "Symbols scraped",
+  symbols_requested: "Symbols requested", newest_date: "Newest date",
+  target: "Targeted", eligible: "Eligible", done: "Completed", pending: "Pending",
+  merge_mode: "Merge mode", size_bytes: "Size (bytes)", s3_key: "S3 key", sha256: "SHA-256",
+};
+const RESULT_HIDE = new Set(["run_id", "diff", "symbols", "ok", "action", "companies", "companies_capped"]);
+
+const COMPANY_STATUS_STYLE: Record<string, string> = {
+  ok: "text-green-500", failed: "text-destructive", none: "text-muted-foreground",
+  skipped: "text-muted-foreground",
+};
+
+function resultEntries(result: Record<string, any> | null | undefined): [string, string][] {
+  if (!result) return [];
+  return Object.entries(result)
+    .filter(([k, v]) => !RESULT_HIDE.has(k) && v !== null && v !== undefined && v !== "")
+    .map(([k, v]) => [RESULT_LABELS[k] || k, typeof v === "number" ? v.toLocaleString() : String(v)]);
 }
 
 interface JobSpec {
@@ -505,7 +549,15 @@ export function DataOpsView() {
               runs.map((r) => (
                 <tr key={r.id} className="border-t border-border/50 hover:bg-secondary/20">
                   <td className="px-3 py-2"><StatusPill status={r.status} /></td>
-                  <td className="px-3 py-2 font-medium">{r.label}</td>
+                  <td className="px-3 py-2 font-medium">
+                    {r.label}
+                    {(targetSummary(r.params) || r.symbols_count) && (
+                      <div className="text-[11px] font-normal text-muted-foreground truncate max-w-[20rem]"
+                           title={targetSummary(r.params)}>
+                        {targetSummary(r.params) || `${r.symbols_count} symbol(s)`}
+                      </div>
+                    )}
+                  </td>
                   <td className="px-3 py-2 text-xs">{r.trigger || "—"}</td>
                   <td className="px-3 py-2"><EnvBadge env={r.env} /></td>
                   <td className="px-3 py-2 text-xs">{r.rows_fetched ?? "—"}</td>
@@ -567,6 +619,61 @@ export function DataOpsView() {
                   <Field label="Started" value={fmtTs(detail.started_at)} />
                   <Field label="Finished" value={fmtTs(detail.finished_at)} />
                 </div>
+                {/* Target — what this run was for (company/symbols or scope) */}
+                {(targetSummary(detail.params) || (Array.isArray(detail.params?.symbols) && detail.params!.symbols.length)) && (
+                  <div>
+                    <div className="text-xs uppercase text-muted-foreground mb-1">Target</div>
+                    <div className="rounded-lg bg-secondary/40 p-3 text-sm break-words">
+                      {Array.isArray(detail.params?.symbols) && detail.params!.symbols.length
+                        ? <><span className="text-muted-foreground">Companies ({detail.params!.symbols.length}): </span>{detail.params!.symbols.join(", ")}</>
+                        : targetSummary(detail.params)}
+                    </div>
+                  </div>
+                )}
+                {/* Results — what this specific run produced (the job's result, not global DB stats) */}
+                {resultEntries(detail.result).length > 0 && (
+                  <div>
+                    <div className="text-xs uppercase text-muted-foreground mb-1">Results (this run)</div>
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg bg-secondary/40 p-3 text-sm">
+                      {resultEntries(detail.result).map(([k, v]) => (
+                        <div key={k} className="flex justify-between gap-2">
+                          <span className="text-muted-foreground">{k}</span><span className="font-medium text-right">{v}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {/* Per-company outcomes — which companies succeeded / failed / had no new data */}
+                {Array.isArray(detail.result?.companies) && detail.result!.companies.length > 0 && (() => {
+                  const cos = detail.result!.companies as Array<{ symbol: string; status: string; rows?: number; error?: string }>;
+                  const n = (s: string) => cos.filter((c) => c.status === s).length;
+                  const ordered = [...cos].sort((a, b) =>
+                    (a.status === "failed" ? 0 : a.status === "ok" ? 1 : 2) - (b.status === "failed" ? 0 : b.status === "ok" ? 1 : 2));
+                  return (
+                    <div>
+                      <div className="text-xs uppercase text-muted-foreground mb-1">
+                        Companies — {cos.length}{detail.result!.companies_capped ? "+" : ""}
+                        <span className="ml-2 normal-case">
+                          <span className="text-green-500">{n("ok")} ok</span> · <span className="text-destructive">{n("failed")} failed</span> · <span className="text-muted-foreground">{n("none") + n("skipped")} no-new-data</span>
+                        </span>
+                      </div>
+                      <div className="rounded-lg bg-secondary/40 max-h-60 overflow-y-auto">
+                        <table className="w-full text-xs">
+                          <tbody>
+                            {ordered.map((c, i) => (
+                              <tr key={i} className="border-b border-border/30 last:border-0">
+                                <td className="px-3 py-1 font-medium">{c.symbol}</td>
+                                <td className={cn("px-3 py-1 uppercase text-[10px] font-bold", COMPANY_STATUS_STYLE[c.status] || "")}>{c.status}</td>
+                                <td className="px-3 py-1 text-right text-muted-foreground">{c.rows != null ? `${c.rows} rows` : ""}</td>
+                                <td className="px-3 py-1 text-muted-foreground truncate max-w-[16rem]" title={c.error || ""}>{c.error || ""}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  );
+                })()}
                 {detail.s3_path && <Field label="S3" value={detail.s3_path} />}
                 {detail.changelog_path && <Field label="Change-log" value={detail.changelog_path} />}
                 {detail.status === "needs_review" && (() => {
@@ -606,10 +713,10 @@ export function DataOpsView() {
                     <pre className="rounded-lg bg-destructive/10 text-destructive p-3 text-xs whitespace-pre-wrap">{detail.error}</pre>
                   </div>
                 )}
-                <div>
-                  <div className="text-xs uppercase text-muted-foreground mb-1">Log tail</div>
-                  <pre className="rounded-lg bg-secondary/40 p-3 text-xs whitespace-pre-wrap overflow-x-auto max-h-[50vh] overflow-y-auto">{log || "—"}</pre>
-                </div>
+                <details>
+                  <summary className="text-xs uppercase text-muted-foreground mb-1 cursor-pointer select-none">Raw log (job stdout) — verbose</summary>
+                  <pre className="mt-1 rounded-lg bg-secondary/40 p-3 text-xs whitespace-pre-wrap overflow-x-auto max-h-[50vh] overflow-y-auto">{log || "—"}</pre>
+                </details>
               </div>
             ) : null}
           </div>

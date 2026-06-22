@@ -46,9 +46,27 @@ export function ViewModeProvider({
   // already set <html data-view> so the CSS-driven content shows the right mode
   // with no flash in the meantime.
   const [mode, setModeState] = useState<ViewMode>(defaultMode);
+  // Phones (<sm) are locked to Simple — Pro density is desktop/tablet only. We track
+  // the viewport and force the *effective* mode to "simple" below 640px, while the
+  // user's saved desktop preference (`mode`) is preserved untouched for when they're
+  // back on a wide screen.
+  const [isPhone, setIsPhone] = useState(false);
   const [scanning, setScanning] = useState(false);
   const reducedMotion = useRef(false);
   const scanTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    let mq: MediaQueryList;
+    try {
+      mq = window.matchMedia("(max-width: 639.98px)");
+    } catch { return; }
+    const sync = () => setIsPhone(mq.matches);
+    sync();
+    mq.addEventListener?.("change", sync);
+    return () => mq.removeEventListener?.("change", sync);
+  }, []);
+
+  const effectiveMode: ViewMode = isPhone ? "simple" : mode;
 
   // Belt-and-braces: re-read localStorage after mount (in case the inline script
   // was unavailable), and keep this tab in sync if the mode changes in another
@@ -73,9 +91,10 @@ export function ViewModeProvider({
   }, []);
 
   // Keep <html data-view> in sync so CSS can target [data-view="simple"].
+  // Reflect the *effective* mode (phones forced to simple).
   useEffect(() => {
-    if (typeof document !== "undefined") document.documentElement.dataset.view = mode;
-  }, [mode]);
+    if (typeof document !== "undefined") document.documentElement.dataset.view = effectiveMode;
+  }, [effectiveMode]);
 
   useEffect(() => () => { if (scanTimer.current) window.clearTimeout(scanTimer.current); }, []);
 
@@ -96,9 +115,9 @@ export function ViewModeProvider({
   const toggle = useCallback(() => apply(mode === "simple" ? "pro" : "simple"), [apply, mode]);
 
   return (
-    <ViewModeContext.Provider value={{ mode, isSimple: mode === "simple", isPro: mode === "pro", setMode, toggle }}>
+    <ViewModeContext.Provider value={{ mode: effectiveMode, isSimple: effectiveMode === "simple", isPro: effectiveMode === "pro", setMode, toggle }}>
       {children}
-      <ViewScanOverlay active={scanning} mode={mode} />
+      <ViewScanOverlay active={scanning} mode={effectiveMode} />
     </ViewModeContext.Provider>
   );
 }

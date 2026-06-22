@@ -470,7 +470,7 @@ export default function BlogPage() {
 
           <motion.h1
             variants={fadeUp}
-            className="text-5xl font-extrabold tracking-tighter sm:text-7xl lg:text-8xl"
+            className="text-3xl font-extrabold tracking-tighter sm:text-7xl lg:text-8xl"
           >
             The Intrynsic{" "}
             <span className="relative inline-block bg-clip-text text-transparent bg-gradient-to-br from-primary via-primary/80 to-accent">

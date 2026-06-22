@@ -369,7 +369,7 @@ function HeroSection() {
 
         <motion.h1
           variants={fadeUp}
-          className="max-w-4xl text-5xl font-extrabold tracking-tight text-foreground sm:text-6xl lg:text-7xl"
+          className="max-w-4xl text-3xl font-extrabold tracking-tight text-foreground sm:text-6xl lg:text-7xl"
         >
           The Engine{" "}
           <span
@@ -619,7 +619,7 @@ function ComparisonStrip() {
           variants={fadeUp}
           className="overflow-hidden rounded-2xl border border-foreground/[0.08] bg-foreground/[0.02] backdrop-blur-xl shadow-soft"
         >
-          <div className="grid grid-cols-3 border-b border-foreground/[0.08] bg-foreground/[0.04] px-6 py-3 text-xs font-semibold uppercase tracking-widest text-foreground/40">
+          <div className="grid grid-cols-3 border-b border-foreground/[0.08] bg-foreground/[0.04] px-3 sm:px-6 py-3 text-xs font-semibold uppercase tracking-widest text-foreground/40">
             <span>Metric</span>
             <span className="text-amber-400">Intrynsic</span>
             <span>Legacy</span>
@@ -629,7 +629,7 @@ function ComparisonStrip() {
               key={row.metric}
               variants={fadeUp}
               className={cn(
-                "grid grid-cols-3 items-center gap-4 px-6 py-4 text-sm",
+                "grid grid-cols-3 items-center gap-4 px-3 sm:px-6 py-4 text-sm",
                 i % 2 === 0 ? "bg-transparent" : "bg-foreground/[0.015]"
               )}
             >
@@ -656,7 +656,7 @@ function CTASection() {
         initial={{ opacity: 0, y: 48, scale: 0.97 }}
         animate={inView ? { opacity: 1, y: 0, scale: 1 } : {}}
         transition={{ duration: 0.8, ease: "easeOut" }}
-        className="relative overflow-hidden rounded-3xl border border-foreground/[0.1] bg-foreground/[0.03] p-12 text-center backdrop-blur-2xl"
+        className="relative overflow-hidden rounded-3xl border border-foreground/[0.1] bg-foreground/[0.03] p-5 sm:p-12 text-center backdrop-blur-2xl"
         style={{ boxShadow: "0 0 80px rgba(16,185,129,0.1), 0 0 120px rgba(139,92,246,0.08)" }}
       >
         <div className="pointer-events-none absolute -left-16 -top-16 h-64 w-64 rounded-full bg-amber-500/10 blur-3xl" />

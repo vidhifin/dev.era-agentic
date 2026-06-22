@@ -86,9 +86,9 @@ function prettyHeader(key: string): string {
 // company?" point of view, for a retail user. Keyed by normalised column key.
 interface MetricInfo { label: string; meaning: string; suffix?: string; prefix?: string; }
 const METRIC_INFO: Record<string, MetricInfo> = {
-  pe:             { label: "P/E",            meaning: "What you pay for ₹1 of yearly profit. Lower can mean cheaper.", suffix: "×" },
-  pe_ratio:       { label: "P/E",            meaning: "What you pay for ₹1 of yearly profit. Lower can mean cheaper.", suffix: "×" },
-  pb:             { label: "P/B",            meaning: "Price versus the company's net asset (book) value. Under 1× can signal cheap.", suffix: "×" },
+  pe:             { label: "P/E",            meaning: "What you pay for ₹1 of yearly profit. Lower means you pay less per ₹1 of profit.", suffix: "×" },
+  pe_ratio:       { label: "P/E",            meaning: "What you pay for ₹1 of yearly profit. Lower means you pay less per ₹1 of profit.", suffix: "×" },
+  pb:             { label: "P/B",            meaning: "Price versus the company's net asset (book) value. Under 1× means price is below book value.", suffix: "×" },
   roe:            { label: "Return on Equity", meaning: "Profit earned on shareholders' money. Above ~15% is strong.", suffix: "%" },
   roce:           { label: "Return on Capital", meaning: "Profit on all capital the business uses. Higher is better.", suffix: "%" },
   dividend_yield: { label: "Dividend Yield", meaning: "Yearly dividend as a % of the share price — cash back to you.", suffix: "%" },
@@ -118,8 +118,7 @@ function buildPlainSummary(name: string, sector: string, get: (k: string) => num
   const parts: string[] = [];
 
   if (isFinite(pe)) {
-    const cheap = pe < 12 ? "cheaply priced" : pe < 22 ? "fairly priced" : "richly priced";
-    parts.push(`${name} is ${cheap} at ${pe.toFixed(1)}× earnings${isFinite(pb) ? ` and ${pb.toFixed(1)}× book value` : ""}`);
+    parts.push(`${name} trades at ${pe.toFixed(1)}× earnings${isFinite(pb) ? ` and ${pb.toFixed(1)}× book value` : ""}`);
   } else {
     parts.push(name);
   }

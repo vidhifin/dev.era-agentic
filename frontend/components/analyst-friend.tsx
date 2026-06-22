@@ -111,7 +111,7 @@ export function AnalystFriend({ ticker = "" }: { ticker?: string }) {
         </div>
         <div><div className="text-xs uppercase text-muted-foreground">Avg IV</div><div className="font-mono">₹{Number(session.iv_avg || 0).toLocaleString()}</div></div>
         <div><div className="text-xs uppercase text-muted-foreground">CMP</div><div className="font-mono">₹{Number(session.current_price || 0).toLocaleString()}</div></div>
-        <div><div className="text-xs uppercase text-muted-foreground">Upside</div><div className={cn("font-bold", upside >= 0 ? "text-green-500" : "text-destructive")}>{upside > 0 ? "+" : ""}{upside.toFixed(1)}%</div></div>
+        <div><div className="text-xs uppercase text-muted-foreground">Gap to FV est.</div><div className={cn("font-bold", upside >= 0 ? "text-green-500" : "text-destructive")}>{upside > 0 ? "+" : ""}{upside.toFixed(1)}%</div></div>
         <div className="ml-auto flex items-center gap-2">
           <Button variant="outline" size="sm" className="gap-1.5" asChild>
             <a href={`${API}/api/analyst-friend/excel/${encodeURIComponent(session.session_id)}`} target="_blank" rel="noopener noreferrer"><Download className="h-4 w-4" /> Excel</a>
@@ -142,7 +142,7 @@ export function AnalystFriend({ ticker = "" }: { ticker?: string }) {
             <div className="flex items-center gap-2 rounded-2xl bg-secondary/50 border border-border/50 px-4 py-3"><Loader2 className="h-4 w-4 animate-spin text-accent" /><span className="text-sm text-muted-foreground">Thinking…</span></div></div>}
         </div>
         <div className="border-t border-border/50 p-4 flex gap-2">
-          <Input placeholder="Ask the analyst — e.g. why is it overvalued? what are the risks?" value={input}
+          <Input placeholder="Ask — e.g. why is the stock rising despite soft results? what are the risks?" value={input}
             onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()}
             className="flex-1 bg-secondary/50" />
           <Button onClick={send} disabled={!input.trim() || sending} className="bg-accent hover:bg-accent/90 text-accent-foreground"><Send className="h-4 w-4" /></Button>

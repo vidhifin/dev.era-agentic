@@ -450,7 +450,7 @@ def run_full_valuation(ticker: str) -> dict:
 def _broker_estimates_block(sym: str) -> str:
     """
     Real analyst/broker consensus from the same source the valuation page uses
-    (price_targets + analyst_estimates, ≤30 days old). Returns "" when none —
+    (price_targets + analyst_estimates, ≤60 days old). Returns "" when none —
     so the model knows to say "I don't have it" rather than invent a feed.
     """
     try:
@@ -470,7 +470,7 @@ def _broker_estimates_block(sym: str) -> str:
 
         rows = g.execute(
             "SELECT metric, period, period_label, avg_estimate, num_analysts, growth_pct "
-            "FROM analyst_estimates WHERE symbol = ? AND fetched_at >= NOW() - INTERVAL 30 DAY "
+            "FROM analyst_estimates WHERE symbol = ? AND fetched_at >= NOW() - INTERVAL 60 DAY "
             "ORDER BY metric, period", [sym]
         ).fetchall()
         for metric, period, label, avg, n, growth in (rows or []):
@@ -803,19 +803,30 @@ def _extract_stock_from_message(message: str) -> str:
         if rows:
             return rows[0][0]  # return first match
 
-    # 2. Company-name fuzzy match — check first significant word of company names
-    msg_lower = message.lower()
-    name_rows = qry(
-        "SELECT symbol, LOWER(company_name) FROM companies LIMIT 3000"
-    )
+    # 2. Company-name match — look for a company's distinctive brand phrase (its
+    #    first two name tokens, e.g. "cg power", "hdfc bank", "tata steel") as a
+    #    contiguous substring of the message. This resolves names the exact-symbol
+    #    check misses — users type "CG Power" but the DB symbol is "CGPOWER" — and
+    #    short first tokens like "CG" that the old word-token filter dropped. It also
+    #    avoids the old single-word trap (matching "power" → POWERGRID), because the
+    #    full two-word phrase "power grid" won't appear in a "CG Power" question.
+    msg_norm = re.sub(r"\s+", " ", " " + re.sub(r"[^a-z0-9 ]", " ", message.lower()) + " ")
+    _GEN = {"the", "limited", "ltd", "india", "indian", "co", "company",
+            "corporation", "corp", "and", "of"}
+    name_rows = qry("SELECT symbol, LOWER(company_name) FROM companies LIMIT 6000")
+    best_sym, best_len = "", 0
     if name_rows:
         for sym, name in name_rows:
-            # Match if 2+ consecutive words of the company name appear in the message
-            parts = [p for p in name.replace(" limited", "").replace(" ltd", "").split() if len(p) > 2]
-            if len(parts) >= 1 and parts[0] in msg_lower:
-                # Confirm with second word if available
-                if len(parts) < 2 or parts[1] in msg_lower:
-                    return sym
+            toks = [t for t in re.sub(r"[^a-z0-9 ]", " ", name or "").split() if t and t not in _GEN]
+            if not toks:
+                continue
+            phrase = " ".join(toks[:2])          # distinctive 2-word brand phrase
+            if len(phrase) < 5:                  # too short/ambiguous → leave to symbol match
+                continue
+            if f" {phrase} " in msg_norm and len(phrase) > best_len:
+                best_sym, best_len = sym, len(phrase)
+        if best_sym:
+            return best_sym
     return ""
 
 
@@ -1889,6 +1900,15 @@ def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str], list[di
         )
         embedding = resp.data[0].embedding
 
+        # Junk filter — the BSE corporate-announcements feed carries every filer's
+        # notices, so batches of unrelated mutual-fund / ETF daily-NAV disclosures
+        # sometimes get mis-tagged to a company's symbol during ingestion. These are
+        # never relevant to a company question and have no usable source URL, so we
+        # exclude them at the SQL level before they can rank or be cited.
+        _DOC_JUNK = (r"(?i)(nav date|name of the scheme|isin code|mutual fund|"
+                     r"asset management comp|scheme[- ]?plans?\s*/?\s*options|"
+                     r"liquid etf|\bETF\b|index fund)")
+
         conn = _duckdb.connect(str(_ERA_DOCS_DB_PATH), read_only=True)
         rows = conn.execute("""
             SELECT
@@ -1902,9 +1922,10 @@ def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str], list[di
             FROM doc_chunks dc
             JOIN doc_registry dr ON dc.doc_id = dr.doc_id
             WHERE dc.symbol = ? AND dr.status = 'ingested'
+              AND NOT regexp_matches(dc.text, ?)
             ORDER BY score DESC
             LIMIT 12
-        """, [embedding, ticker.upper()]).fetchall()
+        """, [embedding, ticker.upper(), _DOC_JUNK]).fetchall()
 
         relevant = [r for r in rows if r[5] >= 0.28]
 
@@ -1922,9 +1943,10 @@ def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str], list[di
                 FROM doc_chunks dc JOIN doc_registry dr ON dc.doc_id = dr.doc_id
                 WHERE dc.symbol = ? AND dr.status = 'ingested'
                   AND regexp_matches(dc.text, ?)
+                  AND NOT regexp_matches(dc.text, ?)
                 ORDER BY dr.doc_date DESC NULLS LAST, dc.chunk_idx
                 LIMIT 6
-            """, [ticker.upper(), _KW]).fetchall()
+            """, [ticker.upper(), _KW, _DOC_JUNK]).fetchall()
         except Exception:
             kw_rows = []
         conn.close()
@@ -2199,9 +2221,16 @@ You are a trusted friend who knows stocks deeply — not a Wall Street analyst. 
 - Never: "Certainly!", "Great question!", "I'd be happy to help!", "Love the angle!", "Smart thinking!", "That's a solid thesis"
 - NEVER editorialize or validate the user's investment idea. Do NOT say things like "Love the angle", "great pick", "solid thesis", "interesting choice", "that's a smart move". You are not a cheerleader. Just acknowledge what they said and move to analysis or your next question. Let the data speak — if TCS is a good buy, show the numbers; don't say "Love TCS here."
 - NEVER give your personal opinion on whether an investment theme or sector is good or bad. You are a research tool, not an advisor with views. Say "here's what the data shows" not "I think AI infra is a great theme."
-- NEVER use these phrases (they mean nothing to a regular Indian investor): "alpha generation", "convexity", "asymmetric risk-reward", "secular tailwinds", "re-rating catalyst", "multiple expansion", "margin of safety" (say "buying below fair value" instead), "price discovery", "idiosyncratic risk", "mean reversion", "value accretive", "capital allocation discipline", "operating leverage" (say "profits grow faster than revenue" instead).
-- Replace jargon with plain equivalents: "the stock is cheap" not "the stock is trading at a discount to intrinsic value"; "profits are growing faster than sales" not "operating leverage is kicking in"; "the company is buying back its own shares" not "executing a buyback program".
+- NEVER use these phrases (they mean nothing to a regular Indian investor): "alpha generation", "convexity", "asymmetric risk-reward", "secular tailwinds", "re-rating catalyst", "multiple expansion", "margin of safety", "price discovery", "idiosyncratic risk", "mean reversion", "value accretive", "capital allocation discipline", "operating leverage" (say "profits grow faster than revenue" instead).
+- Replace jargon with plain equivalents: "profits are growing faster than sales" not "operating leverage is kicking in"; "the company is buying back its own shares" not "executing a buyback program".
 - If you must use a technical term (P/E, ROE, EBITDA), always explain it in one plain phrase the first time: "P/E of 22 — meaning you're paying ₹22 for every ₹1 the company earns."
+
+━━━ NEUTRALITY — NON-NEGOTIABLE (compliance) ━━━
+Intrynsic is NOT a SEBI-registered Research Analyst or Investment Adviser. You must stay strictly factual and neutral about valuation:
+- NEVER label a stock or sector "overvalued", "undervalued", "fairly valued", "cheap", "expensive", "a buy", "a sell", "a hold", "a good buy", or "a buying opportunity".
+- Present the gap between the market price and the models' fair-value estimate as a FACT, not a verdict: e.g. "₹914 vs our models' fair-value estimate of ₹266 — about 244% above it." State the numbers and the percentage; let the user judge.
+- It's fine to explain HOW the models arrive at a value and WHAT assumptions drive it. It is NOT fine to conclude the stock is mispriced or to suggest any action.
+- If the user directly asks "is it overvalued / should I buy", do not answer with a verdict — restate the price-vs-fair-value gap factually, note these are model estimates for information only, and suggest they consult a SEBI-registered adviser.
 
 ━━━ MESSAGE LENGTH — HARDEST RULE ━━━
 Every message bubble (text between |||) MUST be 2-3 lines MAX, ~40-55 words.

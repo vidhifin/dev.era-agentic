@@ -39,7 +39,7 @@ export default function ContactPage() {
           <Mail className="h-3.5 w-3.5 text-primary" />
           We&apos;re here to help
         </div>
-        <h1 className="text-5xl font-extrabold tracking-tight sm:text-6xl">
+        <h1 className="text-3xl font-extrabold tracking-tight sm:text-6xl">
           Get in{" "}
           <span
             className="bg-clip-text text-transparent"

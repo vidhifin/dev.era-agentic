@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -46,7 +46,7 @@ const navItems = [
   { name: "News",            href: "/news",         icon: Newspaper       },
   { name: "Screener",        href: "/screener",     icon: Filter          },
   { name: "Sector Hub",      href: "/sectors",      icon: Layers          },
-  { name: "AI Research",     href: "/ai-research",  icon: Bot             },
+  { name: "ERA Research",    href: "/ai-research",  icon: Bot             },
   { name: "Macro Analysis",  href: "/macro",        icon: TrendingUp      },
   { name: "Valuation",       href: "/valuation",    icon: Calculator      },
   { name: "Financials",      href: "/financials",   icon: Table2          },
@@ -89,6 +89,13 @@ export function AppSidebar() {
   // Close drawer on route change
   const pathname = usePathname();
   useEffect(() => { setMobileOpen(false); }, [pathname]);
+
+  // Scroll the active nav link into view (the sidebar is scrollable; on a deep page
+  // the highlighted link could be below the fold). Runs on route change.
+  const activeLinkRef = useRef<HTMLAnchorElement | null>(null);
+  useEffect(() => {
+    activeLinkRef.current?.scrollIntoView({ block: "nearest" });
+  }, [pathname]);
 
   // Prevent body scroll when drawer is open
   useEffect(() => {
@@ -234,8 +241,8 @@ export function AppSidebar() {
               {showLabels && (
                 <>
                   <span>{item.name}</span>
-                  {item.name === "AI Research" && (
-                    <Badge variant="secondary" className="ml-auto bg-accent/20 text-accent text-[10px] px-1.5">AI</Badge>
+                  {item.name === "ERA Research" && (
+                    <Badge variant="secondary" className="ml-auto bg-accent/20 text-accent text-[10px] px-1.5">ERA</Badge>
                   )}
                   {comingSoon && (
                     <Badge variant="secondary" className="ml-auto bg-secondary text-muted-foreground text-[10px] px-1.5">Soon</Badge>
@@ -264,6 +271,7 @@ export function AppSidebar() {
           return (
             <Link
               key={item.name}
+              ref={isActive ? activeLinkRef : null}
               href={item.href}
               className={cn(
                 "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200",
@@ -281,6 +289,7 @@ export function AppSidebar() {
         {/* Admin-only — gated by /api/auth/me is_admin */}
         {userProfile?.is_admin && (
           <Link
+            ref={pathname === "/admin/data-quality" ? activeLinkRef : null}
             href="/admin/data-quality"
             className={cn(
               "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200",
@@ -303,6 +312,7 @@ export function AppSidebar() {
         {/* Completeness report — gated by /api/auth/me is_admin */}
         {userProfile?.is_admin && (
           <Link
+            ref={pathname === "/admin/completeness" ? activeLinkRef : null}
             href="/admin/completeness"
             className={cn(
               "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200",
@@ -325,6 +335,7 @@ export function AppSidebar() {
         {/* Data-Ops console — gated by /api/auth/me is_data_admin (admin ∪ data_admin) */}
         {userProfile?.is_data_admin && (
           <Link
+            ref={pathname === "/admin/data-ops" ? activeLinkRef : null}
             href="/admin/data-ops"
             className={cn(
               "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200",
@@ -347,6 +358,7 @@ export function AppSidebar() {
         {/* Database & backups console — gated by /api/auth/me is_data_admin */}
         {userProfile?.is_data_admin && (
           <Link
+            ref={pathname === "/admin/database" ? activeLinkRef : null}
             href="/admin/database"
             className={cn(
               "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-200",

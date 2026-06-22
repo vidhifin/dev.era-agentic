@@ -1,0 +1,8 @@
+# Deps for the extract+embed Lambda. boto3 is provided by the Lambda base image.
+# duckdb is only here because ingest_company imports it at module load (reused module);
+# the handler itself uses only extract_text/chunk_text/embed_chunks.
+requests>=2.31
+duckdb>=1.1
+tiktoken>=0.7
+pypdf>=4.2
+openai>=1.40

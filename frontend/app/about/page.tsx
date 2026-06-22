@@ -56,7 +56,7 @@ export default function AboutPage() {
             <TrendingUp className="h-3.5 w-3.5 text-primary" />
             Built in India, for India
           </motion.div>
-          <motion.h1 variants={fadeUp} className="text-5xl font-extrabold tracking-tight sm:text-6xl">
+          <motion.h1 variants={fadeUp} className="text-3xl font-extrabold tracking-tight sm:text-6xl">
             We built the platform<br />
             <span className="bg-clip-text text-transparent" style={{ backgroundImage: "linear-gradient(135deg, var(--primary), var(--accent))" }}>
               we wish existed.

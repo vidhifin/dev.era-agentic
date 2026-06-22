@@ -18,6 +18,7 @@ import os
 import math
 import time
 import datetime
+from fractions import Fraction
 
 try:
     import yfinance as _yf
@@ -584,14 +585,49 @@ def stock(ticker: str):
             SELECT CAST(date AS TEXT), value, remarks
             FROM   corporate_actions
             WHERE  symbol      = ?
-              AND  action_type = 'split'
+              AND  action_type IN ('split', 'bonus')
               AND  value       > 0
             ORDER  BY date
         """, [sym])
-        splits = [
-            {"date": r[0], "ratio": r[1], "remarks": r[2]}
-            for r in split_rows
-        ]
+
+        def _ca_meta(remarks, value):
+            """Readable (type, label) for a corporate action, e.g. '1:1 bonus' / '5:1 split'.
+            Prefer an explicit 'a:b bonus/split' in the remarks; otherwise derive a ratio
+            from the numeric adjustment factor (value = new shares per old share). The
+            feed records both bonuses and splits as a bare factor and can't always tell
+            them apart, so we infer: factor of exactly 2 → 1:1 bonus (the common large-cap
+            case), other integers → n:1 split, fractional → a:b split."""
+            r = (remarks or "").strip()
+            low = r.lower()
+            token = ""
+            for w in r.replace(",", " ").split():
+                parts = w.split(":")
+                if len(parts) == 2 and all(p.isdigit() for p in parts):
+                    token = w; break
+            is_bonus = "bonus" in low
+            is_split = ("split" in low) and not is_bonus
+            # 1) descriptive remark carrying an explicit ratio → trust it verbatim
+            if token and (is_bonus or is_split):
+                word = "bonus" if is_bonus else "split"
+                return word, f"{token} {word}"
+            # 2) derive a ratio from the numeric factor
+            try:
+                f = float(value)
+            except (TypeError, ValueError):
+                f = 0.0
+            if f and f > 0 and abs(f - 1.0) > 1e-6:
+                if abs(f - round(f)) < 1e-6:                       # whole-number factor
+                    n = int(round(f))
+                    return ("bonus", "1:1 bonus") if n == 2 else ("split", f"{n}:1 split")
+                frac = Fraction(f).limit_denominator(20)
+                return "split", f"{frac.numerator}:{frac.denominator} split"
+            # 3) fall back to the remark's hint
+            return ("bonus", "Bonus") if is_bonus else ("split", "Split")
+
+        splits = []
+        for r in split_rows:
+            _t, _l = _ca_meta(r[2], r[1])
+            splits.append({"date": r[0], "ratio": r[1], "remarks": r[2], "type": _t, "label": _l})
 
         # If yfinance adjclose failed, fall back to DB-split back-adjustment
         if adjclose is None and splits:
@@ -645,6 +681,15 @@ def stock(ticker: str):
                 if cur and cur > 0:
                     dividend_yield = round((ttm_dividend / cur) * 100, 2)
 
+        # ── Blended beta — reuse DCF's company_betas (50% Blume OLS + 50% Damodaran) ──
+        beta_val = None
+        try:
+            _b = qry("SELECT blended_beta FROM company_betas WHERE symbol = ? AND blended_beta IS NOT NULL", [sym])
+            if _b and _b[0][0] is not None:
+                beta_val = round(float(_b[0][0]), 2)
+        except Exception:
+            beta_val = None
+
         result = {
             "success":      True,
             "symbol":       sym,
@@ -660,13 +705,14 @@ def stock(ticker: str):
             "low":          lows,
             "close":        closes,
             "adjclose":     adjclose,   # split/bonus-adjusted; None if unavailable
-            "splits":       splits,     # [{date, ratio, remarks}] for chart markers
+            "splits":       splits,     # [{date, ratio, remarks, type, label}] for chart markers
             "volume":       volumes,
             "earnings":     earnings,
             "annual_data":  annual_data,
             "shareholding": shareholding,      # [{quarter_end, promoter/fii/dii/public_pct}]
             "dividend_yield":  dividend_yield, # trailing-12m %, None if non-paying
             "ttm_dividend":    ttm_dividend,   # ₹/share trailing 12m
+            "beta":            beta_val,        # DCF blended beta (Blume OLS + Damodaran); None if absent
         }
 
         cache_set(sym, result)

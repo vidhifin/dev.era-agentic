@@ -68,7 +68,7 @@ export default function SecurityPage() {
             <ShieldCheck className="h-3.5 w-3.5 text-primary" />
             Security & Trust
           </motion.div>
-          <motion.h1 variants={fadeUp} className="text-5xl font-extrabold tracking-tight sm:text-6xl">
+          <motion.h1 variants={fadeUp} className="text-3xl font-extrabold tracking-tight sm:text-6xl">
             Security isn&apos;t a feature.{" "}
             <span className="bg-clip-text text-transparent" style={{ backgroundImage: "linear-gradient(135deg, var(--primary), var(--accent))" }}>
               It&apos;s the foundation.

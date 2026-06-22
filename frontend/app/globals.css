@@ -72,37 +72,37 @@
   --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 20px -6px rgba(0, 0, 0, 0.45);
   --shadow-card: 0 8px 30px -12px rgba(0, 0, 0, 0.6);
   --shadow-float: 0 16px 50px -12px rgba(0, 0, 0, 0.7);
-  --background: oklch(0.11 0.004 250);       /* near-black terminal */
+  --background: #10141c;                     /* cool slate */
   --foreground: oklch(0.95 0.004 250);       /* white ink */
-  --card: oklch(0.14 0.004 250);
+  --card: #1b2130;
   --card-foreground: oklch(0.95 0.004 250);
-  --popover: oklch(0.13 0.004 250);
+  --popover: #181d29;
   --popover-foreground: oklch(0.95 0.004 250);
   --primary: oklch(0.80 0.155 82);           /* Intrynsic gold */
   --primary-foreground: oklch(0.16 0.02 82); /* dark ink on gold */
-  --secondary: oklch(0.18 0.004 250);
+  --secondary: #232b3d;
   --secondary-foreground: oklch(0.92 0.004 250);
-  --muted: oklch(0.16 0.004 250);
+  --muted: #1b2130;
   --muted-foreground: oklch(0.64 0.005 250);
   --accent: oklch(0.80 0.155 82);            /* gold accent */
   --accent-foreground: oklch(0.16 0.02 82);
   --destructive: oklch(0.62 0.20 25);        /* red — losses / errors */
   --destructive-foreground: oklch(0.98 0.01 25);
-  --border: oklch(0.27 0.004 250);           /* neutral gray separators */
-  --input: oklch(0.27 0.004 250);
+  --border: #2a3142;                         /* cool slate separators */
+  --input: #2a3142;
   --ring: oklch(0.80 0.155 82);
   --chart-1: oklch(0.80 0.155 82);           /* gold */
   --chart-2: oklch(0.72 0.17 155);           /* green — up */
   --chart-3: oklch(0.62 0.20 25);            /* red — down */
   --chart-4: oklch(0.86 0.12 92);            /* light amber */
   --chart-5: oklch(0.80 0.008 250);          /* neutral white */
-  --sidebar: oklch(0.09 0.004 250);
+  --sidebar: #0c0f16;
   --sidebar-foreground: oklch(0.90 0.004 250);
   --sidebar-primary: oklch(0.80 0.155 82);
   --sidebar-primary-foreground: oklch(0.16 0.02 82);
-  --sidebar-accent: oklch(0.15 0.004 250);
+  --sidebar-accent: #1b2130;
   --sidebar-accent-foreground: oklch(0.95 0.004 250);
-  --sidebar-border: oklch(0.18 0.004 250);
+  --sidebar-border: #232b3d;
   --sidebar-ring: oklch(0.80 0.155 82);
 }
 

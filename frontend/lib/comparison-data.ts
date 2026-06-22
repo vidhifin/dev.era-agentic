@@ -311,7 +311,7 @@ export const COMPETITORS: Competitor[] = [
     chooseThemIf: "you want an AI assistant that summarises filings and news in one flow.",
     chooseIntrynsicIf: "you want that, plus a transparent intrinsic value you can audit and a plain-English read on the price-to-value gap.",
     verdict:
-      "Multibagg.ai is a promising AI-first research assistant. Intrynsic shares the AI-research DNA but adds the part that matters most for a buy/sell call — a transparent, multi-model intrinsic value with the reasoning shown.",
+      "Multibagg.ai is a promising AI-first research assistant. Intrynsic shares the AI-research DNA but adds the part that matters most — a transparent, multi-model intrinsic value with the reasoning shown.",
     sources: [
       { label: "Multibagg.ai", url: "https://www.multibagg.ai/" },
     ],

@@ -51,7 +51,7 @@ interface SessionMeta {
   chat_name?: string;     // LLM-generated conversation title
   ticker?: string;
   first_msg?: string;     // first user message (fallback title)
-  last_active?: string;
+  last_active?: string | number;
 }
 
 // Stable anonymous id so the backend can track conversations across reloads.
@@ -70,6 +70,28 @@ function getAnonId(): string {
 // localStorage key for the active (in-progress) conversation, scoped per ticker
 // so each stock keeps its own thread and the general chat keeps its own.
 const activeKey = (t: string) => `era_chat_active_${t || "GLOBAL"}`;
+
+// The backend stores timestamps as Unix *seconds* (floats). Feeding those raw to
+// new Date() (which expects milliseconds) lands every chat on ~Jan 1970, which is
+// why they all read "21 Jan". Detect seconds vs ms vs ISO and format the real date.
+function fmtChatDate(v?: string | number): string {
+  if (v === undefined || v === null || v === "") return "";
+  let ms: number;
+  if (typeof v === "number") {
+    ms = v < 1e12 ? v * 1000 : v;
+  } else if (/^\d+(\.\d+)?$/.test(v.trim())) {
+    const n = parseFloat(v);
+    ms = n < 1e12 ? n * 1000 : n;     // seconds → ms
+  } else {
+    ms = Date.parse(v);               // ISO string
+  }
+  if (!Number.isFinite(ms)) return "";
+  const d = new Date(ms);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString("en-GB", sameYear
+    ? { day: "numeric", month: "short" }
+    : { day: "numeric", month: "short", year: "numeric" });
+}
 
 export function AgentChatBox({
   ticker = "", initialQuestion = "", fill = false, withHistory = false, onTickerChange,
@@ -301,9 +323,9 @@ export function AgentChatBox({
                   <MessageSquare className="h-3 w-3 shrink-0 text-muted-foreground" />
                   {s.chat_name || s.first_msg || (s.ticker ? `${s.ticker} chat` : "Chat")}
                 </p>
-                {s.last_active && (
+                {fmtChatDate(s.last_active) && (
                   <p className="mt-0.5 pl-4 text-[10px] text-muted-foreground">
-                    {new Date(s.last_active).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+                    {fmtChatDate(s.last_active)}
                   </p>
                 )}
               </button>
@@ -320,7 +342,7 @@ export function AgentChatBox({
             <Bot className="h-5 w-5" />
           </div>
           <div>
-            <h3 className="font-semibold flex items-center gap-2">AI Research Analyst<Sparkles className="h-4 w-4 text-accent" /></h3>
+            <h3 className="font-semibold flex items-center gap-2">ERA Research<Sparkles className="h-4 w-4 text-accent" /></h3>
             <p className="text-xs text-muted-foreground">RAG-powered research assistant</p>
           </div>
           {!withHistory && (

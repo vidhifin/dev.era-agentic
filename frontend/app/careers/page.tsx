@@ -90,7 +90,7 @@ export default function CareersPage() {
             <Briefcase className="h-3.5 w-3.5 text-primary" />
             {JOBS.length} open roles
           </motion.div>
-          <motion.h1 variants={fadeUp} className="text-5xl font-extrabold tracking-tight sm:text-6xl">
+          <motion.h1 variants={fadeUp} className="text-3xl font-extrabold tracking-tight sm:text-6xl">
             Build the future of<br />
             <span className="bg-clip-text text-transparent" style={{ backgroundImage: "linear-gradient(135deg, var(--primary), var(--accent))" }}>
               Indian markets.
