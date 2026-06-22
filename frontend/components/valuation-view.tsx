@@ -987,8 +987,65 @@ function PeSteps({ t, details, iv, px, verdict }: { t: any; details: any; iv: nu
   );
 }
 
+// Dividend Discount / Gordon Growth — step-by-step (mirrors the old site's DDM trace).
+// Backend strips _-prefixed raw keys, so we read the formatted detail strings; Rf/ERP
+// come from the shared assumptions block.
+function DdmSteps({ t, a, iv, px, verdict }: { t: any; a: any; iv: number; px: number; verdict: string }) {
+  const Row = ({ l, v, bold, accent }: { l: string; v: React.ReactNode; bold?: boolean; accent?: boolean }) => (
+    <div className="flex items-center justify-between gap-3 py-1.5 text-sm border-b border-border/15 last:border-0">
+      <span className={cn(bold ? "font-semibold text-foreground" : "text-muted-foreground")}>{l}</span>
+      <span className={cn("font-mono", bold && "font-bold", accent && "text-primary font-bold text-base")}>{v}</span>
+    </div>
+  );
+  // Robust lookup — keys use en-dash/minus variants ("D1 – Expected DPS", "Ke − g").
+  const norm = (s: string) => s.replace(/[−–—]/g, "-").toLowerCase();
+  const pick = (sub: string): any => {
+    const k = Object.keys(t || {}).find((k) => norm(k).includes(sub));
+    return k != null ? t[k] : undefined;
+  };
+  const pct = (x: any) => (typeof x === "number" ? `${(x * 100).toFixed(1)}%` : "—");
+  const dash = "—";
+  const dpsSource = pick("dps source") ?? dash;
+  const dps       = pick("dps (") ?? dash;
+  const d1        = pick("d1") ?? dash;
+  const gMethod   = pick("method") ?? dash;
+  const g         = pick("growth (g)") ?? dash;
+  const ke        = pick("cost of equity") ?? dash;
+  const keMinusG  = pick("ke - g") ?? dash;
+  const mos = px ? ((iv - px) / px) * 100 : 0;
+  return (
+    <div className="space-y-3">
+      <StepBlock n={1} title="Dividend Per Share">
+        <Row l="DPS Source" v={dpsSource} />
+        <Row l="★ Latest DPS (₹)" v={dps} bold />
+      </StepBlock>
+      <StepBlock n={2} title="Cost of Equity & Growth">
+        <Row l="Risk-free Rate (Rf)" v={pct(a?.risk_free_rate)} />
+        <Row l="Equity Risk Premium (ERP)" v={pct(a?.equity_risk_prem)} />
+        <Row l="★ Cost of Equity (Ke) = Rf + β × ERP" v={ke} bold />
+        <Row l="Growth Method" v={gMethod} />
+        <Row l="Dividend Growth Rate (g)" v={g} />
+        <Row l="Ke − g spread" v={keMinusG} />
+      </StepBlock>
+      <StepBlock n={3} title="Gordon Growth Model (GGM)">
+        <Row l="DPS (current year)" v={dps} />
+        <Row l="Dividend Growth Rate (g)" v={g} />
+        <Row l="★ D1 = DPS × (1 + g)  [next year dividend]" v={d1} bold />
+        <Row l="Ke − g" v={keMinusG} />
+        <Row l="★★ IV = D1 ÷ (Ke − g)" v={`₹${fmt(iv)}`} accent />
+      </StepBlock>
+      <StepBlock n={4} title="Verdict">
+        <Row l="Current Market Price (CMP)" v={`₹${fmt(px)}`} />
+        <Row l="Intrinsic Value / Share" v={`₹${fmt(iv)}`} />
+        <Row l="Margin of Safety" v={`${mos >= 0 ? "+" : ""}${fmt(mos)}%`} />
+        <div className="pt-2"><span className={cn("px-2.5 py-1 rounded-full text-xs font-semibold border", getVerdictColor(verdict))}>{neutralVerdict(verdict)}</span></div>
+      </StepBlock>
+    </div>
+  );
+}
+
 // Per-model deep-dive (DCF gets the full stepwise walkthrough; others render their working)
-function ModelCard({ m }: { m: any }) {
+function ModelCard({ m, a }: { m: any; a?: any }) {
   return (
     <Card>
       <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
@@ -1008,6 +1065,8 @@ function ModelCard({ m }: { m: any }) {
         <EvEbitdaSteps t={m.model_trace} iv={m.iv} px={m.px} verdict={m.verdict} />
       ) : m.method === "P/E Multiple" && m.model_trace ? (
         <PeSteps t={m.model_trace} details={m.details} iv={m.iv} px={m.px} verdict={m.verdict} />
+      ) : /DDM|Dividend Discount/i.test(m.method || "") && m.details ? (
+        <DdmSteps t={m.details} a={a} iv={m.iv} px={m.px} verdict={m.verdict} />
       ) : (
         m.details && <KeyVals obj={m.details} />
       )}
@@ -1846,7 +1905,7 @@ export function ValuationView() {
             {modelTabs.map((t) => (
               <TabsContent key={t.id} value={t.id} className="pt-4">
                 <div className="max-h-[calc(100vh-240px)] overflow-y-auto pr-1 space-y-6">
-                  <ModelCard m={t.m} />
+                  <ModelCard m={t.m} a={assumptions} />
                   {result.fair_value_gap?.applies && /DCF/i.test(t.m?.method || "") && (
                     <FairValueGapBlock fvg={result.fair_value_gap} />
                   )}
