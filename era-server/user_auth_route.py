@@ -1,4 +1,5 @@
 import os
+import re
 import uuid
 import time
 import random
@@ -16,7 +17,8 @@ from passlib.context import CryptContext
 from authentication_database import (
     init_auth_db, get_user_by_email, get_user_by_phone, get_user_by_id,
     create_user, set_otp, get_otp, clear_otp, update_user_password,
-    update_user_name, delete_user,
+    update_user_name, update_user_phone, set_phone_verified, is_phone_verified,
+    delete_user,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["User Authentication"])
@@ -152,9 +154,88 @@ def log_auth(message: str, is_error: bool = False):
         print(f"Failed to write to log file: {e}")
 
 
-def send_whatsapp_otp(phone: str, otp: str):
+# ── Phone normalisation / validation ────────────────────────────────────────
+# E.164: leading '+' then 8–15 digits. We reject anything else BEFORE calling
+# Plivo (which previously rejected malformed numbers like an 11-digit Indian
+# local part, but only after we'd already told the client "OTP sent").
+_E164_RE = re.compile(r"^\+\d{8,15}$")
+
+
+def normalise_phone(raw: str) -> str:
+    """Return a validated E.164 phone string, or raise HTTP 400.
+
+    Indian numbers without a country code get +91; a bare/short/over-long number
+    (e.g. the 11-digit '98275216823' that Plivo rejects) raises 400 instead of
+    being forwarded to Plivo and silently failing."""
+    s = re.sub(r"[\s\-()]", "", raw or "")
+    if not s:
+        raise HTTPException(status_code=400, detail="Phone number is required")
+    if not s.startswith("+"):
+        digits = s.lstrip("0")
+        if digits.startswith("91") and len(digits) == 12:
+            s = "+" + digits
+        elif len(digits) == 10:
+            s = "+91" + digits
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail="Enter a valid 10-digit mobile number, or include a country code like +1…")
+    if not _E164_RE.match(s):
+        raise HTTPException(
+            status_code=400,
+            detail="Enter a valid phone number with country code, e.g. +919876543210")
+    # India-specific sanity: +91 must be followed by exactly 10 digits, 6–9 lead.
+    if s.startswith("+91"):
+        local = s[3:]
+        if len(local) != 10 or local[0] not in "6789":
+            raise HTTPException(
+                status_code=400, detail="Enter a valid 10-digit Indian mobile number")
+    return s
+
+
+# ── OTP anti-spam (never spam a number) ──────────────────────────────────────
+OTP_TTL_SECONDS       = 300     # code validity
+OTP_RESEND_COOLDOWN   = 60      # min seconds between two sends to the same number
+OTP_MAX_PER_WINDOW    = 5       # max sends to one number within the window
+OTP_WINDOW_SECONDS    = 3600    # rolling anti-spam window
+
+
+def issue_otp(phone: str, purpose: str) -> str:
+    """Mint + persist a new OTP for `phone`, enforcing per-number rate limits.
+
+    Raises HTTP 429 if the caller is requesting codes too fast (cooldown) or has
+    blown the per-window cap. Returns the 6-digit code so the caller can send it.
+    """
+    now = time.time()
+    existing = get_otp(phone)
+    count = 1
+    if existing and existing.get("last_sent_at"):
+        gap = now - existing["last_sent_at"]
+        if gap < OTP_RESEND_COOLDOWN:
+            wait = int(OTP_RESEND_COOLDOWN - gap) or 1
+            raise HTTPException(
+                status_code=429,
+                detail=f"Please wait {wait}s before requesting another code.")
+        if gap <= OTP_WINDOW_SECONDS:
+            count = (existing.get("send_count") or 0) + 1
+            if count > OTP_MAX_PER_WINDOW:
+                raise HTTPException(
+                    status_code=429,
+                    detail="Too many code requests. Please try again later.")
+        # else: window elapsed → count resets to 1
+    otp = str(random.randint(100000, 999999))
+    set_otp(phone, otp, now + OTP_TTL_SECONDS,
+            purpose=purpose, last_sent_at=now, send_count=count)
+    return otp
+
+
+def send_whatsapp_otp(phone: str, otp: str) -> tuple[bool, str]:
     """Send OTP via Plivo WhatsApp using a pre-approved template.
-    Template messages work for first-time users — no prior session required.
+
+    Returns (ok, detail) so the caller can surface the real outcome to the client
+    instead of blindly reporting success. `detail` is a short, safe summary of
+    the Plivo response / failure reason.
+
     Env vars needed:
       PLIVO_AUTH_ID, PLIVO_AUTH_TOKEN  — Plivo credentials
       PLIVO_WHATSAPP_FROM              — your Plivo WhatsApp sender number (e.g. +1XXXXXXXXXX)
@@ -173,12 +254,13 @@ def send_whatsapp_otp(phone: str, otp: str):
         print(f"MOCK WHATSAPP OTP TO: {phone}")
         print(f"OTP: {otp}")
         print("=" * 50 + "\n")
-        return
+        return True, "dev-console"          # dev mode: code printed to the server log
 
     if not template_name:
         log_auth("[Auth] PLIVO_WHATSAPP_TEMPLATE_NAME not set — cannot send WhatsApp OTP", is_error=True)
-        return
+        return False, "WhatsApp template not configured"
 
+    # Phone is already E.164-validated by normalise_phone() upstream.
     dst_number = phone if phone.startswith("+") else "+91" + phone.lstrip("0")
 
     try:
@@ -206,13 +288,20 @@ def send_whatsapp_otp(phone: str, otp: str):
             timeout=10,
         )
         if not resp.ok:
-            log_auth(f"[Auth] Plivo WhatsApp error body: {resp.text}", is_error=True)
-        resp.raise_for_status()
+            # Surface Plivo's own error (e.g. "is not a valid phone number").
+            try:
+                body = resp.json()
+                reason = body.get("error") or body.get("message") or resp.text
+            except Exception:
+                reason = resp.text
+            log_auth(f"[Auth] Plivo WhatsApp error {resp.status_code}: {resp.text}", is_error=True)
+            return False, f"Provider error ({resp.status_code}): {str(reason)[:160]}"
         response = resp.json()
         log_auth(f"[Auth] Plivo WhatsApp response: {response}")
-
+        return True, response.get("message", "queued")
     except Exception as exc:
         log_auth(f"[Auth] Plivo WhatsApp error: {exc}", is_error=True)
+        return False, f"Could not reach the messaging provider: {str(exc)[:160]}"
 
 def _email_layout(inner_html: str) -> str:
     """Shared branded wrapper (header + footer) for all ERA transactional emails."""
@@ -526,57 +615,75 @@ async def github_login(req: GithubLoginRequest, response: Response, background_t
     }
 
 @router.post("/send-otp")
-def send_otp(req: PhoneRequest, background_tasks: BackgroundTasks):
-    phone = req.phone
-    if phone and not phone.startswith("+"):
-        phone = "+91" + phone
-        
-    otp = str(random.randint(100000, 999999))
-    expires_at = time.time() + 300  # 5 minutes
-    
+def send_otp(req: PhoneRequest):
+    """Send a phone OTP for sign-up OR login.
+
+    - New number (no account)        → send (account is created on verify).
+    - Number on a VERIFIED account    → send (login).
+    - Number LINKED but UNVERIFIED    → refuse: an unverified linked number must
+      be verified from the owner's profile before it can be used to log in.
+    The send is synchronous so we can return the real Plivo outcome."""
+    phone = normalise_phone(req.phone)
+
+    user = get_user_by_phone(phone)
+    if user and not user.get("phone_verified"):
+        raise HTTPException(
+            status_code=403,
+            detail="This number isn't verified yet. Log in with your email or Google, then verify it in your profile to enable phone login.")
+
     try:
-        set_otp(phone, otp, expires_at)
+        otp = issue_otp(phone, purpose="login")    # raises 429 if spamming
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
-        
-    background_tasks.add_task(send_whatsapp_otp, phone, otp)
-    return {"message": "OTP sent successfully"}
+
+    ok, detail = send_whatsapp_otp(phone, otp)
+    if not ok:
+        raise HTTPException(status_code=502, detail=f"Couldn't send the code: {detail}")
+    return {"message": "OTP sent", "channel": "whatsapp"}
 
 @router.post("/verify-otp")
 def verify_otp(req: VerifyOTPRequest, response: Response):
-    phone = req.phone
-    if phone and not phone.startswith("+"):
-        phone = "+91" + phone
-        
+    phone = normalise_phone(req.phone)
+
     try:
         res = get_otp(phone)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
-        
+
     if not res:
         raise HTTPException(status_code=400, detail="No OTP requested for this number")
-        
+    if res.get("purpose") not in (None, "login"):
+        raise HTTPException(status_code=400, detail="This code can't be used to log in")
+
     db_otp, expires_at = res["otp"], res["expires_at"]
     if time.time() > expires_at:
         raise HTTPException(status_code=400, detail="OTP expired")
-        
     if db_otp != req.token:
         raise HTTPException(status_code=400, detail="Invalid OTP")
-        
-    # Clear the OTP
-    clear_otp(phone)
-    
-    # Login or Register
+
     user = get_user_by_phone(phone)
+    # A linked-but-unverified number can't be used to log in (must be verified
+    # from the profile). send_otp already blocks this; re-check for safety.
+    if user and not user.get("phone_verified"):
+        raise HTTPException(
+            status_code=403,
+            detail="This number isn't verified yet. Log in with your email or Google, then verify it in your profile to enable phone login.")
+
+    clear_otp(phone)
     now = time.time()
-    
+
+    # Sign-up: a brand-new number with no account. The OTP just proved ownership,
+    # so the new account's phone is created already verified.
     if not user:
         user_id = str(uuid.uuid4())
         create_user(user_id, "User " + phone[-4:], None, phone, "", now)
+        set_phone_verified(user_id, True)
         user = get_user_by_phone(phone)
-        
+
     token = _issue_token(response, {"sub": user["id"], "phone": user["phone"]})
-    
+
     return {
         "message": "OTP verified successfully",
         "token": token,
@@ -587,26 +694,33 @@ def verify_otp(req: VerifyOTPRequest, response: Response):
 def forgot_password(req: ForgotPasswordRequest, background_tasks: BackgroundTasks):
     contact = req.contact
     if req.type == "phone":
-        if contact and not contact.startswith("+"):
-            contact = "+91" + contact
+        contact = normalise_phone(contact)
         user = get_user_by_phone(contact)
+        # Never WhatsApp a number that isn't a verified account phone.
+        if not user or not user.get("phone_verified"):
+            raise HTTPException(status_code=404, detail="No verified account found for this number")
     else:
         user = get_user_by_email(contact)
-
-    if not user:
-        raise HTTPException(status_code=404, detail="Account not found")
-
-    otp = str(random.randint(100000, 999999))
-    expires_at = time.time() + 300  # 5 minutes
-    
-    try:
-        set_otp(contact, otp, expires_at)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
+        if not user:
+            raise HTTPException(status_code=404, detail="Account not found")
 
     if req.type == "phone":
-        background_tasks.add_task(send_whatsapp_otp, contact, otp)
+        try:
+            otp = issue_otp(contact, purpose="reset")   # raises 429 if spamming
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
+        ok, detail = send_whatsapp_otp(contact, otp)
+        if not ok:
+            raise HTTPException(status_code=502, detail=f"Couldn't send the code: {detail}")
     else:
+        otp = str(random.randint(100000, 999999))
+        try:
+            set_otp(contact, otp, time.time() + OTP_TTL_SECONDS, purpose="reset",
+                    last_sent_at=time.time())
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
         background_tasks.add_task(send_resend_email, contact, otp)
 
     return {"message": "OTP sent successfully"}
@@ -615,8 +729,7 @@ def forgot_password(req: ForgotPasswordRequest, background_tasks: BackgroundTask
 def reset_password(req: ResetPasswordRequest):
     contact = req.contact
     if req.type == "phone":
-        if contact and not contact.startswith("+"):
-            contact = "+91" + contact
+        contact = normalise_phone(contact)
 
     try:
         res = get_otp(contact)
@@ -625,6 +738,9 @@ def reset_password(req: ResetPasswordRequest):
 
     if not res:
         raise HTTPException(status_code=400, detail="No OTP requested")
+    # A reset must use a code minted for password reset — not a login/verify code.
+    if res.get("purpose") not in (None, "reset"):
+        raise HTTPException(status_code=400, detail="This code can't be used to reset a password")
 
     db_otp, expires_at = res["otp"], res["expires_at"]
     if time.time() > expires_at:
@@ -658,6 +774,7 @@ def get_current_user(request: Request, credentials: HTTPAuthorizationCredentials
     from authentication_database import get_webauthn_credentials_by_user
     has_passkey = len(get_webauthn_credentials_by_user(user_id)) > 0
     return {"id": user["id"], "name": user["name"], "email": user["email"], "phone": user["phone"],
+            "phone_verified": bool(user.get("phone_verified")),
             "role": user.get("role", "customer"), "is_admin": user.get("role") == "admin",
             "is_data_admin": user.get("role") in ("admin", "data_admin"),
             "has_passkey": has_passkey, "created_at": None}
@@ -771,45 +888,103 @@ def step_up(req: StepUpRequest, request: Request,
 
 @router.put("/profile")
 def update_profile(req: UpdateProfileRequest, user: dict = Depends(_require_auth)):
-    if not req.name and not req.phone:
+    # Phone is NO LONGER set here — it must go through the OTP verify flow
+    # (/profile/phone/send-otp → /profile/phone/verify) so we never store an
+    # unverified number that could be trusted for login / WhatsApp.
+    if req.phone is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Use the phone verification flow to add a number (/profile/phone/send-otp).")
+    if not req.name:
         raise HTTPException(status_code=400, detail="Nothing to update")
-        
+
     try:
-        from authentication_database import update_user_name, update_user_phone
-        
-        if req.name is not None:
-            name = req.name.strip()
-            if not name:
-                raise HTTPException(status_code=400, detail="Name cannot be empty")
-            if len(name) > 100:
-                raise HTTPException(status_code=400, detail="Name too long")
-            update_user_name(user["id"], name)
-            user["name"] = name
-            
-        if req.phone is not None:
-            if user.get("phone"):
-                raise HTTPException(status_code=400, detail="Phone number is already set and cannot be changed here")
-            phone = req.phone.strip()
-            if not phone:
-                raise HTTPException(status_code=400, detail="Phone cannot be empty")
-            # Should ideally verify format, simple check here
-            if len(phone) < 8 or not phone.startswith('+'):
-                raise HTTPException(status_code=400, detail="Invalid phone format (must include country code e.g. +91...)")
-                
-            # Check if phone is already taken
-            existing = get_user_by_phone(phone)
-            if existing and existing["id"] != user["id"]:
-                raise HTTPException(status_code=400, detail="Phone number is already registered to another account")
-                
-            update_user_phone(user["id"], phone)
-            user["phone"] = phone
-            
+        name = req.name.strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="Name cannot be empty")
+        if len(name) > 100:
+            raise HTTPException(status_code=400, detail="Name too long")
+        update_user_name(user["id"], name)
+        user["name"] = name
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
-        
+
     return {"message": "Profile updated", "user": {"id": user["id"], "name": user["name"], "phone": user["phone"]}}
+
+
+# ── Profile phone verification (two-step, OTP-gated) ─────────────────────────
+class ProfilePhoneRequest(BaseModel):
+    phone: str
+
+
+class ProfilePhoneVerifyRequest(BaseModel):
+    token: str
+
+
+def _mask_phone(phone: str) -> str:
+    """+919876543210 → +9198****3210 (don't echo the full number back)."""
+    if not phone or len(phone) < 6:
+        return phone or ""
+    return phone[:4] + "****" + phone[-3:]
+
+
+@router.post("/profile/phone/send-otp")
+def profile_phone_send_otp(req: ProfilePhoneRequest, user: dict = Depends(_require_auth)):
+    """Step 1: stash the (UNVERIFIED) number on the account and WhatsApp an OTP.
+    Sending the verification OTP is the one allowed WhatsApp to an unverified
+    number — every other send checks phone_verified first."""
+    phone = normalise_phone(req.phone)
+
+    if user.get("phone") == phone and user.get("phone_verified"):
+        raise HTTPException(status_code=400, detail="This number is already verified on your account")
+
+    existing = get_user_by_phone(phone)
+    if existing and existing["id"] != user["id"]:
+        raise HTTPException(status_code=400, detail="This number is already registered to another account")
+
+    try:
+        # Store as unverified (overwrites any prior unverified attempt).
+        update_user_phone(user["id"], phone, verified=False)
+        otp = issue_otp(phone, purpose="verify")     # raises 429 if spamming
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
+
+    ok, detail = send_whatsapp_otp(phone, otp)
+    if not ok:
+        raise HTTPException(status_code=502, detail=f"Couldn't send the code: {detail}")
+    return {"message": "Verification code sent", "phone": _mask_phone(phone)}
+
+
+@router.post("/profile/phone/verify")
+def profile_phone_verify(req: ProfilePhoneVerifyRequest, user: dict = Depends(_require_auth)):
+    """Step 2: check the OTP and mark the number verified."""
+    phone = user.get("phone")
+    if not phone:
+        raise HTTPException(status_code=400, detail="Add a phone number first")
+    if user.get("phone_verified"):
+        return {"message": "Already verified", "phone": phone, "phone_verified": True}
+
+    res = get_otp(phone)
+    if not res:
+        raise HTTPException(status_code=400, detail="No code requested — tap resend")
+    if res.get("purpose") not in (None, "verify"):
+        raise HTTPException(status_code=400, detail="This code can't be used to verify your number")
+    if time.time() > res["expires_at"]:
+        raise HTTPException(status_code=400, detail="Code expired — tap resend")
+    if res["otp"] != req.token:
+        raise HTTPException(status_code=400, detail="Incorrect code")
+
+    try:
+        clear_otp(phone)
+        set_phone_verified(user["id"], True)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
+
+    return {"message": "Phone verified", "phone": phone, "phone_verified": True}
 
 
 @router.put("/change-password")

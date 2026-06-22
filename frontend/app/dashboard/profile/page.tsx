@@ -365,29 +365,50 @@ function CopyButton({ text }: { text: string }) {
 
 function PhoneField({
   phone,
-  onSave,
+  verified,
+  onSendOtp,
+  onVerify,
 }: {
   phone: string | null;
-  onSave: (v: string) => Promise<void>;
+  verified: boolean;
+  onSendOtp: (v: string) => Promise<boolean>;   // resolves true when the OTP was sent
+  onVerify: (token: string) => Promise<boolean>; // resolves true when verified
 }) {
-  const [mode, setMode] = useState<"idle" | "editing">("idle");
+  // idle → entering a number → otp (code entry). A stored-but-unverified number
+  // starts in "idle" but renders the "verify now" affordance.
+  const [mode, setMode] = useState<"idle" | "editing" | "otp">("idle");
   const [value, setValue] = useState("");
-  const [saving, setSaving] = useState(false);
+  const [otp, setOtp] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const otpRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { if (mode === "editing") inputRef.current?.focus(); }, [mode]);
+  useEffect(() => { if (mode === "editing") inputRef.current?.focus(); if (mode === "otp") otpRef.current?.focus(); }, [mode]);
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
 
-  async function save() {
-    if (!value.trim()) return;
-    setSaving(true);
-    await onSave(value.trim());
-    setSaving(false);
-    setMode("idle");
-    setValue("");
+  async function sendOtp(target: string) {
+    if (!target.trim()) return;
+    setBusy(true);
+    const ok = await onSendOtp(target.trim());
+    setBusy(false);
+    if (ok) { setMode("otp"); setOtp(""); setCooldown(60); }
   }
 
-  // ── Phone already set — locked display ──
-  if (phone) {
+  async function verify() {
+    if (otp.length < 6) return;
+    setBusy(true);
+    const ok = await onVerify(otp);
+    setBusy(false);
+    if (ok) { setMode("idle"); setOtp(""); setValue(""); }   // parent flips to verified view
+  }
+
+  // ── Phone set AND verified — locked display ──
+  if (phone && verified) {
     return (
       <div className="space-y-1.5">
         <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Phone Number</label>
@@ -404,61 +425,70 @@ function PhoneField({
     );
   }
 
-  // ── No phone — CTA or input ──
   return (
     <div className="space-y-1.5">
       <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Phone Number</label>
 
       <AnimatePresence mode="wait" initial={false}>
-        {mode === "idle" ? (
-          <motion.button
-            key="cta"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.2 }}
-            onClick={() => setMode("editing")}
-            className="group flex w-full items-center gap-3 rounded-xl border border-dashed border-primary/40 bg-primary/5 px-4 py-3 text-left transition-all hover:border-primary/70 hover:bg-primary/10"
+        {/* ── OTP entry ── */}
+        {mode === "otp" ? (
+          <motion.div
+            key="otp"
+            initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}
+            className="rounded-xl border border-primary/50 bg-card/70 shadow-soft"
           >
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary/20">
-              <Phone className="h-3.5 w-3.5" />
+            <div className="flex items-center gap-2 px-4 py-3">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-primary" />
+              <input
+                ref={otpRef} type="text" inputMode="numeric" maxLength={6} value={otp}
+                placeholder="6-digit code"
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+                onKeyDown={(e) => { if (e.key === "Enter") verify(); if (e.key === "Escape") setMode("idle"); }}
+                className="flex-1 bg-transparent text-sm tracking-[0.3em] font-mono outline-none placeholder:tracking-normal placeholder:text-muted-foreground/50"
+              />
+              <button
+                onClick={verify} disabled={busy || otp.length < 6}
+                className="flex h-7 items-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+              >
+                {busy ? <div className="h-3 w-3 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <Check className="h-3.5 w-3.5" />}
+                Verify
+              </button>
             </div>
-            <div className="flex-1">
-              <p className="text-sm font-semibold text-primary">Add phone number</p>
-              <p className="text-[11px] text-muted-foreground">Enable WhatsApp OTP login and account recovery</p>
+            <div className="flex items-center justify-between border-t border-border/60 px-4 py-2">
+              <p className="text-[11px] text-muted-foreground">Code sent over WhatsApp. Expires in 5 min.</p>
+              <button
+                onClick={() => sendOtp(value || phone || "")}
+                disabled={cooldown > 0 || busy}
+                className="text-[11px] font-semibold text-primary disabled:text-muted-foreground"
+              >
+                {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
+              </button>
             </div>
-            <ChevronRight className="h-4 w-4 text-primary/60 transition-transform group-hover:translate-x-0.5" />
-          </motion.button>
-        ) : (
+          </motion.div>
+
+        /* ── Entering a number ── */
+        ) : mode === "editing" ? (
           <motion.div
             key="input"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.2 }}
+            initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}
             className="rounded-xl border border-primary/50 bg-card/70 shadow-soft"
           >
             <div className="flex items-center gap-2 px-4 py-3">
               <Phone className="h-4 w-4 shrink-0 text-primary" />
               <span className="text-sm font-mono text-muted-foreground select-none">+91</span>
               <input
-                ref={inputRef}
-                type="tel"
-                value={value}
-                placeholder="98765 43210"
+                ref={inputRef} type="tel" value={value} placeholder="98765 43210"
                 onChange={(e) => setValue(e.target.value.replace(/[^0-9+\s]/g, ""))}
-                onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") { setMode("idle"); setValue(""); } }}
+                onKeyDown={(e) => { if (e.key === "Enter") sendOtp(value); if (e.key === "Escape") { setMode("idle"); setValue(""); } }}
                 className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/50"
               />
               <div className="flex gap-1.5">
                 <button
-                  onClick={save}
-                  disabled={saving || !value.trim()}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+                  onClick={() => sendOtp(value)} disabled={busy || !value.trim()}
+                  className="flex h-7 items-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
                 >
-                  {saving
-                    ? <div className="h-3 w-3 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                    : <Check className="h-3.5 w-3.5" />}
+                  {busy ? <div className="h-3 w-3 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <Check className="h-3.5 w-3.5" />}
+                  Send OTP
                 </button>
                 <button
                   onClick={() => { setMode("idle"); setValue(""); }}
@@ -470,10 +500,60 @@ function PhoneField({
             </div>
             <div className="border-t border-border/60 px-4 py-2">
               <p className="text-[11px] text-muted-foreground">
-                Include country code or we&apos;ll add <span className="font-semibold text-foreground">+91</span> automatically. Press <kbd className="rounded border border-border bg-background px-1 py-0.5 text-[10px]">Enter</kbd> to save.
+                We&apos;ll WhatsApp a 6-digit code to confirm it&apos;s yours. Country code <span className="font-semibold text-foreground">+91</span> is added automatically.
               </p>
             </div>
           </motion.div>
+
+        /* ── Idle: stored-but-unverified, or no number yet ── */
+        ) : phone ? (
+          <motion.div
+            key="unverified"
+            initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}
+            className="rounded-xl border border-amber-500/40 bg-amber-500/5"
+          >
+            <div className="flex items-center gap-2 px-4 py-3">
+              <Phone className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <span className="flex-1 text-sm">{phone}</span>
+              <div className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-0.5">
+                <AlertTriangle className="h-3 w-3 text-amber-500" />
+                <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">Not verified</span>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 border-t border-amber-500/20 px-4 py-2">
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">Not verified — please verify to enable phone login.</p>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => sendOtp(phone)} disabled={busy}
+                  className="rounded-lg bg-primary px-3 py-1 text-[11px] font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                >
+                  {busy ? "Sending…" : "Verify now"}
+                </button>
+                <button
+                  onClick={() => { setValue(""); setMode("editing"); }}
+                  className="rounded-lg border border-border px-3 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                >
+                  Change
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        ) : (
+          <motion.button
+            key="cta"
+            initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}
+            onClick={() => setMode("editing")}
+            className="group flex w-full items-center gap-3 rounded-xl border border-dashed border-primary/40 bg-primary/5 px-4 py-3 text-left transition-all hover:border-primary/70 hover:bg-primary/10"
+          >
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary/20">
+              <Phone className="h-3.5 w-3.5" />
+            </div>
+            <div className="flex-1">
+              <p className="text-sm font-semibold text-primary">Add phone number</p>
+              <p className="text-[11px] text-muted-foreground">Verify via WhatsApp OTP to enable phone login &amp; recovery</p>
+            </div>
+            <ChevronRight className="h-4 w-4 text-primary/60 transition-transform group-hover:translate-x-0.5" />
+          </motion.button>
         )}
       </AnimatePresence>
     </div>
@@ -487,6 +567,7 @@ interface UserData {
   name: string;
   email: string | null;
   phone: string | null;
+  phone_verified?: boolean;
   created_at?: number | null;
   has_passkey?: boolean;
 }
@@ -525,25 +606,47 @@ function ProfileContent() {
     }
   }
 
-  async function savePhone(phone: string) {
-    // Normalise: prepend +91 if no country code
+  // Step 1: stash the (unverified) number and send a WhatsApp OTP.
+  // Returns true so the field advances to code-entry.
+  async function sendPhoneOtp(phone: string): Promise<boolean> {
+    // Normalise: prepend +91 if no country code (server validates too).
     let normalised = phone.trim().replace(/\s/g, "");
     if (normalised && !normalised.startsWith("+")) {
       normalised = "+91" + normalised.replace(/^0+/, "");
     }
     try {
-      const res = await fetch("/api/auth/profile", {
-        method: "PUT", headers: authHeaders(), body: JSON.stringify({ phone: normalised }),
+      const res = await fetch("/api/auth/profile/phone/send-otp", {
+        method: "POST", headers: authHeaders(), body: JSON.stringify({ phone: normalised }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Failed to add phone number");
-      const savedPhone = data.user?.phone ?? normalised;
-      setUser((u) => u ? { ...u, phone: savedPhone } : u);
+      if (!res.ok) throw new Error(data.detail || "Couldn't send the code");
+      // Reflect the stored (unverified) number locally.
+      setUser((u) => u ? { ...u, phone: normalised, phone_verified: false } : u);
+      toast("Verification code sent over WhatsApp");
+      return true;
+    } catch (err: unknown) {
+      toast(err instanceof Error ? err.message : "Couldn't send the code", "error");
+      return false;
+    }
+  }
+
+  // Step 2: confirm the OTP → number becomes verified.
+  async function verifyPhone(token: string): Promise<boolean> {
+    try {
+      const res = await fetch("/api/auth/profile/phone/verify", {
+        method: "POST", headers: authHeaders(), body: JSON.stringify({ token }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Verification failed");
+      const savedPhone = data.phone ?? user?.phone ?? null;
+      setUser((u) => u ? { ...u, phone: savedPhone, phone_verified: true } : u);
       const stored = localStorage.getItem("user");
       if (stored) { try { localStorage.setItem("user", JSON.stringify({ ...JSON.parse(stored), phone: savedPhone })); } catch {} }
-      toast("Phone number added successfully");
+      toast("Phone number verified");
+      return true;
     } catch (err: unknown) {
-      toast(err instanceof Error ? err.message : "Failed to add phone number", "error");
+      toast(err instanceof Error ? err.message : "Verification failed", "error");
+      return false;
     }
   }
 
@@ -687,7 +790,7 @@ function ProfileContent() {
             <div className="space-y-4">
               <EditableField label="Full Name" value={user.name || ""} icon={User} onSave={saveName} />
               <EditableField label="Email Address" value={user.email || "—"} icon={Mail} disabled />
-              <PhoneField phone={user.phone} onSave={savePhone} />
+              <PhoneField phone={user.phone} verified={!!user.phone_verified} onSendOtp={sendPhoneOtp} onVerify={verifyPhone} />
             </div>
             <p className="mt-3 text-[11px] text-muted-foreground">
               Contact <a href="mailto:support@intrynsic.ai" className="text-primary underline-offset-2 hover:underline">support@intrynsic.ai</a> to change locked details.

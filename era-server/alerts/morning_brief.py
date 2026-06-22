@@ -1760,13 +1760,15 @@ def run(user_id: str = None, whatsapp_to: str = None, force: bool = False):
 
 
 def _get_all_users_with_phone() -> list[dict]:
-    """Return all users who have a phone number registered."""
+    """Return all users who have a VERIFIED phone number. Unverified numbers are
+    never sent WhatsApp (the owner must prove control via the profile OTP flow)."""
     try:
         from db.engine import SessionLocal
         from sqlalchemy import text
         with SessionLocal() as s:
             rows = s.execute(text(
-                "SELECT id, phone, name FROM users WHERE phone IS NOT NULL AND phone != ''"
+                "SELECT id, phone, name FROM users "
+                "WHERE phone IS NOT NULL AND phone != '' AND phone_verified IS TRUE"
             )).fetchall()
         return [{"user_id": r[0], "phone": r[1], "name": r[2]} for r in rows]
     except Exception as e:

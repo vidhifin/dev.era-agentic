@@ -13,7 +13,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text,
-    UniqueConstraint, func,
+    UniqueConstraint, func, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -28,6 +28,11 @@ class User(Base):
     name: Mapped[Optional[str]] = mapped_column(String)
     email: Mapped[Optional[str]] = mapped_column(String, unique=True, index=True)
     phone: Mapped[Optional[str]] = mapped_column(String, unique=True, index=True)
+    # A phone is usable for login / WhatsApp ONLY once the owner has proven
+    # control of it via an OTP (set in the profile verify flow). Unverified
+    # numbers are never sent non-OTP WhatsApp and cannot be used to log in.
+    phone_verified: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false"), default=False)
     password_hash: Mapped[Optional[str]] = mapped_column(String)
     created_at: Mapped[Optional[float]] = mapped_column(Float)
     # Access role: 'customer' (default) or 'admin'. Admins get privileged
@@ -41,6 +46,13 @@ class OtpCode(Base):
     phone: Mapped[str] = mapped_column(String, primary_key=True)
     otp: Mapped[Optional[str]] = mapped_column(String)
     expires_at: Mapped[Optional[float]] = mapped_column(Float)
+    # Anti-spam + context tracking. last_sent_at gates a per-number resend
+    # cooldown; send_count caps sends per rolling window; purpose ('login' |
+    # 'verify' | 'reset') stops a code minted for one flow being used in another.
+    last_sent_at: Mapped[Optional[float]] = mapped_column(Float)
+    send_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0"), default=0)
+    purpose: Mapped[Optional[str]] = mapped_column(String)
 
 
 class WebAuthnCredential(Base):

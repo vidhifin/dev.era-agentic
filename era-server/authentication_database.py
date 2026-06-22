@@ -20,6 +20,7 @@ def init_auth_db():
 def _user_dict(u: User):
     return {"id": u.id, "name": u.name, "email": u.email,
             "phone": u.phone, "password_hash": u.password_hash,
+            "phone_verified": bool(getattr(u, "phone_verified", False)),
             "role": getattr(u, "role", None) or "customer"}
 
 
@@ -69,10 +70,31 @@ def set_user_role(email: str, role: str) -> bool:
         return res.rowcount > 0
 
 
-def update_user_phone(user_id: str, phone: str):
+def update_user_phone(user_id: str, phone: str, verified: bool = False):
+    """Set a user's phone. Defaults to UNVERIFIED — the caller marks it verified
+    only after an OTP challenge succeeds (see set_phone_verified)."""
     with SessionLocal() as s:
-        s.execute(update(User).where(User.id == user_id).values(phone=phone))
+        s.execute(update(User).where(User.id == user_id)
+                  .values(phone=phone, phone_verified=verified))
         s.commit()
+
+
+def set_phone_verified(user_id: str, verified: bool = True):
+    """Flip the phone_verified flag (after a successful OTP verification)."""
+    with SessionLocal() as s:
+        s.execute(update(User).where(User.id == user_id)
+                  .values(phone_verified=verified))
+        s.commit()
+
+
+def is_phone_verified(phone: str) -> bool:
+    """True only if some account owns this phone AND has verified it. Used to
+    gate any non-OTP WhatsApp send to a user's number."""
+    if not phone:
+        return False
+    with SessionLocal() as s:
+        u = s.scalar(select(User).where(User.phone == phone))
+        return bool(u and getattr(u, "phone_verified", False))
 
 
 def delete_user(user_id: str):
@@ -92,17 +114,28 @@ def update_user_password(contact: str, new_password_hash: str, is_email: bool):
         s.commit()
 
 
-def set_otp(phone: str, otp: str, expires_at: float):
+def set_otp(phone: str, otp: str, expires_at: float,
+            purpose: str | None = None,
+            last_sent_at: float | None = None,
+            send_count: int = 1):
+    """Upsert the active OTP for a phone, recording anti-spam metadata
+    (last_sent_at / send_count / purpose). One active code per phone."""
     with SessionLocal() as s:
         s.execute(delete(OtpCode).where(OtpCode.phone == phone))
-        s.add(OtpCode(phone=phone, otp=otp, expires_at=expires_at))
+        s.add(OtpCode(phone=phone, otp=otp, expires_at=expires_at,
+                      purpose=purpose, last_sent_at=last_sent_at,
+                      send_count=send_count))
         s.commit()
 
 
 def get_otp(phone: str):
     with SessionLocal() as s:
         o = s.get(OtpCode, phone)
-        return {"otp": o.otp, "expires_at": o.expires_at} if o else None
+        if not o:
+            return None
+        return {"otp": o.otp, "expires_at": o.expires_at,
+                "purpose": o.purpose, "last_sent_at": o.last_sent_at,
+                "send_count": o.send_count or 0}
 
 
 def clear_otp(phone: str):
