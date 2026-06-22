@@ -4,9 +4,10 @@
 
 user:
   name: Mukul
-  # Set this to your Google login email so morning brief uses your chat history
-  # for personalisation. Leave as "default" if not using Google Sign-In.
+  # Set this to your Postgres user UUID (SELECT id FROM users WHERE email = 'you@email.com')
+  # or pass --user-id <uuid> on the command line to override.
   email: "default"
+  user_id: ""   # paste your UUID here to avoid needing --user-id every run
 
 # Morning Briefing
 morning_brief:

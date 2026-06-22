@@ -14,7 +14,7 @@ import json
 import os
 import sys
 from collections import Counter
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 
 import yaml
 
@@ -708,10 +708,11 @@ Write a JSON response (no markdown, no backticks) with these exact keys:
   "momentum_rationale": "1-2 sentences on why momentum picks align with their theme and offering related-sector opportunities.",
   "dips_rationale": "1-2 sentences on why dip candidates match their thesis, including any related-sector plays that are also dipping.",
   "whatsapp_bullets": [
-    "exactly 7 bullet strings (no bullet symbols) — MUST cover: 1 macro, 1 their theme + holdings context, 2 QARP/momentum picks with symbol + key metrics, 1 RELATED-SECTOR opportunity, 1 dip pick with symbol + drop% + PE, 1 watchout or forward-looking pick",
+    "exactly 5 bullet strings (no bullet symbols) — MUST cover: 1 macro or VIX signal, 1 their theme + holdings context, 1 QARP or momentum pick with symbol + key metric, 1 RELATED-SECTOR observation showing strength alongside user's sector of interest, 1 dip pick with symbol + drop% + PE",
     "each bullet max 14 words",
+    "every bullet states a fact or observation — NEVER an action instruction (no buy/sell/skip/wait/entry)",
     "NO generic closing advice or emotional sign-off — every bullet must reference a ticker, metric, or specific market signal",
-    "string1", "string2", "string3", "string4", "string5", "string6", "string7"
+    "string1", "string2", "string3", "string4", "string5"
   ]
 }}
 
@@ -720,9 +721,17 @@ CRITICAL RULES:
 2. Pattern logic: {pattern_str}
 3. If a STRONG PATTERN exists: at least 2 of the 7 WhatsApp bullets must be from that sector or its direct ecosystem.
 4. If NO PATTERN: bullets should reflect a mix of clicked + chatbot-discussed stocks with equal weight.
-5. ALWAYS explain the CONNECTION for related-sector picks.
-   Example: "User clicked IT stocks + searched data centers → flag semiconductor/cloud plays as ecosystem peers."
+5. ALWAYS explain the CONNECTION for related-sector picks — flag ecosystem peers that are showing strength alongside the user's sector of interest.
+   Example: "User clicked realty stocks → flag construction materials / logistics peers that are also moving."
 6. The 7th bullet must be a specific stock or sector callout — never a generic motivational or patience-based closing line.
+7. NEVER use investment-advice language. Forbidden phrases and their allowed replacements:
+   - "buy" / "entry point" / "accumulate" → "worth watching", "worth investigating"
+   - "skip" / "avoid" / "pass on this" → just omit that stock; never tell the user to skip
+   - "wait for X% dip before entry" / "wait for deeper dips" → "down X%, worth investigating"
+   - "add to position" / "hold" / "sell" → not allowed
+   - "dip to enter" / "good entry" / "cheap entry" → "at Xx earnings today"
+   Bullets must state facts (price move, metric, sector link) — not actions.
+8. Do NOT mention the exact interaction-score percentage (e.g. "65% of your pattern") in bullets — say "strong realty interest" or "your realty pattern" instead.
 
 Tone: Smart, warm, direct — like a trusted analyst friend who knows {user_name}'s style.
 Language: Plain simple English. No jargon. Say "fell 5%" not "dipped 4.97%". Say "cheap at 10x earnings" not "PE 10.15x". Numbers are fine but explain them in one breath.
@@ -1260,59 +1269,286 @@ def build_whatsapp(
 
     # ── Use Claude-generated bullets if available ─────────────────────────────
     if bullets and len(bullets) >= 4:
-        bullet_text = "\n".join(f"• {b}" for b in bullets[:7])
-
+        bullet_lines = "\n".join(f"• {b}" for b in bullets[:5])
         return (
-            f"🌅 *Intrynsic Morning Brief — {today_str}*\n"
-            f"Good morning, {user_name}!\n\n"
-            f"{bullet_text}\n\n"
-            f"_Not investment advice._"
+            f"🌅 Morning Brief — {today_str}\n"
+            f"Good morning {user_name}!\n\n"
+            f"Insights aligned with your interests:\n\n"
+            f"{bullet_lines}\n\n"
+            f"Explore more at intrynsic.ai\n\n"
+            f"Not investment advice"
         )
 
     # ── Fallback: rule-based compact brief ───────────────────────────────────
-    lines = [f"🌅 *Intrynsic Morning Brief — {today_str}*", f"Good morning, {user_name}!", ""]
+    fallback_bullets = []
 
     if macro:
-        lines.append("*📊 Macro*")
-        for m in macro[:3]:
-            sign = "+" if m["chg"] >= 0 else ""
-            lines.append(f"  {m['arrow']} {m['label']}: {sign}{m['chg']}%")
-        lines.append("")
-
-    if radar and radar.get("stocks"):
-        src = radar["source"]
-        lines.append("*📊 Your Portfolio*" if src == "portfolio" else "*🔭 Your Radar*")
-        for s in radar["stocks"][:3]:
-            sym  = s["symbol"]
-            pr   = f"₹{s['price']}" if s.get("price") else "—"
-            chg  = s.get("day_chg_pct")
-            chgs = f"{'+' if chg and chg >= 0 else ''}{chg}%" if chg is not None else ""
-            lines.append(f"  • *{sym}* — {pr} {chgs}".strip())
-        lines.append("")
+        m = macro[0]
+        sign = "+" if m["chg"] >= 0 else ""
+        fallback_bullets.append(f"{m['label']} {sign}{m['chg']}% today")
 
     if qarp:
-        lines.append("*🎯 Top QARP Ideas*")
-        for s in qarp[:2]:
-            lines.append(
-                f"  • *{s['symbol']}* ({s.get('sector','?')[:14]}) "
-                f"₹{s['price']} · PE {s['pe']}x · ROE {s['roe']}%"
-            )
-        lines.append("")
+        s = qarp[0]
+        fallback_bullets.append(
+            f"{s['symbol']} ({s.get('sector','?')[:12]}) — "
+            f"PE {s.get('pe','?')}x, ROE {s.get('roe','?')}%"
+        )
+
+    if len(qarp) > 1:
+        s = qarp[1]
+        fallback_bullets.append(
+            f"{s['symbol']} — EPS {s.get('eps_growth','?')}% growth, ROE {s.get('roe','?')}%"
+        )
 
     if dips:
-        lines.append("*📉 Watch List (Dipped Yesterday)*")
-        for s in dips[:2]:
-            chg = s.get("day_change_pct", 0)
-            lines.append(f"  • *{s['symbol']}* {chg}% · PE {s['pe']}x · ROE {s['roe']}%")
-        lines.append("")
+        s = dips[0]
+        chg = s.get("day_change_pct", 0)
+        fallback_bullets.append(
+            f"{s['symbol']} down {abs(chg)}% yesterday — now at {s.get('pe','?')}x earnings"
+        )
 
-    lines.append("_Not investment advice._")
-    return "\n".join(lines)
+    if radar and radar.get("stocks"):
+        r = radar["stocks"][0]
+        chg = r.get("day_chg_pct")
+        chgs = f"{'+' if chg and chg >= 0 else ''}{chg}%" if chg is not None else "—"
+        fallback_bullets.append(f"{r['symbol']} {chgs} today — on your radar")
+
+    bullet_lines = "\n".join(f"• {b}" for b in fallback_bullets[:5])
+    return (
+        f"🌅 Morning Brief — {today_str}\n"
+        f"Good morning {user_name}!\n\n"
+        f"Insights aligned with your interests:\n\n"
+        f"{bullet_lines}\n\n"
+        f"Explore more at intrynsic.ai\n\n"
+        f"Not investment advice"
+    )
+
+
+# ── Activity gate ─────────────────────────────────────────────────────────────
+
+def _working_days_since(d: date) -> int:
+    """Count Mon-Fri days between d (exclusive) and today (inclusive)."""
+    today = date.today()
+    if d >= today:
+        return 0
+    count = 0
+    current = d + timedelta(days=1)
+    while current <= today:
+        if current.weekday() < 5:
+            count += 1
+        current += timedelta(days=1)
+    return count
+
+
+def _last_activity_date(user_id: str) -> date | None:
+    """
+    Return the most recent date the user was active on the platform.
+
+    Live signals (actually written by the app):
+      - chat_sessions.last_active  — updated every chat turn
+      - era_behavioral_traits.updated_at — updated when AI analyses the conversation
+
+    The old tables (era_conversations, era_stock_views, user_search_history)
+    are SQLite migration artifacts and are no longer written to, so we skip them.
+    """
+    try:
+        from db.engine import SessionLocal
+        from sqlalchemy import text
+        from datetime import datetime as _dt
+
+        candidates: list[date] = []
+        with SessionLocal() as s:
+            # Most recent chat session activity
+            row = s.execute(text(
+                "SELECT MAX(last_active) FROM chat_sessions WHERE user_id = :uid"
+            ), {"uid": user_id}).scalar()
+            if row:
+                candidates.append(_dt.fromtimestamp(float(row)).date())
+
+            # Long-term memory / behavioral traits update
+            row = s.execute(text(
+                "SELECT updated_at FROM era_behavioral_traits WHERE user_id = :uid"
+            ), {"uid": user_id}).scalar()
+            if row:
+                candidates.append(_dt.fromtimestamp(float(row)).date())
+
+        if candidates:
+            result = max(candidates)
+            print(f"[morning_brief] Last activity signals: {candidates} → {result}", flush=True)
+            return result
+        return None
+    except Exception as e:
+        print(f"[morning_brief] Activity check error: {e}", flush=True)
+        return None
+
+
+def _already_sent_today(user_id: str) -> bool:
+    """True if a non-dry_run brief was already sent today for this user."""
+    try:
+        from db.engine import SessionLocal
+        from sqlalchemy import text
+        with SessionLocal() as s:
+            row = s.execute(text("""
+                SELECT id FROM morning_briefs
+                WHERE user_id = :uid
+                  AND DATE(sent_at AT TIME ZONE 'UTC') = CURRENT_DATE
+                  AND status != 'dry_run'
+                LIMIT 1
+            """), {"uid": user_id}).fetchone()
+        return row is not None
+    except Exception as e:
+        print(f"[morning_brief] Already-sent check error: {e}", flush=True)
+        return False
+
+
+def _should_send_brief(user_id: str) -> str:
+    """
+    Returns one of:
+      'send'     — user was active on the last working day; proceed with regular brief
+      'reengage' — user has been away 5+ working days; send performance recap
+      'skip'     — no activity ever, or already sent today, or inactive 2-4 days
+    """
+    if _already_sent_today(user_id):
+        print("[morning_brief] Already sent today — skip", flush=True)
+        return "skip"
+
+    last_active = _last_activity_date(user_id)
+    if last_active is None:
+        print("[morning_brief] No activity on record — skip", flush=True)
+        return "skip"
+
+    days_away = _working_days_since(last_active)
+    print(f"[morning_brief] Last activity: {last_active} ({days_away} working days ago)", flush=True)
+
+    if days_away >= 5:
+        return "reengage"
+    if days_away <= 1:   # active today or yesterday
+        return "send"
+    return "skip"        # 2-4 days — wait until they return
+
+
+# ── Re-engagement brief ────────────────────────────────────────────────────────
+
+def _get_last_brief_picks(user_id: str) -> dict:
+    """Fetch the most recent brief's picks and sent_at timestamp."""
+    try:
+        from db.engine import SessionLocal
+        from sqlalchemy import text
+        with SessionLocal() as s:
+            row = s.execute(text("""
+                SELECT picks, sent_at FROM morning_briefs
+                WHERE user_id = :uid AND status != 'dry_run'
+                ORDER BY sent_at DESC LIMIT 1
+            """), {"uid": user_id}).fetchone()
+        if row:
+            return {"picks": row[0] or {}, "sent_at": row[1]}
+    except Exception as e:
+        print(f"[morning_brief] Last brief fetch error: {e}", flush=True)
+    return {}
+
+
+def _build_reengagement_bullets(user_id: str) -> list[str]:
+    """
+    Compare the stocks from the last brief against today's price.
+    Returns up to 5 performance strings for the template.
+    """
+    last = _get_last_brief_picks(user_id)
+    if not last:
+        return ["Markets kept moving — here's what's new today"]
+
+    picks = last.get("picks", {})
+    sent_at = last.get("sent_at")
+    all_symbols = []
+    for section in ("qarp", "momentum", "dips"):
+        all_symbols += [s for s in (picks.get(section) or []) if s]
+    all_symbols = list(dict.fromkeys(all_symbols))[:6]  # dedup, keep order
+
+    if not all_symbols or sent_at is None:
+        return ["Markets kept moving — here's what's new today"]
+
+    try:
+        sent_date = sent_at.date() if hasattr(sent_at, "date") else date.fromisoformat(str(sent_at)[:10])
+    except Exception:
+        return ["Markets kept moving — here's what's new today"]
+
+    try:
+        from db_connection import get_db
+        db = get_db()
+        ph = ",".join(["?" for _ in all_symbols])
+
+        then_rows = db.execute(f"""
+            SELECT symbol, close FROM prices
+            WHERE symbol IN ({ph})
+              AND date = (
+                  SELECT MAX(date) FROM prices
+                  WHERE symbol = prices.symbol AND date <= ?
+              )
+        """, all_symbols + [str(sent_date)]).fetchall()
+
+        now_rows = db.execute(f"""
+            SELECT symbol, close FROM prices
+            WHERE symbol IN ({ph})
+              AND date = (
+                  SELECT MAX(date) FROM prices
+                  WHERE symbol = prices.symbol
+              )
+        """, all_symbols).fetchall()
+    except Exception as e:
+        print(f"[morning_brief] Re-engagement price fetch error: {e}", flush=True)
+        return ["Markets kept moving — here's what's new today"]
+
+    then_price = {r[0]: float(r[1]) for r in then_rows if r[1]}
+    now_price  = {r[0]: float(r[1]) for r in now_rows if r[1]}
+
+    bullets: list[str] = []
+    for sym in all_symbols:
+        t = then_price.get(sym)
+        n = now_price.get(sym)
+        if t and n and t > 0:
+            chg = round((n - t) / t * 100, 1)
+            sign = "+" if chg >= 0 else ""
+            direction = "up" if chg >= 0 else "down"
+            bullets.append(f"{sym} {direction} {sign}{chg}% since last brief")
+        if len(bullets) >= 4:
+            break
+
+    if not bullets:
+        bullets.append("Markets kept moving — here's what's new today")
+
+    # pad to 5 if needed
+    days_away = _working_days_since(sent_date)
+    bullets.insert(0, f"You've been away {days_away} days — here's what changed")
+    return bullets[:5]
+
+
+def _send_reengagement(user_id: str, name: str, whatsapp_to: str | None, cfg: dict) -> None:
+    """Build and send a re-engagement WhatsApp brief via template."""
+    from alerts.notifier import send_whatsapp_template
+    today_str = date.today().strftime("%d %b %Y")
+    bullets   = _build_reengagement_bullets(user_id)
+    # Pad to exactly 5
+    while len(bullets) < 5:
+        bullets.append("Explore more at intrynsic.ai")
+
+    params = [today_str, name] + bullets[:5]   # {{1}}..{{7}}
+    wa_to  = whatsapp_to or os.getenv("ALERT_WHATSAPP_TO", "")
+    ok = send_whatsapp_template(params, to=wa_to)
+
+    status = "sent" if ok else "failed"
+    wa_text = (
+        f"🌅 Morning Brief — {today_str}\n"
+        f"Good morning {name}!\n\n"
+        f"Insights aligned with your interests:\n\n"
+        + "\n".join(f"• {b}" for b in bullets[:5])
+        + "\n\nExplore more at intrynsic.ai\n\nNot investment advice"
+    )
+    _log_brief_to_db(user_id, {"dna_label": "re-engagement"}, wa_text, [], [], [], status)
+    print(f"[morning_brief] Re-engagement brief {status}", flush=True)
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
-def run(user_id: str = None, whatsapp_to: str = None):
+def run(user_id: str = None, whatsapp_to: str = None, force: bool = False):
     cfg  = load_cfg()
     mb   = cfg["morning_brief"]
 
@@ -1320,9 +1556,24 @@ def run(user_id: str = None, whatsapp_to: str = None):
 
     # ── User name + ID ────────────────────────────────────────────────────────
     if not user_id:
-        user_id = cfg.get("user", {}).get("email", "default")
+        user_cfg = cfg.get("user", {})
+        user_id  = user_cfg.get("user_id") or user_cfg.get("email") or "default"
     name = _get_user_name(cfg, user_id)
     print(f"[morning_brief] User name: {name}  (id={user_id[:8]})")
+
+    # ── Activity gate ─────────────────────────────────────────────────────────
+    if not force:
+        decision = _should_send_brief(user_id)
+        if decision == "skip":
+            print("[morning_brief] Activity gate: skip — no brief sent", flush=True)
+            return
+        if decision == "reengage":
+            print("[morning_brief] Activity gate: re-engagement mode", flush=True)
+            _send_reengagement(user_id, name, whatsapp_to, cfg)
+            return
+        print("[morning_brief] Activity gate: send — proceeding", flush=True)
+    else:
+        print("[morning_brief] Activity gate: bypassed (--force)", flush=True)
 
     # ── Macro ─────────────────────────────────────────────────────────────────
     macro = []
@@ -1416,26 +1667,65 @@ def run(user_id: str = None, whatsapp_to: str = None):
 
     wa_status = "skipped"
     if mb["delivery"]["whatsapp"]:
-        print("[morning_brief] Sending WhatsApp…")
-        ok = send_whatsapp(wa_text, to=whatsapp_to)
+        print("[morning_brief] Sending WhatsApp via template…")
+        from alerts.notifier import send_whatsapp_template
+        today_str    = date.today().strftime("%d %b %Y")
+        tpl_bullets  = (narrative.get("whatsapp_bullets") or [])[:5]
+        while len(tpl_bullets) < 5:
+            tpl_bullets.append("Explore more at intrynsic.ai")
+        tpl_params = [today_str, name] + tpl_bullets   # {{1}}..{{7}}
+        ok = send_whatsapp_template(tpl_params, to=whatsapp_to)
         wa_status = "sent" if ok else "failed"
         if not ok:
             print(
-                "[morning_brief] ⚠️  WhatsApp FAILED — common causes:\n"
-                "  1. Plivo 24-hr session expired: send a WhatsApp message FROM your number\n"
-                "     TO the Plivo sandbox number to reopen the session window.\n"
+                "[morning_brief] ⚠️  WhatsApp template FAILED — common causes:\n"
+                "  1. Template 'morning_brief' not approved in Plivo console\n"
                 "  2. ALERT_WHATSAPP_TO must include country code, e.g. +919876543210\n"
                 "  3. Verify PLIVO_AUTH_ID, PLIVO_AUTH_TOKEN, PLIVO_WHATSAPP_FROM in .env\n"
+                "  4. PLIVO_MORNING_BRIEF_TEMPLATE_NAME must match the approved template name\n"
             )
 
     _log_brief_to_db(user_id, narrative, wa_text, qarp, momentum, dips, wa_status)
     print(f"[morning_brief] Done — {datetime.now().strftime('%H:%M:%S')}")
 
 
+def _get_all_users_with_phone() -> list[dict]:
+    """Return all users who have a phone number registered."""
+    try:
+        from db.engine import SessionLocal
+        from sqlalchemy import text
+        with SessionLocal() as s:
+            rows = s.execute(text(
+                "SELECT id, phone, name FROM users WHERE phone IS NOT NULL AND phone != ''"
+            )).fetchall()
+        return [{"user_id": r[0], "phone": r[1], "name": r[2]} for r in rows]
+    except Exception as e:
+        print(f"[morning_brief] Failed to fetch users: {e}", flush=True)
+        return []
+
+
+def run_all(force: bool = False) -> None:
+    """
+    Production entry point — loops every user with a phone number,
+    checks the activity gate for each, and sends to their own number.
+    """
+    users = _get_all_users_with_phone()
+    print(f"[morning_brief] run_all: {len(users)} users with phone numbers", flush=True)
+    for u in users:
+        print(f"\n[morning_brief] ── Processing user {u['user_id'][:8]} ({u['name']}) ──", flush=True)
+        run(user_id=u["user_id"], whatsapp_to=u["phone"], force=force)
+
+
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("--user-id", default=None, help="Postgres user UUID")
-    ap.add_argument("--phone",   default=None, help="WhatsApp recipient e.g. +919148942902")
+    ap.add_argument("--user-id", default=None, help="Single Postgres user UUID (omit for all users)")
+    ap.add_argument("--phone",   default=None, help="Override WhatsApp recipient (single-user mode only)")
+    ap.add_argument("--force",   action="store_true", help="Bypass activity gate and dedup check")
+    ap.add_argument("--all",     action="store_true", help="Send to all users with a phone number")
     a = ap.parse_args()
-    run(user_id=a.user_id, whatsapp_to=a.phone)
+
+    if a.all:
+        run_all(force=a.force)
+    else:
+        run(user_id=a.user_id, whatsapp_to=a.phone, force=a.force)

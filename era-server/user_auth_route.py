@@ -151,80 +151,68 @@ def log_auth(message: str, is_error: bool = False):
     except Exception as e:
         print(f"Failed to write to log file: {e}")
 
-def get_plivo_client():
-    try:
-        import plivo
-        auth_id = os.getenv("PLIVO_AUTH_ID")
-        auth_token = os.getenv("PLIVO_AUTH_TOKEN")
-        if not auth_id or not auth_token:
-            return None
-        return plivo.RestClient(auth_id, auth_token)
-    except ImportError:
-        log_auth("[Auth] Plivo package not installed.", is_error=True)
-        return None
 
-def send_plivo_sms(phone: str, otp: str):
-    """Send OTP via Plivo WhatsApp Business API using the Plivo Python SDK."""
+def send_whatsapp_otp(phone: str, otp: str):
+    """Send OTP via Plivo WhatsApp using a pre-approved template.
+    Template messages work for first-time users — no prior session required.
+    Env vars needed:
+      PLIVO_AUTH_ID, PLIVO_AUTH_TOKEN  — Plivo credentials
+      PLIVO_WHATSAPP_FROM              — your Plivo WhatsApp sender number (e.g. +1XXXXXXXXXX)
+      PLIVO_WHATSAPP_TEMPLATE_NAME     — approved template name (e.g. otp_verification)
+      PLIVO_WHATSAPP_TEMPLATE_LANG     — template language code (default: en_US)
+    """
     auth_id       = os.getenv("PLIVO_AUTH_ID", "").strip()
     auth_token    = os.getenv("PLIVO_AUTH_TOKEN", "").strip()
-    src_raw       = os.getenv("PLIVO_WHATSAPP_FROM", "+919981421683").strip()
-    template_name = os.getenv("PLIVO_WA_TEMPLATE_NAME", "").strip()
+    src_number    = os.getenv("PLIVO_WHATSAPP_FROM", "").strip()
+    template_name = os.getenv("PLIVO_WHATSAPP_TEMPLATE_NAME", "").strip()
+    template_lang = os.getenv("PLIVO_WHATSAPP_TEMPLATE_LANG", "en_US").strip()
 
     if not auth_id or not auth_token:
         log_auth("[Auth] Plivo credentials not configured — dev-mode console OTP", is_error=True)
         print("\n" + "=" * 50)
-        print(f"📱 MOCK WHATSAPP OTP TO: {phone}")
-        print(f"🔐 OTP: \033[92m{otp}\033[0m")
+        print(f"MOCK WHATSAPP OTP TO: {phone}")
+        print(f"OTP: {otp}")
         print("=" * 50 + "\n")
         return
 
-    if not src_raw.startswith("+"):
-        src_raw = "+" + src_raw
+    if not template_name:
+        log_auth("[Auth] PLIVO_WHATSAPP_TEMPLATE_NAME not set — cannot send WhatsApp OTP", is_error=True)
+        return
+
     dst_number = phone if phone.startswith("+") else "+91" + phone.lstrip("0")
 
     try:
-        import plivo
-        client = plivo.RestClient(auth_id, auth_token)
+        import requests as _requests
+        log_auth(f"[Auth] Sending WhatsApp OTP to {dst_number} via template '{template_name}'...")
+        payload = {
+            "src": src_number,
+            "dst": dst_number,
+            "type": "whatsapp",
+            "template": {
+                "name": template_name,
+                "language": template_lang,
+                "components": [
+                    {
+                        "type": "body",
+                        "parameters": [{"type": "text", "text": otp}],
+                    }
+                ],
+            },
+        }
+        resp = _requests.post(
+            "https://api.plivo.com/v1/Account/{}/Message/".format(auth_id),
+            json=payload,
+            auth=(auth_id, auth_token),
+            timeout=10,
+        )
+        if not resp.ok:
+            log_auth(f"[Auth] Plivo WhatsApp error body: {resp.text}", is_error=True)
+        resp.raise_for_status()
+        response = resp.json()
+        log_auth(f"[Auth] Plivo WhatsApp response: {response}")
 
-        if template_name:
-            from plivo.utils.template import Template
-            template_lang = os.getenv("PLIVO_WA_TEMPLATE_LANG", "en_US").strip()
-            # Build a Template, then override .components with plain dicts.
-            # Workaround for plivo SDK v4.x: messages.create only does a shallow
-            # template.__dict__, leaving nested Component/Parameter objects
-            # unserialisable ("Object of type Component is not JSON serializable").
-            tmpl = Template(name=template_name, language=template_lang)
-            tmpl.components = [
-                {
-                    "type": "body",
-                    "parameters": [{"type": "text", "text": otp}],
-                }
-            ]
-            log_auth(f"[Auth] Sending WhatsApp template OTP ({template_name}, {template_lang}) to {dst_number}...")
-            response = client.messages.create(
-                src=src_raw,
-                dst=dst_number,
-                type_="whatsapp",
-                template=tmpl,
-            )
-        else:
-            log_auth(f"[Auth] Sending WhatsApp free-form OTP to {dst_number}...")
-            response = client.messages.create(
-                src=src_raw,
-                dst=dst_number,
-                type_="whatsapp",
-                text=(
-                    f"Your ERA AI verification code is {otp}. "
-                    f"It expires in 5 minutes. Do not share it with anyone."
-                ),
-            )
-
-        log_auth(f"[Auth] Plivo SDK response: {response}")
-
-    except ImportError:
-        log_auth("[Auth] Plivo SDK not installed — run: pip install plivo", is_error=True)
     except Exception as exc:
-        log_auth(f"[Auth] Plivo error: {exc}", is_error=True)
+        log_auth(f"[Auth] Plivo WhatsApp error: {exc}", is_error=True)
 
 def _email_layout(inner_html: str) -> str:
     """Shared branded wrapper (header + footer) for all ERA transactional emails."""
@@ -551,7 +539,7 @@ def send_otp(req: PhoneRequest, background_tasks: BackgroundTasks):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
         
-    background_tasks.add_task(send_plivo_sms, phone, otp)
+    background_tasks.add_task(send_whatsapp_otp, phone, otp)
     return {"message": "OTP sent successfully"}
 
 @router.post("/verify-otp")
@@ -617,7 +605,7 @@ def forgot_password(req: ForgotPasswordRequest, background_tasks: BackgroundTask
         raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
 
     if req.type == "phone":
-        background_tasks.add_task(send_plivo_sms, contact, otp)
+        background_tasks.add_task(send_whatsapp_otp, contact, otp)
     else:
         background_tasks.add_task(send_resend_email, contact, otp)
 
