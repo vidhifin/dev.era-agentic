@@ -56,6 +56,21 @@ def get_google_client_id():
     return {"client_id": client_id, "configured": bool(client_id)}
 
 
+@router.get("/api/config/voice")
+def get_voice_config():
+    """Voice-agent public config, resolved at RUNTIME from the backend env.
+
+    The voice public key + assistant id are fetched here rather than baked in as
+    NEXT_PUBLIC_* at build time — a single Next build serves both dev and prod,
+    and the dev build pipeline doesn't inject NEXT_PUBLIC_* (that's why the key
+    went missing). Values are read from NEXT_PUBLIC_VAPI_* (the names already in
+    the env) with un-prefixed fallbacks. The provider name is never returned."""
+    public_key   = os.getenv("NEXT_PUBLIC_VAPI_PUBLIC_KEY")   or os.getenv("VAPI_PUBLIC_KEY", "")
+    assistant_id = os.getenv("NEXT_PUBLIC_VAPI_ASSISTANT_ID") or os.getenv("VAPI_ASSISTANT_ID", "")
+    return {"public_key": public_key, "assistant_id": assistant_id,
+            "configured": bool(public_key and assistant_id)}
+
+
 @router.post("/auth/google/verify")
 async def verify_google_credential(req: CredentialPayload, response: Response):
     """

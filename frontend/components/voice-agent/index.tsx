@@ -54,18 +54,21 @@ function activeBars(t: number, vol: number): number[] {
 
 let vapiInstance: Vapi | null = null
 
-function getVapi(): Vapi | null {
+// The public key is resolved at RUNTIME (see /api/config/voice) and passed in,
+// so it never needs to be baked into the build. Once instantiated, later calls
+// can omit the key and reuse the singleton.
+function getVapi(publicKey = ''): Vapi | null {
   if (typeof window === 'undefined') return null
   if (!vapiInstance) {
-    const key = process.env.NEXT_PUBLIC_VAPI_PUBLIC_KEY
-    if (!key) {
-      console.error('[VoiceAgent] NEXT_PUBLIC_VAPI_PUBLIC_KEY not set in .env.local')
-      return null
-    }
-    vapiInstance = new Vapi(key)
+    if (!publicKey) return null
+    vapiInstance = new Vapi(publicKey)
   }
   return vapiInstance
 }
+
+// Generic, partner-agnostic message shown to users. The specific reason
+// (missing key, provider error, etc.) is only ever logged to the console.
+const VOICE_UNAVAILABLE = 'Voice agent is temporarily unavailable. Please try again later.'
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -82,6 +85,8 @@ export function VoiceAgent() {
   const [aiText, setAiText]         = useState('')   // AI final response text
   const [firstName, setFirstName]   = useState('YOU') // PRIMARY ASSET label = user's first name
   const [authed, setAuthed]         = useState(false) // voice agent only shows once logged in
+  // Voice public key + assistant id, fetched at runtime (build-independent).
+  const [voiceCfg, setVoiceCfg]     = useState<{ publicKey: string; assistantId: string } | null>(null)
 
   // Detect login state from localStorage; re-check on every route change
   // (covers login redirect → dashboard and logout → public pages)
@@ -96,6 +101,25 @@ export function VoiceAgent() {
       setAuthed(false)
     }
   }, [pathname])
+
+  // Fetch the voice config at runtime (once logged in). Keeps provider keys out
+  // of the build; failures are logged, never surfaced with a partner name.
+  useEffect(() => {
+    if (!authed || voiceCfg) return
+    let cancelled = false
+    fetch('/api/config/voice')
+      .then(r => r.json())
+      .then(d => {
+        if (cancelled) return
+        if (d?.public_key && d?.assistant_id) {
+          setVoiceCfg({ publicKey: d.public_key, assistantId: d.assistant_id })
+        } else {
+          console.error('[VoiceAgent] voice config incomplete — missing public key or assistant id')
+        }
+      })
+      .catch(e => console.error('[VoiceAgent] failed to load voice config:', e))
+    return () => { cancelled = true }
+  }, [authed, voiceCfg])
 
   const timeoutRef     = useRef<ReturnType<typeof setTimeout> | null>(null)
   const navEndTimerRef   = useRef<NodeJS.Timeout | null>(null)
@@ -121,7 +145,8 @@ export function VoiceAgent() {
       setState(prev => {
         if (prev === 'loading') {
           getVapi()?.stop()
-          setError('Could not connect — mic blocked or voice provider unavailable. Check mic permissions and that MiniMax is configured in your Vapi dashboard.')
+          console.error('[VoiceAgent] connect timeout — mic blocked or voice provider unavailable')
+          setError('Could not connect. Please check your microphone permissions and try again.')
           return 'open'
         }
         return prev
@@ -154,7 +179,8 @@ export function VoiceAgent() {
   // ── Vapi event listeners ─────────────────────────────────────────────────────
 
   useEffect(() => {
-    const vapi = getVapi()
+    if (!voiceCfg) return
+    const vapi = getVapi(voiceCfg.publicKey)
     if (!vapi) return
 
     const onCallStart = () => {
@@ -203,23 +229,10 @@ export function VoiceAgent() {
 
     const onError = (e: unknown) => {
       clearConnectTimeout()
-      console.error('[VoiceAgent] Vapi error:', e)
-
-      let msg = 'Connection failed. Please try again.'
-      if (e && typeof e === 'object') {
-        const err = e as Record<string, unknown>
-        if (typeof err.message === 'string') msg = err.message
-        else if (err.error && typeof err.error === 'object') {
-          const inner = err.error as Record<string, unknown>
-          if (typeof inner.message === 'string') msg = inner.message
-          else if (inner.message && typeof inner.message === 'object') {
-            const m = inner.message as Record<string, unknown>
-            if (typeof m.msg === 'string') msg = m.msg
-          }
-        }
-      }
-
-      setError(msg)
+      // Log the full provider error for debugging; show the user a generic,
+      // partner-agnostic message (never leak the provider name).
+      console.error('[VoiceAgent] voice session error:', e)
+      setError('Something went wrong with the voice session. Please try again.')
       setState('open')
     }
 
@@ -324,22 +337,25 @@ export function VoiceAgent() {
       vapi.off('error',        onError)
       vapi.off('message',      onMessage as Parameters<typeof vapi.off>[1])
     }
-  }, [router, clearConnectTimeout])
+  }, [router, clearConnectTimeout, voiceCfg])
 
   // ── Start / stop call ────────────────────────────────────────────────────────
 
   const toggleCall = useCallback(async () => {
-    const vapi = getVapi()
-    if (!vapi) {
-      setError('Voice agent is not configured. Missing Vapi Public Key.')
+    if (!voiceCfg || !voiceCfg.publicKey || !voiceCfg.assistantId) {
+      console.error('[VoiceAgent] voice config not available (public key / assistant id missing)')
+      setError(VOICE_UNAVAILABLE)
       return
     }
 
-    const assistantId = process.env.NEXT_PUBLIC_VAPI_ASSISTANT_ID
-    if (!assistantId) {
-      setError('Voice agent is not configured. Set NEXT_PUBLIC_VAPI_ASSISTANT_ID in .env.local.')
+    const vapi = getVapi(voiceCfg.publicKey)
+    if (!vapi) {
+      console.error('[VoiceAgent] failed to initialise voice client')
+      setError(VOICE_UNAVAILABLE)
       return
     }
+
+    const assistantId = voiceCfg.assistantId
 
     // Stop if already running
     if (state === 'active' || state === 'loading') {
@@ -364,7 +380,7 @@ export function VoiceAgent() {
       setError('Could not start the voice session. Please try again.')
       setState('open')
     }
-  }, [state, pathname, clearConnectTimeout, startConnectTimeout])
+  }, [state, pathname, clearConnectTimeout, startConnectTimeout, voiceCfg])
 
   // ── Open / close overlay ─────────────────────────────────────────────────────
 

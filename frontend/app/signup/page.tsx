@@ -6,18 +6,7 @@ import { useRouter } from "next/navigation";
 import Script from "next/script";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { enterGuest } from "@/lib/guest";
-
-// Normalize an Indian mobile number to +91XXXXXXXXXX (see login page for rules).
-function normalizeIndianPhone(raw: string): string {
-  const hadPlus = raw.trimStart().startsWith("+");
-  let d = raw.replace(/\D/g, "");
-  if (hadPlus) return "+" + d;
-  d = d.replace(/^0+/, "");
-  if (d.startsWith("91") && d.length === 12) return "+" + d;
-  if (d.length > 10) return "+91" + d.slice(-10);
-  if (d.length === 10) return "+91" + d;
-  return d;
-}
+import { PhoneInput } from "@/components/phone-input";
 
 /* ─────────────────────────────────────────────
    Types
@@ -607,15 +596,7 @@ export default function SignupPage() {
                     ) : (
                       <div>
                         <label style={{ display: "block", fontFamily: "'DM Mono', monospace", fontSize: "10px", color: "var(--muted-foreground)", letterSpacing: "0.2em", textTransform: "uppercase", marginBottom: "8px" }}>Phone Number</label>
-                        <div style={{ position: "relative" }}>
-                          <svg style={{ position: "absolute", left: "14px", top: "50%", transform: "translateY(-50%)", opacity: 0.55 }} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="oklch(0.80 0.155 82)" strokeWidth="1.5">
-                            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
-                          </svg>
-                          <input type="tel" placeholder="+919876543210" value={form.phone}
-                            onChange={(e) => setForm({ ...form, phone: normalizeIndianPhone(e.target.value) })}
-                            onFocus={() => setFocused("phone")} onBlur={() => setFocused(null)}
-                            style={inputStyle("phone")} required />
-                        </div>
+                        <PhoneInput value={form.phone} onChange={(e164) => setForm({ ...form, phone: e164 })} />
                       </div>
                     )}
 
