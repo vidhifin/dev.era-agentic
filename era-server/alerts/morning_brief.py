@@ -1712,7 +1712,7 @@ def run_all(force: bool = False) -> None:
     users = _get_all_users_with_phone()
     print(f"[morning_brief] run_all: {len(users)} users with phone numbers", flush=True)
     for u in users:
-        print(f"\n[morning_brief] ── Processing user {u['user_id'][:8]} ({u['name']}) ──", flush=True)
+        print(f"\n[morning_brief] -- Processing user {u['user_id'][:8]} ({u['name']}) --", flush=True)
         run(user_id=u["user_id"], whatsapp_to=u["phone"], force=force)
 
 
