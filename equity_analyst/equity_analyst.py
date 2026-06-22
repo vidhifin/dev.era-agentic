@@ -2913,17 +2913,27 @@ class DDMModel:
 
     def run(self) -> ValuationResult:
         ext  = self.ext
-        dps  = ext.dividend_per_share()
+        # Dividend base: payout % × EPS — captures interim + final dividends paid across
+        # the year (not just a single declared figure). Fall back to the latest declared
+        # annual DPS only when the payout ratio is unavailable.
+        _payout = ext.latest('profit_loss', 'Dividend Payout %') or \
+                  ext.latest('ratios', 'Dividend Payout %') or 0
+        _eps_ddm = ext.eps()
+        if _payout and _payout > 0 and _eps_ddm and _eps_ddm > 0:
+            dps = _eps_ddm * _payout / 100.0
+            dps_source = "Dividend payout × EPS (full-year basis)"
+        else:
+            dps = ext.dividend_per_share()
+            dps_source = "Latest declared annual dividend"
         beta = self.o.get('beta', ext.infer_beta(self.ctype))
         ke   = self.o.get('ke', INDIA_RISK_FREE_RATE + beta * INDIA_MARKET_PREMIUM)
         px   = ext.km.get('current_price', 0)
 
         if dps <= 0:
-            reason = ('No dividend data available — corporate_actions empty and '
-                      'dividend yield not in key metrics. '
-                      'Run: python3 india_market.py --dividends  to populate. '
-                      'Use P/B + Excess Return as the primary bank valuation.')
-            print(f"[DDM] Skipped: {reason}")
+            reason = ('No dividend history is available for this company, so the '
+                      'dividend discount model was not applied.')
+            print("[DDM] Skipped: no dividend data (corporate_actions empty / no yield); "
+                  "use P/B + Excess Return for banks.")
             return ValuationResult('DDM', 0, px,
                 {'Note': f'DDM not run — {reason}',
                  '_skipped': True, '_skip_reasons': [reason]})
@@ -2944,13 +2954,6 @@ class DDMModel:
         else:
             g_method = "Historical DPS CAGR (actual declared dividends)"
 
-        # DPS source label
-        hist = ext._actual_dps_history()
-        if hist:
-            latest_fy = max(hist.keys())
-            dps_source = f"Actual declared — FY{latest_fy} (corporate_actions / yfinance)"
-        else:
-            dps_source = "Estimated (dividend yield × price or EPS × payout%)"
 
         if ke <= g:
             reason = (f'Ke ({ke*100:.1f}%) ≤ g ({g*100:.1f}%) even after sustainable-growth '

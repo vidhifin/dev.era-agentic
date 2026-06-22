@@ -573,7 +573,7 @@ def _result_to_dict(r) -> dict:
 # ── Shared valuation cache (company-level; same for all users) ────────────────
 # Bump this whenever the valuation ENGINE changes (formulas, EBITDA basis, etc.)
 # so every cached result is invalidated and recomputed on the next request.
-_VAL_CACHE_VERSION = "v6-c9-newbiz-iv-2026-06-18"
+_VAL_CACHE_VERSION = "v7-ddm-payout-eps-2026-06-22"
 
 
 def _val_assumptions_key(req) -> str:
