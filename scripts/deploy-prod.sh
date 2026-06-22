@@ -31,7 +31,7 @@ done
 echo "▶ Deploy $ENVNAME  (branch=$BRANCH, mode=$MODE, clean=$CLEAN)"
 
 # 1) disk-space guard — npm install needs ~1GB; a full disk causes partial extracts
-USE=$(df --output=pcent "$CHECKOUT" | tail -1 | tr -dc '0-9')
+USE=$(df -P "$CHECKOUT" 2>/dev/null | awk 'NR==2{gsub("%","",$5); print $5}')
 echo "  disk: ${USE}% used"
 if [ "${USE:-0}" -ge 92 ]; then
   echo "  ✖ Disk ${USE}% full — free space first (npm install needs headroom)."; exit 1
