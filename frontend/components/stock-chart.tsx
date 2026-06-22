@@ -84,8 +84,13 @@ function ChartTooltip({ active, payload }: any) {
       {p.high != null && <Row label="High" value={rs(p.high)} />}
       {p.low != null && <Row label="Low" value={rs(p.low)} />}
       <Row label="Volume" value={fmtVolume(p.volume)} />
-      {p.pe != null && <Row label="P/E" value={`${p.pe}x`} />}
+      {p.pe != null && <Row label={p.peFallback ? "P/E*" : "P/E"} value={`${p.pe}x`} />}
       {p.eps != null && <Row label="EPS" value={`₹${p.eps}`} />}
+      {p.peFallback && (
+        <div className="mt-1 border-t border-border pt-1 text-[11px] leading-snug text-muted-foreground">
+          *EPS was negative this period — P/E uses the last positive EPS{p.epsForPe != null ? ` (₹${p.epsForPe})` : ""}.
+        </div>
+      )}
       {p.action && (
         <div className="mt-1 border-t border-border pt-1">
           <Row label="Action" value={p.action.label} accent />
@@ -151,6 +156,20 @@ export function StockChart({ data, name = "Price", showPE = false, marketCap, be
       }
     }
 
+    // Split the P/E series: solid where P/E is real, dashed where it was computed
+    // from the last positive EPS (reported EPS negative). Boundary points are added
+    // to both series so the solid and dashed stretches join up.
+    for (const d of sampled) {
+      const fb = !!d.peFallback && d.pe != null;
+      d.peSolid = (!fb && d.pe != null) ? d.pe : null;
+      d.peDash = fb ? d.pe : null;
+    }
+    for (let i = 1; i < sampled.length; i++) {
+      const cur = sampled[i], prev = sampled[i - 1];
+      if (cur.peFallback && cur.pe != null && !prev.peFallback && prev.pe != null) prev.peDash = prev.pe; // entering loss
+      if (!cur.peFallback && cur.pe != null && prev.peFallback) cur.peDash = cur.pe;                       // recovering
+    }
+
     const fmt = (val: string) => {
       const dt = new Date(val);
       if (activeRange === "1W" || activeRange === "1M")
@@ -181,7 +200,7 @@ export function StockChart({ data, name = "Price", showPE = false, marketCap, be
     const last = sampled[sampled.length - 1] || {};
     const stats = [
       [["Open", rs(last.open)], ["High", rs(last.high)], ["Low", rs(last.low)]],
-      [["Vol", fmtVolume(last.volume)], ["P/E", last.pe != null && last.pe > 0 ? `${last.pe}x` : "—"], ["Mkt Cap", marketCap != null && marketCap !== "" ? `₹${marketCap}` : "—"]],
+      [["Vol", fmtVolume(last.volume)], ["P/E", last.peFallback ? "—" : (last.pe != null && last.pe > 0 ? `${last.pe}x` : "—")], ["Mkt Cap", marketCap != null && marketCap !== "" ? `₹${marketCap}` : "—"]],
       [["52W H", rs(wk52H)], ["52W L", rs(wk52L)], ["Avg Vol", fmtVolume(avgVol)]],
       [["Yield", "—"], ["Beta", beta != null && beta !== "" && beta !== "-" ? Number(beta).toFixed(2) : "—"], ["EPS (FY)", last.eps != null && last.eps > 0 ? `₹${last.eps}` : "—"]],
     ];
@@ -310,8 +329,14 @@ export function StockChart({ data, name = "Price", showPE = false, marketCap, be
             />
             {showPE && hasPe && (
               <Line
-                yAxisId="pe" type="monotone" dataKey="pe" stroke={PE_COLOR} strokeWidth={1.6}
-                strokeOpacity={0.9} dot={false} connectNulls isAnimationActive={false}
+                yAxisId="pe" type="monotone" dataKey="peSolid" stroke={PE_COLOR} strokeWidth={1.6}
+                strokeOpacity={0.9} dot={false} connectNulls={false} isAnimationActive={false}
+              />
+            )}
+            {showPE && hasPe && (
+              <Line
+                yAxisId="pe" type="monotone" dataKey="peDash" stroke={PE_COLOR} strokeWidth={1.6}
+                strokeOpacity={0.9} strokeDasharray="4 4" dot={false} connectNulls={false} isAnimationActive={false}
               />
             )}
           </ComposedChart>

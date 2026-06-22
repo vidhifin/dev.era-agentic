@@ -134,6 +134,17 @@ export function useStockData(ticker: string = "RELIANCE") {
           }
           return v;
         };
+        // Most recent POSITIVE annual EPS published as of a date. Used as a P/E
+        // fallback when the reported EPS turned negative (a loss year), so the P/E
+        // line keeps a meaningful value instead of collapsing to 0.
+        const lastPositiveEpsAsOf = (dateStr: string): number => {
+          let v = 0;
+          for (const e of earningsSeries) {
+            if (String(e.date) <= dateStr) { const n = Number(e.eps) || 0; if (n > 0) v = n; }
+            else break;
+          }
+          return v;
+        };
 
         const newPriceHistory = [];
         if (result.dates && result.dates.length > 0) {
@@ -142,6 +153,20 @@ export function useStockData(ticker: string = "RELIANCE") {
                 // Split/bonus-adjusted close so the trend line and P/E aren't distorted by corporate actions.
                 const rawClose = result.close?.[i];
                 const px = result.adjclose && result.adjclose[i] != null ? result.adjclose[i] : rawClose;
+                // P/E: use reported EPS when positive; if the reported EPS is negative
+                // (loss year) fall back to the last positive EPS and flag it, so the
+                // chart can dash that stretch and explain it on hover. null = no P/E yet.
+                let peVal: number | null = null;
+                let peFallback = false;
+                let epsForPe: number | undefined = undefined;
+                if (px != null && Number.isFinite(px)) {
+                  if (eps > 0) {
+                    peVal = px / eps;
+                  } else {
+                    const posEps = lastPositiveEpsAsOf(result.dates[i]);
+                    if (posEps > 0) { peVal = px / posEps; peFallback = true; epsForPe = parseFloat(posEps.toFixed(2)); }
+                  }
+                }
                 // Per-date adjustment ratio: close is already split/bonus-adjusted but
                 // OHL are raw Bhavcopy. Scale OHL by (adjClose / rawClose) so every
                 // candle is on the SAME basis (ratio = 0.5 for a 1:1 bonus pre-record-date,
@@ -158,8 +183,10 @@ export function useStockData(ticker: string = "RELIANCE") {
                     high: adj(result.high?.[i]),
                     low: adj(result.low?.[i]),
                     volume: result.volume?.[i] ?? null,
-                    eps: eps,
-                    pe: eps > 0 ? parseFloat((px / eps).toFixed(1)) : 0
+                    eps: eps,                                  // reported EPS (may be negative)
+                    pe: peVal != null ? parseFloat(peVal.toFixed(1)) : null,
+                    peFallback,                                // true → pe computed from last positive EPS
+                    epsForPe,                                  // the positive EPS used when peFallback
                 });
             }
         }
