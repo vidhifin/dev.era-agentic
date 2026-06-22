@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Markdown } from "@/components/markdown";
 import {
-  Bot, User, Send, Sparkles, Plus, MessageSquare,
+  Bot, User, Send, Sparkles, Plus, MessageSquare, ChevronRight, FileText,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { consumeGuestQuota } from "@/lib/guest";
@@ -203,6 +203,21 @@ export function AgentChatBox({
   // Pre-fill the composer from a deep link (e.g. an "Ask Intrynsic" button).
   useEffect(() => { if (initialQuestion) setInput(initialQuestion); }, [initialQuestion, ticker]);
 
+  // Inline [n] citations link to #cite-… anchors inside the (collapsed) Sources
+  // disclosure — open it and scroll so the jump still works.
+  useEffect(() => {
+    const onHash = () => {
+      const id = window.location.hash.slice(1);
+      if (!id) return;
+      const el = document.getElementById(id);
+      const det = el?.closest("details") as HTMLDetailsElement | null;
+      if (det && !det.open) det.open = true;
+      el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
   function startNewChat() {
     setMessages([]); setSources([]); setInput(""); setSuggestions([]);
     setChatTicker(ticker);
@@ -394,24 +409,39 @@ export function AgentChatBox({
                     ? <Markdown>{linkifyCitations(msg.message, index, msg.citations)}</Markdown>
                     : <div className="whitespace-pre-wrap leading-relaxed">{msg.message}</div>}
 
-                  {msg.role === "assistant" && !msg.error && msg.citations && msg.citations.length > 0 && (
-                    <div className="mt-3 border-t border-border/40 pt-2">
-                      <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Sources</p>
-                      <ol className="space-y-1">
-                        {msg.citations.map((c) => (
-                          <li key={c.n} id={`cite-${index}-${c.n}`} className="flex gap-2 text-xs leading-snug scroll-mt-24 target:bg-primary/10 rounded">
-                            <span className="shrink-0 font-mono font-semibold text-primary">[{c.n}]</span>
-                            <span className="text-muted-foreground">
-                              {c.url
-                                ? <a href={c.url} target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">{c.label}</a>
-                                : <span className="font-medium text-foreground/80">{c.label}</span>}
-                              {c.snippet ? <> — “{c.snippet}”</> : null}
-                            </span>
-                          </li>
-                        ))}
-                      </ol>
-                    </div>
-                  )}
+                  {msg.role === "assistant" && !msg.error && msg.citations && msg.citations.length > 0 && (() => {
+                    const types = Array.from(new Set(
+                      msg.citations!.map((c) => String(c.label || "")
+                        .replace(/\s*[—–-].*$/, "")   // drop trailing quote/description
+                        .replace(/\s*\(?\d.*$/, "")    // drop years / dates
+                        .replace(/\s*FY.*$/i, "")       // drop FYxxxx
+                        .trim())
+                        .filter(Boolean)
+                    )).slice(0, 3).join(", ");
+                    return (
+                      <details className="group mt-3">
+                        <summary className="flex cursor-pointer select-none list-none items-center gap-2 text-xs text-muted-foreground [&::-webkit-details-marker]:hidden">
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90" />
+                          <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
+                          <span className="font-medium text-foreground/80">{msg.citations!.length} source{msg.citations!.length > 1 ? "s" : ""}</span>
+                          {types && <span className="truncate text-muted-foreground">· {types}</span>}
+                        </summary>
+                        <ol className="mt-2 space-y-1 border-t border-border/40 pt-2">
+                          {msg.citations!.map((c) => (
+                            <li key={c.n} id={`cite-${index}-${c.n}`} className="flex gap-2 text-xs leading-snug scroll-mt-24 target:bg-primary/10 rounded">
+                              <span className="shrink-0 font-mono font-semibold text-primary">[{c.n}]</span>
+                              <span className="text-muted-foreground">
+                                {c.url
+                                  ? <a href={c.url} target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline">{c.label}</a>
+                                  : <span className="font-medium text-foreground/80">{c.label}</span>}
+                                {c.snippet ? <> — “{c.snippet}”</> : null}
+                              </span>
+                            </li>
+                          ))}
+                        </ol>
+                      </details>
+                    );
+                  })()}
                 </div>
                 {msg.role === "user" && (
                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/20 text-primary"><User className="h-4 w-4" /></div>

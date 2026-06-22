@@ -607,17 +607,25 @@ def generate_suggested_questions(messages: list, ticker: str) -> list:
             f"{m['role'].upper()}: {m['content'][:200]}"
             for m in messages[-10:]
         )
-        ticker_line = f"Stock being discussed: {ticker}\n" if ticker else ""
+        # The page may have been opened for a ticker, but the conversation can drift to
+        # a theme or other companies — follow-ups must track what's ACTUALLY being
+        # discussed, not the page ticker. Pass the ticker only as soft context.
+        ticker_line = (
+            f"(Context: the page was opened for {ticker}, but if the conversation has moved "
+            f"to a different company, sector or theme, follow THAT — do not force questions "
+            f"back to {ticker}.)\n" if ticker else ""
+        )
         prompt = (
-            f"{ticker_line}Based on this conversation, suggest 4 short follow-up questions "
-            f"that the USER would type to ask the AI analyst next. "
-            f"Questions must be from the investor's perspective asking about the stock or market — "
-            f"NOT questions asking the user about themselves. "
-            f"Good examples: 'Is the valuation attractive at current levels?', "
-            f"'How does the debt compare to sector peers?', "
-            f"'What does the promoter holding trend say?'. "
+            f"Based on the conversation below, suggest 4 short follow-up questions the USER "
+            f"would naturally type next, about the SAME companies, sectors or themes actually "
+            f"being discussed in the conversation. "
+            f"From the investor's perspective, asking the AI analyst — NOT questions asking the "
+            f"user about themselves. "
+            f"Good examples: 'Which of these has the strongest revenue growth?', "
+            f"'Is the valuation attractive at current levels?', "
+            f"'How does the debt compare to sector peers?'. "
             f"Bad examples: 'What is your investment thesis?', 'What is your position size?'. "
-            f"Return ONLY a JSON array of 4 short strings, no explanation.\n\n{conv}"
+            f"Return ONLY a JSON array of 4 short strings, no explanation.\n\n{ticker_line}{conv}"
         )
         resp = client.messages.create(
             model="claude-haiku-4-5-20251001",

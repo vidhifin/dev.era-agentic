@@ -87,12 +87,12 @@ export function FloatingChat() {
         )}
       />
 
-      {/* Near-fullscreen panel */}
+      {/* Full-screen panel */}
       <aside
         aria-hidden={!open}
         aria-label="AI research chat"
         className={cn(
-          "fixed inset-3 sm:inset-6 lg:inset-10 z-50 flex flex-col overflow-hidden rounded-2xl border border-border/50 bg-background shadow-float transition-all duration-300 ease-out",
+          "fixed inset-0 z-50 flex flex-col overflow-hidden bg-background shadow-float transition-all duration-300 ease-out",
           open ? "opacity-100 scale-100 pointer-events-auto" : "opacity-0 scale-[0.98] pointer-events-none",
         )}
       >
