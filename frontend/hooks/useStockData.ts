@@ -91,6 +91,7 @@ export function useStockData(ticker: string = "RELIANCE") {
           exchange: result.exchange || "NSE",
           pe: latestYear && latestYear.eps > 0 ? (currentPrice / latestYear.eps).toFixed(1) : "-",
           eps: latestYear ? latestYear.eps : "-",
+          beta: result.beta != null ? result.beta : "-",   // DCF blended beta (company_betas)
           bookValue: latestYear ? latestYear.book_value_per_share : "-",
           roe: latestYear && latestYear.equity ? ((latestYear.net_profit / latestYear.equity) * 100).toFixed(1) : "-",
           roce: "-",

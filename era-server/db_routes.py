@@ -645,6 +645,15 @@ def stock(ticker: str):
                 if cur and cur > 0:
                     dividend_yield = round((ttm_dividend / cur) * 100, 2)
 
+        # ── Blended beta — reuse DCF's company_betas (50% Blume OLS + 50% Damodaran) ──
+        beta_val = None
+        try:
+            _b = qry("SELECT blended_beta FROM company_betas WHERE symbol = ? AND blended_beta IS NOT NULL", [sym])
+            if _b and _b[0][0] is not None:
+                beta_val = round(float(_b[0][0]), 2)
+        except Exception:
+            beta_val = None
+
         result = {
             "success":      True,
             "symbol":       sym,
@@ -667,6 +676,7 @@ def stock(ticker: str):
             "shareholding": shareholding,      # [{quarter_end, promoter/fii/dii/public_pct}]
             "dividend_yield":  dividend_yield, # trailing-12m %, None if non-paying
             "ttm_dividend":    ttm_dividend,   # ₹/share trailing 12m
+            "beta":            beta_val,        # DCF blended beta (Blume OLS + Damodaran); None if absent
         }
 
         cache_set(sym, result)

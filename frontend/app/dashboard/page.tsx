@@ -291,7 +291,7 @@ function DashboardContent() {
                   </div>
 
                   {/* Charts stacked: price & fundamentals, shareholding, then index comparison */}
-                  <StockChart data={priceHistory} name={ticker} showPE />
+                  <StockChart data={priceHistory} name={ticker} showPE marketCap={stockData?.marketCap} beta={stockData?.beta} />
                   <ShareholdingChart data={shareholding} />
                   <IndexComparisonChart ticker={ticker} />
 

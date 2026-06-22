@@ -98,7 +98,7 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function StockChart({ data, name = "Price", showPE = false }: { data?: any[]; name?: string; showPE?: boolean }) {
+export function StockChart({ data, name = "Price", showPE = false, marketCap, beta }: { data?: any[]; name?: string; showPE?: boolean; marketCap?: string | number | null; beta?: string | number | null }) {
   const [activeRange, setActiveRange] = useState<Range>("1Y");
 
   const { chartData, ticks, fmtTick, priceDomain, stats, trendUp, change, changePct, lastPrice } = useMemo(() => {
@@ -156,13 +156,13 @@ export function StockChart({ data, name = "Price", showPE = false }: { data?: an
     const last = sampled[sampled.length - 1] || {};
     const stats = [
       [["Open", rs(last.open)], ["High", rs(last.high)], ["Low", rs(last.low)]],
-      [["Vol", fmtVolume(last.volume)], ["P/E", last.pe != null && last.pe > 0 ? `${last.pe}x` : "—"], ["Mkt Cap", "—"]],
+      [["Vol", fmtVolume(last.volume)], ["P/E", last.pe != null && last.pe > 0 ? `${last.pe}x` : "—"], ["Mkt Cap", marketCap != null && marketCap !== "" ? `₹${marketCap}` : "—"]],
       [["52W H", rs(wk52H)], ["52W L", rs(wk52L)], ["Avg Vol", fmtVolume(avgVol)]],
-      [["Yield", "—"], ["Beta", "—"], ["EPS", last.eps != null && last.eps > 0 ? `₹${last.eps}` : "—"]],
+      [["Yield", "—"], ["Beta", beta != null && beta !== "" && beta !== "-" ? Number(beta).toFixed(2) : "—"], ["EPS (FY)", last.eps != null && last.eps > 0 ? `₹${last.eps}` : "—"]],
     ];
 
     return { chartData: sampled, ticks: computeTicks(sampled, activeRange), fmtTick: fmt, priceDomain, stats, trendUp, change, changePct, lastPrice };
-  }, [data, activeRange]);
+  }, [data, activeRange, marketCap, beta]);
 
   const accent = trendUp ? UP : DOWN;
   const axisTick = (color: string, size = 11) => ({ fill: color, fontSize: size, fontFamily: "var(--font-geist-mono)" });
