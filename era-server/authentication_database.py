@@ -21,6 +21,7 @@ def _user_dict(u: User):
     return {"id": u.id, "name": u.name, "email": u.email,
             "phone": u.phone, "password_hash": u.password_hash,
             "phone_verified": bool(getattr(u, "phone_verified", False)),
+            "created_at": getattr(u, "created_at", None),
             "role": getattr(u, "role", None) or "customer"}
 
 

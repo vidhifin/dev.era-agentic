@@ -12,6 +12,7 @@ import {
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { startRegistration } from "@simplewebauthn/browser";
+import { PhoneInput } from "@/components/phone-input";
 
 // ─── Variants ──────────────────────────────────────────────────────────────
 
@@ -473,34 +474,27 @@ function PhoneField({
             initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}
             className="rounded-xl border border-primary/50 bg-card/70 shadow-soft"
           >
-            <div className="flex items-center gap-2 px-4 py-3">
-              <Phone className="h-4 w-4 shrink-0 text-primary" />
-              <span className="text-sm font-mono text-muted-foreground select-none">+91</span>
-              <input
-                ref={inputRef} type="tel" value={value} placeholder="98765 43210"
-                onChange={(e) => setValue(e.target.value.replace(/[^0-9+\s]/g, ""))}
-                onKeyDown={(e) => { if (e.key === "Enter") sendOtp(value); if (e.key === "Escape") { setMode("idle"); setValue(""); } }}
-                className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/50"
-              />
-              <div className="flex gap-1.5">
+            <div className="px-4 py-3 space-y-3">
+              <PhoneInput value={value} onChange={setValue} autoFocus onEnter={() => sendOtp(value)} />
+              <div className="flex gap-2">
                 <button
                   onClick={() => sendOtp(value)} disabled={busy || !value.trim()}
-                  className="flex h-7 items-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+                  className="flex flex-1 h-9 items-center justify-center gap-1.5 rounded-lg bg-primary text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
                 >
                   {busy ? <div className="h-3 w-3 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <Check className="h-3.5 w-3.5" />}
                   Send OTP
                 </button>
                 <button
                   onClick={() => { setMode("idle"); setValue(""); }}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:text-foreground"
+                  className="flex h-9 items-center justify-center rounded-lg border border-border px-4 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  Cancel
                 </button>
               </div>
             </div>
             <div className="border-t border-border/60 px-4 py-2">
               <p className="text-[11px] text-muted-foreground">
-                We&apos;ll WhatsApp a 6-digit code to confirm it&apos;s yours. Country code <span className="font-semibold text-foreground">+91</span> is added automatically.
+                We&apos;ll WhatsApp a 6-digit code to confirm it&apos;s yours.
               </p>
             </div>
           </motion.div>
@@ -609,11 +603,9 @@ function ProfileContent() {
   // Step 1: stash the (unverified) number and send a WhatsApp OTP.
   // Returns true so the field advances to code-entry.
   async function sendPhoneOtp(phone: string): Promise<boolean> {
-    // Normalise: prepend +91 if no country code (server validates too).
-    let normalised = phone.trim().replace(/\s/g, "");
-    if (normalised && !normalised.startsWith("+")) {
-      normalised = "+91" + normalised.replace(/^0+/, "");
-    }
+    // PhoneInput already emits a full E.164 string (country dial code + digits);
+    // just strip whitespace. The server validates the format.
+    const normalised = phone.trim().replace(/\s/g, "");
     try {
       const res = await fetch("/api/auth/profile/phone/send-otp", {
         method: "POST", headers: authHeaders(), body: JSON.stringify({ phone: normalised }),

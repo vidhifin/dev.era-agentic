@@ -777,7 +777,7 @@ def get_current_user(request: Request, credentials: HTTPAuthorizationCredentials
             "phone_verified": bool(user.get("phone_verified")),
             "role": user.get("role", "customer"), "is_admin": user.get("role") == "admin",
             "is_data_admin": user.get("role") in ("admin", "data_admin"),
-            "has_passkey": has_passkey, "created_at": None}
+            "has_passkey": has_passkey, "created_at": user.get("created_at")}
 
 
 @router.post("/logout")
