@@ -465,8 +465,141 @@ Growth YoY: eps_growth(%), rev_growth(%), pat_growth(%)
   sector = 'Information Technology' AND rev_growth > 20 AND pat_margin > 20 AND revenue > 0"""
 
 
+# ── Dropdown-filter fallback maps (path 3: no category match + UI filters) ─────
+# benchmark dropdown value → pre-baked NSE symbol list (reuse the lists above).
+_BENCHMARK_LISTS = {
+    "nifty50":      _NIFTY_50,
+    "nifty_bank":   _NIFTY_BANK,
+    "nifty_it":     _NIFTY_IT,
+    "nifty_pharma": _NIFTY_PHARMA,
+    "nifty_fmcg":   _NIFTY_FMCG,
+    "nifty_auto":   _NIFTY_AUTO,
+}
+# benchmark dropdown value → AMFI cap_category to query from companies.
+_BENCHMARK_CAP = {
+    "large_cap": "Large Cap",
+    "mid_cap":   "Mid Cap",
+    "small_cap": "Small Cap",
+}
+# style dropdown value → an extra WHERE fragment appended after Haiku's clause.
+# Uses ONLY columns present in the screener CTE (pe, pb, roe, roce, eps_growth,
+# eps_3yr_avg, dividend_yield, return_1y_pct, equity) and mirrors the same sanity
+# guards the Haiku system prompt enforces. An unrecognised style adds nothing.
+_STYLE_SQL = {
+    "value":    "pe > 0 AND pe < 20 AND pb > 0 AND pb < 3",
+    "growth":   "eps_growth > 15 AND eps_3yr_avg > 0",
+    "quality":  "roe > 15 AND roe < 500 AND roce > 15 AND equity > 0",
+    "dividend": "dividend_yield > 2",
+    "momentum": "return_1y_pct > 20 AND return_1y_pct IS NOT NULL",
+}
+
+
+# ── DuckDuckGo web fallback (path 3, after era_docs finds nothing) ────────────
+def _resolve_name_to_symbol(name: str, conn) -> str | None:
+    """
+    Given a company name string, return the matching NSE symbol from the
+    companies table using phrase matching. Returns None if no match found.
+    Uses the exact same logic as chat_route.py's name resolution.
+    """
+    try:
+        if not name:
+            return None
+        # Same normalisation + distinctive-2-word-phrase match as chat_route.py.
+        msg_norm = re.sub(r"\s+", " ", " " + re.sub(r"[^a-z0-9 ]", " ", name.lower()) + " ")
+        _GEN = {"the", "limited", "ltd", "india", "indian", "co", "company",
+                "corporation", "corp", "and", "of"}
+        name_rows = conn.execute(
+            "SELECT symbol, LOWER(company_name) FROM companies LIMIT 6000"
+        ).fetchall()
+        best_sym, best_len = "", 0
+        if name_rows:
+            for sym, cname in name_rows:
+                toks = [t for t in re.sub(r"[^a-z0-9 ]", " ", cname or "").split()
+                        if t and t not in _GEN]
+                if not toks:
+                    continue
+                phrase = " ".join(toks[:2])          # distinctive 2-word brand phrase
+                if len(phrase) < 5:                  # too short/ambiguous → skip
+                    continue
+                if f" {phrase} " in msg_norm and len(phrase) > best_len:
+                    best_sym, best_len = sym, len(phrase)
+        return best_sym or None
+    except Exception as e:
+        print(f"[screen] name→symbol resolve error ({name}): {e}", flush=True)
+        return None
+
+
+def _duckduckgo_search(query: str) -> str:
+    """Web-search the query and return concatenated title+snippet text from the
+    top 10 results. Returns "" on any error — never raises."""
+    try:
+        from duckduckgo_search import DDGS
+        search = f"{query} India NSE listed company stock"
+        parts: list[str] = []
+        with DDGS() as ddgs:
+            for r in ddgs.text(search, max_results=10):
+                title = r.get("title") or ""
+                body  = r.get("body") or ""
+                parts.append(f"{title} {body}".strip())
+        return "\n".join(p for p in parts if p)
+    except Exception as e:
+        print(f"[screen] duckduckgo search error: {e}", flush=True)
+        return ""
+
+
+def _extract_companies_from_web(raw_text: str, query: str) -> list[dict]:
+    """Use Claude Haiku to extract Indian listed companies relevant to `query`
+    from raw web-search text. Returns a list of {"name", "description"} dicts
+    (capped at 15). Returns [] on any error — never raises."""
+    try:
+        if not raw_text or not raw_text.strip():
+            return []
+        api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+        if not api_key:
+            return []
+        import anthropic
+        system = (
+            "You extract Indian, NSE-listed companies from raw web search text. "
+            "Return ONLY valid JSON — no markdown, no prose — as a JSON array of objects:\n"
+            '[{"name": "Full Company Name", "description": "2-3 lines on what this company '
+            f'is doing specifically related to {query}"}}]\n'
+            "Include only real, identifiable companies actually mentioned in the text. "
+            "If none are present, return []."
+        )
+        client = anthropic.Anthropic(api_key=api_key)
+        resp = client.messages.create(
+            model      = "claude-haiku-4-5-20251001",
+            max_tokens = 1200,
+            system     = system,
+            messages   = [{"role": "user",
+                           "content": f"QUERY: {query}\n\nWEB TEXT:\n{raw_text[:6000]}"}],
+        )
+        raw = (resp.content[0].text or "").strip()
+        if raw.startswith("```"):
+            raw = raw.split("```")[1]
+            if raw.startswith("json"):
+                raw = raw[4:]
+        data = json.loads(raw.strip())
+        if not isinstance(data, list):
+            return []
+        out: list[dict] = []
+        for d in data:
+            if isinstance(d, dict) and (d.get("name") or "").strip():
+                out.append({"name": str(d["name"]).strip(),
+                            "description": str(d.get("description") or "").strip()})
+            if len(out) >= 15:                       # cap at 15 companies
+                break
+        return out
+    except Exception as e:
+        print(f"[screen] web company extract error: {e}", flush=True)
+        return []
+
+
 class ScreenRequest(BaseModel):
     query: str
+    benchmark: str | None = None
+    sector: str | None = None
+    style: str | None = None
 
 
 @router.post("/api/screen")
@@ -490,6 +623,115 @@ async def nl_screen(body: ScreenRequest):
             f"{syms_clause}"
         )
 
+    # ── 1b. Dropdown-filter fallback (path 3) — _detect_category found nothing ──
+    # Only reached when NO category matched. Category-match queries (cat_symbols
+    # set) and the downstream Haiku→SQL flow are untouched. doc_context/style_cond
+    # are initialised here so every path returns a consistent response shape.
+    doc_context: dict = {}
+    style_cond: str | None = None
+    # open_screen: a no-category, no-filter query. We let Haiku attempt a direct
+    # sector/metric translation and only surface the dropdown panel afterwards if
+    # it extracts nothing (checked post-Haiku) — so ordinary screens aren't blocked.
+    open_screen = False
+    if not cat_symbols and not (body.benchmark or body.sector or body.style):
+        # Case A — no category AND no dropdown filters. Don't block here: most such
+        # queries are ordinary sector/metric screens (e.g. "IT companies with ROE
+        # above 25%") that Haiku translates directly via its sector map + metric
+        # rules. We fall back to the filter panel only if Haiku returns an empty
+        # WHERE clause (the genuinely-vague case), which is checked after step 2.
+        open_screen = True
+    elif not cat_symbols:
+        # Case B — at least one filter → build a candidate pool, search era_docs
+        # within it, and inject the matched symbols exactly like _detect_category.
+        try:
+            conn = get_db()
+
+            # Step 3 — candidate symbol pool from benchmark and/or sector.
+            bsyms = None
+            if body.benchmark:
+                if body.benchmark in _BENCHMARK_LISTS:
+                    bsyms = {s for s in _BENCHMARK_LISTS[body.benchmark]}
+                elif body.benchmark in _BENCHMARK_CAP:
+                    bsyms = {r[0] for r in conn.execute(
+                        "SELECT symbol FROM companies WHERE cap_category = ?",
+                        [_BENCHMARK_CAP[body.benchmark]]).fetchall()}
+            ssyms = None
+            if body.sector:
+                ssyms = {r[0] for r in conn.execute(
+                    "SELECT symbol FROM companies WHERE sector = ?",
+                    [body.sector]).fetchall()}
+
+            if bsyms is not None and ssyms is not None:
+                pool = sorted(bsyms & ssyms)          # both → intersection
+            elif bsyms is not None:
+                pool = sorted(bsyms)
+            elif ssyms is not None:
+                pool = sorted(ssyms)
+            elif body.style:                          # style only → whole universe
+                pool = sorted({r[0] for r in conn.execute(
+                    "SELECT symbol FROM companies").fetchall()})
+            else:
+                pool = []
+
+            if not pool:
+                return JSONResponse({"needs_filters": True})
+
+            # Step 4 — search era_docs within the pool using the raw query as the
+            # theme. _theme_symbols restricts the cosine scan to the pool;
+            # _classify_symbol returns a grounded one-line description + tier per
+            # genuinely-involved company (project/adoption), dropping 'none'.
+            from screen_theme_context import (
+                _theme_symbols, _classify_symbol, MAX_SYMBOLS,
+            )
+            scored = _theme_symbols(query, candidate_symbols=pool)
+            found_symbols: list[str] = []
+            for p in scored[:MAX_SYMBOLS]:
+                sym = p.get("symbol")
+                if not sym:
+                    continue
+                c = _classify_symbol(sym, query, score=p.get("score"))
+                if c and c.get("tier") in ("project", "adoption"):
+                    found_symbols.append(sym)
+                    doc_context[sym] = c.get("line")
+
+            # ── Step 5: DuckDuckGo fallback ───────────────────────────────────────────
+            # era_docs found nothing → search the web for the query, have Haiku
+            # extract company names, phrase-match each back to an NSE symbol, and
+            # screen on those. Companies that don't map to our DB are dropped. If
+            # nothing maps, surface the filter prompt again. (Never reached when
+            # era_docs returned results — DuckDuckGo is strictly a last resort.)
+            if not found_symbols:
+                raw_web      = _duckduckgo_search(query)
+                web_cos      = _extract_companies_from_web(raw_web, query)
+                doc_context  = {}
+                for co in web_cos:
+                    nm  = (co.get("name") or "").strip()
+                    if not nm:
+                        continue
+                    sym = _resolve_name_to_symbol(nm, conn)
+                    if sym and sym not in doc_context:
+                        found_symbols.append(sym)
+                        doc_context[sym] = (co.get("description") or "").strip()
+                # Nothing mapped to a real symbol → ask the user for filters again.
+                if not found_symbols:
+                    return JSONResponse({"needs_filters": True})
+
+            # Step 6 — inject exactly like the _detect_category match path does.
+            cat_label   = "custom_filter"
+            cat_symbols = found_symbols
+            syms_clause = _syms_clause(cat_symbols)
+            category_context = (
+                f"\n\nCATEGORY CONTEXT: The user is asking about '{cat_label}'. "
+                f"Use this exact WHERE clause fragment to restrict to that category: "
+                f"{syms_clause}"
+            )
+            # Style filter is applied to the WHERE clause after Haiku returns.
+            if body.style and body.style in _STYLE_SQL:
+                style_cond = _STYLE_SQL[body.style]
+        except Exception as e:
+            print(f"[screen] dropdown-filter fallback failed: {e}", flush=True)
+            return JSONResponse({"needs_filters": True})
+
     # ── 2. Claude Haiku: NL → SQL plan ───────────────────────────────────────
     user_content = query + category_context
     try:
@@ -511,6 +753,16 @@ async def nl_screen(body: ScreenRequest):
         return JSONResponse({"error": f"Claude translation failed: {e}"}, status_code=500)
 
     where   = (plan.get("where_clause") or "").strip()
+    # Append the dropdown style filter (fallback path only; style_cond is None
+    # otherwise, so the normal + category-match paths are unaffected).
+    if style_cond:
+        where = f"({where}) AND {style_cond}" if where else style_cond
+    # No category, no dropdown filters, and Haiku couldn't pin the query to any
+    # concrete filter → surface the dropdown panel rather than run an unbounded
+    # whole-universe screen. Concrete sector/metric queries produce a WHERE here
+    # and flow straight through (the bug was blocking these before Haiku ran).
+    if open_screen and not where:
+        return JSONResponse({"needs_filters": True})
     orderby = (plan.get("order_by") or "market_cap_cr DESC NULLS LAST").strip()
     limit   = min(int(plan.get("limit") or 50), 200)
     cols    = plan.get("display_cols") or ["symbol", "company_name", "sector", "price", "pe", "roe", "de_ratio", "pat_margin", "market_cap_cr"]
@@ -607,6 +859,60 @@ async def nl_screen(body: ScreenRequest):
     except Exception as e:
         print(f"[screen] theme basket skipped: {e}", flush=True)
 
+    # ── 5. IV enrichment — parallel compute, sort by upside, slice to top 20 ─────
+    # Compute intrinsic value for every returned symbol via the valuation engine
+    # (cache-first), rank by IV upside, keep the top 20, and surface the per-share
+    # intrinsic value as an `iv` column. Best-effort and time-boxed: any failure
+    # falls back to the first 20 rows in their original SQL order, unchanged.
+    try:
+        from concurrent.futures import (ThreadPoolExecutor, as_completed,
+                                         TimeoutError as _FuturesTimeout)
+        from valuation_route import _compute_iv_for_symbol
+
+        sym_i = result_cols.index("symbol")
+        syms  = list({r[sym_i] for r in out_rows if len(r) > sym_i and r[sym_i]})
+
+        iv_map: dict = {}       # symbol → upside  (sort key, internal only)
+        iv_val_map: dict = {}   # symbol → iv_avg  (the `iv` column value)
+        if syms:
+            executor = ThreadPoolExecutor(max_workers=8)
+            try:
+                futures = {executor.submit(_compute_iv_for_symbol, s): s for s in syms}
+                # Time-box the whole fan-out to 25s; use whatever finished in time.
+                for fut in as_completed(futures, timeout=25):
+                    s = futures[fut]
+                    try:
+                        res = fut.result()
+                    except Exception:
+                        res = None
+                    if res:
+                        if res.get("upside") is not None:
+                            iv_map[s] = res["upside"]
+                        if res.get("iv_avg") is not None:
+                            iv_val_map[s] = res["iv_avg"]
+            except _FuturesTimeout:
+                pass   # 25s budget hit — proceed with the symbols computed so far
+            finally:
+                # Don't block the response on still-running valuations.
+                executor.shutdown(wait=False, cancel_futures=True)
+
+        # Sort by upside desc; symbols with no computed IV sink to the bottom.
+        # Work on row COPIES so a fallback (below) keeps the originals pristine.
+        ranked = sorted(
+            ([list(r) for r in out_rows]),
+            key=lambda r: iv_map.get(r[sym_i], float("-inf")) if len(r) > sym_i else float("-inf"),
+            reverse=True,
+        )[:20]
+        # Attach the `iv` column (intrinsic value per share) to each kept row.
+        for r in ranked:
+            v = iv_val_map.get(r[sym_i]) if len(r) > sym_i else None
+            r.append(f"{v:.2f}" if isinstance(v, (int, float)) else "")
+        result_cols.append("iv")
+        out_rows = ranked
+    except Exception as e:
+        print(f"[screen] IV enrichment skipped: {e}", flush=True)
+        out_rows = out_rows[:20]   # fall back to original SQL order, unchanged
+
     return {
         "columns":        result_cols,
         "rows":           out_rows,
@@ -619,4 +925,5 @@ async def nl_screen(body: ScreenRequest):
         "theme":          theme,
         "theme_outlook":  theme_outlook,
         "theme_context":  theme_context,
+        "doc_context":    doc_context,
     }

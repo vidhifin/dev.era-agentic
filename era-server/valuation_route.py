@@ -667,6 +667,254 @@ def recent_valuations(limit: int = 12):
         return []
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+#  Shared valuation compute  (used by POST /api/valuation's twin below AND by the
+#  screener IV-enrichment step `_compute_iv_for_symbol`)
+# ══════════════════════════════════════════════════════════════════════════════
+# NOTE: this MIRRORS the inline compute in run_valuation() below. It is kept as a
+# separate function (rather than refactoring the POST handler) so the critical
+# POST endpoint stays byte-for-byte unchanged. If you edit the compute in one,
+# keep the other in sync. It returns the SAME full result dict the POST handler
+# builds (so a screener-populated cache entry renders correctly on the valuation
+# page) — the only difference is req.include_story=False skips the LLM narrative.
+class _ValuationError(Exception):
+    """Signals a data/compute failure with the HTTP status + body the POST
+    handler would otherwise have returned. Swallowed by _compute_iv_for_symbol."""
+    def __init__(self, status_code: int, content: dict):
+        super().__init__(content.get("error", "valuation error"))
+        self.status_code = status_code
+        self.content = content
+
+
+def _run_full_valuation(ticker: str, req) -> dict:
+    """Full valuation engine: fetch → classify → models → gap analysis →
+    (optional) LLM story. Returns the full result dict; does NOT read/write the
+    cache. Raises _ValuationError on the data/compute failure cases."""
+    import equity_analyst as ea
+    ea.INDIA_RISK_FREE_RATE  = req.risk_free_rate
+    ea.INDIA_MARKET_PREMIUM  = req.equity_risk_prem
+    ea.INDIA_TERMINAL_GROWTH = req.terminal_growth
+
+    # ── Fetch raw data ────────────────────────────────────────────────────────
+    raw = None
+    source_used = None
+
+    if req.use_local_db:
+        try:
+            raw = LocalDBFetcher(ticker).fetch()
+            source_used = "local_db"
+        except Exception as e:
+            print(f"[Valuation] LocalDBFetcher failed for {ticker}: {e}", flush=True)
+
+    if raw is None and _SCREENER_AVAILABLE:
+        try:
+            raw = ScreenerFetcher(ticker, consolidated=req.consolidated).fetch()
+            source_used = "screener"
+        except Exception as e:
+            raise _ValuationError(502, {"error": f"Data fetch failed: {e}"})
+
+    if raw is None:
+        raise _ValuationError(404, {"error": f"No data found for {ticker}. "
+                                             "Check the ticker symbol or ensure DuckDB is populated."})
+
+    # ── Classify & run models ─────────────────────────────────────────────────
+    try:
+        raw["company_info"]["ticker"] = ticker   # needed for TICKER_TYPE_OVERRIDES lookup
+        ctype = (req.override_type
+                 if req.override_type and req.override_type != "Auto-Detect"
+                 else classify_company(raw["company_info"]))
+
+        ext       = FinancialDataExtractor(raw)
+
+        # ── Blended beta override (regression + Damodaran) ────────────────────
+        _blended, _bsource = _get_blended_beta(ticker, ctype)
+        _beta_override = _blended if _blended is not None else ext.infer_beta(ctype)
+        _model_overrides = {'beta': _beta_override}
+
+        # ── Decision tree: select models with rationale ───────────────────────
+        selection = select_models_with_rationale(ext, ctype, raw)
+        methods   = (selection['selected']
+                     if selection['selected']
+                     else VALUATION_METHODS.get(ctype, ['DCF']))
+
+        results   = run_all_models(ext, ctype, methods, overrides=_model_overrides)
+        # Fold any new-business (e.g. semiconductor/OSAT) value into the DCF IV
+        # BEFORE the blend, so the whole page reads core DCF + new business.
+        _fvg = _apply_new_business_to_dcf(results, ticker)
+        expl      = generate_explanation(
+            raw["company_info"].get("name", ticker), ctype, results,
+            raw.get("key_metrics", {}),
+            nse_sector=raw["company_info"].get("sector"),
+        )
+    except Exception as e:
+        traceback.print_exc()
+        raise _ValuationError(500, {"error": f"Valuation failed: {e}"})
+
+    # ── Reverse DCF + gap analysis ────────────────────────────────────────────
+    rdcf = None
+    gap_reasons = []
+    try:
+        rdcf = reverse_dcf_growth(ext, wacc=ext.wacc(), tg=req.terminal_growth)
+    except Exception:
+        pass
+    try:
+        # Anchor gap-analysis on the BLENDED / headline IV (iv_avg) so its narrative
+        # matches what the user sees elsewhere in the response — NOT the pure-DCF IV,
+        # which is often much lower and inflates the reported gap.
+        iv_anchor = round(expl.get("iv_avg", 0), 2) or 0
+        if not iv_anchor:
+            dcf_r     = next((r for r in results if r.method == 'DCF'), None)
+            iv_anchor = dcf_r.iv if dcf_r else (results[0].iv if results else 0)
+        if iv_anchor:
+            gap_reasons = generate_gap_analysis(ext, iv_anchor)
+            gap_reasons = _enrich_gap_with_docs(ticker, gap_reasons)
+    except Exception:
+        pass
+
+    # ── "Why the gap?" narrative (RAG, grounded, cached) ──────────────────────
+    gap_story = None
+    if getattr(req, "include_story", True):
+        try:
+            import statistics as _stats2
+            km0   = raw.get("key_metrics", {})
+            info0 = raw.get("company_info", {})
+            price = km0.get("current_price")
+            _ocf  = ext.get_series('cash_flow', 'Cash from Operations')
+            _cx   = ext.get_series('cash_flow', 'Capital Expenditure')
+            _pairs = [(c, o) for c, o in zip(_cx, _ocf) if c is not None and o and o > 0][-3:]
+            _rat   = [c / o for c, o in _pairs] if _pairs else []
+            _rev   = [v for v in ext.last_n('profit_loss', 'Sales', 6) if v and v > 0]
+            _rc    = ext.cagr(_rev) if len(_rev) >= 4 else None
+            _ig    = (rdcf or {}).get('implied_growth')
+            try:    _fser = ext.fcf_series(5)
+            except Exception: _fser = []
+            try:    _debt = ext.debt()
+            except Exception: _debt = None
+            numbers = {
+                "iv_avg":           iv_anchor or None,
+                "current_price":    price,
+                "gap_pct":          round((price - iv_anchor) / iv_anchor * 100) if (price and iv_anchor) else None,
+                "capex_pct_latest": round(_rat[-1] * 100) if _rat else None,
+                "capex_pct_avg":    round(sum(_rat) / len(_rat) * 100) if _rat else None,
+                "rev_cagr":         round(_rc * 100, 1) if _rc else None,
+                "implied_growth":   round(_ig * 100) if isinstance(_ig, (int, float)) else None,
+                "roe":              km0.get("roe"),
+                "fcf_median":       round(_stats2.median(_fser)) if _fser else None,
+                "debt":             round(_debt) if isinstance(_debt, (int, float)) else None,
+            }
+            from gap_story import build_gap_story
+            gap_story = build_gap_story(
+                ticker, info0.get("name", ticker), info0.get("sector", ""),
+                numbers, model=getattr(req, "story_model", None),
+                force=getattr(req, "story_force", False),
+            )
+        except Exception as _se:
+            print(f"[valuation] gap_story error: {_se}", flush=True)
+            gap_story = None
+
+    # ── Build response ────────────────────────────────────────────────────────
+    km   = raw.get("key_metrics", {})
+    info = raw.get("company_info", {})
+
+    result = {
+        "ticker":       ticker,
+        "company_name": info.get("name", ticker),
+        "sector":       info.get("sector", ""),
+        "company_type": ctype,
+        "source":       source_used,
+        "fetch_date":   raw.get("fetch_date", ""),
+        "current_price": km.get("current_price"),
+        "market_cap_cr": km.get("market_cap_cr"),
+        "pe_ratio":      km.get("pe_ratio"),
+        "eps":           km.get("eps"),
+        "roe":           km.get("roe"),
+        "book_value":    km.get("book_value"),
+        "high_52w":      km.get("high_52w"),
+        "low_52w":       km.get("low_52w"),
+        "dividend_yield":km.get("dividend_yield"),
+        "overall_verdict": expl.get("overall", ""),
+        "iv_avg":   round(expl.get("iv_avg", 0), 2),
+        "iv_low":   round(expl.get("iv_low", 0), 2),
+        "iv_high":  round(expl.get("iv_high", 0), 2),
+        "upside":   round(expl.get("upside", 0), 2),
+        "models":   [_result_to_dict(r) for r in results],
+        "plain_results": expl.get("plain_results", []),
+        "blend":    expl.get("blend", {}),
+        "metrics_plain": expl.get("metrics_plain", []),
+        "risks":         expl.get("risks", []),
+        "shareholding":  raw.get("shareholding", {}),
+        # ── Model selection decision tree output ─────────────────────────────
+        "model_selection": {
+            "selected":       selection.get("selected", []),
+            "rationale":      selection.get("rationale", {}),
+            "excluded":       selection.get("excluded", {}),
+            "warnings":       selection.get("warnings", []),
+            "decision_steps": selection.get("decision_steps", []),
+        },
+        "assumptions": {
+            "risk_free_rate":    req.risk_free_rate,
+            "equity_risk_prem":  req.equity_risk_prem,
+            "terminal_growth":   req.terminal_growth,
+            "corporate_tax":     INDIA_CORPORATE_TAX if _EA_AVAILABLE else 0.25,
+            "beta":              round(_beta_override, 3),
+            "beta_source":       _bsource,
+            "ke":                round(req.risk_free_rate + _beta_override * req.equity_risk_prem, 4),
+            "sector_multiples":  SECTOR_BENCHMARKS.get(ctype, {}) if _EA_AVAILABLE else {},
+            "valuation_methods": methods,
+        },
+        "financials": {
+            "profit_loss":   raw.get("profit_loss",   {"headers": [], "rows": {}}),
+            "balance_sheet": raw.get("balance_sheet", {"headers": [], "rows": {}}),
+            "cash_flow":     raw.get("cash_flow",     {"headers": [], "rows": {}}),
+        },
+        "reverse_dcf":  rdcf or {},
+        "gap_analysis": gap_reasons,
+        "gap_story":    gap_story or {},
+        "fair_value_gap": _fvg or {},
+    }
+    return result
+
+
+def _compute_iv_for_symbol(symbol: str):
+    """Compute (or fetch from cache) the intrinsic value for ONE symbol — the
+    screener's IV-enrichment unit of work. Uses fixed default assumptions, checks
+    the shared valuation_cache first (returns immediately on a fin_stamp-matched
+    hit), otherwise runs the full engine and writes through. Never raises — returns
+    None on any error. No external HTTP calls (include_story=False). Returns the
+    full valuation result dict (with `iv_avg` + `upside`) or None."""
+    if not _EA_AVAILABLE:
+        return None
+    try:
+        sym = (symbol or "").upper().strip().replace(".NS", "").replace(".BO", "")
+        if not sym:
+            return None
+        # Default assumptions — match the POST /api/valuation defaults so the cache
+        # key (and thus cache entries) are SHARED. override_type=None resolves to
+        # "auto" in the key = auto-detect company type.
+        req = ValuationRequest(
+            ticker=sym,
+            use_local_db=True,
+            consolidated=True,
+            override_type=None,
+            risk_free_rate=0.07,
+            equity_risk_prem=0.065,
+            terminal_growth=0.05,
+            include_story=False,   # no LLM / external HTTP in the parallel path
+            story_force=False,
+        )
+        akey  = _val_assumptions_key(req)
+        stamp = _val_fin_stamp(sym)
+        cached = _val_cache_read(sym, akey, stamp)
+        if cached is not None:
+            return cached                       # fin_stamp matched → no recompute
+        result = _run_full_valuation(sym, req)
+        _val_cache_write(sym, akey, stamp, result)
+        return result
+    except Exception as e:
+        print(f"[valuation] IV compute failed for {symbol}: {e}", flush=True)
+        return None
+
+
 @router.post("/api/valuation")
 async def run_valuation(req: ValuationRequest, _role: str = Depends(get_role)):
     """

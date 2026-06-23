@@ -194,6 +194,34 @@ async def _unhandled_exception_handler(request: Request, exc: Exception):
     )
 
 
+# ── Diagnostic: who is POSTing /api/save? ─────────────────────────────────────
+# Nothing in this codebase (frontend source, node_modules, or the .next build)
+# references /api/save — yet the access log is flooded with `POST /api/save 404`.
+# This temporary handler captures the caller's identity (User-Agent / Origin /
+# Referer + a body snippet) so we can identify the source, and returns 204 so the
+# 404 noise disappears. Remove once the source is confirmed.
+_SAVE_PROBE_LOGGED = {"n": 0}
+
+
+@app.post("/api/save")
+async def _diagnose_api_save(request: Request):
+    if _SAVE_PROBE_LOGGED["n"] < 5:           # log only the first few, then stay quiet
+        _SAVE_PROBE_LOGGED["n"] += 1
+        try:
+            body = (await request.body())[:300]
+        except Exception:
+            body = b""
+        print(
+            f"[/api/save probe] ua={request.headers.get('user-agent')!r} "
+            f"origin={request.headers.get('origin')!r} "
+            f"referer={request.headers.get('referer')!r} "
+            f"content-type={request.headers.get('content-type')!r} "
+            f"body={body!r}",
+            flush=True,
+        )
+    return JSONResponse(status_code=204, content=None)
+
+
 # ── Include sub-routers ───────────────────────────────────────────────────────
 app.include_router(user_auth_router)
 app.include_router(db_router)
