@@ -65,7 +65,7 @@ if [ "$MODE" != "backend" ]; then
   fi
   if ! next_ok; then
     echo "  ✖ next still incomplete — wiping caches and retrying clean…"
-    rm -rf node_modules .next ~/.npm/_cacache
+    rm -rf node_modules .next ~/.npm/_cacache; rm -rf node_modules   # double-rm: npm rmdir race
     npm install --no-audit --no-fund --cache "/tmp/npm-$ENVNAME-fresh-$$"
   fi
   next_ok || { echo "  ✖ next package still corrupt after reinstall — aborting."; exit 1; }
@@ -73,7 +73,7 @@ if [ "$MODE" != "backend" ]; then
   rm -rf .next
   if ! npm run build; then
     echo "  ✖ build failed — one full clean-reinstall retry…"
-    rm -rf node_modules .next ~/.npm/_cacache
+    rm -rf node_modules .next ~/.npm/_cacache; rm -rf node_modules   # double-rm: npm rmdir race
     npm install --no-audit --no-fund --cache "/tmp/npm-$ENVNAME-retry-$$"
     npm run build
   fi
