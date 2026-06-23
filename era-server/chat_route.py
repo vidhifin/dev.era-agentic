@@ -1842,6 +1842,70 @@ def _name_tokens(name: str) -> list[str]:
     return [t for t in toks if t not in _NAME_GENERIC and len(t) > 2]
 
 
+def _classify_query_intent(message: str) -> dict:
+    """One cheap Haiku call: understand the message's intent and whether it names ONE
+    specific company. Returns {'intent','company_mention','confidence'} — safe defaults
+    on any error. The model owns the semantic read; ticker resolution stays in code."""
+    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    if not api_key or not (message or "").strip():
+        return {"intent": "general", "company_mention": None, "confidence": 0.0}
+    try:
+        import anthropic, json
+        client = anthropic.Anthropic(api_key=api_key)
+        sys = (
+            "You classify a message in an Indian stock-research chat. Decide the intent and whether "
+            "the user is asking about ONE specific, named company. Return ONLY JSON: "
+            '{"intent":"company"|"theme"|"general"|"clarify","company_mention":<string or null>,"confidence":0-1}. '
+            "company = a question about a single specific company → put its name in company_mention. "
+            "theme = a sector/theme/screen/multi-stock question (e.g. 'best AI stocks', 'top private banks') → company_mention null. "
+            "general = market/concept/advice with no single company → company_mention null. "
+            "clarify = greeting/meta/unclear → company_mention null. "
+            "Set company_mention ONLY when a specific company is clearly named. Never invent one. "
+            "Generic words like 'best', 'top', 'power', 'force' are NOT company names unless clearly used as one."
+        )
+        resp = client.messages.create(
+            model="claude-haiku-4-5-20251001", max_tokens=80,
+            system=sys, messages=[{"role": "user", "content": f"Message: {message}"}],
+        )
+        raw = resp.content[0].text.strip()
+        m = re.search(r"\{.*\}", raw, re.DOTALL)
+        d = json.loads(m.group()) if m else {}
+        return {
+            "intent": d.get("intent") or "general",
+            "company_mention": d.get("company_mention") or None,
+            "confidence": float(d.get("confidence") or 0.0),
+        }
+    except Exception as e:
+        print(f"[intent] classify error: {e}", flush=True)
+        return {"intent": "general", "company_mention": None, "confidence": 0.0}
+
+
+def _resolve_indexed_ticker(mention: str) -> str:
+    """Map an LLM-extracted company NAME to a real indexed ticker (exact symbol or a
+    strong brand-token match against the indexed universe). '' if it doesn't resolve —
+    we never cite a company we can't confidently identify."""
+    if not mention:
+        return ""
+    names = _indexed_symbol_names()
+    if not names:
+        return ""
+    mset = set(re.sub(r"[^a-z0-9 ]", " ", mention.lower()).split())
+    if not mset:
+        return ""
+    for sym in names:                                   # exact ticker mention
+        if sym.lower() in mset:
+            return sym if _ticker_has_docs(sym) else ""
+    best, best_score = "", 0
+    for sym, name in names.items():
+        toks = _name_tokens(name)
+        if not toks or toks[0] not in mset:             # require the lead brand token
+            continue
+        score = sum(1 for t in toks if t in mset)
+        if score > best_score:
+            best, best_score = sym, score
+    return best if best and _ticker_has_docs(best) else ""
+
+
 def _resolve_doc_ticker(message: str, context_ticker: str) -> str:
     """
     Best ticker for DocRAG.
@@ -1859,22 +1923,14 @@ def _resolve_doc_ticker(message: str, context_ticker: str) -> str:
     """
     if context_ticker:
         return context_ticker if _ticker_has_docs(context_ticker) else ""
-    names = _indexed_symbol_names()
-    if not names:
+    # No conversation company: understand the message semantically before retrieving.
+    # Only pull a company's filings when the message is genuinely about ONE specific
+    # indexed company. Theme/general/clarify questions ("best AI stocks") → no docs,
+    # so they never get bolted onto irrelevant citations.
+    intel = _classify_query_intent(message)
+    if intel["intent"] != "company" or not intel["company_mention"] or intel["confidence"] < 0.55:
         return ""
-    words = set(re.sub(r"[^a-z0-9 ]", " ", (message or "").lower()).split())
-    if not words:
-        return ""
-    best, best_score = "", 0
-    for sym, name in names.items():
-        toks = _name_tokens(name)
-        brand_ok = (toks and toks[0] in words) or (sym.lower() in words)
-        if not brand_ok:
-            continue
-        score = sum(1 for t in toks if t in words) + (1 if sym.lower() in words else 0)
-        if score > best_score:
-            best, best_score = sym, score
-    return best
+    return _resolve_indexed_ticker(intel["company_mention"])
 
 
 def _doc_rag_context(ticker: str, message: str) -> tuple[str, list[str], list[dict]]:
