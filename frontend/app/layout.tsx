@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from 'next'
 import { Jost, Geist_Mono } from 'next/font/google'
-import { Analytics } from '@vercel/analytics/next'
 import { ThemeProvider } from '@/components/theme-provider'
 import { ViewModeProvider } from '@/components/view-mode-provider'
 import { VoiceAgent } from '@/components/voice-agent'
@@ -90,7 +89,6 @@ export default function RootLayout({
             <VoiceAgent />
             <DisclaimerBar />
           </ViewModeProvider>
-          {process.env.NODE_ENV === 'production' && <Analytics />}
         </ThemeProvider>
       </body>
     </html>

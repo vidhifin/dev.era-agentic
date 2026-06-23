@@ -118,3 +118,7 @@ era-server/era_user.db-wal
 era-server/era_user.db-journal
 frontend/package-lock.json
 /package-lock.json
+
+# ── Scratch / build artifacts (never commit) ────────────────────────────────
+.tmpclaude/
+*.tsbuildinfo
