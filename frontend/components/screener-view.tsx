@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import {
-  Search, BarChart3, Loader2, AlertTriangle, Sparkles, Download,
+  Search, BarChart3, Loader2, AlertTriangle, Sparkles, Download, Code2, X,
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { InvestmentDiscovery } from "@/components/investment-discovery";
@@ -293,6 +293,17 @@ export function ScreenerView() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ScreenResponse | null>(_screenCache.result);
   const { isSimple } = useViewMode();
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [sqlOpen, setSqlOpen] = useState(false);
+
+  // Admin-only debug: the "How this ran" panel (steps + generated SQL) shows only
+  // to admins. Role comes from /api/auth/me (same source as the nav admin links).
+  useEffect(() => {
+    fetch("/api/auth/me", { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((u) => setIsAdmin(!!u?.is_admin))
+      .catch(() => {});
+  }, []);
 
   // Persist the latest query + result so they survive unmount (tab switches).
   useEffect(() => { _screenCache = { query, result }; }, [query, result]);
@@ -370,17 +381,68 @@ export function ScreenerView() {
           </p>
         </div>
         {result && !error && result.total > 0 && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={downloadCsv}
-            className="gap-2 self-start sm:self-auto shadow-sm"
-          >
-            <Download className="h-4 w-4" />
-            Download CSV
-          </Button>
+          <div className="flex gap-2 self-start sm:self-auto">
+            {isAdmin && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setSqlOpen(true)}
+                className="gap-2 shadow-sm"
+              >
+                <Code2 className="h-4 w-4" />
+                How this ran
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={downloadCsv}
+              className="gap-2 shadow-sm"
+            >
+              <Download className="h-4 w-4" />
+              Download CSV
+            </Button>
+          </div>
         )}
       </div>
+
+      {/* Admin-only: how the screener turned this query into SQL (steps + final SQL) */}
+      {isAdmin && sqlOpen && result && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-background/70 backdrop-blur-sm p-4"
+          onClick={() => setSqlOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[80vh] flex flex-col rounded-xl border border-border bg-popover shadow-float"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-border px-4 py-3 shrink-0">
+              <div className="flex items-center gap-2 text-sm font-semibold"><Code2 className="h-4 w-4 text-primary" /> How this query ran</div>
+              <button onClick={() => setSqlOpen(false)} aria-label="Close" className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-muted/50"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="overflow-y-auto px-4 py-3 space-y-3 text-sm">
+              <ol className="space-y-2.5">
+                <li className="flex gap-2.5">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">1</span>
+                  <span><span className="font-medium">Category match</span> — {result.category_match ? `matched "${result.category_match}" → restricted to that symbol list` : "no preset category; ran an open screen"}</span>
+                </li>
+                <li className="flex gap-2.5">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">2</span>
+                  <span><span className="font-medium">Interpreted (NL → filters)</span> — {result.explanation || "—"}</span>
+                </li>
+                <li className="flex gap-2.5">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">3</span>
+                  <span><span className="font-medium">Ran on the screener DB</span> — returned {result.total} rows{typeof (result as any).ms === "number" ? ` in ${(result as any).ms} ms` : ""}{result.theme ? ` · theme filter: ${result.theme}` : ""}. No web search or document reads.</span>
+                </li>
+              </ol>
+              <div>
+                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Generated SQL</p>
+                <pre className="overflow-x-auto rounded-lg border border-border bg-secondary/40 p-3 font-mono text-xs leading-relaxed text-foreground whitespace-pre-wrap">{result.generated_sql || result.where_clause || "—"}</pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Natural-language search ── */}
       <form
