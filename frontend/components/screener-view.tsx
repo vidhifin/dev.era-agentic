@@ -66,7 +66,35 @@ const SYMBOL_KEYS = new Set(["symbol", "ticker"]);
 // Module-level cache: keeps the last screen across tab/route changes within the
 // session, so leaving the Screener and coming back restores the query + results
 // instead of flushing them (mirrors the valuation page's session cache).
-let _screenCache: { query: string; result: ScreenResponse | null } = { query: "", result: null };
+// Module-level screener store — lives outside React, so an in-flight screen keeps
+// running when the user navigates away and the result is waiting when they return.
+type ScreenState = { query: string; result: ScreenResponse | null; loading: boolean; error: string | null };
+const _screenStore: ScreenState & { listeners: Set<() => void>; runId: number } = {
+  query: "", result: null, loading: false, error: null, listeners: new Set(), runId: 0,
+};
+function _emitScreen() { _screenStore.listeners.forEach((l) => l()); }
+
+// Runs the screen at module scope (not tied to the component lifecycle).
+async function runScreenGlobal(q: string) {
+  const trimmed = q.trim();
+  if (!trimmed || _screenStore.loading) return;
+  const myRun = ++_screenStore.runId;
+  _screenStore.query = trimmed; _screenStore.loading = true; _screenStore.error = null; _emitScreen();
+  try {
+    const data = await api.post<ScreenResponse>("/api/screen", { query: trimmed });
+    if (myRun !== _screenStore.runId) return;          // superseded by a newer run
+    _screenStore.result = data; _screenStore.error = null;
+  } catch (err) {
+    if (myRun !== _screenStore.runId) return;
+    console.error("screen failed:", err);
+    _screenStore.error = err instanceof ApiError && err.status === 400 && !/error code|api-key|translation failed/i.test(err.message)
+      ? err.message
+      : "Couldn't run that screen right now — try rephrasing, or check back in a moment.";
+    _screenStore.result = null;
+  } finally {
+    if (myRun === _screenStore.runId) { _screenStore.loading = false; _emitScreen(); }
+  }
+}
 
 function prettyHeader(key: string): string {
   return key
@@ -288,13 +316,22 @@ function SimpleScreenerCards({
 // ── Main component ───────────────────────────────────────────────────────────
 
 export function ScreenerView() {
-  const [query, setQuery] = useState(_screenCache.query);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<ScreenResponse | null>(_screenCache.result);
+  const [query, setQuery] = useState(_screenStore.query);
   const { isSimple } = useViewMode();
   const [isAdmin, setIsAdmin] = useState(false);
   const [sqlOpen, setSqlOpen] = useState(false);
+  const [, _force] = useState(0);
+
+  // Reflect the module-level store: an in-flight or finished screen shows even
+  // after navigating away and back, because the request runs independent of mount.
+  useEffect(() => {
+    const l = () => _force((n) => n + 1);
+    _screenStore.listeners.add(l);
+    return () => { _screenStore.listeners.delete(l); };
+  }, []);
+  const result = _screenStore.result;
+  const isLoading = _screenStore.loading;
+  const error = _screenStore.error;
 
   // Admin-only debug: the "How this ran" panel (steps + generated SQL) shows only
   // to admins. Role comes from /api/auth/me (same source as the nav admin links).
@@ -305,30 +342,7 @@ export function ScreenerView() {
       .catch(() => {});
   }, []);
 
-  // Persist the latest query + result so they survive unmount (tab switches).
-  useEffect(() => { _screenCache = { query, result }; }, [query, result]);
-
-  const runScreen = async (q: string) => {
-    const trimmed = q.trim();
-    if (!trimmed || isLoading) return;
-    setIsLoading(true);
-    setError(null);
-    try {
-      const data = await api.post<ScreenResponse>("/api/screen", { query: trimmed });
-      setResult(data);
-    } catch (err) {
-      // Never surface raw backend/LLM errors (e.g. provider 401s) to the user.
-      console.error("screen failed:", err);
-      const msg =
-        err instanceof ApiError && err.status === 400 && !/error code|api-key|translation failed/i.test(err.message)
-          ? err.message
-          : "Couldn't run that screen right now — try rephrasing, or check back in a moment.";
-      setError(msg);
-      setResult(null);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const runScreen = (q: string) => runScreenGlobal(q);
 
   const symbolIdx = result
     ? result.columns.findIndex((c) => SYMBOL_KEYS.has(c.toLowerCase()))

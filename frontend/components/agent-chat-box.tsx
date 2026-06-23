@@ -71,6 +71,16 @@ function getAnonId(): string {
 // so each stock keeps its own thread and the general chat keeps its own.
 const activeKey = (t: string) => `era_chat_active_${t || "GLOBAL"}`;
 
+// In-flight chat sends survive the drawer closing / page navigation: the request
+// runs at module scope and writes its result straight to localStorage, and this
+// store keeps the "thinking…" indicator alive across remounts so a reopened chat
+// shows the answer when it lands.
+const _chatPending = { keys: new Set<string>(), listeners: new Set<() => void>() };
+function _emitChat() { _chatPending.listeners.forEach((l) => l()); }
+function _persistChat(key: string, payload: unknown) {
+  try { localStorage.setItem(key, JSON.stringify(payload)); } catch { /* ignore */ }
+}
+
 // The backend stores timestamps as Unix *seconds* (floats). Feeding those raw to
 // new Date() (which expects milliseconds) lands every chat on ~Jan 1970, which is
 // why they all read "21 Jan". Detect seconds vs ms vs ISO and format the real date.
@@ -218,6 +228,33 @@ export function AgentChatBox({
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
+  // Stay in sync with a background send that may have started before this mount
+  // (e.g. the user closed the drawer mid-request, then reopened it): refresh the
+  // "thinking" indicator, and when the request settles pull the answer from storage.
+  const isLoadingRef = useRef(false);
+  isLoadingRef.current = isLoading;
+  const [, _bumpPending] = useState(0);
+  useEffect(() => {
+    const onPending = () => {
+      _bumpPending((n) => n + 1);
+      if (isLoadingRef.current) return;   // our own send updates state directly
+      try {
+        const raw = localStorage.getItem(activeKey(ticker));
+        if (!raw) return;
+        const s = JSON.parse(raw);
+        if (Array.isArray(s.messages)) setMessages(s.messages);
+        setSources(Array.isArray(s.sources) ? s.sources : []);
+        if (s.sessionId) sessionIdRef.current = s.sessionId;
+      } catch { /* ignore */ }
+    };
+    _chatPending.listeners.add(onPending);
+    return () => { _chatPending.listeners.delete(onPending); };
+  }, [ticker]);
+
+  // True while either this component's own send OR a background send for this
+  // conversation is in flight — keeps the typing indicator alive across remounts.
+  const showThinking = isLoading || _chatPending.keys.has(activeKey(ticker));
+
   function startNewChat() {
     setMessages([]); setSources([]); setInput(""); setSuggestions([]);
     setChatTicker(ticker);
@@ -263,7 +300,7 @@ export function AgentChatBox({
 
   const handleSend = async (override?: string) => {
     const text = (override ?? input).trim();
-    if (!text || isLoading) return;
+    if (!text || isLoading || _chatPending.keys.has(activeKey(ticker))) return;
 
     // Guests get a small daily allowance of AI research questions; past it, we
     // nudge a free signup instead of running another (metered) AI call.
@@ -277,13 +314,16 @@ export function AgentChatBox({
       return;
     }
 
+    const key = activeKey(ticker);
     const userMessage: Message = { role: "user", message: text };
     const priorHistory = messages.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.message }));
+    const baseMessages = [...messages, userMessage];
 
-    setMessages((prev) => [...prev, userMessage]);
+    setMessages(baseMessages);
     setInput("");
     setSuggestions([]);
     setIsLoading(true);
+    _chatPending.keys.add(key); _emitChat();   // request now runs independent of this component
 
     try {
       const data = await api.post<ChatResponse>("/api/era/chat", {
@@ -292,14 +332,24 @@ export function AgentChatBox({
       });
       newChatRef.current = false;
       if (data.session_id) sessionIdRef.current = data.session_id;
-      setSources(data.doc_sources || []);
-      setMessages((prev) => [...prev, { role: "assistant", message: data.response, citations: data.citations || [] }]);
+      const assistantMsg: Message = { role: "assistant", message: data.response, citations: data.citations || [] };
+      const finalMessages = [...baseMessages, assistantMsg];
+      const finalSources = data.doc_sources || [];
+      // Write straight to storage so the answer is never lost if this component was
+      // unmounted (drawer closed / navigated away) while the request was running.
+      _persistChat(key, { messages: finalMessages, sources: finalSources, sessionId: sessionIdRef.current, chatTicker });
+      setSources(finalSources);
+      setMessages(finalMessages);
       fetchSuggestions();
       loadHistory();   // refresh the recent-chats list (titles/timestamps)
     } catch (err) {
       console.error("era chat failed:", err);
-      setMessages((prev) => [...prev, { role: "assistant", message: "I couldn't generate a response just now. Please try again in a moment.", error: true }]);
+      const errMsg: Message = { role: "assistant", message: "I couldn't generate a response just now. Please try again in a moment.", error: true };
+      const finalMessages = [...baseMessages, errMsg];
+      _persistChat(key, { messages: finalMessages, sources, sessionId: sessionIdRef.current, chatTicker });
+      setMessages(finalMessages);
     } finally {
+      _chatPending.keys.delete(key); _emitChat();
       setIsLoading(false);
     }
   };
@@ -363,7 +413,7 @@ export function AgentChatBox({
           {!withHistory && (
             <button
               onClick={startNewChat}
-              disabled={isLoading || messages.length === 0}
+              disabled={showThinking || messages.length === 0}
               className="ml-auto flex items-center gap-1.5 rounded-lg border border-border/60 px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-accent/10 hover:text-accent hover:border-accent/40 transition-colors disabled:opacity-40"
               title="Start a new conversation"
             >
@@ -378,7 +428,7 @@ export function AgentChatBox({
         {/* Messages */}
         <div className="flex-1 overflow-y-auto p-4" ref={scrollRef}>
           <div className="space-y-4">
-            {messages.length === 0 && !isLoading && (
+            {messages.length === 0 && !showThinking && (
               <div className="flex h-full flex-col items-center justify-center py-10 text-center text-muted-foreground">
                 <Sparkles className="mb-3 h-8 w-8 text-accent/60" />
                 <p className="text-sm font-medium">Ask Intrynsic about {ticker ? ticker : "any stock"}</p>
@@ -448,7 +498,7 @@ export function AgentChatBox({
                 )}
               </div>
             ))}
-            {isLoading && (
+            {showThinking && (
               <div className="flex gap-3" aria-label="Intrynsic is thinking">
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/20 text-accent"><Bot className="h-4 w-4" /></div>
                 <div className="flex items-center gap-1.5 rounded-xl bg-secondary/40 border border-border/40 px-3.5 py-3">
@@ -463,7 +513,7 @@ export function AgentChatBox({
 
         {/* Follow-up suggestions — single horizontally-scrollable row so they
             never stack into a tall band that squeezes the conversation. */}
-        {suggestions.length > 0 && !isLoading && (
+        {suggestions.length > 0 && !showThinking && (
           <div className="shrink-0 px-4 pt-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {suggestions.map((q, i) => (
               <button key={i} onClick={() => handleSend(q)} title={q}
@@ -489,7 +539,7 @@ export function AgentChatBox({
               onKeyDown={(e) => e.key === "Enter" && handleSend()}
               className="flex-1 bg-secondary/50 border-border/50 focus:border-accent/50 focus:ring-accent/20"
             />
-            <Button onClick={() => handleSend()} disabled={!input.trim() || isLoading} className="bg-accent hover:bg-accent/90 text-accent-foreground glow-ai">
+            <Button onClick={() => handleSend()} disabled={!input.trim() || showThinking} className="bg-accent hover:bg-accent/90 text-accent-foreground glow-ai">
               <Send className="h-4 w-4" />
             </Button>
           </div>
