@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 import { Jost, Geist_Mono } from 'next/font/google'
+import { GoogleAnalytics } from '@next/third-parties/google'
 import { ThemeProvider } from '@/components/theme-provider'
 import { ViewModeProvider } from '@/components/view-mode-provider'
 import { VoiceAgent } from '@/components/voice-agent'
@@ -20,6 +21,12 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
   variable: '--font-geist-mono'
 });
+
+// Google Analytics 4. Host-agnostic (loads from Google's CDN), so it works on
+// our EC2 hosting — unlike Vercel Analytics, which only works when deployed on
+// Vercel. Set NEXT_PUBLIC_GA_ID per env (.env.prod / .env.dev) at BUILD time
+// (NEXT_PUBLIC_* are inlined at build); when unset, GA simply doesn't load.
+const GA_ID = process.env.NEXT_PUBLIC_GA_ID
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://intrynsic.ai'
 const SITE_DESC = 'Bloomberg-terminal alternative for retail investors. Deep quantitative data mixed with qualitative AI research over Annual Reports, Earnings Calls, and Corporate Announcements.'
@@ -90,6 +97,7 @@ export default function RootLayout({
             <DisclaimerBar />
           </ViewModeProvider>
         </ThemeProvider>
+        {GA_ID && <GoogleAnalytics gaId={GA_ID} />}
       </body>
     </html>
   )
