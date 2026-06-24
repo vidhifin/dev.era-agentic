@@ -12,7 +12,7 @@ kiteconnect>=5.0.1
 python-multipart>=0.0.9
 beautifulsoup4>=4.12.0
 lxml>=5.0.0
-duckduckgo-search>=6.0.0
+ddgs>=9.0.0   # renamed from duckduckgo-search (old pkg returns 0 results)
 resend>=2.0.0
 plivo>=4.50.0
 # Auth (user_auth_route.py): JWT tokens + bcrypt password hashing + WebAuthn passkeys

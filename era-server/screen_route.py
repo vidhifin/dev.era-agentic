@@ -244,6 +244,18 @@ fin_prev AS (
     ) py ON f.symbol = py.symbol AND f.year = py.prev_year
     WHERE f.quarter = 0
 ),
+-- Market-cap rank over the whole financial universe → AMFI-style cap tiers.
+-- The `companies` table has NO cap_category column in this DB, so we derive it
+-- here: top 100 by market cap = Large Cap, 101–250 = Mid Cap, the rest = Small Cap.
+mcap_rank AS (
+    SELECT fl.symbol,
+           ROW_NUMBER() OVER (
+               ORDER BY pl.current_price * fl.shares_outstanding DESC
+           ) AS mc_rank
+    FROM fin_latest    fl
+    JOIN prices_latest pl ON fl.symbol = pl.symbol
+    WHERE fl.shares_outstanding > 0 AND pl.current_price > 0
+),
 eps_hist AS (
     SELECT symbol,
         AVG(eps)     FILTER (WHERE eps > 0 AND year >= 2022) AS eps_3yr_avg,
@@ -264,7 +276,12 @@ screener AS (
         c.company_name,
         COALESCE(c.sector,   'N/A')  AS sector,
         COALESCE(c.industry, 'N/A')  AS industry,
-        c.cap_category,
+        CASE
+            WHEN mr.mc_rank IS NULL THEN NULL
+            WHEN mr.mc_rank <= 100  THEN 'Large Cap'
+            WHEN mr.mc_rank <= 250  THEN 'Mid Cap'
+            ELSE 'Small Cap'
+        END                          AS cap_category,
         ROUND(pl.current_price, 2)   AS price,
         fl.eps,
         eh.eps_3yr_avg, eh.eps_5yr_avg, eh.eps_7yr_avg,
@@ -313,6 +330,7 @@ screener AS (
     FROM companies c
     JOIN  fin_latest   fl   ON c.symbol = fl.symbol
     JOIN  prices_latest pl  ON c.symbol = pl.symbol
+    LEFT JOIN mcap_rank   mr   ON c.symbol = mr.symbol
     LEFT JOIN fin_prev    fp   ON c.symbol = fp.symbol
     LEFT JOIN eps_hist    eh   ON c.symbol = eh.symbol
     LEFT JOIN prices_52w  p52  ON c.symbol = p52.symbol
@@ -343,7 +361,7 @@ def _valid_cols(conn) -> set:
 # ── Claude Haiku system prompt ────────────────────────────────────────────────
 _SYSTEM = """DuckDB SQL generator for an Indian NSE stock screener (~2,000 companies).
 Given a NL query return ONLY valid JSON — no markdown:
-{"where_clause":"...","order_by":"...","limit":50,"display_cols":["symbol","company_name","sector","price",...],"explanation":"1-2 sentences"}
+{"where_clause":"...","order_by":"...","limit":50,"display_cols":["symbol","company_name","sector","price",...],"explanation":"1-2 sentences","theme_query":false}
 
 Rules:
 - where_clause: valid SQL using only screener columns. Empty string = no filter.
@@ -351,6 +369,19 @@ Rules:
 - limit: int 1-200, default 50.
 - display_cols: always include symbol, company_name, sector, price; add relevant metrics.
 - Never use subqueries. Reference only columns listed below.
+
+═══ ABSTRACT THEME → DO NOT GUESS (set theme_query=true) ═══
+You can express SECTOR queries (e.g. 'IT', 'pharma', 'banks') and METRIC queries
+(PE, ROE, growth, returns, cap size) — run those normally.
+But some queries are ABSTRACT THEMES that the database columns CANNOT express —
+e.g. "quantum computing companies", "space technology", "3D printing", "AI chip
+makers", "drone delivery". The DB has no such tag, so the only way to "answer" is
+to hand-pick specific tickers (symbol IN (...)) or guess on company_name ILIKE '%..%'.
+DO NOT DO THAT. For an abstract theme that is NOT a plain sector/metric screen:
+  → return "where_clause":"", "theme_query":true   (leave display_cols/order_by default).
+The server will then ask the user to narrow by sector / market-cap / benchmark, or
+fall back to web search. Only set theme_query=true when you would otherwise have to
+guess a symbol list or name-keyword match. Normal sector/metric screens: theme_query=false.
 
 ═══ CRITICAL RULE: APPLY EVERY FILTER THE USER SPECIFIES ═══
 Never drop a user-specified condition. If the user says "ROE above 15%", the where_clause MUST contain roe > 15.
@@ -533,8 +564,14 @@ def _duckduckgo_search(query: str) -> str:
     """Web-search the query and return concatenated title+snippet text from the
     top 10 results. Returns "" on any error — never raises."""
     try:
-        from duckduckgo_search import DDGS
-        search = f"{query} India NSE listed company stock"
+        # `duckduckgo_search` was renamed to `ddgs` and the old package now returns
+        # nothing — prefer the new one, fall back to the old name if it's all that's
+        # installed. Same DDGS API on both.
+        try:
+            from ddgs import DDGS
+        except ImportError:
+            from duckduckgo_search import DDGS
+        search = f"{query} India NSE BSE listed company stock"
         parts: list[str] = []
         with DDGS() as ddgs:
             for r in ddgs.text(search, max_results=10):
@@ -559,12 +596,13 @@ def _extract_companies_from_web(raw_text: str, query: str) -> list[dict]:
             return []
         import anthropic
         system = (
-            "You extract Indian, NSE-listed companies from raw web search text. "
+            "You extract Indian, NSE/BSE-listed companies from raw web search text. "
             "Return ONLY valid JSON — no markdown, no prose — as a JSON array of objects:\n"
-            '[{"name": "Full Company Name", "description": "2-3 lines on what this company '
-            f'is doing specifically related to {query}"}}]\n'
-            "Include only real, identifiable companies actually mentioned in the text. "
-            "If none are present, return []."
+            '[{"name": "Full Company Name", "description": "1-2 lines on what this company '
+            f'is doing SPECIFICALLY in {query} — its concrete projects/products/role in '
+            f'that exact theme, not a generic business summary"}}]\n'
+            "Include only real, identifiable Indian listed companies actually mentioned in "
+            "the text that have a genuine presence in this theme. If none, return []."
         )
         client = anthropic.Anthropic(api_key=api_key)
         resp = client.messages.create(
@@ -595,9 +633,72 @@ def _extract_companies_from_web(raw_text: str, query: str) -> list[dict]:
         return []
 
 
+_TOP_N = 20   # max rows shown (bounds the per-symbol IV compute cost)
+
+
+def _sort_rows_by_iv(out_rows, result_cols, iv_map, iv_val_map):
+    """SORT screen rows by intrinsic-value upside (IV/price-1), most-undervalued
+    first — a sort, NEVER a filter. Every matched company is shown; one whose
+    valuation is far off just sinks to the bottom. Symbols with no computed IV get
+    -inf upside → bottom. Attaches `iv` (intrinsic value per share) as a column.
+
+    Returns the ranked rows. Operates on COPIES so the caller's originals stay pristine.
+    """
+    sym_i = result_cols.index("symbol") if "symbol" in result_cols else -1
+
+    def _upside(r):
+        return iv_map.get(r[sym_i], float("-inf")) if 0 <= sym_i < len(r) else float("-inf")
+
+    ranked = sorted([list(r) for r in out_rows], key=_upside, reverse=True)[:_TOP_N]
+    for r in ranked:
+        v = iv_val_map.get(r[sym_i]) if 0 <= sym_i < len(r) else None
+        r.append(f"{v:.2f}" if isinstance(v, (int, float)) else "")
+    if "iv" not in result_cols:
+        result_cols.append("iv")
+    return ranked
+
+
+# ── Clarify panel — options the UI offers when a query is an abstract theme ────
+_BENCHMARK_LABELS = {
+    "nifty50": "Nifty 50", "nifty_bank": "Nifty Bank", "nifty_it": "Nifty IT",
+    "nifty_pharma": "Nifty Pharma", "nifty_fmcg": "Nifty FMCG", "nifty_auto": "Nifty Auto",
+}
+_CAP_LABELS = {"large_cap": "Large Cap", "mid_cap": "Mid Cap", "small_cap": "Small Cap"}
+_STYLE_LABELS = {"value": "Value", "growth": "Growth", "quality": "Quality",
+                 "dividend": "Dividend", "momentum": "Momentum"}
+
+
+def _filter_options(conn) -> dict:
+    """The narrow-down choices the UI shows when we ask the user to refine an
+    abstract theme: sectors (from the DB), market-cap tiers, index benchmarks, styles."""
+    try:
+        sectors = sorted({r[0] for r in conn.execute(
+            "SELECT DISTINCT sector FROM companies WHERE sector IS NOT NULL AND sector <> ''"
+        ).fetchall() if r[0]})
+    except Exception as e:
+        print(f"[screen] filter-options sectors error: {e}", flush=True)
+        sectors = []
+    return {
+        "sectors":    sectors,
+        "market_cap": [{"value": k, "label": v} for k, v in _CAP_LABELS.items()],
+        "benchmarks": [{"value": k, "label": v} for k, v in _BENCHMARK_LABELS.items()],
+        "styles":     [{"value": k, "label": v} for k, v in _STYLE_LABELS.items()],
+    }
+
+
+def _looks_like_guess(where: str) -> bool:
+    """True when Haiku resolved an OPEN query by hand-picking tickers (symbol IN (...))
+    or by name/industry keyword matching (ILIKE) — i.e. it guessed specific companies
+    from training data rather than filtering by sector/metric. Such a query is an
+    abstract theme we should clarify, not answer from a guess."""
+    w = (where or "").lower()
+    return ("symbol in (" in w) or ("ilike" in w)
+
+
 class ScreenRequest(BaseModel):
     query: str
-    benchmark: str | None = None
+    benchmark: str | None = None   # index basket (nifty50, nifty_bank, …)
+    cap: str | None = None         # market-cap tier (large_cap | mid_cap | small_cap)
     sector: str | None = None
     style: str | None = None
 
@@ -633,7 +734,7 @@ async def nl_screen(body: ScreenRequest):
     # sector/metric translation and only surface the dropdown panel afterwards if
     # it extracts nothing (checked post-Haiku) — so ordinary screens aren't blocked.
     open_screen = False
-    if not cat_symbols and not (body.benchmark or body.sector or body.style):
+    if not cat_symbols and not (body.benchmark or body.cap or body.sector or body.style):
         # Case A — no category AND no dropdown filters. Don't block here: most such
         # queries are ordinary sector/metric screens (e.g. "IT companies with ROE
         # above 25%") that Haiku translates directly via its sector map + metric
@@ -646,35 +747,37 @@ async def nl_screen(body: ScreenRequest):
         try:
             conn = get_db()
 
-            # Step 3 — candidate symbol pool from benchmark and/or sector.
+            # Step 3 — candidate symbol pool: intersect each provided filter
+            # (benchmark index, market-cap tier, sector). Each is an independent set;
+            # the pool is whatever satisfies ALL of them.
             bsyms = None
-            if body.benchmark:
-                if body.benchmark in _BENCHMARK_LISTS:
-                    bsyms = {s for s in _BENCHMARK_LISTS[body.benchmark]}
-                elif body.benchmark in _BENCHMARK_CAP:
-                    bsyms = {r[0] for r in conn.execute(
-                        "SELECT symbol FROM companies WHERE cap_category = ?",
-                        [_BENCHMARK_CAP[body.benchmark]]).fetchall()}
+            if body.benchmark and body.benchmark in _BENCHMARK_LISTS:
+                bsyms = set(_BENCHMARK_LISTS[body.benchmark])
+            csyms = None
+            if body.cap and body.cap in _BENCHMARK_CAP:
+                # cap_category is derived in the screener CTE (no such column on
+                # `companies`), so resolve the cap tier through it, not the table.
+                csyms = {r[0] for r in conn.execute(
+                    f"{_CTE}\nSELECT symbol FROM screener WHERE cap_category = ?",
+                    [_BENCHMARK_CAP[body.cap]]).fetchall()}
             ssyms = None
             if body.sector:
                 ssyms = {r[0] for r in conn.execute(
                     "SELECT symbol FROM companies WHERE sector = ?",
                     [body.sector]).fetchall()}
 
-            if bsyms is not None and ssyms is not None:
-                pool = sorted(bsyms & ssyms)          # both → intersection
-            elif bsyms is not None:
-                pool = sorted(bsyms)
-            elif ssyms is not None:
-                pool = sorted(ssyms)
-            elif body.style:                          # style only → whole universe
+            provided = [s for s in (bsyms, csyms, ssyms) if s is not None]
+            if provided:
+                pool = sorted(set.intersection(*provided))   # satisfy ALL filters
+            elif body.style:                                 # style only → whole universe
                 pool = sorted({r[0] for r in conn.execute(
                     "SELECT symbol FROM companies").fetchall()})
             else:
                 pool = []
 
             if not pool:
-                return JSONResponse({"needs_filters": True})
+                return JSONResponse({"needs_filters": True, "query": query,
+                                     "options": _filter_options(conn)})
 
             # Step 4 — search era_docs within the pool using the raw query as the
             # theme. _theme_symbols restricts the cosine scan to the pool;
@@ -714,7 +817,8 @@ async def nl_screen(body: ScreenRequest):
                         doc_context[sym] = (co.get("description") or "").strip()
                 # Nothing mapped to a real symbol → ask the user for filters again.
                 if not found_symbols:
-                    return JSONResponse({"needs_filters": True})
+                    return JSONResponse({"needs_filters": True, "query": query,
+                                         "options": _filter_options(conn)})
 
             # Step 6 — inject exactly like the _detect_category match path does.
             cat_label   = "custom_filter"
@@ -730,7 +834,11 @@ async def nl_screen(body: ScreenRequest):
                 style_cond = _STYLE_SQL[body.style]
         except Exception as e:
             print(f"[screen] dropdown-filter fallback failed: {e}", flush=True)
-            return JSONResponse({"needs_filters": True})
+            try:
+                opts = _filter_options(get_db())
+            except Exception:
+                opts = {}
+            return JSONResponse({"needs_filters": True, "query": query, "options": opts})
 
     # ── 2. Claude Haiku: NL → SQL plan ───────────────────────────────────────
     user_content = query + category_context
@@ -757,12 +865,18 @@ async def nl_screen(body: ScreenRequest):
     # otherwise, so the normal + category-match paths are unaffected).
     if style_cond:
         where = f"({where}) AND {style_cond}" if where else style_cond
-    # No category, no dropdown filters, and Haiku couldn't pin the query to any
-    # concrete filter → surface the dropdown panel rather than run an unbounded
-    # whole-universe screen. Concrete sector/metric queries produce a WHERE here
-    # and flow straight through (the bug was blocking these before Haiku ran).
-    if open_screen and not where:
-        return JSONResponse({"needs_filters": True})
+    # No category, no dropdown filters, and the query is an ABSTRACT THEME — Haiku
+    # flagged it (theme_query), produced no filter at all, or fell back to guessing a
+    # ticker list / name-keyword match. Per the screener spec we do NOT answer from a
+    # guess: ask the user to narrow (sector / market-cap / benchmark), then re-query
+    # (+ web fallback). Concrete sector/metric screens produce a clean WHERE and flow
+    # straight through.
+    if open_screen and (not where or plan.get("theme_query") or _looks_like_guess(where)):
+        return JSONResponse({
+            "needs_filters": True,
+            "query":         query,
+            "options":       _filter_options(get_db()),
+        })
     orderby = (plan.get("order_by") or "market_cap_cr DESC NULLS LAST").strip()
     limit   = min(int(plan.get("limit") or 50), 200)
     cols    = plan.get("display_cols") or ["symbol", "company_name", "sector", "price", "pe", "roe", "de_ratio", "pat_margin", "market_cap_cr"]
@@ -859,11 +973,12 @@ async def nl_screen(body: ScreenRequest):
     except Exception as e:
         print(f"[screen] theme basket skipped: {e}", flush=True)
 
-    # ── 5. IV enrichment — parallel compute, sort by upside, slice to top 20 ─────
+    # ── 5. IV ranking — SORT by intrinsic-value upside, never a filter ───────────
     # Compute intrinsic value for every returned symbol via the valuation engine
-    # (cache-first), rank by IV upside, keep the top 20, and surface the per-share
-    # intrinsic value as an `iv` column. Best-effort and time-boxed: any failure
-    # falls back to the first 20 rows in their original SQL order, unchanged.
+    # (cache-first), surface the per-share IV as an `iv` column, and SORT the whole
+    # set most-undervalued-first (upside = IV/price-1, desc). Nothing is dropped — a
+    # company whose valuation is far off just sinks to the bottom. The sort is silent
+    # (no badges/labels). Best-effort and time-boxed: any failure → first _TOP_N rows.
     try:
         from concurrent.futures import (ThreadPoolExecutor, as_completed,
                                          TimeoutError as _FuturesTimeout)
@@ -896,22 +1011,10 @@ async def nl_screen(body: ScreenRequest):
                 # Don't block the response on still-running valuations.
                 executor.shutdown(wait=False, cancel_futures=True)
 
-        # Sort by upside desc; symbols with no computed IV sink to the bottom.
-        # Work on row COPIES so a fallback (below) keeps the originals pristine.
-        ranked = sorted(
-            ([list(r) for r in out_rows]),
-            key=lambda r: iv_map.get(r[sym_i], float("-inf")) if len(r) > sym_i else float("-inf"),
-            reverse=True,
-        )[:20]
-        # Attach the `iv` column (intrinsic value per share) to each kept row.
-        for r in ranked:
-            v = iv_val_map.get(r[sym_i]) if len(r) > sym_i else None
-            r.append(f"{v:.2f}" if isinstance(v, (int, float)) else "")
-        result_cols.append("iv")
-        out_rows = ranked
+        out_rows = _sort_rows_by_iv(out_rows, result_cols, iv_map, iv_val_map)
     except Exception as e:
-        print(f"[screen] IV enrichment skipped: {e}", flush=True)
-        out_rows = out_rows[:20]   # fall back to original SQL order, unchanged
+        print(f"[screen] IV ranking skipped: {e}", flush=True)
+        out_rows = out_rows[:_TOP_N]   # fall back to original SQL order, unchanged
 
     return {
         "columns":        result_cols,

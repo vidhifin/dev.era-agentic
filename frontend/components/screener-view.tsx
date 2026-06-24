@@ -36,6 +36,17 @@ interface ThemeContext {
 // How many Simple-mode result cards to show per page.
 const CARDS_PER_PAGE = 5;
 
+interface FilterOption { value: string; label: string; }
+interface FilterOptions {
+  sectors: string[];
+  market_cap: FilterOption[];
+  benchmarks: FilterOption[];
+  styles: FilterOption[];
+}
+
+// Filters the user picks in the "narrow down" panel for an abstract theme.
+interface ScreenFilters { benchmark?: string; cap?: string; sector?: string; style?: string; }
+
 interface ScreenResponse {
   columns: string[];
   rows: string[][];
@@ -48,6 +59,10 @@ interface ScreenResponse {
   theme?: string | null;
   theme_outlook?: string | null;
   theme_context?: Record<string, ThemeContext>;
+  doc_context?: Record<string, string>;   // symbol → 1-2 line topic-specific blurb (era_docs/web)
+  needs_filters?: boolean;                 // abstract theme → ask user to narrow
+  query?: string;                          // echoed query to re-run with the chosen filters
+  options?: FilterOptions;                 // choices for the narrow-down panel
 }
 
 // Example natural-language queries to seed the box.
@@ -63,6 +78,9 @@ const SUGGESTIONS = [
 // Column keys that should be rendered as a ticker link.
 const SYMBOL_KEYS = new Set(["symbol", "ticker"]);
 
+// Shared <select> styling for the narrow-down panel.
+const SELECT_CLS = "rounded-lg border border-border/60 bg-card/80 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/30";
+
 // Module-level cache: keeps the last screen across tab/route changes within the
 // session, so leaving the Screener and coming back restores the query + results
 // instead of flushing them (mirrors the valuation page's session cache).
@@ -75,13 +93,13 @@ const _screenStore: ScreenState & { listeners: Set<() => void>; runId: number } 
 function _emitScreen() { _screenStore.listeners.forEach((l) => l()); }
 
 // Runs the screen at module scope (not tied to the component lifecycle).
-async function runScreenGlobal(q: string) {
+async function runScreenGlobal(q: string, filters?: ScreenFilters) {
   const trimmed = q.trim();
   if (!trimmed || _screenStore.loading) return;
   const myRun = ++_screenStore.runId;
   _screenStore.query = trimmed; _screenStore.loading = true; _screenStore.error = null; _emitScreen();
   try {
-    const data = await api.post<ScreenResponse>("/api/screen", { query: trimmed });
+    const data = await api.post<ScreenResponse>("/api/screen", { query: trimmed, ...(filters || {}) });
     if (myRun !== _screenStore.runId) return;          // superseded by a newer run
     _screenStore.result = data; _screenStore.error = null;
   } catch (err) {
@@ -321,6 +339,10 @@ export function ScreenerView() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [sqlOpen, setSqlOpen] = useState(false);
   const [, _force] = useState(0);
+  // Narrow-down panel selections (shown when the backend returns needs_filters).
+  const [fSector, setFSector] = useState("");
+  const [fCap, setFCap] = useState("");
+  const [fBench, setFBench] = useState("");
 
   // Reflect the module-level store: an in-flight or finished screen shows even
   // after navigating away and back, because the request runs independent of mount.
@@ -344,14 +366,17 @@ export function ScreenerView() {
 
   const runScreen = (q: string) => runScreenGlobal(q);
 
-  const symbolIdx = result
+  // A needs_filters response has no columns/rows — treat it as "not a result set".
+  const showResults = !!result && !result.needs_filters && !error;
+
+  const symbolIdx = result?.columns
     ? result.columns.findIndex((c) => SYMBOL_KEYS.has(c.toLowerCase()))
     : -1;
 
   // Columns to display. Pro = everything; Simple = identity + core headline
   // metrics only, capped, so retail users aren't faced with 15+ ratio columns.
   const colIdxs = useMemo(() => {
-    if (!result) return [];
+    if (!result?.columns) return [];
     const all = result.columns.map((_, i) => i);
     if (!isSimple) return all;
     let keep = all.filter((i) => CORE_COLS.has(result.columns[i].toLowerCase()));
@@ -448,6 +473,10 @@ export function ScreenerView() {
                   <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">3</span>
                   <span><span className="font-medium">Ran on the screener DB</span> — returned {result.total} rows{typeof (result as any).ms === "number" ? ` in ${(result as any).ms} ms` : ""}{result.theme ? ` · theme filter: ${result.theme}` : ""}. No web search or document reads.</span>
                 </li>
+                <li className="flex gap-2.5">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">4</span>
+                  <span><span className="font-medium">Sorted by intrinsic value</span> — every match is shown (nothing dropped), ranked most-undervalued first by IV upside; far-off valuations sink to the bottom.</span>
+                </li>
               </ol>
               <div>
                 <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Generated SQL</p>
@@ -516,8 +545,53 @@ export function ScreenerView() {
         </div>
       )}
 
+      {/* ── Narrow-down panel (abstract theme → ask the user to refine) ── */}
+      {result?.needs_filters && !error && !isLoading && (
+        <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 space-y-3">
+          <div className="flex items-start gap-2.5">
+            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <div>
+              <p className="text-sm font-semibold">Narrow down &ldquo;{result.query}&rdquo;</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                This isn&rsquo;t a preset theme. Pick a sector, market-cap, or benchmark and
+                I&rsquo;ll re-run it &mdash; searching filings and the web for matching companies.
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <select value={fSector} onChange={(e) => setFSector(e.target.value)} className={SELECT_CLS}>
+              <option value="">Sector &mdash; any</option>
+              {result.options?.sectors.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+            <select value={fCap} onChange={(e) => setFCap(e.target.value)} className={SELECT_CLS}>
+              <option value="">Market cap &mdash; any</option>
+              {result.options?.market_cap.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+            <select value={fBench} onChange={(e) => setFBench(e.target.value)} className={SELECT_CLS}>
+              <option value="">Benchmark &mdash; any</option>
+              {result.options?.benchmarks.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </div>
+          <button
+            type="button"
+            disabled={!fSector && !fCap && !fBench}
+            onClick={() => runScreenGlobal(result.query || query, {
+              sector: fSector || undefined, cap: fCap || undefined, benchmark: fBench || undefined,
+            })}
+            className={cn(
+              "rounded-lg px-4 py-2 text-xs font-semibold transition-all",
+              !fSector && !fCap && !fBench
+                ? "bg-muted text-muted-foreground cursor-not-allowed"
+                : "bg-primary text-primary-foreground hover:bg-primary/90"
+            )}
+          >
+            Apply &amp; search
+          </button>
+        </div>
+      )}
+
       {/* ── Theme / sector outlook (thematic screens only) ── */}
-      {result && !error && result.theme_outlook && (
+      {showResults && result.theme_outlook && (
         <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
           <div className="flex items-start gap-2.5">
             <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
@@ -534,7 +608,7 @@ export function ScreenerView() {
       )}
 
       {/* ── Explanation + result count ── */}
-      {result && !error && (
+      {showResults && (
         <div className="flex flex-col gap-1">
           {result.explanation && (
             <p className="text-sm text-muted-foreground">{result.explanation}</p>
@@ -552,13 +626,29 @@ export function ScreenerView() {
         </div>
       )}
 
+      {/* ── Why these came up: 1-2 line topic-specific blurbs (era_docs / web) ── */}
+      {showResults && result.doc_context && Object.keys(result.doc_context).length > 0 && (
+        <div className="rounded-2xl border border-border/50 bg-card/40 p-4 text-xs space-y-1.5">
+          <p className="font-semibold uppercase tracking-wider text-muted-foreground">
+            Why these came up
+          </p>
+          {Object.entries(result.doc_context).map(([sym, line]) => (
+            line ? (
+              <p key={sym} className="leading-relaxed text-foreground/90">
+                <span className="font-semibold text-primary">{sym}</span> — {line}
+              </p>
+            ) : null
+          ))}
+        </div>
+      )}
+
       {/* ── Results ── */}
       {isLoading ? (
         <div className="flex flex-col items-center justify-center py-20 text-center">
           <Loader2 className="mb-3 h-8 w-8 animate-spin text-primary/60" />
           <p className="text-sm text-muted-foreground">Running your screen…</p>
         </div>
-      ) : result && !error ? (
+      ) : result?.needs_filters ? null : showResults ? (
         result.total === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
             <BarChart3 className="mb-3 h-10 w-10 text-muted-foreground/30" />

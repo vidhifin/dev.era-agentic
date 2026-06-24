@@ -2208,7 +2208,11 @@ def _web_search_era(ticker: str, query: str, n: int = 5) -> str:
     # ── 2. DuckDuckGo fallback ────────────────────────────────────────────────
     if not articles:
         try:
-            from duckduckgo_search import DDGS
+            # `duckduckgo_search` → renamed to `ddgs`; prefer it, fall back to old name.
+            try:
+                from ddgs import DDGS
+            except ImportError:
+                from duckduckgo_search import DDGS
             with DDGS() as ddgs:
                 hits = list(ddgs.text(query, max_results=n))
             for hit in hits:
