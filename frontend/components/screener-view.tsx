@@ -20,7 +20,7 @@ const CORE_COLS = new Set([
   "market_cap", "mcap", "market_cap_cr",
   "pe", "pe_ratio", "pb", "roe", "roce",
   "eps", "revenue", "sales", "pat", "net_profit",
-  "de_ratio", "debt_to_equity", "dividend_yield",
+  "de_ratio", "debt_to_equity", "dividend_yield", "iv",
 ]);
 const SIMPLE_MAX_COLS = 7;
 
@@ -150,6 +150,7 @@ const METRIC_INFO: Record<string, MetricInfo> = {
   pat_margin:     { label: "Net Margin",     meaning: "Profit kept from every ₹100 of sales.", suffix: "%" },
   revenue:        { label: "Revenue",        meaning: "Total sales for the year.", prefix: "₹", suffix: " Cr" },
   sales:          { label: "Revenue",        meaning: "Total sales for the year.", prefix: "₹", suffix: " Cr" },
+  iv:             { label: "Intr. Value",    meaning: "Model-estimated fair value per share.", prefix: "₹" },
 };
 
 const _num = (v: unknown): number => {
@@ -257,6 +258,19 @@ function SimpleScreenerCards({
               {buildPlainSummary(String(name || symbol), String(sector), get)}
             </p>
 
+            {/* Topic-specific excerpt (era_docs / web fallback) — same styling as
+                the theme-context box, no source line, just the blurb. */}
+            {(() => {
+              const dc = result.doc_context?.[String(symbol)]
+                      ?? result.doc_context?.[String(symbol).toUpperCase()];
+              if (!dc) return null;
+              return (
+                <div className="mt-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2">
+                  <p className="text-xs leading-relaxed text-foreground/90">{dc}</p>
+                </div>
+              );
+            })()}
+
             {(() => {
               if (!tc?.line) return null;
               return (
@@ -343,6 +357,7 @@ export function ScreenerView() {
   const [fSector, setFSector] = useState("");
   const [fCap, setFCap] = useState("");
   const [fBench, setFBench] = useState("");
+  const [fStyle, setFStyle] = useState("");
 
   // Reflect the module-level store: an in-flight or finished screen shows even
   // after navigating away and back, because the request runs independent of mount.
@@ -558,7 +573,7 @@ export function ScreenerView() {
               </p>
             </div>
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <select value={fSector} onChange={(e) => setFSector(e.target.value)} className={SELECT_CLS}>
               <option value="">Sector &mdash; any</option>
               {result.options?.sectors.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -571,16 +586,21 @@ export function ScreenerView() {
               <option value="">Benchmark &mdash; any</option>
               {result.options?.benchmarks.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
+            <select value={fStyle} onChange={(e) => setFStyle(e.target.value)} className={SELECT_CLS}>
+              <option value="">Style &mdash; any</option>
+              {result.options?.styles.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
           </div>
           <button
             type="button"
-            disabled={!fSector && !fCap && !fBench}
+            disabled={!fSector && !fCap && !fBench && !fStyle}
             onClick={() => runScreenGlobal(result.query || query, {
-              sector: fSector || undefined, cap: fCap || undefined, benchmark: fBench || undefined,
+              sector: fSector || undefined, cap: fCap || undefined,
+              benchmark: fBench || undefined, style: fStyle || undefined,
             })}
             className={cn(
               "rounded-lg px-4 py-2 text-xs font-semibold transition-all",
-              !fSector && !fCap && !fBench
+              !fSector && !fCap && !fBench && !fStyle
                 ? "bg-muted text-muted-foreground cursor-not-allowed"
                 : "bg-primary text-primary-foreground hover:bg-primary/90"
             )}
@@ -626,8 +646,9 @@ export function ScreenerView() {
         </div>
       )}
 
-      {/* ── Why these came up: 1-2 line topic-specific blurbs (era_docs / web) ── */}
-      {showResults && result.doc_context && Object.keys(result.doc_context).length > 0 && (
+      {/* ── Why these came up: 1-2 line topic-specific blurbs (era_docs / web) ──
+          Pro/table mode only — Simple mode shows these as per-card excerpts. ── */}
+      {showResults && !isSimple && result.doc_context && Object.keys(result.doc_context).length > 0 && (
         <div className="rounded-2xl border border-border/50 bg-card/40 p-4 text-xs space-y-1.5">
           <p className="font-semibold uppercase tracking-wider text-muted-foreground">
             Why these came up

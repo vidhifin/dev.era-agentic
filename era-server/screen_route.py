@@ -561,8 +561,12 @@ def _resolve_name_to_symbol(name: str, conn) -> str | None:
 
 
 def _duckduckgo_search(query: str) -> str:
-    """Web-search the query and return concatenated title+snippet text from the
-    top 10 results. Returns "" on any error — never raises."""
+    """Web-search the query and return concatenated title+snippet text.
+
+    Runs two passes — one to surface the listed companies in the theme, and one
+    aimed at what those companies are actually DOING in it — so the extractor has
+    enough company-specific material to write a concrete per-ticker line (not just
+    a generic summary). Deduped. Returns "" on any error — never raises."""
     try:
         # `duckduckgo_search` was renamed to `ddgs` and the old package now returns
         # nothing — prefer the new one, fall back to the old name if it's all that's
@@ -571,14 +575,25 @@ def _duckduckgo_search(query: str) -> str:
             from ddgs import DDGS
         except ImportError:
             from duckduckgo_search import DDGS
-        search = f"{query} India NSE BSE listed company stock"
+        searches = [
+            f"{query} India NSE BSE listed companies stocks",
+            f"Indian listed companies working on {query} projects products",
+        ]
         parts: list[str] = []
+        seen: set = set()
         with DDGS() as ddgs:
-            for r in ddgs.text(search, max_results=10):
-                title = r.get("title") or ""
-                body  = r.get("body") or ""
-                parts.append(f"{title} {body}".strip())
-        return "\n".join(p for p in parts if p)
+            for search in searches:
+                try:
+                    for r in ddgs.text(search, max_results=12):
+                        title = r.get("title") or ""
+                        body  = r.get("body") or ""
+                        line  = f"{title} {body}".strip()
+                        if line and line not in seen:
+                            seen.add(line)
+                            parts.append(line)
+                except Exception:
+                    continue   # one pass failing shouldn't sink the other
+        return "\n".join(parts)
     except Exception as e:
         print(f"[screen] duckduckgo search error: {e}", flush=True)
         return ""
@@ -596,13 +611,26 @@ def _extract_companies_from_web(raw_text: str, query: str) -> list[dict]:
             return []
         import anthropic
         system = (
-            "You extract Indian, NSE/BSE-listed companies from raw web search text. "
+            "You extract Indian, NSE/BSE-listed companies from raw web search text, and "
+            "for each one write a SPECIFIC line about what it is doing in the user's theme. "
             "Return ONLY valid JSON — no markdown, no prose — as a JSON array of objects:\n"
-            '[{"name": "Full Company Name", "description": "1-2 lines on what this company '
-            f'is doing SPECIFICALLY in {query} — its concrete projects/products/role in '
-            f'that exact theme, not a generic business summary"}}]\n'
-            "Include only real, identifiable Indian listed companies actually mentioned in "
-            "the text that have a genuine presence in this theme. If none, return []."
+            '[{"name": "Full Company Name", "description": "one concrete sentence (<=28 words) '
+            f'on what THIS company is actually doing in {query}"}}]\n\n'
+            "DESCRIPTION RULES (this is the line shown to the user under the ticker):\n"
+            f"- Say the SPECIFIC thing the company does in {query}: name the actual product, "
+            "platform, lab, research group, project, partnership, service line, order book, or "
+            "capacity (e.g. 'Runs Infosys Quantum Living Labs, building quantum-computing "
+            "solutions and client pilots').\n"
+            "- Prefer details from the WEB TEXT; you MAY add widely-known, well-established "
+            f"public facts about the company's role in {query} to make the line concrete.\n"
+            "- Start with the concrete activity, not the company name.\n"
+            "- BANNED: ranking/listicle filler ('listed among India's top quantum stocks', "
+            "'recognized as a best ... stock'), generic business summaries ('a leading IT "
+            "services company'), hype, and buy/sell language.\n"
+            "- Do NOT invent specific figures, client names, contract values, or dates.\n"
+            f"- If you genuinely know nothing specific about the company in {query}, drop it.\n\n"
+            "Include only real, identifiable Indian listed companies actually mentioned in the "
+            f"text that have a genuine, evidenced presence in {query}. If none, return []."
         )
         client = anthropic.Anthropic(api_key=api_key)
         resp = client.messages.create(
@@ -610,7 +638,7 @@ def _extract_companies_from_web(raw_text: str, query: str) -> list[dict]:
             max_tokens = 1200,
             system     = system,
             messages   = [{"role": "user",
-                           "content": f"QUERY: {query}\n\nWEB TEXT:\n{raw_text[:6000]}"}],
+                           "content": f"QUERY: {query}\n\nWEB TEXT:\n{raw_text[:9000]}"}],
         )
         raw = (resp.content[0].text or "").strip()
         if raw.startswith("```"):
@@ -633,14 +661,12 @@ def _extract_companies_from_web(raw_text: str, query: str) -> list[dict]:
         return []
 
 
-_TOP_N = 20   # max rows shown (bounds the per-symbol IV compute cost)
-
-
 def _sort_rows_by_iv(out_rows, result_cols, iv_map, iv_val_map):
     """SORT screen rows by intrinsic-value upside (IV/price-1), most-undervalued
-    first — a sort, NEVER a filter. Every matched company is shown; one whose
-    valuation is far off just sinks to the bottom. Symbols with no computed IV get
-    -inf upside → bottom. Attaches `iv` (intrinsic value per share) as a column.
+    first — a sort, NEVER a filter. Every matched company is shown (nothing is
+    sliced or limited); one whose valuation is far off just sinks to the bottom.
+    Symbols with no computed IV get -inf upside → bottom. Attaches `iv` (intrinsic
+    value per share) as a column.
 
     Returns the ranked rows. Operates on COPIES so the caller's originals stay pristine.
     """
@@ -649,7 +675,7 @@ def _sort_rows_by_iv(out_rows, result_cols, iv_map, iv_val_map):
     def _upside(r):
         return iv_map.get(r[sym_i], float("-inf")) if 0 <= sym_i < len(r) else float("-inf")
 
-    ranked = sorted([list(r) for r in out_rows], key=_upside, reverse=True)[:_TOP_N]
+    ranked = sorted([list(r) for r in out_rows], key=_upside, reverse=True)
     for r in ranked:
         v = iv_val_map.get(r[sym_i]) if 0 <= sym_i < len(r) else None
         r.append(f"{v:.2f}" if isinstance(v, (int, float)) else "")
@@ -787,15 +813,36 @@ async def nl_screen(body: ScreenRequest):
                 _theme_symbols, _classify_symbol, MAX_SYMBOLS,
             )
             scored = _theme_symbols(query, candidate_symbols=pool)
-            found_symbols: list[str] = []
-            for p in scored[:MAX_SYMBOLS]:
+            # Classify candidates in PARALLEL. Each _classify_symbol is a Haiku HTTP
+            # call plus a read-only read of the LOCAL era_docs file (its own per-call
+            # connection) — both thread-safe (unlike the MotherDuck analytics DB). The
+            # old serial loop ran one Haiku call per candidate (~3s × up to 50 = minutes);
+            # fanning out collapses that to roughly one batch. ex.map preserves input
+            # (score) order, so found_symbols stays ranked most-relevant-first.
+            from concurrent.futures import ThreadPoolExecutor as _TPE
+            cands = [p for p in scored[:MAX_SYMBOLS] if p.get("symbol")]
+
+            def _classify_one(p):
                 sym = p.get("symbol")
-                if not sym:
-                    continue
                 c = _classify_symbol(sym, query, score=p.get("score"))
                 if c and c.get("tier") in ("project", "adoption"):
-                    found_symbols.append(sym)
-                    doc_context[sym] = c.get("line")
+                    return sym, c.get("line")
+                return None
+
+            # Safe to fan out 8-way regardless of MotherDuck mode: _classify_symbol
+            # only reads the LOCAL era_docs.duckdb (its own read-only handle) + makes a
+            # Haiku HTTP call — it never touches the remote analytics DB, so the
+            # MotherDuck concurrent-crash hazard (which the IV fan-out guards against)
+            # does not apply here. Keeping this parallel is what stops path 3 from
+            # crawling through ~50 serial classify calls and timing out.
+            found_symbols: list[str] = []
+            if cands:
+                with _TPE(max_workers=8) as _ex:
+                    for res in _ex.map(_classify_one, cands):
+                        if res:
+                            sym, line = res
+                            found_symbols.append(sym)
+                            doc_context[sym] = line
 
             # ── Step 5: DuckDuckGo fallback ───────────────────────────────────────────
             # era_docs found nothing → search the web for the query, have Haiku
@@ -841,24 +888,41 @@ async def nl_screen(body: ScreenRequest):
             return JSONResponse({"needs_filters": True, "query": query, "options": opts})
 
     # ── 2. Claude Haiku: NL → SQL plan ───────────────────────────────────────
+    # Resilient: a transient Haiku/network blip must NOT fail the whole screen with
+    # a 500. Retry once, and on total failure fall back to the filter panel for an
+    # open query (so an abstract theme like "companies with ai products" degrades to
+    # "narrow it down" instead of "Screen failed").
     user_content = query + category_context
-    try:
-        import anthropic
-        client = anthropic.Anthropic(api_key=api_key)
-        resp = client.messages.create(
-            model      = "claude-haiku-4-5-20251001",
-            max_tokens = 400,
-            system     = _SYSTEM,
-            messages   = [{"role": "user", "content": user_content}],
-        )
-        raw = resp.content[0].text.strip()
-        if raw.startswith("```"):
-            raw = raw.split("```")[1]
-            if raw.startswith("json"):
-                raw = raw[4:]
-        plan = json.loads(raw.strip())
-    except Exception as e:
-        return JSONResponse({"error": f"Claude translation failed: {e}"}, status_code=500)
+    plan = None
+    _last_err = None
+    for _attempt in range(2):
+        try:
+            import anthropic
+            client = anthropic.Anthropic(api_key=api_key, timeout=20.0, max_retries=0)
+            resp = client.messages.create(
+                model      = "claude-haiku-4-5-20251001",
+                max_tokens = 400,
+                system     = _SYSTEM,
+                messages   = [{"role": "user", "content": user_content}],
+            )
+            raw = resp.content[0].text.strip()
+            if raw.startswith("```"):
+                raw = raw.split("```")[1]
+                if raw.startswith("json"):
+                    raw = raw[4:]
+            plan = json.loads(raw.strip())
+            break
+        except Exception as e:
+            _last_err = e
+            print(f"[screen] Haiku translation attempt {_attempt + 1} failed: {e}", flush=True)
+    if plan is None:
+        # For an open (no category / no filter) query, degrade to the narrow-down
+        # panel rather than erroring; otherwise surface the failure.
+        if open_screen:
+            try:    opts = _filter_options(get_db())
+            except Exception: opts = {}
+            return JSONResponse({"needs_filters": True, "query": query, "options": opts})
+        return JSONResponse({"error": f"Claude translation failed: {_last_err}"}, status_code=500)
 
     where   = (plan.get("where_clause") or "").strip()
     # Append the dropdown style filter (fallback path only; style_cond is None
@@ -872,10 +936,14 @@ async def nl_screen(body: ScreenRequest):
     # (+ web fallback). Concrete sector/metric screens produce a clean WHERE and flow
     # straight through.
     if open_screen and (not where or plan.get("theme_query") or _looks_like_guess(where)):
+        # get_db() drives a remote MotherDuck connection that can blip transiently;
+        # never let that turn a graceful "narrow it down" into an unhandled 500.
+        try:    opts = _filter_options(get_db())
+        except Exception: opts = {}
         return JSONResponse({
             "needs_filters": True,
             "query":         query,
-            "options":       _filter_options(get_db()),
+            "options":       opts,
         })
     orderby = (plan.get("order_by") or "market_cap_cr DESC NULLS LAST").strip()
     limit   = min(int(plan.get("limit") or 50), 200)
@@ -888,8 +956,10 @@ async def nl_screen(body: ScreenRequest):
             cols.insert(0, must)
 
     # Drop any display column the model invented that isn't a real screener column
-    # (prevents Binder errors like the old dividend_yield crash).
-    valid = _valid_cols(get_db())
+    # (prevents Binder errors like the old dividend_yield crash). Best-effort: a
+    # remote MotherDuck blip on the probe must not 500 the whole screen.
+    try:    valid = _valid_cols(get_db())
+    except Exception: valid = set()
     if valid:
         cols = [c for c in cols if c in valid] or ["symbol", "company_name", "sector", "price"]
 
@@ -978,7 +1048,7 @@ async def nl_screen(body: ScreenRequest):
     # (cache-first), surface the per-share IV as an `iv` column, and SORT the whole
     # set most-undervalued-first (upside = IV/price-1, desc). Nothing is dropped — a
     # company whose valuation is far off just sinks to the bottom. The sort is silent
-    # (no badges/labels). Best-effort and time-boxed: any failure → first _TOP_N rows.
+    # (no badges/labels). Best-effort and time-boxed: any failure → original rows, unchanged.
     try:
         from concurrent.futures import (ThreadPoolExecutor, as_completed,
                                          TimeoutError as _FuturesTimeout)
@@ -987,14 +1057,30 @@ async def nl_screen(body: ScreenRequest):
         sym_i = result_cols.index("symbol")
         syms  = list({r[sym_i] for r in out_rows if len(r) > sym_i and r[sym_i]})
 
+        # Concurrency guard: a cache-miss valuation drives the DuckDB analytics DB.
+        # MotherDuck (remote `md:`) CRASHES the process — a native segfault, not a
+        # catchable Python error — when queried from several threads at once, so in
+        # that mode we MUST serialize (max_workers=1). A local DuckDB file safely
+        # serves many concurrent read-only connections, so keep the 8-way fan-out
+        # there. Cache hits (Postgres) are thread-safe either way; only misses matter.
+        import db_connection as _dbc
+        _is_md = str(getattr(_dbc, "DB_PATH", "")).startswith("md:")
+        _iv_workers = 1 if _is_md else 8
+
         iv_map: dict = {}       # symbol → upside  (sort key, internal only)
         iv_val_map: dict = {}   # symbol → iv_avg  (the `iv` column value)
         if syms:
-            executor = ThreadPoolExecutor(max_workers=8)
+            executor = ThreadPoolExecutor(max_workers=_iv_workers)
             try:
                 futures = {executor.submit(_compute_iv_for_symbol, s): s for s in syms}
-                # Time-box the whole fan-out to 25s; use whatever finished in time.
-                for fut in as_completed(futures, timeout=25):
+                # Time-box the fan-out and use whatever finished. IV is a best-effort
+                # SORT key + display column (uncomputed symbols just sink to the bottom),
+                # so a tight budget is correct: on remote MotherDuck a single cache-miss
+                # valuation can exceed 25s, and with the serialized (max_workers=1) guard
+                # that alone pushes the whole screen past the proxy/fetch timeout → a 500.
+                # 8s keeps the screen responsive; cached IVs (the common case) still land.
+                _iv_budget = 8 if _is_md else 20
+                for fut in as_completed(futures, timeout=_iv_budget):
                     s = futures[fut]
                     try:
                         res = fut.result()
@@ -1014,7 +1100,7 @@ async def nl_screen(body: ScreenRequest):
         out_rows = _sort_rows_by_iv(out_rows, result_cols, iv_map, iv_val_map)
     except Exception as e:
         print(f"[screen] IV ranking skipped: {e}", flush=True)
-        out_rows = out_rows[:_TOP_N]   # fall back to original SQL order, unchanged
+        # Fall back to the original SQL order, unchanged — all rows returned.
 
     return {
         "columns":        result_cols,

@@ -17,7 +17,7 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
@@ -219,7 +219,10 @@ async def _diagnose_api_save(request: Request):
             f"body={body!r}",
             flush=True,
         )
-    return JSONResponse(status_code=204, content=None)
+    # 204 No Content MUST have an empty body — JSONResponse(content=None) emits
+    # b"null" and trips uvicorn's "content longer than Content-Length". Use a bare
+    # Response so no body is written.
+    return Response(status_code=204)
 
 
 # ── Include sub-routers ───────────────────────────────────────────────────────
